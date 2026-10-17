@@ -1,0 +1,7 @@
+<resources><style name="Theme.Impo" parent="android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:fontFamily">sans</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:windowLightNavigationBar">true</item>
+    <item name="android:windowBackground">#F8F8F7</item>
+    <item name="android:colorAccent">#1A1A19</item>
+</style></resources>

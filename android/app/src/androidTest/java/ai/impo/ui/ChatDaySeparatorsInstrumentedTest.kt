@@ -1,0 +1,77 @@
+package ai.impo.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import ai.impo.client.ConversationMessage
+import ai.impo.client.ConversationState
+import ai.impo.data.Appearance
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class) class ChatDaySeparatorsInstrumentedTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun message(id: Int, day: LocalDate, text: String = "Message $id") = ConversationMessage(
+        "message-$id", "user", id, text, "completed", day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toString())
+
+    @Test fun datesAreAccessibleAndReadableInBothAppearances() {
+        val today = LocalDate.now()
+        val appearance = mutableStateOf(Appearance.Light)
+        val state = ConversationState(conversationId = "main", messages = listOf(
+            message(1, LocalDate.of(today.year - 1, 1, 15), "A plan from last year."),
+            message(2, today.minusDays(1), "Yesterday's conversation."),
+            message(3, today.minusDays(1), "This message has no timestamp.").copy(createdAt = ""),
+            message(4, today.minusDays(1), "Still the same conversation day."),
+            message(5, today, "A fresh thought for today."),
+        ))
+        compose.setContent { ImpoTheme(appearance.value) {
+            ConversationBody(state, "", Modifier.fillMaxSize().background(Paper).safeDrawingPadding(), "Impo", { error("No download expected") }, send = {})
+        } }
+        for (mode in listOf(Appearance.Light, Appearance.Dark)) {
+            compose.runOnIdle { appearance.value = mode }
+            compose.waitForIdle()
+            compose.onNodeWithText("Jan 15, ${today.year - 1}").assertIsDisplayed()
+            compose.onNodeWithText("Yesterday").assertIsDisplayed()
+            compose.onNodeWithText("Today").assertIsDisplayed()
+            compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertCountEquals(3)
+            compose.onNodeWithTag("conversation.day.message-3").assertDoesNotExist()
+            compose.onNodeWithTag("conversation.day.message-4").assertDoesNotExist()
+            saveAppearanceScreenshot("chat-days-${mode.value}.png")
+        }
+    }
+
+    @Test fun prependingTheSameDayKeepsTheVisibleMessageBodyAndUnreadCount() {
+        val today = LocalDate.now()
+        val rows = (11..40).map { message(it, today, "Message $it. " + "Keep this reading position. ".repeat(6)) }
+        val state = mutableStateOf(ConversationState(conversationId = "task-gadget", hasOlder = true, messages = rows))
+        compose.setContent { ImpoTheme {
+            ConversationBody(state.value, "", Modifier.fillMaxSize().background(Paper), "Impo", { error("No download expected") }, loadOlder = {}, send = {})
+        } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("conversation.messages").performTouchInput { swipeDown() }
+        compose.onNodeWithTag("conversation.messages").performScrollToIndex(1)
+        compose.waitForIdle()
+        compose.onNodeWithTag("conversation.latest").assertIsDisplayed()
+        val before = compose.onNodeWithText(rows.first().text).fetchSemanticsNode().boundsInRoot.top
+        compose.runOnIdle {
+            state.value = state.value.copy(hasOlder = false, messages = (8..10).map { message(it, today) } + rows)
+        }
+        compose.waitForIdle()
+        val after = compose.onNodeWithText(rows.first().text).fetchSemanticsNode().boundsInRoot.top
+        assertEquals("Removing a former first-day heading must preserve the message body offset", before, after, 1f)
+        compose.onNodeWithTag("conversation.day.message-11").assertDoesNotExist()
+        compose.onNodeWithText("Latest reply").assertIsDisplayed()
+        compose.onNodeWithText("3 new messages").assertDoesNotExist()
+    }
+}

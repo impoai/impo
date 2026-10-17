@@ -1,0 +1,102 @@
+import XCTest
+import Foundation
+import InstantClient
+@testable import Instant
+
+@MainActor final class EchoQuestionsModelTests: XCTestCase {
+    private func fixture(_ scenario: String) -> (EchoQuestionsModel, UserDefaults, InstantClient, URLSession) {
+        let defaults = UserDefaults(suiteName: "echo-question-test.\(UUID().uuidString)")!
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [EchoQuestionProtocol.self]
+        let session = URLSession(configuration: config)
+        let api = InstantClient(baseURL: URL(string: "https://\(scenario)-\(UUID().uuidString).echo-question.invalid")!, bearerToken: "synthetic", session: session)
+        let model = EchoQuestionsModel(defaults: defaults)
+        model.configure(scope: "alice", noteID: EchoQuestionProtocol.noteID, client: api)
+        return (model, defaults, api, session)
+    }
+    func testQuestionSendsOnlyUserTextAndStructuredNoteReference() async throws {
+        let (model, _, _, session) = fixture("ok"); defer { session.invalidateAndCancel() }
+        model.draft = "What is next?"
+        let result = await model.send()
+        XCTAssertEqual(result?.id, "created-task"); XCTAssertEqual(result?.title, "What is next?")
+        XCTAssertTrue(model.draft.isEmpty); XCTAssertFalse(model.hasPending); XCTAssertNil(model.error)
+        await model.refresh()
+        XCTAssertEqual(model.conversations.first?.taskId, "created-task")
+    }
+    func testUncertainAdmissionSurvivesReopeningAndRetriesTheExactCommand() async throws {
+        let (model, defaults, api, session) = fixture("retry"); defer { session.invalidateAndCancel() }
+        model.draft = "What is next?"
+        let first = await model.send()
+        XCTAssertNil(first); XCTAssertTrue(model.hasPending); XCTAssertEqual(model.draft, "What is next?")
+        let reopened = EchoQuestionsModel(defaults: defaults)
+        reopened.configure(scope: "alice", noteID: EchoQuestionProtocol.noteID, client: api)
+        XCTAssertTrue(reopened.hasPending); XCTAssertEqual(reopened.draft, "What is next?")
+        let retried = await reopened.send()
+        XCTAssertEqual(retried?.id, "created-task"); XCTAssertFalse(reopened.hasPending)
+        let again = EchoQuestionsModel(defaults: defaults)
+        again.configure(scope: "alice", noteID: EchoQuestionProtocol.noteID, client: api)
+        XCTAssertFalse(again.hasPending); XCTAssertTrue(again.draft.isEmpty)
+    }
+    func testAnotherAccountCannotRestoreOrReceiveTheFirstAccountsQuestion() async throws {
+        let (model, defaults, api, session) = fixture("slow"); defer { session.invalidateAndCancel() }
+        model.draft = "What is next?"
+        let sending = Task { await model.send() }
+        while !model.sending { await Task.yield() }
+        model.configure(scope: "bob", noteID: EchoQuestionProtocol.noteID, client: api)
+        let result = await sending.value
+        XCTAssertNil(result); XCTAssertTrue(model.draft.isEmpty); XCTAssertFalse(model.hasPending); XCTAssertFalse(model.sending)
+        let sameAccountDifferentNote = EchoQuestionsModel(defaults: defaults)
+        sameAccountDifferentNote.configure(scope: "alice", noteID: UUID().uuidString, client: api)
+        XCTAssertFalse(sameAccountDifferentNote.hasPending)
+    }
+    func testUnavailableNoteKeepsDraftAndReleasesRejectedCommand() async throws {
+        let (model, _, _, session) = fixture("missing"); defer { session.invalidateAndCancel() }
+        model.draft = "What is next?"
+        let result = await model.send()
+        XCTAssertNil(result); XCTAssertFalse(model.hasPending)
+        XCTAssertEqual(model.draft, "What is next?"); XCTAssertTrue(model.error?.contains("no longer available") == true)
+    }
+}
+
+private final class EchoQuestionProtocol: URLProtocol, @unchecked Sendable {
+    static let noteID = "a0000000-0000-4000-a000-000000000003"
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var commands: [String: [[String: Any]]] = [:]
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix(".echo-question.invalid") == true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        if request.url!.host!.hasPrefix("slow-") { DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { self.respond() } }
+        else { respond() }
+    }
+    private func respond() {
+        let host = request.url!.host!
+        var status = 200
+        let body: [String: Any]
+        if request.httpMethod == "POST" {
+            var data = request.httpBody ?? Data()
+            if let stream = request.httpBodyStream {
+                stream.open(); defer { stream.close() }; var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable { let count = stream.read(&buffer, maxLength: buffer.count); if count <= 0 { break }; data.append(buffer, count: count) }
+            }
+            let sent = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+            XCTAssertEqual(request.url!.path, "/api/v1/tasks")
+            XCTAssertEqual(sent["echoNoteId"] as? String, Self.noteID)
+            XCTAssertEqual(sent["text"] as? String, "What is next?")
+            XCTAssertEqual(Set(sent.keys), ["clientMessageId", "text", "clientContext", "echoNoteId"])
+            Self.lock.lock()
+            let previous = Self.commands[host, default: []]
+            Self.commands[host, default: []].append(sent)
+            Self.lock.unlock()
+            if let original = previous.first { XCTAssertEqual(NSDictionary(dictionary: original), NSDictionary(dictionary: sent)) }
+            if host.hasPrefix("retry-") && previous.isEmpty { status = 503 }
+            if host.hasPrefix("missing-") { status = 404 }
+            body = status == 200 ? ["taskId": "created-task", "conversationId": "conversation", "messageId": "message", "submissionId": "submission"]
+                : ["error": ["code": "not_available", "message": "Unavailable", "retryable": status == 503]]
+        } else {
+            XCTAssertEqual(request.url!.query, "echoNoteId=\(Self.noteID)")
+            body = ["tasks": [["taskId": "created-task", "conversationId": "conversation", "title": "What is next?", "status": "completed", "createdAt": "2026-10-14T10:00:00Z"]]]
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: body)); client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}

@@ -1,0 +1,39 @@
+{
+  "identifier" : "impo-pro",
+  "nonRenewingSubscriptions" : [ ],
+  "products" : [ ],
+  "settings" : {
+    "_applicationInternalID" : "6816377222",
+    "_developerTeamID" : "BN3369Y53F",
+    "_lastSynchronizedDate" : 782000000
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "22483020",
+      "localizations" : [
+        { "description" : "", "displayName" : "Impo Pro", "locale" : "en_US" }
+      ],
+      "name" : "Impo Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [ ],
+          "codeOffers" : [ ],
+          "displayPrice" : "19.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6823380547",
+          "introductoryOffer" : null,
+          "localizations" : [
+            { "description" : "Power model mode and Rewinds up to 8 hours.", "displayName" : "Impo Pro", "locale" : "en_US" }
+          ],
+          "productID" : "ai.impo.pro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Impo Pro Monthly",
+          "subscriptionGroupID" : "22483020",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : { "major" : 4, "minor" : 0 }
+}

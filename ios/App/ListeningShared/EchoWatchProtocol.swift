@@ -1,0 +1,159 @@
+import Foundation
+
+/// Wraps Foundation callback values for a single explicit hop to their owning actor.
+struct UncheckedSendable<T>: @unchecked Sendable { let value: T }
+
+/// One Rewind recorded on the watch (contracts/echo-sessions.md, Recording on Apple Watch): a session of
+/// 30-second AAC parts that the watch registers, uploads and ends on its own. Nothing here crosses to the phone.
+struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
+    struct Part: Codable, Sendable, Equatable {
+        let sequence: Int
+        let batchId: String
+        let segmentId: String
+        let startedAt: Date
+        var endedAt: Date
+        var uploaded = false
+        init(sequence: Int, startedAt: Date, endedAt: Date) {
+            self.sequence = sequence; self.batchId = UUID().uuidString.lowercased(); self.segmentId = UUID().uuidString.lowercased()
+            self.startedAt = startedAt; self.endedAt = endedAt
+        }
+    }
+    let id: String
+    let startedAt: Date
+    let plannedEndAt: Date
+    let timeZone: String
+    /// The account the recording belongs to, bound when the watch first holds a credential; never changes afterwards.
+    var owner: String?
+    var endedAt: Date?
+    /// The microphone is done: no more parts will be added.
+    var complete = false
+    /// The server has the session.
+    var registered = false
+    /// The server has the end: everything about this recording lives on the server now.
+    var closed = false
+    var parts: [Part] = []
+
+    var duration: TimeInterval { parts.reduce(0) { $0 + $1.endedAt.timeIntervalSince($1.startedAt) } }
+    var pendingParts: Int { parts.filter { !$0.uploaded }.count }
+    var uploadedParts: Int { parts.count - pendingParts }
+
+    init(id: String = UUID().uuidString.lowercased(), startedAt: Date, plannedEndAt: Date, timeZone: String, owner: String?) {
+        self.id = id; self.startedAt = startedAt; self.plannedEndAt = plannedEndAt; self.timeZone = timeZone; self.owner = owner
+    }
+    private enum CodingKeys: String, CodingKey { case id, startedAt, plannedEndAt, timeZone, owner, endedAt, complete, registered, closed, parts }
+    /// A file from an earlier build lacks the fields added since; each takes its default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        plannedEndAt = try c.decode(Date.self, forKey: .plannedEndAt)
+        timeZone = try c.decode(String.self, forKey: .timeZone)
+        owner = try c.decodeIfPresent(String.self, forKey: .owner)
+        endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
+        complete = try c.decodeIfPresent(Bool.self, forKey: .complete) ?? false
+        registered = try c.decodeIfPresent(Bool.self, forKey: .registered) ?? false
+        closed = try c.decodeIfPresent(Bool.self, forKey: .closed) ?? false
+        parts = try c.decodeIfPresent([Part].self, forKey: .parts) ?? []
+    }
+}
+
+struct WatchRecordingStore: Sendable {
+    let directory: URL
+    init(directory: URL? = nil) throws {
+        self.directory = try directory ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("WatchRecordings", isDirectory: true)
+        try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        var url = self.directory; var values = URLResourceValues(); values.isExcludedFromBackup = true; try url.setResourceValues(values)
+    }
+    /// One AAC file per part.
+    func audio(_ id: String, part sequence: Int) -> URL { directory.appendingPathComponent("\(id)-\(sequence).m4a") }
+    private func metadata(_ id: String) -> URL { directory.appendingPathComponent(id + ".json") }
+    func recording(_ id: String) throws -> WatchRecording {
+        try JSONDecoder().decode(WatchRecording.self, from: Data(contentsOf: metadata(id)))
+    }
+    /// Both writers run on MainActor, but an uploader holds a snapshot across
+    /// network awaits. Merge monotonic progress before replacing the record.
+    func save(_ recording: WatchRecording) throws {
+        var merged = recording
+        if FileManager.default.fileExists(atPath: metadata(recording.id).path) {
+            let current = try self.recording(recording.id)
+            if let owner = current.owner {
+                guard recording.owner == nil || recording.owner == owner else { throw CocoaError(.fileWriteNoPermission) }
+                merged.owner = owner
+            }
+            merged.registered = current.registered || recording.registered
+            merged.closed = current.closed || recording.closed
+            merged.complete = current.complete || recording.complete
+            merged.endedAt = [current.endedAt, recording.endedAt].compactMap { $0 }.max()
+            var parts = Dictionary(uniqueKeysWithValues: current.parts.map { ($0.sequence, $0) })
+            for var part in recording.parts {
+                if let existing = parts[part.sequence] {
+                    guard existing.batchId == part.batchId, existing.segmentId == part.segmentId else { throw CocoaError(.fileWriteUnknown) }
+                    part.uploaded = part.uploaded || existing.uploaded
+                }
+                parts[part.sequence] = part
+            }
+            merged.parts = parts.values.sorted { $0.sequence < $1.sequence }
+        }
+        try JSONEncoder().encode(merged).write(to: metadata(recording.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    func recordings() throws -> [WatchRecording] {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }.map { try JSONDecoder().decode(WatchRecording.self, from: Data(contentsOf: $0)) }
+            .sorted { $0.startedAt < $1.startedAt }
+    }
+    /// The audio of an uploaded part goes at once; the record keeps the part's times.
+    func removeAudio(_ id: String, part sequence: Int) throws {
+        let url = audio(id, part: sequence)
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
+    func remove(_ id: String) throws {
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent == id + ".json" || $0.lastPathComponent.hasPrefix(id + "-") }
+        for url in files { try FileManager.default.removeItem(at: url) }
+    }
+}
+
+/// The bounded timer never turns into an elapsed-time counter after the deadline.
+struct WatchRewindCountdown: Equatable, Sendable {
+    let startedAt: Date
+    let plannedEndAt: Date
+    var interval: ClosedRange<Date> { startedAt...plannedEndAt }
+
+    init?(startedAt: Date, plannedEndAt: Date) {
+        guard startedAt.timeIntervalSince1970.isFinite, plannedEndAt.timeIntervalSince1970.isFinite,
+              plannedEndAt > startedAt else { return nil }
+        self.startedAt = startedAt; self.plannedEndAt = plannedEndAt
+    }
+}
+
+/// What the watch-face complication reads: the active Rewind's timer bounds.
+/// Written by the watch app and read by its widget through `group.ai.impo.watch`.
+/// Both watch targets must retain the matching App Groups entitlement and provisioning profile.
+enum WatchComplicationState {
+    static let group = "group.ai.impo.watch"
+    static let kind = "ai.impo.echo.start"
+    private static let key = "rewind.countdown"
+
+    static func countdown(at now: Date = .now, defaults: UserDefaults? = UserDefaults(suiteName: group)) -> WatchRewindCountdown? {
+        guard let values = defaults?.dictionary(forKey: key),
+              let start = values["startedAt"] as? Double, let end = values["plannedEndAt"] as? Double,
+              let countdown = WatchRewindCountdown(startedAt: Date(timeIntervalSince1970: start), plannedEndAt: Date(timeIntervalSince1970: end)),
+              countdown.startedAt <= now, now < countdown.plannedEndAt else { return nil }
+        return countdown
+    }
+
+    static func write(recording: WatchRecording?, defaults: UserDefaults? = UserDefaults(suiteName: group)) {
+        guard let defaults else { return }
+        defaults.removeObject(forKey: "rewind.startedAt")
+        guard let recording, !recording.complete, recording.endedAt == nil,
+              let countdown = WatchRewindCountdown(startedAt: recording.startedAt, plannedEndAt: recording.plannedEndAt) else {
+            defaults.removeObject(forKey: key)
+            return
+        }
+        // Publish both bounds together so another process cannot read a mixed session.
+        defaults.set(["startedAt": countdown.startedAt.timeIntervalSince1970,
+                      "plannedEndAt": countdown.plannedEndAt.timeIntervalSince1970], forKey: key)
+    }
+}

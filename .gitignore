@@ -1,0 +1,91 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+build/
+.next/
+coverage/
+*.log
+.local/
+
+# Private references and local agent tooling
+CJ-images-*/
+screenshots/
+docs/design/*
+!docs/design/component-study/
+docs/validation/
+.agents/
+.claude/*
+!.claude/skills/
+.codex/
+skills-lock.json
+.impeccable.md
+
+# Swift / Xcode local build output
+.build/
+.swiftpm/
+DerivedData/
+*.xcresult/
+xcuserdata/
+*.xcuserstate
+
+# Credentials, signing and local overrides
+*.p8
+*.p12
+*.pfx
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+*.keystore
+*.jks
+*.ipa
+*.xcarchive/
+
+# Android local configuration and generated output
+android/local.properties
+android/.gradle/
+android/.kotlin/
+*.apk
+*.aab
+*credentials*.json
+*service-account*.json
+GoogleService-Info.plist
+google-services*.json
+*.xcconfig
+!*.example.xcconfig
+!ios/App/Config.xcconfig
+
+# Wrangler local state
+.wrangler/
+
+# Reviewed App Store artwork is a versioned product asset.
+!ios/AppStore/screenshots/
+!ios/AppStore/screenshots/**
+
+# Generated web bundles
+web/dist/
+site/app/
+
+# Generated public handbook and discovery files
+site/docs/
+site/sitemap.xml
+site/robots.txt
+
+# Pinned AGenUI SDK fetched by setup:agenui
+ios/Vendor/AGenUI/
+
+# Generated public-site Astryx styles
+site/assets/generated/
+
+# Independent developer portal bundles
+web/developers/dist/
+site/developers/
+
+# Server models come from S3 by scripts/fetch-server-model.mjs; git keeps their sha256
+server/models/*.onnx
+
+# PR Lens writes its previews here. They are rebuilt on demand.
+.pr-lens/

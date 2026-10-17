@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Impo Computer Use.app: the microphone under the hardened runtime (Rewind on this Mac,
+     Sources/AudioCapture.swift). Screen Recording and Accessibility are TCC grants and need no
+     entitlement. electron-builder signs the nested helper again with resources/entitlements.mac.plist,
+     which carries the same key. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>

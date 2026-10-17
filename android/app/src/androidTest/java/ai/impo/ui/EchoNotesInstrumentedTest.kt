@@ -1,0 +1,145 @@
+package ai.impo.ui
+
+import android.content.Intent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import ai.impo.MainActivity
+import ai.impo.ImpoApplication
+import ai.impo.data.Appearance
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.Assert.assertEquals
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+@RunWith(AndroidJUnit4::class) class EchoNotesInstrumentedTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val title = "Making room for walks and creative time"
+    private fun awaitTag(tag: String) { compose.waitUntil(20_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
+    private fun waitText(text: String) { compose.waitUntil(20_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
+    private fun fixture(mode: String? = null, resource: String = "echo-notes"): JSONObject {
+        val connection = URL("http://127.0.0.1:3011/fixture/$resource${mode?.let { "?mode=$it" } ?: ""}").openConnection() as HttpURLConnection
+        connection.requestMethod = if (mode == null) "GET" else "POST"
+        return try { val body = connection.inputStream.bufferedReader().use { it.readText() }; if (body.isBlank()) JSONObject() else JSONObject(body) } finally { connection.disconnect() }
+    }
+    @Test fun sessionsNamesFullTranscriptCitationsAndQuestionsStayConnected() {
+        fixture("reset"); fixture("reset", "echo-sessions")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = (context.applicationContext as ImpoApplication).appearance
+        val original = store.appearance.value
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
+                awaitTag("nav.memories")
+                compose.onNodeWithTag("nav.gadgets").assertExists()
+                compose.onNodeWithTag("nav.memories").performClick()
+                waitText(title)
+                compose.onNodeWithText("Memories").assertDoesNotExist()
+                for (appearance in listOf(Appearance.Light, Appearance.Dark)) {
+                    compose.runOnIdle { store.set(appearance) }; compose.waitForIdle(); Thread.sleep(350)
+                    saveAppearanceScreenshot("rewind-list-${appearance.value}.png")
+                }
+                compose.onNodeWithText(title).performClick()
+                awaitTag("echo.speaker.S0")
+                compose.onNodeWithText("Overview").assertDoesNotExist()
+                for (appearance in listOf(Appearance.Light, Appearance.Dark)) {
+                    compose.runOnIdle { store.set(appearance) }; compose.waitForIdle(); Thread.sleep(350)
+                    saveAppearanceScreenshot("rewind-note-${appearance.value}.png")
+                }
+                compose.onNodeWithTag("echo.speaker.S0").performClick()
+                awaitTag("echo.speaker-name")
+                compose.onNodeWithTag("echo.speaker-name").performTextInput("Alex")
+                compose.onNodeWithText("Save").performClick()
+                compose.waitUntil(20_000) { compose.onAllNodesWithTag("echo.speaker-name").fetchSemanticsNodes().isEmpty() }
+                compose.onNodeWithTag("echo.speaker.S0").assertTextContains("Alex")
+                compose.onAllNodesWithContentDescription("Source 1")[0].performClick()
+                waitText("Open original Rewind")
+                compose.onNodeWithText("Open original Rewind").performClick()
+                waitText("Which voice is yours?")
+                compose.onNodeWithContentDescription("Back").performClick()
+                awaitTag("echo.speaker.S0")
+                compose.onNodeWithTag("echo.note-reader").performScrollToNode(hasTestTag("echo.open-transcript"))
+                compose.onNodeWithTag("echo.open-transcript").performClick()
+                awaitTag("echo.transcript")
+                val uncited = "This final sentence is part of the complete transcription, even though the summary does not cite it."
+                compose.onNodeWithTag("echo.transcript").performScrollToNode(hasText(uncited))
+                compose.onNodeWithText(uncited).assertExists()
+                saveAppearanceScreenshot("rewind-transcript.png")
+                compose.onNodeWithContentDescription("Back").performClick()
+                awaitTag("echo.question.input")
+                compose.onNodeWithTag("echo.question.input").performTextInput("What did Alex suggest?")
+                compose.onNodeWithTag("echo.question.send").performClick()
+                awaitTag("task.input")
+                compose.onNodeWithContentDescription("Back").performClick()
+                awaitTag("echo.question.input")
+                compose.onNodeWithTag("echo.note-reader").performScrollToNode(hasText("What did Alex suggest?"))
+                compose.onNodeWithText("What did Alex suggest?").assertExists()
+            }
+        } finally { store.set(original); fixture("reset") }
+    }
+    @Test fun earlierSessionsRetryWithoutLosingAlreadyLoadedHistory() {
+        fixture("paged-error")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
+                awaitTag("nav.memories"); compose.onNodeWithTag("nav.memories").performClick(); waitText(title)
+                compose.onNodeWithTag("echo.notes").performScrollToNode(hasText("Earlier Rewinds"))
+                compose.onNodeWithText("Earlier Rewinds").performClick()
+                waitText("Couldn't load earlier Rewinds. Try again.")
+                val attempts = fixture().getJSONArray("requests").length()
+                Thread.sleep(500)
+                assertEquals(attempts, fixture().getJSONArray("requests").length())
+                compose.onNodeWithContentDescription("Retry").performClick()
+                compose.waitUntil(20_000) { fixture().getJSONArray("requests").length() > attempts }
+                compose.onNodeWithTag("echo.notes").performScrollToNode(hasText("Earlier reflection 10"))
+                compose.onNodeWithText("Earlier reflection 10").assertExists()
+                compose.onNodeWithTag("echo.notes").performScrollToIndex(0)
+                compose.onNodeWithText(title).assertExists()
+            }
+        } finally { fixture("reset") }
+    }
+    @Test fun filteredEmptyPageStillOffersOlderRewinds() {
+        fixture("reset"); fixture("empty-page", "echo-sessions")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
+                awaitTag("nav.memories"); compose.onNodeWithTag("nav.memories").performClick()
+                waitText("Earlier Rewinds")
+                compose.onNodeWithText("No speech was detected.").assertDoesNotExist()
+                compose.onNodeWithText("Earlier Rewinds").performClick(); waitText(title)
+            }
+        } finally { fixture("reset", "echo-sessions") }
+    }
+    @Test fun liveChaptersAndSpeakerConflictsKeepTheReaderUsable() {
+        fixture("reset"); fixture("live", "echo-sessions")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
+                awaitTag("nav.memories"); compose.onNodeWithTag("nav.memories").performClick(); waitText(title)
+                compose.onNodeWithText(title).performClick()
+                waitText("A live conversation")
+                compose.onNodeWithTag("echo.question.input").assertDoesNotExist()
+                compose.onNodeWithTag("echo.note-reader").performScrollToNode(hasTestTag("echo.open-transcript"))
+                compose.onNodeWithTag("echo.open-transcript").performClick(); awaitTag("echo.transcript")
+                compose.onNodeWithTag("echo.transcript").performScrollToNode(hasText("I would like to make more time for walking this week."))
+                compose.onNodeWithText("I would like to make more time for walking this week.").assertExists()
+                fixture("speaker-conflict", "echo-sessions")
+                compose.onNodeWithContentDescription("Back").performClick(); awaitTag("echo.question.input")
+                compose.onNodeWithTag("echo.note-reader").performScrollToIndex(0)
+                compose.onNodeWithTag("echo.speaker.S0").performClick()
+                compose.onNodeWithTag("echo.speaker-name").performTextInput("Morgan")
+                compose.onNodeWithText("Save").performClick(); waitText("Refresh this Rewind.")
+                compose.onNodeWithTag("echo.speaker-name").assertTextContains("Morgan")
+                compose.onNodeWithText("Save").performClick()
+                compose.waitUntil(20_000) { compose.onAllNodesWithTag("echo.speaker-name").fetchSemanticsNodes().isEmpty() }
+                compose.onNodeWithTag("echo.speaker.S0").assertTextContains("Morgan")
+            }
+        } finally { fixture("reset", "echo-sessions") }
+    }
+
+}

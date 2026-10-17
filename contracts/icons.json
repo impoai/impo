@@ -1,0 +1,324 @@
+{
+  "description": "Lucide is the product icon source of truth. Names and geometry match Web; native aliases only bridge existing call sites.",
+  "lucideVersion": "1.52.0",
+  "icons": {
+    "message-circle": [
+      "bubble",
+      "bubble.left",
+      "text.bubble",
+      "text.bubble.fill",
+      "message.fill"
+    ],
+    "newspaper": [],
+    "history": [],
+    "square-check": [],
+    "sun": [
+      "sun.max"
+    ],
+    "moon": [],
+    "contrast": [],
+    "square-check-big": [
+      "checklist",
+      "list.bullet"
+    ],
+    "brain": [
+      "books.vertical"
+    ],
+    "headphones": [
+      "waveform",
+      "waveform.path"
+    ],
+    "plug": [
+      "square.grid.2x2.fill"
+    ],
+    "settings": [
+      "gearshape"
+    ],
+    "menu": [],
+    "maximize-2": [],
+    "x": [
+      "xmark"
+    ],
+    "arrow-up-right": [
+      "arrow.up.right"
+    ],
+    "arrow-up": [
+      "arrow.up"
+    ],
+    "arrow-down": [
+      "arrow.down"
+    ],
+    "arrow-right": [
+      "arrow.right"
+    ],
+    "arrow-up-down": [
+      "arrow.up.and.down"
+    ],
+    "mic": [],
+    "plus": [],
+    "square": [
+      "stop.fill"
+    ],
+    "file-text": [
+      "doc",
+      "doc.text",
+      "doc.richtext"
+    ],
+    "clock": [
+      "clock.badge.checkmark"
+    ],
+    "circle-check": [
+      "checkmark.circle",
+      "checkmark.circle.fill"
+    ],
+    "circle": [],
+    "download": [
+      "arrow.down.circle"
+    ],
+    "copy": [
+      "doc.on.doc"
+    ],
+    "check": [
+      "checkmark"
+    ],
+    "circle-alert": [
+      "exclamationmark.circle"
+    ],
+    "refresh-cw": [
+      "arrow.clockwise",
+      "arrow.triangle.2.circlepath"
+    ],
+    "sliders-horizontal": [
+      "slider.horizontal.3"
+    ],
+    "printer": [
+      "square.on.square"
+    ],
+    "trash-2": [
+      "trash"
+    ],
+    "map-pin": [
+      "mappin.and.ellipse"
+    ],
+    "chevron-left": [
+      "chevron.left"
+    ],
+    "chevron-right": [
+      "chevron.right"
+    ],
+    "chevron-down": [
+      "chevron.down"
+    ],
+    "circle-pause": [
+      "pause.circle"
+    ],
+    "pause": [],
+    "play": [],
+    "circle-user": [
+      "person.crop.circle",
+      "person.crop.circle.fill"
+    ],
+    "user": [
+      "person.fill"
+    ],
+    "user-round-minus": [
+      "person.crop.circle.badge.minus"
+    ],
+    "shopping-bag": [
+      "bag"
+    ],
+    "mail": [
+      "envelope"
+    ],
+    "mail-open": [
+      "envelope.open"
+    ],
+    "dice-5": [
+      "dice.fill"
+    ],
+    "image": [
+      "photo"
+    ],
+    "heart": [
+      "heart.fill"
+    ],
+    "list-indent-increase": [
+      "list.bullet.indent"
+    ],
+    "square-pen": [
+      "square.and.pencil"
+    ],
+    "calendar-cog": [
+      "calendar.badge.exclamationmark"
+    ],
+    "calendar": [],
+    "chart-no-axes-combined": [
+      "chart.line.uptrend.xyaxis",
+      "chart.xyaxis.line"
+    ],
+    "calendar-clock": [
+      "calendar.badge.clock"
+    ],
+    "bed-double": [
+      "bed.double"
+    ],
+    "footprints": [
+      "figure.walk",
+      "figure.run"
+    ],
+    "utensils": [
+      "fork.knife"
+    ],
+    "shopping-cart": [
+      "cart"
+    ],
+    "luggage": [
+      "suitcase"
+    ],
+    "search": [
+      "magnifyingglass"
+    ],
+    "columns-2": [
+      "square.split.2x1"
+    ],
+    "circle-x": [
+      "xmark.circle"
+    ],
+    "circle-arrow-up": [
+      "arrow.up.circle"
+    ],
+    "navigation": [
+      "location"
+    ],
+    "circle-play": [
+      "play.rectangle"
+    ],
+    "link": [],
+    "ellipsis": [],
+    "sunrise": [
+      "sun.horizon"
+    ],
+    "moon-star": [
+      "moon.stars"
+    ],
+    "sparkles": [],
+    "quote": [
+      "text.quote"
+    ],
+    "bell-off": [
+      "bell.slash"
+    ],
+    "bell": [
+      "bell.badge"
+    ],
+    "lock": [
+      "lock.fill"
+    ],
+    "circle-dot": [
+      "record.circle.fill"
+    ],
+    "crown": [
+      "crown.fill"
+    ],
+    "chart-column": [
+      "chart.bar.xaxis"
+    ],
+    "star": [
+      "star.fill"
+    ],
+    "users": [
+      "figure.2.and.child.holdinghands"
+    ],
+    "briefcase": [
+      "briefcase.fill"
+    ],
+    "palette": [
+      "paintpalette.fill"
+    ],
+    "plane": [
+      "airplane",
+      "airplane.ticket"
+    ],
+    "music": [
+      "music.note"
+    ],
+    "file-video": [
+      "film",
+      "film.fill"
+    ],
+    "monitor": [
+      "desktopcomputer"
+    ],
+    "waypoints": [],
+    "shirt": [
+      "tshirt.fill"
+    ],
+    "flag": [
+      "flag.fill"
+    ],
+    "folder": [
+      "folder.fill"
+    ],
+    "terminal": [],
+    "wrench": [
+      "wrench.and.screwdriver"
+    ],
+    "table": [
+      "tablecells"
+    ],
+    "presentation": [
+      "rectangle.on.rectangle"
+    ],
+    "file-archive": [
+      "doc.zipper"
+    ],
+    "file-audio": [],
+    "share": [
+      "square.and.arrow.up"
+    ],
+    "wifi": [],
+    "dumbbell": [],
+    "code": [
+      "chevron.left.forwardslash.chevron.right"
+    ],
+    "text-select": [
+      "text.badge.checkmark"
+    ],
+    "text-cursor": [
+      "text.cursor"
+    ],
+    "locate-fixed": [],
+    "map-pin-pen": [],
+    "shield-check": [],
+    "smile": [],
+    "book-open": [
+      "book"
+    ],
+    "party-popper": [
+      "party.popper"
+    ],
+    "mic-off": [
+      "mic.slash"
+    ],
+    "globe": [],
+    "keyboard": [],
+    "hand": [],
+    "mouse-pointer-2": [],
+    "lock-open": [],
+    "arrow-left": [],
+    "bluetooth": [],
+    "layout-grid": [],
+    "calendar-days": [],
+    "circle-help": [],
+    "pencil": [],
+    "share-2": [],
+    "audio-lines": [],
+    "lightbulb": [],
+    "smartphone": [],
+    "clock-3": [],
+    "link-2": [],
+    "settings-2": [],
+    "list": [],
+    "sun-medium": []
+  }
+}

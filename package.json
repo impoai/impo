@@ -1,0 +1,60 @@
+{
+  "name": "instant",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "web",
+    "desktop"
+  ],
+  "scripts": {
+    "icons:sync": "node scripts/client/sync-icons.mjs",
+    "icons:check": "node scripts/client/sync-icons.mjs --check",
+    "build:android": "npm run icons:check && node scripts/client/android-app.mjs build",
+    "build:android:release": "npm run icons:check && node scripts/client/android-app.mjs release",
+    "build:android:bundle": "npm run icons:check && node scripts/client/android-app.mjs bundle",
+    "android:signing:init": "node scripts/client/android-app.mjs signing-init",
+    "test:android": "node scripts/client/android-app.mjs test",
+    "test:android:client": "node scripts/client/android-app.mjs client-test",
+    "lint:android": "node scripts/client/android-app.mjs lint",
+    "android:emulator": "node scripts/client/android-app.mjs emulator",
+    "android:launch": "node scripts/client/android-app.mjs launch",
+    "dev:android-fixture": "node scripts/client/android-app.mjs fixture",
+    "test:android:ui": "node scripts/client/android-app.mjs smoke",
+    "test:swift": "swift test --package-path ios/Packages/InstantClient",
+    "dev:web": "npm --workspace @impo/web run dev",
+    "typecheck:web": "npm --workspace @impo/web run typecheck",
+    "test:web": "npm --workspace @impo/web test",
+    "preview:web": "npm --workspace @impo/web run preview",
+    "astryx": "npm --workspace @impo/web run astryx --",
+    "format:web": "npm --workspace @impo/web run format",
+    "setup:agenui": "node scripts/client/setup-agenui.mjs",
+    "build:ios": "node scripts/client/ios-app.mjs build",
+    "generate:ios": "node scripts/client/ios-app.mjs generate",
+    "test:watch": "node scripts/client/watch-app.mjs",
+    "test:ios:app": "node scripts/client/ios-app.mjs test",
+    "build:desktop": "npm --workspace @impo/desktop run build",
+    "dev:desktop": "npm --workspace @impo/desktop start",
+    "typecheck:desktop": "npm --workspace @impo/desktop run typecheck",
+    "test:desktop": "npm --workspace @impo/desktop test",
+    "desktop:icons": "swift desktop/scripts/icons.swift",
+    "desktop:mac-helper": "npm --workspace @impo/desktop run build:helper",
+    "pack:desktop": "npm --workspace @impo/desktop run pack",
+    "test:desktop:ui": "npm --workspace @impo/desktop run test:ui",
+    "test:desktop:auth": "npm --workspace @impo/desktop run test:auth",
+    "test:desktop:connections": "npm --workspace @impo/desktop run test:connections",
+    "dev:developers": "npm --workspace @impo/web run dev:developers",
+    "typecheck:developers": "npm --workspace @impo/web run typecheck:developers",
+    "test:developers:examples": "python3 -m unittest discover -s web/developers/test -p \"*_test.py\""
+  },
+  "devDependencies": {
+    "github-slugger": "2.0.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
+  }
+}

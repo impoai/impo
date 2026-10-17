@@ -1,0 +1,10 @@
+{
+  "kind": "generated_ui",
+  "schemaVersion": 1,
+  "catalog": "impo.mobile.v1",
+  "surfaceId": "native-probe",
+  "title": "Interactive demo",
+  "summary": "Choose a city or try the tap counter.",
+  "height": 520,
+  "document": "{\"version\":\"v0.9\",\"createSurface\":{\"surfaceId\":\"native-probe\",\"catalogId\":\"urn:impo:catalog:mobile:v1\"}}\n{\"version\":\"v0.9\",\"updateDataModel\":{\"surfaceId\":\"native-probe\",\"path\":\"/\",\"value\":{\"city\":\"Tokyo\"}}}\n{\"version\":\"v0.9\",\"updateComponents\":{\"surfaceId\":\"native-probe\",\"components\":[{\"id\":\"root\",\"component\":\"Column\",\"children\":[\"intro\",\"city\",\"go\",\"game\"],\"styles\":{\"gap\":\"24px\",\"padding\":\"16px\"}},{\"id\":\"intro\",\"component\":\"Text\",\"text\":\"Where would you like to go?\",\"styles\":{\"font-size\":\"34px\",\"line-clamp\":0,\"text-overflow\":\"clip\"}},{\"id\":\"city\",\"component\":\"TextField\",\"label\":\"City\",\"value\":{\"path\":\"/city\"},\"variant\":\"shortText\",\"styles\":{\"font-size\":\"34px\",\"min-height\":\"96px\",\"height\":\"112px\"}},{\"id\":\"go\",\"component\":\"Button\",\"child\":\"label\",\"action\":{\"event\":{\"name\":\"Plan this trip\",\"context\":{\"city\":{\"path\":\"/city\"}}}},\"styles\":{\"min-height\":\"96px\",\"padding\":\"24px\",\"background-color\":\"#245A46\",\"border-radius\":\"24px\"}},{\"id\":\"label\",\"component\":\"Text\",\"text\":\"Plan this trip\",\"styles\":{\"font-size\":\"34px\",\"line-clamp\":2,\"text-overflow\":\"clip\",\"color\":\"#FFFFFF\",\"width\":\"100%\"}},{\"id\":\"game\",\"component\":\"ImpoHTML\",\"height\":160,\"html\":\"<style>body{background:#F5F0E6;color:#233E32}button{border:0;border-radius:12px;padding:12px 20px;background:#245A46;color:white;cursor:pointer}</style><p>A tiny tap game</p><button id=\\\"score\\\" onclick=\\\"this.textContent='Score: '+(++window.score)\\\">Score: 0</button><script>window.score=0</script>\",\"styles\":{\"height\":\"320px\",\"width\":\"100%\"}}]}}"
+}

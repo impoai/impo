@@ -1,0 +1,59 @@
+{
+  "title": "Interactive demo",
+  "summary": "Choose a city or try the tap counter.",
+  "height": 520,
+  "dataModel": {
+    "city": "Tokyo"
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Column",
+      "children": [
+        "intro",
+        "city",
+        "go",
+        "game"
+      ]
+    },
+    {
+      "id": "intro",
+      "component": "Text",
+      "text": "Where would you like to go?"
+    },
+    {
+      "id": "city",
+      "component": "TextField",
+      "label": "City",
+      "value": {
+        "path": "/city"
+      }
+    },
+    {
+      "id": "go",
+      "component": "Button",
+      "child": "label",
+      "action": {
+        "event": {
+          "name": "Plan this trip",
+          "context": {
+            "city": {
+              "path": "/city"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "label",
+      "component": "Text",
+      "text": "Plan this trip"
+    },
+    {
+      "id": "game",
+      "component": "ImpoHTML",
+      "height": 160,
+      "html": "<style>body{background:#F5F0E6;color:#233E32}button{border:0;border-radius:12px;padding:12px 20px;background:#245A46;color:white;cursor:pointer}</style><p>A tiny tap game</p><button id=\"score\" onclick=\"this.textContent='Score: '+(++window.score)\">Score: 0</button><script>window.score=0</script>"
+    }
+  ]
+}

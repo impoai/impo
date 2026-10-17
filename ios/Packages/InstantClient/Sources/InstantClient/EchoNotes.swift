@@ -1,0 +1,123 @@
+import Foundation
+
+public struct EchoNotePage: Codable, Equatable, Sendable {
+    public let notes: [EchoNote]
+    public let nextCursor: String?
+}
+public struct EchoNote: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    /// The session the Note summarizes; the same value as `id` for Notes written per session.
+    public var sessionId: String? = nil
+    public let status: String
+    public let title: String
+    public let summary: String?
+    public let startedAt: String
+    public let endedAt: String
+    public let updatedAt: String
+    public let document: EchoNoteDocument?
+    public let sources: [EchoNoteSource]?
+}
+public struct EchoNoteDocument: Codable, Equatable, Sendable {
+    public let title: String
+    public let overview: [EchoNoteParagraph]
+    /// Two to six outcome bullets; absent on documents written before highlights.
+    public var highlights: [EchoNoteItem]? = nil
+    /// The timeline written live while the session ran, in capture order; absent without live entries.
+    public var chapters: [EchoNoteChapter]? = nil
+    public let sections: [EchoNoteSection]
+    public var highlightItems: [EchoNoteItem] { highlights ?? [] }
+    public var chapterItems: [EchoNoteChapter] { chapters ?? [] }
+    public var plainText: String {
+        ([title] + overview.map(\.text) + EchoNoteItem.bullets(highlightItems)
+            + chapterItems.flatMap { [$0.heading] + EchoNoteItem.bullets($0.bulletItems) }
+            + sections.flatMap { [$0.heading] + EchoNoteItem.bullets($0.bulletItems) + ($0.table?.lines ?? []) }).joined(separator: "\n\n")
+    }
+}
+/// One chapter of the live timeline: a heading, its capture range and the entries' bullets.
+public struct EchoNoteChapter: Codable, Equatable, Sendable {
+    public let heading: String
+    public let startedAt: String
+    public let endedAt: String
+    public let items: [EchoNoteChapterItem]
+    public init(heading: String, startedAt: String, endedAt: String, items: [EchoNoteChapterItem]) { self.heading = heading; self.startedAt = startedAt; self.endedAt = endedAt; self.items = items }
+    public var bulletItems: [EchoNoteItem] { items.map { EchoNoteItem(lead: $0.lead, text: $0.text, sourceIds: $0.sourceIds, children: $0.children) } }
+}
+public struct EchoNoteChapterItem: Codable, Equatable, Sendable {
+    public var lead: String? = nil
+    public let text: String
+    public let sourceIds: [String]
+    public var children: [EchoNoteItem]? = nil
+    public let startedAt: String
+    public let endedAt: String
+    public init(lead: String? = nil, text: String, sourceIds: [String], children: [EchoNoteItem]? = nil, startedAt: String, endedAt: String) {
+        self.lead = lead; self.text = text; self.sourceIds = sourceIds; self.children = children; self.startedAt = startedAt; self.endedAt = endedAt
+    }
+}
+public struct EchoNoteParagraph: Codable, Equatable, Sendable {
+    public let text: String
+    public let sourceIds: [String]
+}
+/// One bullet: an optional short bold lead, its text, and up to one level of sub-bullets.
+public struct EchoNoteItem: Codable, Equatable, Sendable {
+    public var lead: String? = nil
+    public let text: String
+    public let sourceIds: [String]
+    public var children: [EchoNoteItem]? = nil
+    public init(lead: String? = nil, text: String, sourceIds: [String], children: [EchoNoteItem]? = nil) {
+        self.lead = lead; self.text = text; self.sourceIds = sourceIds; self.children = children
+    }
+    public var subitems: [EchoNoteItem] { children ?? [] }
+    static func bullets(_ items: [EchoNoteItem], depth: Int = 0) -> [String] {
+        items.flatMap { item in
+            ["\(String(repeating: "  ", count: depth))\(depth == 0 ? "•" : "–") \(item.lead.map { "\($0): " } ?? "")\(item.text)"] + bullets(item.subitems, depth: depth + 1)
+        }
+    }
+}
+/// One table cell: short text with its citations; empty text is an empty cell.
+public struct EchoNoteTableCell: Codable, Equatable, Sendable {
+    public let text: String
+    public let sourceIds: [String]
+    public init(text: String, sourceIds: [String]) { self.text = text; self.sourceIds = sourceIds }
+}
+/// A comparison table under a section: items as rows sharing the same few columns (contracts/echo-notes.md).
+public struct EchoNoteTable: Codable, Equatable, Sendable {
+    public var caption: String? = nil
+    public let columns: [String]
+    public let rows: [[EchoNoteTableCell]]
+    public init(caption: String? = nil, columns: [String], rows: [[EchoNoteTableCell]]) { self.caption = caption; self.columns = columns; self.rows = rows }
+    /// A row as one line: the first cell, then each filled column as "column: text".
+    public func rowText(_ row: [EchoNoteTableCell]) -> String {
+        let rest = row.dropFirst().enumerated().compactMap { index, cell in cell.text.isEmpty ? nil : "\(columns[index + 1]): \(cell.text)" }
+        let name = row.first?.text ?? ""
+        return rest.isEmpty ? name : "\(name) — \(rest.joined(separator: " · "))"
+    }
+    public var lines: [String] { (caption.map { [$0] } ?? []) + rows.map { "• \(rowText($0))" } }
+}
+public struct EchoNoteSection: Codable, Equatable, Sendable {
+    public let heading: String
+    public let kind: String
+    public var items: [EchoNoteItem]? = nil
+    /// A comparison table below the bullets, or alone.
+    public var table: EchoNoteTable? = nil
+    /// Flattened bullets for readers written before items; a server before items sends only these.
+    public var paragraphs: [EchoNoteParagraph]? = nil
+    /// A section with a table draws it; the rows flattened into `paragraphs` are for readers without tables.
+    public var bulletItems: [EchoNoteItem] {
+        if let items, !items.isEmpty { return items }
+        if table != nil { return [] }
+        return (paragraphs ?? []).map { EchoNoteItem(text: $0.text, sourceIds: $0.sourceIds) }
+    }
+}
+public struct EchoNoteSource: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let recordingId: String
+    public let utteranceId: String?
+    public let speaker: String?
+    public var speakerName: String? = nil
+    public let isSelf: Bool
+    public let excludedFromMemory: Bool
+    public let text: String
+    public let startedAt: String
+    public let endedAt: String
+    public let timePrecision: String
+}

@@ -1,0 +1,18 @@
+nanoMuse: Copyright (C) 2026 nanoMuse contributors.
+
+Impo Desktop includes code adapted from nanoMuse:
+https://github.com/nano-muse/nanoMuse
+Source revision: 4cbf1a1c67c32e2cee4d3728808e51f70f8d9602
+License: GNU General Public License, version 3 (see LICENSE).
+
+Copied and adapted: src/native/operator.ts, src/native/mac-helper.ts,
+src/native/mac-permissions.ts, and mac/computer-use/.
+The Electron window, tray, preload and permission lifecycle follow nanoMuse's
+desktop shell. Impo replaces its local agent runtime with the Impo device API.
+Changes include Impo identifiers, a restricted preload API, per-account consent,
+durable execution receipts, capability revocation and OS-managed quarantine.
+
+operator.ts and mac-permissions.ts contain portions derived from UI-TARS-desktop:
+https://github.com/bytedance/UI-TARS-desktop
+Copyright 2025 Bytedance, Inc. and its affiliates. Apache License 2.0.
+Original attribution comments are retained. See licenses/UI-TARS-LICENSE.

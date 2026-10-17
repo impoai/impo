@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Impo Computer Use.app — build.sh fills __VERSION__ and __MIN__. LSUIElement keeps the
+     helper out of the Dock and the ⌘-Tab switcher; the bundle identifier is what the Screen
+     Recording and Accessibility panes remember (docs/desktop.md "macOS permissions"). -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>Impo Computer Use</string>
+  <key>CFBundleExecutable</key>
+  <string>Impo Computer Use</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundleIdentifier</key>
+  <string>ai.impo.desktop.computer-use</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Impo Computer Use</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>__VERSION__</string>
+  <key>CFBundleVersion</key>
+  <string>__VERSION__</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>__MIN__</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Impo records the microphone together with this Mac’s audio when you start a Rewind here.</string>
+  <key>NSHumanReadableCopyright</key>
+  <string>GPL-3.0-or-later · the Impo community</string>
+</dict>
+</plist>
