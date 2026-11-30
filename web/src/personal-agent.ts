@@ -1,17 +1,21 @@
-import type { Profile } from "./api/types";
+import { IMPO_AGENT_NAME } from "../../contracts/main-chat-mentions";
 
-export const avatars = ["fox", "robin", "cat", "impo", "owl", "otter"] as const;
+export const avatars = [
+  "moss",
+  "mist",
+  "tide",
+  "impo",
+  "stone",
+  "dusk",
+] as const;
 
-export function avatarURL(index?: number) {
-  if (index === undefined || !Number.isInteger(index)) return undefined;
+export function avatarURL(index = 3) {
+  if (!Number.isInteger(index)) return undefined;
   const avatar = avatars[index];
   // Index 6 is a device-local photo; the profile API does not transfer its bytes.
   if (!avatar) return undefined;
-  return avatar === "impo"
-    ? "/app/assets/instant-mark.svg"
-    : `/app/assets/avatar-${avatar}.webp`;
+  return `/app/assets/avatar-${avatar}.png`;
 }
 
-export function personalAgentName(profile?: Profile) {
-  return profile?.assistantName?.trim() || "Your agent";
-}
+export const personalAgentName = () => IMPO_AGENT_NAME;
+export const personalAgentReference = personalAgentName;

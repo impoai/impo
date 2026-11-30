@@ -41,7 +41,7 @@ import org.junit.runner.RunWith
         compose.onNodeWithTag("gadget.remove").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, opened); assertEquals(1, renamed); assertEquals(1, removed) }
         saveAppearanceScreenshot("gadget-large-text-actions.png")
-        compose.onNodeWithText("Done").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
     }
 
     @Test fun aGadgetThatIsNotSetUpPointsToTheDeveloperPlatform() {
@@ -58,12 +58,12 @@ import org.junit.runner.RunWith
             ConversationMessage("message-$sequence", "user", sequence, text, "completed", "2026-10-16T00:00:00Z")
         val state = mutableStateOf(ConversationState(conversationId = "main", messages = (1..40).map { message(it) }))
         compose.setContent { ImpoTheme {
-            ConversationBody(state.value, "", Modifier.fillMaxSize().background(Paper), "Impo", { error("No file expected") }, send = {})
+            ConversationBody(state.value, Modifier.fillMaxSize().background(Paper), "Impo", { error("No file expected") }, send = {})
         } }
         compose.waitForIdle()
         compose.onNodeWithTag("conversation.messages").performTouchInput { swipeDown() }
         compose.waitUntil(5000) { compose.onAllNodesWithTag("conversation.latest").fetchSemanticsNodes().isNotEmpty() }
-        compose.runOnIdle { state.value = state.value.copy(messages = state.value.messages + message(41, "A new response.") + message(42, "The newest response.")) }
+        compose.runOnIdle { state.value = state.value.copy(messages = state.value.messages + message(41, "A new response.").copy(role = "assistant") + message(42, "The newest response.").copy(role = "assistant")) }
         compose.onNodeWithText("2 new messages").assertIsDisplayed()
         saveAppearanceScreenshot("chat-new-message-count.png")
         compose.onNodeWithTag("conversation.latest").performClick()
@@ -78,7 +78,7 @@ import org.junit.runner.RunWith
         var reloads = 0
         compose.setContent { ImpoTheme {
             Column(Modifier.fillMaxSize().background(Paper)) {
-                ConversationBody(state.value, "", Modifier.weight(1f), "Impo", { error("No file expected") }, send = {})
+                ConversationBody(state.value, Modifier.weight(1f), "Impo", { error("No file expected") }, send = {})
                 ComposerNotices(state.value, null, { error("Nothing to resend") }, { reloads++ })
             }
         } }

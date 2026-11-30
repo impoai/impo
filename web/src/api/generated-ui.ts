@@ -1,4 +1,15 @@
-import { record, type Part } from "./types";
+import {
+  validateNativeUI,
+  nativeCatalog,
+  nativeCatalogId,
+  boundedJSON,
+  object,
+  resolvePath,
+  type NativeComponent,
+  type JSONValue,
+} from "../../../contracts/generated-ui/catalog";
+import { record } from "./types";
+import { themedComponents } from "../../../contracts/generated-ui/appearance";
 
 export type Scalar = string | number | boolean;
 export type Binding = { path: string };
@@ -24,16 +35,16 @@ export type UIComponent = { id: string } & (
   | { component: "ImpoHTML"; html: string; height: number }
 );
 export interface UISurface {
-  components: Map<string, UIComponent>;
-  data: Record<string, Scalar>;
+  components: Map<string, NativeComponent>;
+  data: Record<string, JSONValue>;
 }
+/** A widget (contracts/generated-ui.md), written in the answer as an `impo-widget` block. */
 export interface GeneratedUI {
   surfaceId: string;
-  title: string;
   summary: string;
-  height: number;
   document: string;
   surface?: UISurface;
+  native?: boolean;
 }
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 const scalar = (v: unknown): v is Scalar =>
@@ -86,6 +97,39 @@ const fields: Record<string, string[]> = {
   Slider: ["label", "value", "min", "max"],
   ImpoHTML: ["html", "height"],
 };
+// Only the server's bounded layout vocabulary enters the native parser. No
+// generated functions, selectors, URLs or arbitrary CSS reach the host.
+const layoutFields = new Set([
+  "gap",
+  "padding",
+  "width",
+  "height",
+  "min-height",
+  "font-size",
+  "border-radius",
+]);
+function validStyles(value: unknown): boolean {
+  if (value === undefined) return true;
+  const styles = record(value);
+  return (
+    !!styles &&
+    Object.entries(styles).every(([key, entry]) => {
+      if (layoutFields.has(key)) {
+        if (typeof entry === "number")
+          return Number.isFinite(entry) && entry >= 0 && entry <= 10000;
+        return (
+          typeof entry === "string" &&
+          /^(?:\d{1,4}(?:\.\d+)?px|100%)$/.test(entry)
+        );
+      }
+      if (key === "color" || key === "background-color")
+        return typeof entry === "string" && /^#[\da-f]{6}$/i.test(entry);
+      if (key === "line-clamp") return bounded(entry, 0, 2);
+      if (key === "text-overflow") return entry === "clip";
+      return false;
+    })
+  );
+}
 function parseSurface(card: GeneratedUI): UISurface {
   const lines = card.document.split("\n").filter((line) => line.trim());
   requireValue(lines.length === 3);
@@ -119,7 +163,8 @@ function parseSurface(card: GeneratedUI): UISurface {
         typeof c.component === "string" &&
         Object.hasOwn(fields, c.component),
     );
-    // Server-provided native styles are never spread onto browser DOM or CSS.
+    // Styles are bounded before passing the document to the shared C++ core.
+    requireValue(validStyles(c.styles));
     requireValue(
       Object.keys(c).every((k) =>
         [
@@ -237,72 +282,185 @@ function parseSurface(card: GeneratedUI): UISurface {
   requireValue(visited.size === components.size);
   return { components, data: values };
 }
-/** Only completed server tool outputs become cards; unsupported versions keep their summary. */
-const parsedCards = new WeakMap<object, GeneratedUI>();
-export function generatedUICards(parts: Part[] = []): GeneratedUI[] {
-  const cards = new Map<string, GeneratedUI>();
-  for (const part of parts) {
-    const v = record(part.output);
-    if (
-      part.type !== "dynamic-tool" ||
-      part.toolName !== "impo_publish_ui" ||
-      part.state !== "output-available" ||
-      v?.kind !== "generated_ui"
-    )
-      continue;
-    if (
-      !text(v.surfaceId, 200) ||
-      !text(v.title, 120) ||
-      !text(v.summary, 2000) ||
-      !bounded(v.height, 160, 720) ||
-      typeof v.document !== "string" ||
-      bytes(v.document) > 192000
-    )
-      continue;
-    const cached = parsedCards.get(v);
-    if (cached) {
-      if (!cards.has(cached.surfaceId)) cards.set(cached.surfaceId, cached);
-      continue;
-    }
-    const card: GeneratedUI = {
-      surfaceId: v.surfaceId,
-      title: v.title,
-      summary: v.summary,
-      height: v.height,
-      document: v.document,
-    };
-    if (v.schemaVersion === 1 && v.catalog === "impo.mobile.v1") {
-      try {
-        card.surface = parseSurface(card);
-      } catch {
-        /* A bad card must not break conversation history. */
-      }
-    }
-    parsedCards.set(v, card);
-    if (!cards.has(card.surfaceId)) cards.set(card.surfaceId, card);
-  }
-  return [...cards.values()];
+/** Parsed blocks by their JSON, so re-renders of a streaming reply reuse the same widget. */
+const parsedBlocks = new Map<string, GeneratedUI | null>();
+/**
+ * The widget in one `impo-widget` block of an answer (contracts/reply-parts.md, Widgets):
+ * a line of JSON the server compiled. Undefined when it is not one this app can render;
+ * such a block shows nothing.
+ */
+export function widgetFromBlock(json: string): GeneratedUI | undefined {
+  const known = parsedBlocks.get(json);
+  if (known !== undefined) return known ?? undefined;
+  const widget = parseWidget(json);
+  if (parsedBlocks.size >= 256)
+    parsedBlocks.delete(parsedBlocks.keys().next().value!);
+  parsedBlocks.set(json, widget ?? null);
+  return widget;
 }
-export function uiActionMessage(
-  card: GeneratedUI,
-  componentId: string,
-  data: Record<string, Scalar>,
-): string {
-  const button = card.surface?.components.get(componentId);
-  requireValue(button?.component === "Button");
-  const { name, context } = button.action.event;
-  const resolved = context
-    ? Object.fromEntries(
-        Object.entries(context).map(([k, v]) => {
-          requireValue(dynamic(v, data));
-          return [k, resolveValue(v, data)];
-        }),
-      )
-    : undefined;
-  requireValue(
-    bytes(
-      JSON.stringify({ surfaceId: card.surfaceId, name, context: resolved }),
-    ) <= 8192,
+
+function parseWidget(json: string): GeneratedUI | undefined {
+  let v: Record<string, unknown> | undefined;
+  try {
+    v = record(JSON.parse(json));
+  } catch {
+    return undefined;
+  }
+  if (
+    v?.kind !== "widget" ||
+    !text(v.surfaceId, 200) ||
+    !text(v.summary, 2000) ||
+    typeof v.document !== "string" ||
+    bytes(v.document) > 192000
+  )
+    return undefined;
+  const card: GeneratedUI = {
+    surfaceId: v.surfaceId,
+    summary: v.summary,
+    document: v.document,
+  };
+  try {
+    if (
+      (v.schemaVersion === 4 && v.catalog === nativeCatalog) ||
+      (v.schemaVersion === 3 && v.catalog === "impo.native.v3") ||
+      (v.schemaVersion === 2 && v.catalog === "impo.native.v2")
+    ) {
+      const lines = card.document
+        .split("\n")
+        .filter((line) => line.trim())
+        .map((line) => JSON.parse(line));
+      requireValue(
+        lines.length === 3 && lines.every((line) => line.version === "v0.9"),
+      );
+      const [create, model, update] = [
+        lines[0].createSurface,
+        lines[1].updateDataModel,
+        lines[2].updateComponents,
+      ];
+      requireValue(
+        create?.catalogId ===
+          (v.schemaVersion === 4
+            ? nativeCatalogId
+            : `urn:impo:catalog:native:v${v.schemaVersion}`) &&
+          model?.path === "/" &&
+          [create, model, update].every(
+            (message) => message?.surfaceId === card.surfaceId,
+          ),
+      );
+      const validated = validateNativeUI(
+        {
+          summary: card.summary,
+          components: update.components,
+          dataModel: model.value,
+        },
+        192000,
+      );
+      card.surface = {
+        components: new Map(
+          validated.components.map((component) => [component.id, component]),
+        ),
+        data: validated.dataModel,
+      };
+      card.native = true;
+    } else if (v.schemaVersion === 1 && v.catalog === "impo.mobile.v1")
+      card.surface = parseSurface(card);
+  } catch {
+    return undefined;
+  }
+  return card.surface ? card : undefined;
+}
+/** Template instances retain the definition's ID before the data-path suffix. */
+export function componentDefinition(card: GeneratedUI, id: string) {
+  return (
+    card.surface?.components.get(id) ??
+    card.surface?.components.get(id.split("-/")[0])
   );
-  return `${card.title}: ${name}${resolved ? `\nForm values (user data): ${JSON.stringify(resolved)}` : ""}`;
+}
+export function coreAction(card: GeneratedUI, value: unknown) {
+  const envelope = record(value),
+    action = record(envelope?.action);
+  requireValue(
+    envelope?.version === "v0.9" &&
+      action?.surfaceId === card.surfaceId &&
+      typeof action.sourceComponentId === "string",
+  );
+  const button = componentDefinition(card, action.sourceComponentId),
+    event = object(object(button?.action)?.event);
+  requireValue(
+    button?.component === "Button" && event && action.name === event.name,
+  );
+  const context = record(action.context),
+    declared = object(event.context) ?? {};
+  requireValue(
+    context && Object.keys(context).length === Object.keys(declared).length,
+  );
+  const scope = action.sourceComponentId.includes("-/")
+    ? action.sourceComponentId.slice(action.sourceComponentId.indexOf("-/") + 1)
+    : "";
+  requireValue(
+    Object.entries(context).every(([key, entry]) => {
+      if (!Object.hasOwn(declared, key) || !boundedJSON(entry)) return false;
+      const expected = declared[key],
+        binding = object(expected);
+      if (binding?.call) return true;
+      if (typeof binding?.path === "string") {
+        const initial = resolvePath(card.surface!.data, binding.path, scope);
+        return Array.isArray(initial)
+          ? Array.isArray(entry)
+          : typeof entry === typeof initial;
+      }
+      return JSON.stringify(entry) === JSON.stringify(expected);
+    }),
+  );
+  requireValue(
+    bytes(JSON.stringify(value)) <= 8192 &&
+      bytes(JSON.stringify(context)) <= 6000,
+  );
+  return { name: String(action.name), context, hasContext: !!event.context };
+}
+/** Accept only the action declared by this widget, resolved by the Wasm core. */
+export function coreActionMessage(card: GeneratedUI, value: unknown): string {
+  const action = coreAction(card, value);
+  return `${action.name}${action.hasContext ? `\nForm values (user data): ${JSON.stringify(action.context)}` : ""}`;
+}
+
+/** Re-encode validated input so ignored envelope properties never reach C++. */
+export function coreDocument(card: GeneratedUI): string {
+  requireValue(card.surface);
+  const components = themedComponents([
+    ...card.surface.components.values(),
+  ]).map((component) => {
+    const styles = {
+      ...record((component as UIComponent & { styles?: unknown }).styles),
+    };
+    // Preserve the old v1 input adaptation. Native catalog documents retain
+    // authored dimensions; the publisher no longer forces short input heights.
+    if (!card.native && component.component === "TextField")
+      delete styles.height;
+    if (component.id === "root") styles.width ??= "100%";
+    return { ...component, styles };
+  });
+  return [
+    {
+      version: "v0.9",
+      createSurface: {
+        surfaceId: card.surfaceId,
+        catalogId: card.native ? nativeCatalogId : "urn:impo:catalog:mobile:v1",
+      },
+    },
+    {
+      version: "v0.9",
+      updateDataModel: {
+        surfaceId: card.surfaceId,
+        path: "/",
+        value: card.surface.data,
+      },
+    },
+    {
+      version: "v0.9",
+      updateComponents: { surfaceId: card.surfaceId, components },
+    },
+  ]
+    .map((message) => JSON.stringify(message))
+    .join("\n");
 }

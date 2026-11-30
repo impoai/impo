@@ -4,6 +4,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class UnreadMessagesTest {
+    @Test fun userMessagesDoNotCountAndTheFirstAgentReplyStillCounts() {
+        val unread = UnreadMessages()
+        val initial = listOf("user" to 10)
+        assertEquals(0, unread.update(initial, true, emptySet(), emptySet()))
+        val sent = initial + ("next-user" to 11)
+        assertEquals(0, unread.update(sent, false, emptySet(), emptySet()))
+        val replied = sent + ("reply" to 12)
+        assertEquals(1, unread.update(replied, false, emptySet(), setOf("reply")))
+        assertEquals(1, unread.update(replied, false, emptySet(), setOf("reply")))
+        assertEquals(1, unread.update(listOf("older" to 9) + replied, false, emptySet(), setOf("older", "reply")))
+        assertEquals(0, unread.update(replied, true, emptySet(), setOf("reply")))
+    }
+
     @Test fun countsNewIdsWhileEarlierPagesAndStreamingUpdatesDoNotInflateTheBadge() {
         val unread = UnreadMessages()
         val initial = (11..20).map { "m$it" to it }

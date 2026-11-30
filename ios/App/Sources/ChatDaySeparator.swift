@@ -34,6 +34,10 @@ struct ChatDayContext: Equatable {
         return labels
     }
 
+    private static let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(secondsFromGMT: 0)!; return calendar
+    }()
+
     static func parse(_ value: String?) -> Date? {
         guard let value else { return nil }
         // Foundation normalizes impossible dates (for example Feb 30), so validate
@@ -42,15 +46,47 @@ struct ChatDayContext: Equatable {
         guard value.range(of: pattern, options: .regularExpression) == value.startIndex..<value.endIndex else { return nil }
         let parts = value.prefix(10).split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3, parts[0] > 0 else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        guard let month = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: 1)),
-              let days = calendar.range(of: .day, in: .month, for: month), days.contains(parts[2]) else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
+        guard let month = utc.date(from: DateComponents(year: parts[0], month: parts[1], day: 1)),
+              let days = utc.range(of: .day, in: .month, for: month), days.contains(parts[2]) else { return nil }
+        return ServerDate.parse(value)
+    }
+}
+
+/// Server timestamps (ISO 8601, with or without fractional seconds). The formatters are built once:
+/// views parse dates on every render (docs/ios-rendering.md rule 8). ISO8601DateFormatter is thread-safe.
+enum ServerDate {
+    nonisolated(unsafe) private static let fractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return formatter
+    }()
+    nonisolated(unsafe) private static let whole = ISO8601DateFormatter()
+
+    static func parse(_ value: String) -> Date? { fractional.date(from: value) ?? whole.date(from: value) }
+}
+
+/// Formatters whose configuration depends on a value (a zone, a locale), built once per configuration:
+/// creating one loads ICU data and blocks for milliseconds (docs/ios-rendering.md rule 8; Sentry IMPO-IOS-3).
+/// The key names every setting `make` applies. Formatting is thread-safe and a cached formatter is never mutated.
+enum CachedFormatter {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var formatters: [String: Formatter] = [:]
+
+    static func formatter<F: Formatter>(_ key: String, make: () -> F) -> F {
+        lock.lock(); defer { lock.unlock() }
+        if let cached = formatters[key] as? F { return cached }
+        let formatter = make()
+        formatters[key] = formatter
+        return formatter
+    }
+
+    /// A `DateFormatter` with a fixed format or styles, in `zone` (nil: the device zone) and `locale`.
+    static func date(_ key: String, zone: TimeZone? = nil, locale: Locale? = nil, configure: (DateFormatter) -> Void) -> DateFormatter {
+        formatter("date|\(key)|\(zone?.identifier ?? "-")|\(locale?.identifier ?? "-")") {
+            let formatter = DateFormatter()
+            if let locale { formatter.locale = locale }
+            if let zone { formatter.timeZone = zone }
+            configure(formatter)
+            return formatter
+        }
     }
 }
 
@@ -58,7 +94,11 @@ struct ChatDaySeparator: View {
     let label: String
 
     var body: some View {
-        Text(label).font(AppFont.scaled(11)).foregroundStyle(InstantStyle.muted)
+        // A small frosted capsule on the background (the frosted-green Draft).
+        Text(label).font(AppFont.scaled(11, weight: .medium)).foregroundStyle(InstantStyle.muted)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(InstantStyle.frostedCard, in: Capsule())
+            .overlay(Capsule().strokeBorder(InstantStyle.frostedCardEdge, lineWidth: 0.5))
             .frame(maxWidth: .infinity)
         .padding(.top, AppSpace.s4).padding(.bottom, AppSpace.s2)
         .accessibilityElement(children: .ignore)
@@ -68,6 +108,7 @@ struct ChatDaySeparator: View {
 }
 
 private struct ChatDayRefresh: ViewModifier {
+    @Environment(\.primaryPageActive) private var pageActive
     @Environment(\.scenePhase) private var phase
     @Binding var context: ChatDayContext
 
@@ -78,16 +119,16 @@ private struct ChatDayRefresh: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: phase, initial: true) { _, value in
-                if value == .active { context = ChatDayContext() }
+            .onChange(of: pageActive && phase == .active, initial: true) { _, active in
+                if active { context = ChatDayContext() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                context = ChatDayContext()
+                if pageActive { context = ChatDayContext() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
-                context = ChatDayContext()
+                if pageActive { context = ChatDayContext() }
             }
-            .task(id: Schedule(context: context, active: phase == .active)) {
+            .primaryPageTask(id: Schedule(context: context, active: phase == .active)) {
                 // One foreground timer to the next local midnight, including 23/25-hour DST days.
                 // Leaving the screen or entering the background cancels it; no background polling.
                 guard phase == .active, let midnight = context.nextMidnight else { return }

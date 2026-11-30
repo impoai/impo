@@ -1,16 +1,42 @@
 import Foundation
+import CryptoKit
 import InstantClient
 import XCTest
 @testable import Instant
 
 @MainActor final class ChatActivityTests: XCTestCase {
+    func testUnreadableThreadPendingAndMixedDeliveryRecordsStillLoadHistoryWithoutPosting() async throws {
+        let fixture = ActivityFixture(self)
+        let scope = "corrupt-task-" + fixture.host
+        let key = "instant.taskInput." + SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined() + ".task"
+        let raw = Data("{unreadable".utf8)
+        var delivery = OutgoingDelivery(scope: key, clientId: "accepted-original", text: "Original accepted")
+        delivery.apply(.receiptAccepted, receiptKey: "run", serverMessageId: "other-canonical")
+        let valid: [String: Any] = ["id": "accepted-original", "text": "Original accepted", "attachments": [],
+            "context": try XCTUnwrap(OutgoingStoredJSON.encode(MessageClientContext.current())), "delivery": try XCTUnwrap(OutgoingStoredJSON.encode(delivery))]
+        let opaque: [String: Any] = ["id": "opaque-original", "delivery": NSNull()]
+        UserDefaults.standard.set(raw, forKey: key)
+        UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: [valid, opaque]), forKey: key + ".accepted")
+        defer { UserDefaults.standard.removeObject(forKey: key); UserDefaults.standard.removeObject(forKey: key + ".accepted"); ConversationStore(scope: "\(scope)|task|task").reset() }
+        let api = InstantClient(baseURL: URL(string: "http://\(fixture.host)")!, bearerToken: "test", session: fixture.session)
+        let thread = fixture.adopt(ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope))
+        XCTAssertNotNil(thread.deliveryRecovery); XCTAssertFalse(thread.send("Keep draft"))
+        thread.start()
+        try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
+        ActivityProtocol.history(fixture.host, active: false)
+        try await wait { thread.messages.contains { $0.id == "reply" } }
+        XCTAssertTrue(thread.messages.contains { $0.id == "accepted-original" })
+        XCTAssertEqual(ActivityProtocol.state(fixture.host).posts, 0); XCTAssertEqual(UserDefaults.standard.data(forKey: key), raw)
+        let accepted = try XCTUnwrap(UserDefaults.standard.data(forKey: key + ".accepted"))
+        XCTAssertTrue(OutgoingStoredJSON.array(accepted)?.contains { ($0 as? NSDictionary) == (opaque as NSDictionary) } == true)
+    }
+
     func testLostRecoveryReceiptReconcilesEndedAndPendingAttemptsOnlyOnce() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         // A lost Continue receipt was saved as unconfirmed before relaunch. Its request then ends and leaves the list.
         let scope = try XCTUnwrap(fixture.model.listeningScope)
         fixture.defaults.set(try JSONSerialization.data(withJSONObject: [scope + "|device-read": ["id": "lost-command"]]), forKey: "instant.deviceRecovery.unconfirmed")
-        let model = AppModel(defaults: fixture.defaults, session: fixture.session)
+        let model = fixture.reopen()
         defer { model.suspendStream() }
         for (index, status) in [nil, "pending"].enumerated() {
             ActivityProtocol.recovery(fixture.host, status: status, submissionID: "recovery-run-\(index)")
@@ -27,13 +53,12 @@ import XCTest
     }
 
     func testRegistrationKeepsOneInstallationIdentityAcrossReconnectAndRelaunch() async throws {
-        let fixture = ActivityFixture(), another = ActivityFixture()
-        defer { fixture.close(); another.close() }
+        let fixture = ActivityFixture(self), another = ActivityFixture(self)
         let api = InstantClient(baseURL: URL(string: "http://\(fixture.host)")!, bearerToken: "test", session: fixture.session)
         let owner = try XCTUnwrap(fixture.model.listeningScope)
         _ = try await fixture.model.registerWatchQuestionDevice(owner: owner, client: api)
         _ = try await fixture.model.registerWatchQuestionDevice(owner: owner, client: api)
-        let reopened = AppModel(defaults: fixture.defaults, session: fixture.session)
+        let reopened = fixture.reopen()
         defer { reopened.suspendStream() }
         _ = try await reopened.registerWatchQuestionDevice(owner: owner, client: api)
         _ = try await another.model.registerWatchQuestionDevice(owner: try XCTUnwrap(another.model.listeningScope), client: api)
@@ -44,8 +69,7 @@ import XCTest
     }
 
     func testUnhydratedCompletedHistoryRefreshesWithoutReopeningOrResending() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let restore = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         ActivityProtocol.history(fixture.host, active: false, unhydrated: true)
@@ -60,8 +84,7 @@ import XCTest
     }
 
     func testUnhydratedHistoryHasBoundedRetriesAndAnExplicitRetryState() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let restore = Task { await fixture.model.restoreConversation() }
         for read in 1...4 {
             try await wait(timeout: 5) { ActivityProtocol.state(fixture.host).reads == read }
@@ -81,8 +104,7 @@ import XCTest
     }
 
     func testAnEmptyConversationDoesNotEnterHydrationRetries() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let restore = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         ActivityProtocol.history(fixture.host, active: false, empty: true)
@@ -94,8 +116,7 @@ import XCTest
     }
 
     func testIdentityChangeDuringInitialHistoryCannotStrandFutureRestoration() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let old = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         fixture.model.usesRealAuth = true
@@ -112,8 +133,7 @@ import XCTest
     }
 
     func testHistoryWaitsForAnAuthenticatedScopeInsteadOfUsingTheLocalIdentity() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         fixture.model.usesRealAuth = true
         guard fixture.model.listeningScope == nil else { throw XCTSkip("This check requires no signed-in Clerk account") }
         await fixture.model.restoreConversation()
@@ -127,8 +147,7 @@ import XCTest
     }
 
     func testColdRestoreStaysIdleAndOverlappingRestoresShareOneRead() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let first = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         XCTAssertFalse(fixture.model.isThinking)
@@ -144,8 +163,7 @@ import XCTest
     }
 
     func testWarmResumeAndCachedColdRestoreStayIdleDuringNetworkReads() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let initial = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         ActivityProtocol.history(fixture.host, active: false)
@@ -158,7 +176,7 @@ import XCTest
         await warm.value
         fixture.model.suspendStream()
 
-        let reopened = AppModel(defaults: fixture.defaults, session: fixture.session)
+        let reopened = fixture.reopen()
         defer { reopened.suspendStream() }
         let cold = Task { await reopened.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 3 }
@@ -170,8 +188,7 @@ import XCTest
     }
 
     func testRestoredReplyThinksOnlyAfterConfirmationAndStopsBeforeFinalHistory() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let restore = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         XCTAssertFalse(fixture.model.isThinking)
@@ -189,8 +206,7 @@ import XCTest
     }
 
     func testSendingDuringIdleRestoreReplacesTheReadWithoutLosingBusyState() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let restore = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         XCTAssertTrue(fixture.model.send("New request"))
@@ -211,8 +227,7 @@ import XCTest
     }
 
     func testSuspendedActiveReplyIsReconfirmedOnForegroundWithoutResending() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let initial = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         ActivityProtocol.history(fixture.host, active: true)
@@ -235,8 +250,7 @@ import XCTest
     }
 
     func testActiveReplyAcceptsSteeringWithoutWaitingForItsStreamToEnd() async throws {
-        let fixture = ActivityFixture()
-        defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let old = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         ActivityProtocol.history(fixture.host, active: true)
@@ -260,11 +274,11 @@ import XCTest
     }
 
     func testTaskSteeringRestoresTheExactUnconfirmedRequestAndAcceptsAnotherWhileRunning() async throws {
-        let fixture = ActivityFixture()
+        let fixture = ActivityFixture(self)
         let scope = "task-steering-" + fixture.host
         let api = InstantClient(baseURL: URL(string: "http://\(fixture.host)")!, bearerToken: "test", session: fixture.session)
-        let first = ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope)
-        defer { first.stop(); fixture.close(); ConversationStore(scope: "\(scope)|task|task").reset() }
+        let first = fixture.adopt(ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope))
+        defer { first.stop(); ConversationStore(scope: "\(scope)|task|task").reset() }
         ActivityProtocol.failNextTaskPost(fixture.host)
         XCTAssertTrue(first.send("Original task correction"))
         try await wait { first.hasPendingInput && !first.isSending }
@@ -272,10 +286,10 @@ import XCTest
         XCTAssertFalse(first.send("Must not replace an unconfirmed message"))
         first.stop()
         // Recreate after the first command was saved, as on a cold return to the task.
-        let retry = ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope)
+        let retry = fixture.adopt(ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope))
         defer { retry.stop() }
         XCTAssertTrue(retry.hasPendingInput)
-        retry.start()
+        retry.retryPending()
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         let posts = ActivityProtocol.state(fixture.host).bodies
         XCTAssertEqual(posts.count, 2)
@@ -294,7 +308,7 @@ import XCTest
     }
 
     func testWatchReceiptRefreshesTheSameMainChatWithoutPostingAgain() async throws {
-        let fixture = ActivityFixture(); defer { fixture.close() }
+        let fixture = ActivityFixture(self)
         let initial = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         ActivityProtocol.history(fixture.host, active: true)
@@ -319,6 +333,17 @@ import XCTest
         throw NSError(domain: "ChatActivityTests", code: 1,
                       userInfo: [NSLocalizedDescriptionKey: "Controlled conversation request did not arrive"])
     }
+
+    /// A finished Call or Live session is a user message without text, but it is not a voice
+    /// message waiting for its transcript; treating it as one made every later hold transcribe only.
+    func testFinishedCallIsNotAPendingVoiceMessage() {
+        XCTAssertTrue(ChatMessage(role: "user", text: "").awaitsTranscript)
+        XCTAssertFalse(ChatMessage(role: "user", text: "Hello").awaitsTranscript)
+        XCTAssertFalse(ChatMessage(role: "assistant", text: "").awaitsTranscript)
+        let call = CallRecord(startedAt: "2026-10-25T13:30:00Z", endedAt: "2026-10-25T13:39:35Z", transcript: [])
+        XCTAssertFalse(ChatMessage(role: "user", text: "", call: call).awaitsTranscript)
+        XCTAssertFalse(ChatMessage(role: "user", text: "", gadget: .liveSession(startedAt: "a", endedAt: "b", transcript: [])).awaitsTranscript)
+    }
 }
 
 @MainActor private final class ActivityFixture {
@@ -327,7 +352,10 @@ import XCTest
     let defaults: UserDefaults
     let session: URLSession
     let model: AppModel
-    init() {
+    /// Everything that uses `session`; teardown drains each one before the session closes.
+    private var models: [AppModel] = []
+    private var threads: [ConversationThreadModel] = []
+    init(_ test: XCTestCase) {
         defaults = UserDefaults(suiteName: suite)!
         defaults.set(true, forKey: "instant.live")
         defaults.set("http://\(host)", forKey: "instant.backend")
@@ -336,9 +364,22 @@ import XCTest
         session = URLSession(configuration: config)
         ActivityProtocol.prepare(host)
         model = AppModel(defaults: defaults, session: session)
+        models = [model]
+        test.addTeardownBlock { [self] in await close() }
     }
-    func close() {
-        model.suspendStream()
+    /// The same account opened again, as after a relaunch.
+    func reopen() -> AppModel {
+        let reopened = AppModel(defaults: defaults, session: session)
+        models.append(reopened)
+        return reopened
+    }
+    func adopt(_ thread: ConversationThreadModel) -> ConversationThreadModel {
+        threads.append(thread)
+        return thread
+    }
+    private func close() async {
+        for model in models { await model.drain() }
+        for thread in threads { await thread.drain() }
         session.invalidateAndCancel()
         ActivityProtocol.remove(host)
         ConversationStore(scope: "http://\(host)|instant-dev-alice").reset()
@@ -372,7 +413,7 @@ private final class ActivityProtocol: URLProtocol, @unchecked Sendable {
         storage.lock.withLock {
             guard let status else { storage.hosts[host]?.recoveries = []; return }
             storage.hosts[host]?.recoveries = [["id": "device-read", "conversationId": "conversation", "messageId": "original", "deviceId": "device",
-                "toolName": "ios_get_health_summary", "title": "Read Health data", "detail": "Keep Impo open.", "status": status,
+                "toolName": "impo_list_calendar_events", "title": "Read your calendar", "detail": "Keep Impo open.", "status": status,
                 "createdAt": "2026-10-16T00:00:00Z", "expiresAt": "2026-10-23T00:00:00Z", "submissionId": submissionID]]
         }
     }

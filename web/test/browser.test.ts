@@ -14,7 +14,7 @@ const part = (output: unknown, toolName = "impo_browser", state = "output-availa
 test("browser cards come only from completed impo_browser outputs", () => {
   const card = { kind: "browser", schemaVersion: 1, browserId: id, title: "Check my booking", status: "starting" };
   assert.deepEqual(browserCards([part(card)]), [{ browserId: id, title: "Check my booking" }]);
-  assert.deepEqual(browserCards([part(card, "impo_publish_ui")]), []);
+  assert.deepEqual(browserCards([part(card, "impo_remember")]), []);
   assert.deepEqual(browserCards([part(card, "impo_browser", "input-available")]), []);
   assert.deepEqual(browserCards([part({ ...card, browserId: "not-a-uuid" })]), []);
   assert.deepEqual(browserCards([part({ ...card, kind: "client_action" })]), []);
@@ -40,4 +40,12 @@ test("only the provider's HTTPS Live View can be embedded", () => {
   assert.equal(liveViewURL("javascript:alert(1)"), undefined);
   assert.equal(liveViewURL("http://127.0.0.1:3041/fixture/browser-view"), undefined);
   assert.ok(liveViewURL("http://127.0.0.1:3041/fixture/browser-view", true));
+});
+
+test("a sign-in request stays on its card through later results", () => {
+  const card = { kind: "browser", schemaVersion: 1, browserId: id, title: "X" };
+  assert.deepEqual(browserCards([part({ ...card, signIn: { website: "x.com" } }), part(card)]), [
+    { browserId: id, title: "X", signIn: { website: "x.com" } },
+  ]);
+  assert.deepEqual(browserCards([part({ ...card, signIn: { website: 3 } })]), [{ browserId: id, title: "X" }]);
 });

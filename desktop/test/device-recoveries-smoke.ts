@@ -134,13 +134,13 @@ async function main() {
     });
     assert.equal(incoming.status, 202);
     await window!.webContents.executeJavaScript("window.dispatchEvent(new Event('online')); true");
-    await wait("document.body.innerText.includes('2 new messages below')");
+    await wait("document.body.innerText.includes('1 new message below')");
     assert.ok(Math.abs(await window!.webContents.executeJavaScript("document.querySelector('[data-virtuoso-scroller]').scrollTop") - previousTop) < 2);
     await delay(700);
-    assert.equal(await window!.webContents.executeJavaScript("document.body.innerText.includes('2 new messages below')"), true);
+    assert.equal(await window!.webContents.executeJavaScript("document.body.innerText.includes('1 new message below')"), true);
     await screenshot("desktop-new-messages.png");
-    await click("2 new messages below");
-    await wait("!document.body.innerText.includes('2 new messages below')");
+    await click("1 new message below");
+    await wait("!document.body.innerText.includes('1 new message below')");
 
     // Narrow Gadget actions remain reachable; canceling confirmation is read-only.
     window!.setMinimumSize(320, 400);

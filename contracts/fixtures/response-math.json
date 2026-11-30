@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "name": "Every delimiter renders",
+      "source": "Inline \\(a+b\\) and $x^2$.\n\n\\[\\frac{1}{2}\\]\n\n$$\ny=mx+c\n$$",
+      "formulas": [
+        { "display": false, "tex": "a+b" },
+        { "display": false, "tex": "x^2" },
+        { "display": true, "tex": "\\frac{1}{2}" },
+        { "display": true, "tex": "y=mx+c" }
+      ],
+      "text": ["Inline", "and"]
+    },
+    {
+      "name": "Currency and escaped dollars stay literal",
+      "source": "Pay $5 and $10. Escaped \\$x\\$ stays.",
+      "formulas": [],
+      "text": ["$5", "$10", "$x$ stays"]
+    },
+    {
+      "name": "Code keeps TeX literal",
+      "source": "Use `$a$` here.\n\n```text\n$$b$$ and \\(c\\)\n```",
+      "formulas": [],
+      "text": ["$a$", "$$b$$ and \\(c\\)"]
+    },
+    {
+      "name": "Multi-line display math with lone equals lines",
+      "source": "Average:\n\n$$\n\\mathbb E_{z\\sim q_\\phi(z\\mid x)}\n\\left[\\frac{p_\\theta(x,z)}{q_\\phi(z\\mid x)}\\right]\n=\n\\sum_z p_\\theta(x,z)\n=\np_\\theta(x)\n$$\n\nDone.",
+      "formulas": [
+        { "display": true, "tex": "\\mathbb E_{z\\sim q_\\phi(z\\mid x)} \\left[\\frac{p_\\theta(x,z)}{q_\\phi(z\\mid x)}\\right] = \\sum_z p_\\theta(x,z) = p_\\theta(x)" }
+      ],
+      "text": ["Average:", "Done."]
+    },
+    {
+      "name": "Display math lines that look like lists or quotes",
+      "source": "$$\na\n- b\n+ c\n1. d\n> e\n$$",
+      "formulas": [
+        { "display": true, "tex": "a - b + c 1. d > e" }
+      ],
+      "text": []
+    },
+    {
+      "name": "Bracket display math across lines",
+      "source": "\\[\nx\n=\ny\n\\]",
+      "formulas": [
+        { "display": true, "tex": "x = y" }
+      ],
+      "text": []
+    },
+    {
+      "name": "Unclosed display math waits for its closing delimiter",
+      "source": "Before \\[\\frac{1}{2}",
+      "formulas": [],
+      "text": ["Before", "\\[\\frac{1}{2}"]
+    }
+  ]
+}

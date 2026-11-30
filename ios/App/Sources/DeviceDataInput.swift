@@ -3,54 +3,26 @@ import InstantClient
 
 /// Pure validation shared by the native handlers. The range is [start, end).
 struct DeviceDataInput: Sendable {
-    enum Metric: String, CaseIterable, Sendable {
-        // Quantity samples
-        case steps, active_energy, basal_energy, distance, flights_climbed, exercise_minutes, stand_minutes, water, dietary_energy
-        case heart_rate, resting_heart_rate, walking_heart_rate_average, heart_rate_variability, respiratory_rate, oxygen_saturation
-        case body_temperature, wrist_temperature, walking_speed, environmental_audio_exposure, headphone_audio_exposure
-        case blood_glucose, body_mass, body_fat_percentage, vo2_max, cardio_recovery
-        // Other record kinds
-        case blood_pressure, sleep, workouts, mindful_sessions, heart_rate_events
-
-        /// Every metric is a raw record list; the kind only picks the HealthKit read. No aggregation anywhere.
-        enum Kind: Sendable { case quantity, bloodPressure, sleep, workouts, mindfulSessions, heartRateEvents }
-        var kind: Kind {
-            switch self {
-            case .blood_pressure: .bloodPressure
-            case .sleep: .sleep
-            case .workouts: .workouts
-            case .mindful_sessions: .mindfulSessions
-            case .heart_rate_events: .heartRateEvents
-            default: .quantity
-            }
-        }
-    }
-
     enum Invalid: Error, Sendable {
-        case arguments, dateRange, timezone, limit, metrics
+        case arguments, dateRange, timezone, limit
         var code: String {
             switch self {
             case .arguments: "invalid_arguments"
             case .dateRange: "invalid_date_range"
             case .timezone: "invalid_timezone"
             case .limit: "invalid_limit"
-            case .metrics: "invalid_metrics"
             }
         }
     }
-
-    static let maximumMetrics = 10
 
     let start: Date
     let end: Date
     let timezone: TimeZone
     let limit: Int
-    let metrics: [Metric]
 
-    init(_ input: JSONValue, health: Bool) throws {
+    init(_ input: JSONValue) throws {
         guard case .object(let fields) = input else { throw Invalid.arguments }
-        let allowed: Set<String> = health ? ["start", "end", "time_zone", "metrics"] : ["start", "end", "time_zone", "limit"]
-        guard Set(fields.keys).isSubset(of: allowed) else { throw Invalid.arguments }
+        guard Set(fields.keys).isSubset(of: ["start", "end", "time_zone", "limit"]) else { throw Invalid.arguments }
         guard let rawStart = fields["start"]?.string, let rawEnd = fields["end"]?.string,
               let start = Self.date(rawStart), let end = Self.date(rawEnd),
               start < end, end.timeIntervalSince(start) <= 31 * 86_400 else { throw Invalid.dateRange }
@@ -60,20 +32,11 @@ struct DeviceDataInput: Sendable {
         self.start = start
         self.end = end
         self.timezone = timezone
-        if health {
-            guard case .array(let values) = fields["metrics"], (1...Self.maximumMetrics).contains(values.count) else { throw Invalid.metrics }
-            let parsed = values.compactMap { value in value.string.flatMap(Metric.init(rawValue:)) }
-            guard parsed.count == values.count, Set(parsed).count == parsed.count else { throw Invalid.metrics }
-            metrics = parsed
-            limit = 100
-        } else {
-            if let raw = fields["limit"] {
-                guard case .number(let number) = raw, number.isFinite,
-                      number.rounded(.towardZero) == number, (1...100).contains(number) else { throw Invalid.limit }
-                limit = Int(number)
-            } else { limit = 50 }
-            metrics = []
-        }
+        if let raw = fields["limit"] {
+            guard case .number(let number) = raw, number.isFinite,
+                  number.rounded(.towardZero) == number, (1...100).contains(number) else { throw Invalid.limit }
+            limit = Int(number)
+        } else { limit = 50 }
     }
 
     func overlaps(start sampleStart: Date, end sampleEnd: Date) -> Bool {
@@ -91,10 +54,17 @@ struct DeviceDataInput: Sendable {
 
     /// ISO8601 with the zone's explicit offset, so readers need no conversion.
     static func timestamp(_ date: Date, in zone: TimeZone = .current) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        formatter.timeZone = zone
-        return formatter.string(from: date)
+        timestampFormatter(in: zone).string(from: date)
+    }
+
+    /// One formatter per zone: Calendar and Reminders results format several dates per item.
+    static func timestampFormatter(in zone: TimeZone) -> ISO8601DateFormatter {
+        CachedFormatter.formatter("iso8601|\(zone.identifier)") {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime]
+            formatter.timeZone = zone
+            return formatter
+        }
     }
 
     private static func date(_ raw: String) -> Date? {

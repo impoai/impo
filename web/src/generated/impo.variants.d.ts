@@ -13,6 +13,10 @@ declare module '@astryxdesign/core/Button' {
   interface ButtonVariantMap {
     'glass': true;
     'row': true;
+    'card': true;
+    'tile': true;
+    'avatar': true;
+    'agent-look': true;
     'toolbar': true;
     'navigation-account': true;
     'sidebar-update': true;

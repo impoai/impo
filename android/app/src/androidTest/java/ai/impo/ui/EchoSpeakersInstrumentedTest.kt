@@ -31,7 +31,7 @@ import org.junit.runner.RunWith
         try { org.junit.Assert.assertEquals(200, reset.responseCode) } finally { reset.disconnect() }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use { scenario ->
-            waitTag("nav.memories"); compose.onNodeWithTag("nav.memories").performClick()
+            waitTag("nav.chat"); compose.openSidebarPage("memories")
             compose.onNodeWithContentDescription("Rewind settings").performClick()
             compose.onNodeWithText("Original recordings").performScrollTo().performClick()
             compose.waitUntil(20_000) { compose.onAllNodes(hasTestTag("echo.list")).fetchSemanticsNodes().isNotEmpty() }
@@ -41,21 +41,21 @@ import org.junit.runner.RunWith
             waitTag("echo.speakers.option.0")
             screenshot("echo-speaker-choices.png")
             compose.onNodeWithTag("echo.speakers.option.0").performClick()
-            compose.onNodeWithTag("echo.speakers.save").performClick()
+            compose.onNodeWithTag("echo.speakers.save").performScrollTo().performClick()
             waitText("Your voice is selected")
             compose.onNodeWithTag("echo.speakers.u1.toggle").performScrollTo().performClick()
-            waitText("Excluded from memories and Brief")
+            waitText("Excluded from memories and Moments")
             screenshot("echo-speaker-confirmed.png")
             scenario.recreate()
-            waitText("Your voice is selected"); waitText("Excluded from memories and Brief")
+            waitText("Your voice is selected"); waitText("Excluded from memories and Moments")
             compose.onNodeWithTag("echo.speakers.edit").performScrollTo().performClick()
             compose.onNodeWithTag("echo.speakers.unknown").performScrollTo().performClick()
-            compose.onNodeWithTag("echo.speakers.save").performClick()
+            compose.onNodeWithTag("echo.speakers.save").performScrollTo().performClick()
             waitText("Which voice is yours?")
             compose.onNodeWithTag("echo.speakers.u1.toggle").assertDoesNotExist()
             compose.onNodeWithTag("echo.speakers.edit").performScrollTo().performClick()
             compose.onNodeWithTag("echo.speakers.none").performScrollTo().performClick()
-            compose.onNodeWithTag("echo.speakers.save").performClick()
+            compose.onNodeWithTag("echo.speakers.save").performScrollTo().performClick()
             waitText("You are not in this Rewind")
         }
     }

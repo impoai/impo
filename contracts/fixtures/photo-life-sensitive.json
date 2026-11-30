@@ -1,0 +1,153 @@
+{
+  "about": "Sensitive subjects in photo life (contracts/photo-life.md, Data boundary). The server (server/src/photo-life/contract.ts) and the iPhone (ios/App/Sources/PhotoLifeEvidence.swift) hold these lists and pass these cases.",
+  "prefixes": [
+    "hospital",
+    "clinic",
+    "medical",
+    "medicine",
+    "medication",
+    "doctor",
+    "nurse",
+    "patient",
+    "surgery",
+    "surgical",
+    "therapy",
+    "disease",
+    "illness",
+    "diagnos",
+    "pregnan",
+    "disabilit",
+    "wheelchair",
+    "pharmac",
+    "health",
+    "church",
+    "mosque",
+    "synagogue",
+    "temple",
+    "shrine",
+    "cathedral",
+    "chapel",
+    "worship",
+    "prayer",
+    "religio",
+    "christian",
+    "muslim",
+    "jewish",
+    "hindu",
+    "buddhis",
+    "catholic",
+    "sexual",
+    "lesbian",
+    "lgbt",
+    "queer",
+    "ethnic",
+    "racial",
+    "politic",
+    "protest",
+    "election",
+    "democrat",
+    "republican",
+    "campaign",
+    "infant",
+    "toddler",
+    "child",
+    "school",
+    "kindergarten",
+    "playground",
+    "daycare",
+    "nursery",
+    "stroller"
+  ],
+  "words": [
+    "gay",
+    "pride",
+    "race",
+    "rally",
+    "baby",
+    "babies",
+    "kid",
+    "kids"
+  ],
+  "cases": [
+    {
+      "text": "Church: 12 photos",
+      "sensitive": true
+    },
+    {
+      "text": "Baby: 40 photos",
+      "sensitive": true
+    },
+    {
+      "text": "Hospital: 3 photos",
+      "sensitive": true
+    },
+    {
+      "text": "Your kids play soccer",
+      "sensitive": true
+    },
+    {
+      "text": "You go to church on Sundays",
+      "sensitive": true
+    },
+    {
+      "text": "A protest downtown",
+      "sensitive": true
+    },
+    {
+      "text": "Pregnancy photos",
+      "sensitive": true
+    },
+    {
+      "text": "Children's museum",
+      "sensitive": true
+    },
+    {
+      "text": "Pride parade",
+      "sensitive": true
+    },
+    {
+      "text": "A 10K race",
+      "sensitive": true
+    },
+    {
+      "text": "Healthy breakfast",
+      "sensitive": true
+    },
+    {
+      "text": "Schoolyard",
+      "sensitive": true
+    },
+    {
+      "text": "Dog: 80 photos on 30 days",
+      "sensitive": false
+    },
+    {
+      "text": "Racecar: 4 photos",
+      "sensitive": false
+    },
+    {
+      "text": "You play tennis most weekends",
+      "sensitive": false
+    },
+    {
+      "text": "Kidney beans and rice",
+      "sensitive": false
+    },
+    {
+      "text": "A raceway visit",
+      "sensitive": false
+    },
+    {
+      "text": "Tokyo, JP: 212 photos on 9 days",
+      "sensitive": false
+    },
+    {
+      "text": "Babylon restaurant",
+      "sensitive": false
+    },
+    {
+      "text": "Trace of snow",
+      "sensitive": false
+    }
+  ]
+}

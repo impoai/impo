@@ -31,7 +31,12 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
 }
 @MainActor protocol PermissionContext: AnyObject {
     var isLive: Bool { get }
+    /// Whether the app may ask on its own (the Today city prompt, its manual fallback, the stale-city refresh): only
+    /// for a set-up account whose AI consent this launch confirmed. A person's own tap (`forceCity`) does not wait.
+    var mayAskUnprompted: Bool { get }
     var contextID: UUID { get }
+    /// False in a Family: its city is set by hand, so no device city is read in (contracts/family.md, Profile).
+    var takesDeviceCity: Bool { get }
     var location: TodayLocation? { get }
     func updateLocation(_ location: TodayLocation?, clear: Bool) async throws
 }
@@ -96,7 +101,9 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
     }
     func activate(context: any PermissionContext, forceCity: Bool = false, offerCityFallback: Bool = true) async {
         await refreshStatus()
-        guard context.isLive, operation == nil, !Task.isCancelled else { return }
+        // Nothing covers the AI consent page or the AI-off screen: without allowed AI, Today has nothing to use a city for.
+        guard context.isLive, forceCity || context.mayAskUnprompted, operation == nil, !Task.isCancelled else { return }
+        guard context.takesDeviceCity else { offerNotificationsIfNeeded(); return }
         let identity = context.contextID
         let id = UUID(); operation = id; updatingCity = true
         defer {
@@ -118,8 +125,10 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
             guard forceCity || !defaults.bool(forKey: locationAskedKey) else { return }
             defaults.set(true, forKey: locationAskedKey)
         } else if !forceCity {
+            // A city the user chose is kept until they change it; only their own request reads this iPhone's city over it.
+            if existing?.source == .manual { return }
             if let lastAttempt, Date().timeIntervalSince(lastAttempt) < 60 { return }
-            if let existing, existing.source != .manual, let captured = Self.date(existing.capturedAt), Date().timeIntervalSince(captured) < 3600 { return }
+            if let existing, existing.source != .manual, let captured = Self.date(existing.capturedAt), Date().timeIntervalSince(captured) < 12 * 3600 { return }
         }
         lastAttempt = Date(); cityError = nil
         do {
@@ -140,8 +149,11 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
         }
         if operation == id { cityPermission = city.authorization }
     }
+    /// The city is the person's, whatever space is open (contracts/family.md, Profile): the offer is remembered per
+    /// account, so opening a Family never asks for it again.
     private var fallbackKey: String {
-        let digest = SHA256.hash(data: Data((scope ?? "").utf8)).map { String(format: "%02x", $0) }.joined()
+        let account = (scope ?? "").components(separatedBy: "|owner:")[0]
+        let digest = SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
         return "impo.permissions.cityFallbackOffered." + digest
     }
     private func offerCityFallbackIfNeeded() {
@@ -155,7 +167,25 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
     }
 }
 
-extension TodayModel: PermissionContext {
-    var location: TodayLocation? { settings?.location }
-    func updateLocation(_ location: TodayLocation?, clear: Bool) async throws { try await save(location: location, clearLocation: clear) }
+/// The city lives on the account profile (contracts/client-protocol.md, `PATCH /profile` `location`):
+/// this iPhone writes it with source `device`, the user with source `manual`.
+extension AppModel: PermissionContext {
+    var isLive: Bool { liveClient() != nil }
+    /// `aiConsent` comes only from this launch's profile read or the person's Allow; it is nil until then.
+    var mayAskUnprompted: Bool { isOnboarded && profileLoaded && aiConsent == true }
+    var takesDeviceCity: Bool { !isFamilyContext }
+    /// Stable per account, so a city read for one account is never written to the next.
+    var contextID: UUID {
+        let bytes = Array(SHA256.hash(data: Data((listeningScope ?? "").utf8)).prefix(16))
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
+    var location: TodayLocation? { profileLocation }
+    func updateLocation(_ location: TodayLocation?, clear: Bool) async throws {
+        guard let scope = listeningScope, let client = liveClient() else { throw TodayError.offline }
+        let ticket = region.profileOrder.start()
+        let profile = try await client.updateProfile(location: clear ? nil : location, clearLocation: clear)
+        guard listeningScope == scope else { throw CancellationError() }
+        if region.profileOrder.confirm(ticket) { applyProfile(profile) }
+    }
 }

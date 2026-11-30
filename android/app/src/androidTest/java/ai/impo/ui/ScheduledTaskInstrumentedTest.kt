@@ -21,13 +21,13 @@ import org.junit.runner.RunWith
             compose.onNodeWithTag("schedule.new").performClick()
             compose.onNodeWithTag("schedule.title").performTextInput("Morning research")
             compose.onNodeWithTag("schedule.goal").performTextInput("Research the latest AI news and cite sources.")
-            compose.onNodeWithTag("schedule.save").performClick()
+            compose.onNodeWithTag("schedule.save").performScrollTo().performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText("Morning research").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Morning research").performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("schedule.enabled") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("schedule.enabled").performScrollTo().performClick()
-            compose.onNodeWithTag("schedule.save").performClick()
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Paused").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("schedule.save").performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Paused", substring = true).fetchSemanticsNodes().isNotEmpty() }
             scenario.recreate()
             compose.onNodeWithText("Morning research").performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("schedule.enabled") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }

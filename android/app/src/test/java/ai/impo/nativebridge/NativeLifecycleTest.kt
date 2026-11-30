@@ -14,7 +14,7 @@ class NativeLifecycleTest {
         val state = MutableStateFlow(EchoRecordingState())
         val recovery = EchoRecoveryState(state)
         val ticket = requireNotNull(recovery.begin("account-a"))
-        val recording = EchoRecordingState(status = "recording", level = .6f, speech = true)
+        val recording = EchoRecordingState(status = "recording")
         state.value = recording
 
         assertTrue(recovery.complete(ticket, "account-a", 3, "An older batch needs recovery."))

@@ -1,6 +1,6 @@
 import Foundation
 
-/// A long-term memory written by the hourly consolidation pipeline. Categories are Mem0's
+/// A long-term memory written by the nightly Dreaming feature. Categories are Mem0's
 /// default list; they stay strings so a newer server category never breaks decoding.
 public struct Memory: Codable, Equatable, Identifiable, Sendable {
     public let id: String

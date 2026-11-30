@@ -1,198 +1,235 @@
 import SwiftUI
 import Observation
+import AVFAudio
 import InstantClient
 
 private let libraryInk = InstantStyle.ink
 private let libraryMuted = InstantStyle.muted
 private let libraryAction = InstantStyle.forest
 
+/// Settings groups follow the person, the open space and this device (contracts/settings.md).
 struct SettingsView: View {
+    enum Route: String, Identifiable {
+        case account, family, aboutYou, sharedLinks, agent, model, usage, region, today, logins, notifications, privacy, voiceInput, appearance, phone, help, about, debug, energy
+        var id: String { rawValue }
+    }
     @Environment(AppModel.self) private var model
-    @Environment(\.openURL) private var openURL
+    @Environment(TodayModel.self) private var today
+    @Environment(ClientPermissions.self) private var permissions
+    var start: Route?
     var onBack: () -> Void
-    @State private var sheet: SettingsSheet?
+    @State private var sheet: Route?
     @State private var showReset = false
     @State private var confirmSignOut = false
-    @State private var confirmDelete = false
     @State private var signingOut = false
     @State private var accountError: String?
-    @State private var avatarTaps = 0
-    @State private var lastAvatarTap = Date.distantPast
+    @State private var versionTaps = 0
+    @State private var lastVersionTap = Date.distantPast
     @State private var debugNotice: String?
+    @State private var countsLoading = true
+    @State private var memoryTotal: Int?
+    @State private var loginCount: Int?
+    @State private var shareCount: Int?
+    @State private var usage: SpaceUsage?
+    @State private var personalPlan: AccountPlan?
+    @State private var speechInput: String?
+    @State private var push = PushNotifications.shared
+    @AppStorage("impo.appearance") private var appearance = ImpoAppearance.system
+    private var device: String { SettingsText.device(isPad: UIDevice.current.userInterfaceIdiom == .pad) }
 
-    private static let privacyURL = URL(string: "https://impo.ai/privacy/")!
-    private static let termsURL = URL(string: "https://impo.ai/terms/")!
-    private static let supportEmail = "info@impo.ai"
-    private static let discordURL = URL(string: "https://discord.gg/84ZYn3xcGV")!
-
+    init(start: Route? = nil, onBack: @escaping () -> Void) {
+        self.start = start; self.onBack = onBack
+        _sheet = State(initialValue: start ?? Self.launchRoute)
+    }
     var body: some View {
-        @Bindable var model = model
         ZStack {
             InstantBackground()
             VStack(spacing: 0) {
-                if sheet == nil {
-                    BackHeader(title: "Settings", onBack: onBack)
-                        .accessibilityIdentifier("settings.back")
-                } else {
-                    // Keep the covered header's space without exposing a second Back action.
-                    Color.clear.frame(height: AppLayout.headerHeight).accessibilityHidden(true)
-                }
+                if sheet == nil { BackHeader(title: "Settings", onBack: onBack).accessibilityIdentifier("settings.back") }
+                else { Color.clear.frame(height: AppLayout.headerHeight).accessibilityHidden(true) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: AppSpace.s5) {
                         PageHeading(title: "Settings")
                         accountCard
-                        section("You") {
-                            settingsRow("Your profile", detail: "Your name and what \(model.assistantName) knows about you", icon: "user") { sheet = .profile }
-                                .accessibilityIdentifier("settings.profile")
-                            settingsRow("Connections", detail: "Calendar, Health, Gmail and 100+ apps", icon: "link") { sheet = .connections }
-                                .accessibilityIdentifier("settings.connections")
-                            settingsRow("Gadgets", detail: "Set up hardware that talks to \(model.assistantName)", icon: "waypoints") { sheet = .gadgets }
-                                .accessibilityIdentifier("settings.gadgets")
-                            settingsRow("Notifications", detail: "Conversations, triggers and Today", icon: "bell") {
-                                sheet = .notifications
-                            }.accessibilityIdentifier("settings.notifications")
-                            if model.useLiveBackend {
-                                settingsRow("Plan", detail: model.planSummary, icon: "sun") { model.paywall = .plan }
-                                    .accessibilityIdentifier("settings.plan")
-                            }
-                        }
-                        section(model.modeLoaded ? "Mode" : "Mode preview") {
-                            VStack(alignment: .leading, spacing: AppSpace.s3) {
-                                HStack(spacing: AppSpace.s2) {
-                                    modeChoice("Balanced", description: "Fast and economical for everyday tasks.")
-                                    modeChoice("Power", description: "More capable for reasoning and detailed work.", pro: true)
-                                }
-                                modeDescriptions
-                                Text(model.modeLoaded
-                                     ? "Applies to your next conversation reply and Brief on all your devices. Work already running keeps its current model."
-                                     : "Preview the upcoming model options. Switching is not available yet.")
-                                    .font(AppFont.meta).foregroundStyle(libraryMuted)
-                                if model.modeBusy { ProgressView(model.modeLoaded ? "Saving mode…" : "Checking availability…").font(AppFont.meta) }
-                                if let error = model.modeError {
-                                    Text(error).font(AppFont.meta).foregroundStyle(libraryMuted)
-                                    Button(model.modeLoaded ? "Retry" : "Check availability") { Task { await model.refreshMode() } }.disabled(model.modeBusy)
-                                        .buttonStyle(SecondaryButtonStyle()).fixedSize()
-                                }
-                            }.padding(.horizontal, AppSpace.s1)
-                        }
-                        section("Appearance") { AppearancePicker().padding(.horizontal, AppSpace.s1) }
-                        section("About") {
-                            settingsRow("Privacy Policy", icon: "shield-check", symbol: "arrow.up.right") { openURL(Self.privacyURL) }
-                                .accessibilityIdentifier("settings.privacy")
-                            settingsRow("Terms of Service", icon: "file-text", symbol: "arrow.up.right") { openURL(Self.termsURL) }
-                                .accessibilityIdentifier("settings.terms")
-                            settingsRow("Contact support", detail: Self.supportEmail, icon: "envelope", symbol: "arrow.up.right") { mail(subject: "Impo support") }
-                                .accessibilityIdentifier("settings.support")
-                            settingsRow("Discord support", detail: "Get help from the Impo community", icon: "message-circle", symbol: "arrow.up.right") { openURL(Self.discordURL) }
-                                .accessibilityIdentifier("settings.discord")
-                        }
+                        spaceGroup
+                        youGroup
+                        deviceGroup
+                        helpGroup
                         if model.usesRealAuth {
-                            section("Account") {
-                                Button { confirmSignOut = true } label: { Text("Sign out") }
-                                    .buttonStyle(TextButtonStyle())
-                                    .disabled(signingOut)
-                                    .accessibilityIdentifier("settings.signout")
-                                Button(role: .destructive) { confirmDelete = true } label: {
-                                    VStack(spacing: 2) {
-                                        Text("Delete account")
-                                        Text("Permanently delete your account and data").font(AppFont.meta).foregroundStyle(libraryMuted)
-                                    }.padding(.vertical, AppSpace.s2)
-                                }
-                                .buttonStyle(TextButtonStyle())
-                                .accessibilityIdentifier("settings.delete-account")
-                            }
-                            if let accountError {
-                                Text(accountError).font(AppFont.meta).foregroundStyle(InstantStyle.accent).padding(.horizontal, AppSpace.s1)
-                                    .accessibilityIdentifier("settings.account-error")
-                            }
+                            Button(role: .destructive) { confirmSignOut = true } label: {
+                                Text("Sign out").font(AppFont.rowTitle).foregroundStyle(InstantStyle.destructive).frame(maxWidth: .infinity).padding(AppSpace.s4).contentShape(Rectangle())
+                            }.buttonStyle(.plain).paperSurface().disabled(signingOut).accessibilityIdentifier("settings.signout")
                         }
-                        if model.debugMode { debugSections }
+                        if let accountError { Text(accountError).font(AppFont.meta).foregroundStyle(InstantStyle.destructive) }
                         VStack(spacing: AppSpace.s1) {
-                            Text("Impo \(Self.version)").font(AppFont.meta).foregroundStyle(libraryMuted)
-                            if let debugNotice { Text(debugNotice).font(AppFont.label).foregroundStyle(libraryMuted).accessibilityIdentifier("settings.debug-notice") }
+                            Text("\(ProductName.current) \(HelpAboutView.version)").font(AppFont.meta).foregroundStyle(libraryMuted)
+                                .frame(minHeight: 44).contentShape(Rectangle()).onTapGesture { versionTapped() }
+                            if let debugNotice { Text(debugNotice).font(AppFont.meta).foregroundStyle(libraryMuted) }
                         }.frame(maxWidth: .infinity).padding(.bottom, AppSpace.s5).accessibilityIdentifier("settings.version")
                     }.padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s1)
                 }.scrollIndicators(.hidden)
-            }
-            .accessibilityHidden(sheet != nil)
+            }.accessibilityHidden(sheet != nil)
         }
-        .task { await model.refreshMode() }
         .foregroundStyle(libraryInk).tint(libraryAction)
-        .sheet(item: $sheet) { route in
+        .task(id: model.listeningScope) {
+            countsLoading = true; memoryTotal = nil; loginCount = nil; shareCount = nil; usage = nil; personalPlan = nil; speechInput = nil
+            await model.refreshMode(); await permissions.refreshStatus(); await push.refresh(); await today.loadSettings()
+            await loadValues()
+        }
+        .syncs([SyncResource.memories, SyncResource.vault, SyncResource.profile, SyncResource.todaySettings]) { await loadValues() }
+        .sheet(item: $sheet, onDismiss: { if start != nil { onBack() } else { Task { await loadValues() } } }) { route in
             Group {
                 switch route {
-                case .debug: ListeningDebugView()
-                case .connections: LibraryConnectionsView()
-                case .gadgets: GadgetsView()
-                case .notifications: NotificationSettingsView()
-                case .profile: ProfileDetailView()
-                case .plan: LibraryInfoSheet(title: "Your Impo preview", symbol: "sparkles", text: "Explore your agent, conversations, and personal space. Plans and billing are not available in this preview.")
-                case .usage: LibraryInfoSheet(title: "Monthly usage", symbol: "chart.bar.xaxis", text: "Usage information will appear here when plans are available. There is no subscription or allowance attached to this preview.")
+                case .account: AccountSettingsView()
+                case .family: FamilySettingsView()
+                case .aboutYou: AboutYouView(openMainChat: { sheet = nil; model.selectedTab = 0; onBack() })
+                case .sharedLinks: SharedLinksView()
+                case .agent: YourAgentSettingsView()
+                case .model: ModelSettingsView()
+                case .usage: UsageSettingsView()
+                case .region: LanguageRegionSettingsView()
+                case .today: TodaySettingsView()
+                case .logins: SettingsPage(title: "Saved logins", space: true) { SavedLoginsView(embedded: true) }
+                case .notifications: NotificationsTodayView()
+                case .privacy: AIDataSharingView()
+                case .voiceInput: VoiceInputSettingsView()
+                case .appearance: SettingsPage(title: "Appearance") { PanelScroll { AppearancePicker() } }
+                case .phone: ThisPhoneView()
+                case .help: HelpAboutView()
+                case .about: AboutImpoView()
+                case .debug: SettingsPage(title: "Debug") { ScrollView { debugSections.padding(AppLayout.pageInset) } }
+                case .energy: ListeningDebugView()
                 }
             }.swipeToDismiss()
         }
         .confirmationDialog("Sign out of Impo?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { signOut() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your conversations and memories stay in your account. Rewinds still waiting to upload on this iPhone resume when you sign back in.")
-        }
-        .sheet(isPresented: $confirmDelete) { DeleteAccountView() }
+            Button("Sign out", role: .destructive) { signOut() }; Button("Cancel", role: .cancel) {}
+        } message: { Text("Your conversations and memories stay in your account. Rewinds still waiting to upload on this device resume when you sign back in.") }
         .confirmationDialog("Restart the welcome experience?", isPresented: $showReset, titleVisibility: .visible) {
             Button("Restart") { ["instant.demo.notes", "instant.demo.tasks"].forEach(UserDefaults.standard.removeObject(forKey:)); model.resetDemo(); onBack() }
             Button("Cancel", role: .cancel) {}
         }
     }
-
-    private static var version: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? "–"
-        let build = info?["CFBundleVersion"] as? String ?? "–"
-        return "\(short) (\(build))"
-    }
-
-    private var divider: some View { Rectangle().fill(InstantStyle.border).frame(height: AppLayout.hairline) }
-
-    /// The avatar doubles as the hidden Debug switch: seven taps, each within two seconds of the last.
     private var accountCard: some View {
-        HStack(spacing: AppSpace.s3) {
-            accountAvatar
-                .onTapGesture { avatarTapped() }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel("Account picture")
-                .accessibilityIdentifier("settings.avatar")
-            VStack(alignment: .leading, spacing: 3) {
-                Text(model.accountName.isEmpty ? "Welcome" : model.accountName).font(AppFont.rowTitle).lineLimit(1)
-                if let email = model.accountEmail {
-                    Text(email).font(AppFont.meta).foregroundStyle(libraryMuted).lineLimit(1).truncationMode(.middle)
-                } else {
-                    Text(model.useLiveBackend ? "Connected to your Impo server" : "Not signed in").font(AppFont.meta).foregroundStyle(libraryMuted)
+        let name = model.displayName.isEmpty ? "Account" : model.displayName
+        return Button { sheet = .account } label: {
+            HStack(spacing: AppSpace.s3) {
+                Text(String(name.prefix(1)).uppercased()).font(AppFont.h3).foregroundStyle(InstantStyle.onForest)
+                    .frame(width: 50, height: 50).background(InstantStyle.forest, in: Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(AppFont.h3)
+                    if let contact = model.accountPhone ?? model.accountContact { Text(contact).font(AppFont.bodySmall).foregroundStyle(libraryMuted) }
                 }
-            }
-            Spacer(minLength: 0)
-        }.padding(.horizontal, AppSpace.s1).padding(.vertical, AppSpace.s1)
+                Spacer(minLength: 4)
+                if personalPlan?.isPro == true { Text("PRO").font(AppFont.meta.weight(.semibold)).foregroundStyle(InstantStyle.onForest).padding(6).background(InstantStyle.forest, in: Capsule()) }
+                ImpoIcon("chevron-right", size: 16).foregroundStyle(libraryMuted)
+            }.padding(AppSpace.s4).contentShape(Rectangle())
+        }.buttonStyle(.plain).paperSurface().accessibilityIdentifier("settings.account")
     }
-
-    private var accountAvatar: some View {
-        let initial = model.accountName.first.map { String($0).uppercased() }
-        return AsyncImage(url: model.accountImageURL) { phase in
-            if let image = phase.image { image.resizable().scaledToFill() }
-            else if let initial { Text(initial).font(AppFont.h1).foregroundStyle(InstantStyle.forest) }
-            else { Image("JournalRobin").resizable().scaledToFit().padding(AppSpace.s2) }
+    private var spaceGroup: some View {
+        group(SettingsText.spaceHeader(family: model.activeFamilyName), footer: SettingsText.spaceFooter(family: model.activeFamilyName, members: model.activeOwnerID.flatMap(model.familyPeopleCount))) {
+            row("Agent", value: model.agentTitle, icon: "sparkles", route: .agent)
+            row("Model", value: model.modeLoaded ? model.modelSummary : "Loading…", icon: "gauge", route: .model)
+            row("Usage", value: SettingsText.usage(usage, loading: countsLoading), icon: "chart-pie", route: .usage)
+            row("Language & region", value: SettingsText.languages(model.region.confirmed?.languages ?? []), icon: "globe", route: .region)
+            row(FeatureNames.moments, value: today.settings.map { $0.enabled ? "Suggestions on" : "Suggestions off" } ?? "Loading…", icon: "aperture", route: .today)
+            row("Memory", value: memoryTotal == nil && countsLoading ? "Loading…" : SettingsText.memoryCount(memoryTotal), icon: "brain", route: .aboutYou)
+            row("Saved logins", value: loginCount == nil && countsLoading ? "Loading…" : SettingsText.count(loginCount), icon: "key-round", route: .logins)
+            row("Shared links", value: shareCount == nil && countsLoading ? "Loading…" : SettingsText.count(shareCount), icon: "link-2", route: .sharedLinks)
         }
-        .frame(width: 44, height: 44)
-        .background(InstantStyle.secondary, in: Circle())
-        .clipShape(Circle())
-        .overlay(Circle().stroke(InstantStyle.border, lineWidth: 0.8))
-        .contentShape(Circle())
     }
-
-    private func avatarTapped() {
+    private var youGroup: some View {
+        group("You", footer: "Yours in every space and on all your devices.") {
+            row("Notifications", value: SettingsText.notifications(push.loaded ? push.preferences : nil, family: model.familyShown, allowed: permissions.notification.map { [.authorized, .provisional, .ephemeral].contains($0) }, device: device), icon: "bell", route: .notifications)
+            row("Privacy & AI data", value: model.aiConsent.map { $0 ? "Allowed" : "Not allowed" } ?? "Loading…", icon: "shield-check", route: .privacy)
+            if let speechInput { row("Voice input", value: VoiceInputService.title(speechInput), icon: "mic", route: .voiceInput) }
+            row("Group", value: familyDetail, icon: "users", route: .family)
+        }
+    }
+    private var deviceGroup: some View {
+        group(device, footer: SettingsText.deviceFooter(device)) {
+            row("Appearance", value: appearance.title, icon: "contrast", route: .appearance)
+            row("Permissions", value: permissionSummary, icon: "lock", route: .phone)
+            Toggle(isOn: Binding(get: { UsageAnalytics.shared.enabled }, set: { UsageAnalytics.shared.setEnabled($0) })) {
+                HStack(spacing: AppSpace.s3) { ImpoIcon("chart-column", size: 20).foregroundStyle(InstantStyle.icon); Text("Usage analytics").font(AppFont.rowTitle) }
+            }.padding(.horizontal, AppSpace.s4).frame(minHeight: 54).accessibilityIdentifier("settings.analytics")
+                .accessibilityHint("Optional. Shares screen visits and basic device information, without chat content, recordings or account details.")
+            if SettingsText.showsDebug(enabled: model.debugMode) { row("Debug", icon: "wrench", route: .debug) }
+        }
+    }
+    private var helpGroup: some View {
+        group("Help") {
+            row("Help & support", icon: "circle-help", route: .help)
+            row("About Impo", value: "Apps and policies", icon: "info", route: .about)
+        }
+    }
+    private var permissionSummary: String {
+        var allowed: [String] = []
+        if permissions.notification == .authorized || permissions.notification == .provisional || permissions.notification == .ephemeral { allowed.append("Notifications") }
+        if AVAudioApplication.shared.recordPermission == .granted { allowed.append("Microphone") }
+        if permissions.cityPermission == .authorized { allowed.append("Location") }
+        if model.deviceData.canReadCalendar { allowed.append("Calendar") }
+        if model.deviceData.canUseReminders { allowed.append("Reminders") }
+        if model.deviceData.canReadContacts { allowed.append("Contacts") }
+        return allowed.isEmpty ? "None allowed" : allowed.joined(separator: ", ")
+    }
+    private func group<Content: View>(_ title: String, footer: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: AppSpace.s2) {
+            Text(title).font(AppFont.bodySmall.weight(.semibold)).foregroundStyle(libraryMuted).padding(.horizontal, AppSpace.s2)
+            VStack(spacing: 0) { content() }.paperSurface()
+            if let footer { Text(footer).font(AppFont.meta).foregroundStyle(libraryMuted).padding(.horizontal, AppSpace.s2).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+    private func row(_ title: String, value: String? = nil, icon: String, route: Route) -> some View {
+        Button { sheet = route } label: {
+            HStack(spacing: AppSpace.s3) {
+                ImpoIcon(icon, size: 20).foregroundStyle(InstantStyle.icon).accessibilityHidden(true)
+                Text(title).font(AppFont.rowTitle).fixedSize()
+                Spacer(minLength: 4)
+                if let value { Text(value).font(AppFont.bodySmall).foregroundStyle(libraryMuted).lineLimit(1).truncationMode(.tail) }
+                ImpoIcon("chevron-right", size: 14).foregroundStyle(libraryMuted).accessibilityHidden(true)
+            }.padding(.horizontal, AppSpace.s4).frame(minHeight: 54).contentShape(Rectangle())
+        }.buttonStyle(RowPressStyle()).accessibilityIdentifier("settings.\(route.rawValue)")
+    }
+    private func loadValues() async {
+        let scope = model.listeningScope
+        guard let client = model.liveClient() else { countsLoading = false; return }
+        async let memory = try? client.memorySummary()
+        async let logins = try? client.vault()
+        async let shares = try? client.shares()
+        async let person = try? model.accountClient()?.profile()
+        async let week = try? client.usage()
+        let values = await (memory, logins, shares, person, week)
+        guard !Task.isCancelled, model.listeningScope == scope else { return }
+        countsLoading = false
+        memoryTotal = values.0?.total; loginCount = values.1?.logins.count; shareCount = values.2?.count; personalPlan = values.3?.plan; usage = values.4
+        if let person = values.3 { speechInput = person.speechInput }
+    }
+    private var familyDetail: String {
+        if let owner = model.activeOwnerID {
+            let name = model.activeFamilyName ?? FamilyText.family
+            return model.familyPeopleCount(owner).map { "\(name) · \(FamilyText.people($0))" } ?? name
+        }
+        if let family = model.family.family { return "\(family.name) · \(FamilyText.people(family.members))" }
+        if !model.family.invites.isEmpty { return "You have a group invite" }
+        return model.family.canCreate ? "Create a group" : "Join a group with an invite code"
+    }
+    private static var launchRoute: Route? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if let index = args.firstIndex(of: "--settings-panel"), args.indices.contains(index + 1) {
+            let value = args[index + 1]
+            return ["about-you": .aboutYou, "memory": .aboutYou, "language-region": .region, "saved-logins": .logins, "privacy-ai-data": .privacy][value] ?? Route(rawValue: value)
+        }
+        #endif
+        return nil
+    }
+    private func versionTapped() {
         let now = Date()
-        avatarTaps = now.timeIntervalSince(lastAvatarTap) < 2 ? avatarTaps + 1 : 1
-        lastAvatarTap = now
-        guard avatarTaps >= 7 else { return }
-        avatarTaps = 0
+        versionTaps = now.timeIntervalSince(lastVersionTap) < 2 ? versionTaps + 1 : 1
+        lastVersionTap = now
+        guard versionTaps >= 7 else { return }
+        versionTaps = 0
         withAnimation(.easeInOut(duration: 0.2)) {
             model.debugMode.toggle()
             debugNotice = model.debugMode ? "Debug mode on" : "Debug mode off"
@@ -210,41 +247,23 @@ struct SettingsView: View {
         }
     }
 
-    private func mail(subject: String, body: String = "") {
-        var parts = URLComponents()
-        parts.scheme = "mailto"
-        parts.path = Self.supportEmail
-        parts.queryItems = [URLQueryItem(name: "subject", value: subject)] + (body.isEmpty ? [] : [URLQueryItem(name: "body", value: body)])
-        if let url = parts.url { openURL(url) }
-    }
-
     /// Previews and developer tools. Visible only in Debug mode.
     @ViewBuilder private var debugSections: some View {
         @Bindable var model = model
         sectionLabel("Debug")
         LibraryCard {
-            VStack(alignment: .leading, spacing: AppSpace.s6) {
-                membershipCard
-                HStack {
-                    VStack(alignment: .leading, spacing: AppSpace.s1) {
-                        Text("Impo Preview (Demo)").font(AppFont.h2).foregroundStyle(libraryInk)
-                        Text("A little space to try things out.").font(AppFont.bodySmall).foregroundStyle(libraryMuted)
-                    }
-                    Spacer(minLength: 8)
-                    Button("Manage") { sheet = .plan }
-                        .font(AppFont.ui.weight(.medium)).foregroundStyle(InstantStyle.paperElevated)
-                        .padding(.horizontal, AppSpace.s4).padding(.vertical, AppSpace.s3).background(InstantStyle.forest, in: Capsule())
-                        .accessibilityIdentifier("settings.manage")
-                }
-                settingsRow("Monthly Usage (Demo)", detail: "Available when plans launch") { sheet = .usage }
-                settingsRow("Billing (Demo)") { sheet = .plan }
-            }.padding(AppSpace.s4)
-        }
-        LibraryCard {
             VStack(alignment: .leading, spacing: AppSpace.s4) {
-                // Diagnostics live behind Debug mode (seven taps on the Settings avatar), never in the everyday list.
-                settingsRow("Energy diagnostics", detail: "Battery, CPU and device logs") { sheet = .debug }
+                // Diagnostics live behind Debug mode (seven taps on the Settings version line), never in the everyday list.
+                Toggle("Show frame rate and memory", isOn: $model.performanceOverlay)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("settings.performanceOverlay")
+                Text("Under each reply, Debug mode also shows its model, tokens (with cached) and credits.")
+                    .font(AppFont.meta).foregroundStyle(libraryMuted)
+                divider
+                settingsRow("Energy diagnostics", detail: "Battery, CPU and device logs") { sheet = .energy }
                     .accessibilityIdentifier("settings.energy")
+                #if DEBUG
+                // Development builds only, as on Android: a release build always uses the production service.
                 divider
                 Toggle("Use local API server", isOn: $model.useLiveBackend)
                     .accessibilityIdentifier("settings.backend")
@@ -257,10 +276,14 @@ struct SettingsView: View {
                     .onChange(of: model.backendURL) { _, _ in model.persistProfile() }
                 Text("Chat connects to your Impo API server. API keys stay on that server.")
                     .font(AppFont.meta).foregroundStyle(libraryMuted)
+                #endif
                 divider
+                #if DEBUG
+                // It resets to the offline demo, which only a development build can leave.
                 Button("Restart welcome experience") { showReset = true }
                     .font(AppFont.ui).foregroundStyle(libraryAction).frame(minHeight: 44)
                     .accessibilityIdentifier("settings.restart")
+                #endif
                 Button("Turn off Debug mode") { withAnimation { model.debugMode = false; debugNotice = nil } }
                     .font(AppFont.ui).foregroundStyle(libraryMuted).frame(minHeight: 44)
                     .accessibilityIdentifier("settings.debug-off")
@@ -268,143 +291,74 @@ struct SettingsView: View {
         }
     }
 
-    private var membershipCard: some View {
-        VStack(alignment: .leading, spacing: AppSpace.s5) {
-            HStack(spacing: AppSpace.s2) {
-                ImpoBrandMark(size: 28).frame(width: 20, height: 28).accessibilityHidden(true)
-                Text("Impo").font(AppFont.h1)
-                Spacer()
-                Text("Preview").font(AppFont.meta).padding(.horizontal, AppSpace.s2).padding(.vertical, AppSpace.s1)
-                    .overlay(Capsule().stroke(InstantStyle.forest.opacity(0.25), lineWidth: 0.7))
-            }
-            HStack(alignment: .bottom, spacing: AppSpace.s2) {
-                VStack(alignment: .leading, spacing: AppSpace.s2) {
-                    Text(model.displayName.isEmpty ? "Welcome" : model.displayName).font(AppFont.h1)
-                    Text("Your personal space").font(AppFont.bodySmall).foregroundStyle(libraryMuted)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Image("JournalRobin").resizable().scaledToFit().frame(width: 96, height: 94).accessibilityHidden(true)
-            }
-        }.padding(AppSpace.s5).frame(maxWidth: .infinity, minHeight: 196, alignment: .leading)
-            .background(InstantStyle.secondary, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(InstantStyle.border, lineWidth: 0.8))
-            .accessibilityElement(children: .combine)
-    }
-
-    private func modeChoice(_ name: String, description: String, pro: Bool = false) -> some View {
-        let selected = model.modeLoaded && model.mode == name
-        let locked = pro && !model.isPro
-        return Button {
-            // A Pro mode on a Free account opens the plan, not a request the server would refuse.
-            if locked { model.paywall = .power } else { Task { await model.selectMode(name) } }
-        } label: {
-            HStack(spacing: AppSpace.s2) {
-                Text(name)
-                if pro {
-                    Text("Pro").font(AppFont.meta.weight(.semibold))
-                        .foregroundStyle(selected ? InstantStyle.forest : (locked ? libraryMuted : InstantStyle.onForest))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(selected ? InstantStyle.onForest : (locked ? InstantStyle.paperElevated : InstantStyle.forest), in: Capsule())
-                        .accessibilityLabel(locked ? "Part of Impo Pro" : "Included in your plan")
-                }
-            }.padding(.horizontal, AppSpace.s1)
-        }.buttonStyle(ChoiceChipStyle(selected: selected)).disabled(model.modeBusy || !model.modeLoaded)
-            .accessibilityIdentifier("settings.mode.\(name.lowercased())")
-            .accessibilityHint(description)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// Both modes keep their description visible; the selected one sits in a card.
-    private var modeDescriptions: some View {
-        let modes = [("Balanced", "Fast and economical for everyday tasks."), ("Power", "More capable for reasoning and detailed work.")]
-        return VStack(alignment: .leading, spacing: AppSpace.s3) {
-            ForEach(modes, id: \.0) { name, description in
-                let selected = model.modeLoaded && model.mode == name
-                VStack(alignment: .leading, spacing: AppSpace.s1) {
-                    Text(name).font(selected ? AppFont.h3 : AppFont.rowTitle)
-                    Text(description).font(selected ? AppFont.body : AppFont.bodySmall).foregroundStyle(selected ? libraryInk : libraryMuted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(selected ? AppSpace.s5 : 0)
-                .padding(.horizontal, selected ? 0 : AppSpace.s1)
-                .background { if selected { Color.clear.paperSurface() } }
-            }
-        }.accessibilityElement(children: .combine)
-    }
-
-    private func settingsRow(_ title: String, detail: String? = nil, icon: String? = nil, symbol: String? = "chevron.right", destructive: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ListRowLabel(icon: icon, title: title, detail: detail, trailing: symbol, destructive: destructive)
-        }.buttonStyle(RowPressStyle(cornerRadius: AppRadii.md))
-    }
-
-    private func sectionLabel(_ title: String) -> some View {
-        SectionEyebrow(text: title).padding(.horizontal, AppSpace.s1)
-    }
-
-    /// An eyebrow and its rows, flat on the page.
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: AppSpace.s2) {
-            sectionLabel(title)
-            VStack(alignment: .leading, spacing: 0) { content() }
-        }
-    }
-
-    private enum SettingsSheet: String, Identifiable {
-        case connections, gadgets, profile, plan, usage, debug, notifications
-        var id: String { rawValue }
+    private var divider: some View { Rectangle().fill(InstantStyle.border).frame(height: AppLayout.hairline) }
+    private func sectionLabel(_ title: String) -> some View { SectionEyebrow(text: title) }
+    private func settingsRow(_ title: String, detail: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) { ListRowLabel(icon: nil, title: title, detail: detail, trailing: "chevron.right") }.buttonStyle(RowPressStyle())
     }
 }
 
+/// The Rewind tab: sessions, notes and recordings.
 struct MemoriesView: View {
-    var showsRewinds = true
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.primaryPageActive) private var pageActive
     @Environment(ListeningModel.self) private var listening
     @Environment(AppModel.self) private var model
+
+    var body: some View {
+        EchoSessionsLibrary {
+            Button { listening.toggle() } label: {
+                ImpoLabel(listening.isStarting ? "Cancel" : listening.isListening ? "Stop Rewind" : "Start Rewind",
+                          icon: listening.isStarting ? "x" : listening.isListening ? "square" : "rewind")
+            }.buttonStyle(PrimaryButtonStyle())
+                .accessibilityLabel(listening.isStarting ? "Cancel microphone setup" : listening.isListening ? "Stop Rewind" : "Start Rewind")
+                .accessibilityIdentifier("memories.listening.toggle")
+        }
+        .foregroundStyle(libraryInk)
+        .onAppear { showRequestedRecording() }
+        .onChange(of: pageActive) { _, active in if active { showRequestedRecording() } }
+        .onChange(of: model.transcriptNavigationID) { _, _ in showRequestedRecording() }
+    }
+
+    private func showRequestedRecording() {
+        guard pageActive, model.echoNavigationPending else { return }
+        model.echoNavigationPending = false
+    }
+}
+
+/// Settings → About you → Memories: what the agent remembers, by category.
+struct AboutYouMemories: View {
+    @Environment(AppModel.self) private var model
     @Environment(MemoriesModel.self) private var memories
+    var openMainChat: () -> Void
     @State private var detail: MemoryDetail?
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !showsRewinds {
-                BackHeader(title: "About you", onBack: { dismiss() })
-                    .accessibilityIdentifier("memories.back")
-            }
-            if showsRewinds {
-                EchoSessionsLibrary {
-                    Button { listening.toggle() } label: {
-                        ImpoLabel(listening.isStarting ? "Cancel" : listening.isListening ? "Stop Rewind" : "Start Rewind",
-                                  icon: listening.isStarting ? "x" : listening.isListening ? "square" : "rewind")
-                    }.buttonStyle(PrimaryButtonStyle())
-                        .accessibilityLabel(listening.isStarting ? "Cancel microphone setup" : listening.isListening ? "Stop Rewind" : "Start Rewind")
-                        .accessibilityIdentifier("memories.listening.toggle")
+        ScrollView {
+            VStack(alignment: .leading, spacing: AppSpace.s4) {
+                Button { detail = .profile } label: { profileCard }.buttonStyle(.plain).accessibilityIdentifier("memories.profile")
+                if let error = memories.error { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.accent) }
+                Text("All Memories").font(AppFont.h2).padding(.horizontal, AppSpace.s2).padding(.top, AppSpace.s2)
+                Button { detail = .category(.health) } label: { healthCard }.buttonStyle(.plain).accessibilityIdentifier("memories.category.health")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: AppSpace.s2), GridItem(.flexible(), spacing: AppSpace.s2)], spacing: AppSpace.s2) {
+                    ForEach(MemoryCategoryInfo.folders) { folder($0) }
                 }
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: AppSpace.s4) {
-                        Button { detail = .profile } label: { profileCard }.buttonStyle(.plain).accessibilityIdentifier("memories.profile")
-                        if let error = memories.error { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.accent) }
-                        Text("All Memories").font(AppFont.h2).padding(.horizontal, AppSpace.s2).padding(.top, AppSpace.s2)
-                        Button { detail = .category(.health) } label: { healthCard }.buttonStyle(.plain).accessibilityIdentifier("memories.category.health")
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: AppSpace.s2), GridItem(.flexible(), spacing: AppSpace.s2)], spacing: AppSpace.s2) {
-                            ForEach(MemoryCategoryInfo.folders) { folder($0) }
-                        }
-                        Button { model.selectedTab = 0 } label: {
-                            HStack(spacing: AppSpace.s3) {
-                                ImpoIcon("plus", size: 20)
-                                Text("Tell \(model.assistantName) more about you…").font(AppFont.ui).lineLimit(1).minimumScaleFactor(0.85)
-                                Spacer(minLength: 0)
-                                ImpoIcon("bubble.left", size: 18)
-                            }.foregroundStyle(libraryInk).padding(AppSpace.s4)
-                                .instantGlass(cornerRadius: 28)
-                        }.buttonStyle(.plain).accessibilityIdentifier("memories.compose")
-                        Text(memories.isLive ? "\(model.assistantName) updates these every hour from your conversations and Rewind." : "Memories appear here once \(model.assistantName) is connected.")
-                            .font(AppFont.meta).foregroundStyle(libraryMuted).frame(maxWidth: .infinity).multilineTextAlignment(.center)
-                    }.padding(.horizontal, AppSpace.s4).padding(.bottom, AppSpace.s6)
-                }.scrollIndicators(.hidden)
-                    .refreshable { await memories.refresh() }
-                    .task { await memories.refresh() }
-            }
-        }.foregroundStyle(libraryInk)
+                Button(action: openMainChat) {
+                    HStack(spacing: AppSpace.s3) {
+                        ImpoIcon("plus", size: 20)
+                        Text("Tell \(model.agentReference) more about you…").font(AppFont.ui).lineLimit(1).minimumScaleFactor(0.85)
+                        Spacer(minLength: 0)
+                        ImpoIcon("bubble.left", size: 18)
+                    }.foregroundStyle(libraryInk).padding(AppSpace.s4)
+                        .instantGlass(cornerRadius: 28)
+                }.buttonStyle(.plain).accessibilityIdentifier("memories.compose")
+                Text(memories.isLive ? "\(model.assistantName) updates these each night from your conversations and Rewind." : "Memories appear here once \(model.assistantName) is connected.")
+                    .font(AppFont.meta).foregroundStyle(libraryMuted).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+            }.padding(.horizontal, AppSpace.s4).padding(.bottom, AppSpace.s6)
+        }.scrollIndicators(.hidden)
+            .refreshable { await memories.refresh() }
+            .task { await memories.refresh() }
+            .syncs([SyncResource.memories]) { await memories.refresh() }
+            .foregroundStyle(libraryInk)
             .fullScreenCover(item: $detail) { destination in
                 Group {
                     switch destination {
@@ -413,13 +367,6 @@ struct MemoriesView: View {
                     }
                 }.swipeToDismiss()
             }
-            .onAppear { showRequestedRecording() }
-            .onChange(of: model.transcriptNavigationID) { _, _ in showRequestedRecording() }
-    }
-
-    private func showRequestedRecording() {
-        guard showsRewinds, model.echoNavigationPending else { return }
-        model.echoNavigationPending = false
     }
 
     /// The newest facts about the user and their preferences.
@@ -488,100 +435,25 @@ struct MemoriesView: View {
 
 private func itemCount(_ count: Int) -> String { "\(count) \(count == 1 ? "Item" : "Items")" }
 
-struct AssistantView: View {
-    @Environment(AppModel.self) private var model
-    @State private var editing = false
-    @State private var name = ""
-    @State private var showMemories = false
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AppSpace.s5) {
-                HStack { Text(model.assistantName).font(AppFont.h1).lineLimit(1).minimumScaleFactor(0.7); Spacer(); NotificationPermissionButton() }
-                    .frame(minHeight: AppLayout.headerHeight)
-                Button { showMemories = true } label: {
-                    ListRowLabel(icon: "user", title: "About you", detail: "What your agent remembers about you")
-                }.buttonStyle(RowPressStyle()).accessibilityIdentifier("assistant.memories")
-                    .padding(.horizontal, -AppSpace.s3)
-                AssistantAvatar(index: model.avatarIndex, size: 84)
-                    .shadow(color: InstantStyle.edgeShadow, radius: 1, y: 1)
-                    .shadow(color: InstantStyle.farShadow, radius: 7, y: 5)
-                    .padding(.top, AppSpace.s3)
-                VStack(alignment: .leading, spacing: AppSpace.s1) {
-                    Text("Your everyday companion.").font(AppFont.h1).fixedSize(horizontal: false, vertical: true)
-                    Text("A familiar face. A little more you.").font(AppFont.body).foregroundStyle(libraryMuted)
-                }
-                HStack(spacing: AppSpace.s1) {
-                    ForEach(AssistantLook.choices, id: \.rawValue) { look in
-                        let index = look.rawValue
-                        Button { model.avatarIndex = index; model.persistProfile(); model.syncAccountProfile() } label: {
-                            AssistantAvatar(index: index, size: 42)
-                                .padding(AppSpace.s1)
-                                .background(model.avatarIndex == index ? InstantStyle.accentMuted : .clear, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(model.avatarIndex == index ? InstantStyle.forest : .clear, lineWidth: 1.3))
-                        }.buttonStyle(.plain).accessibilityLabel("\(look.name) avatar")
-                            .accessibilityIdentifier("assistant.avatar.\(index)")
-                            .accessibilityAddTraits(model.avatarIndex == index ? .isSelected : [])
-                    }
-                }.padding(.vertical, AppSpace.s1)
-                VStack(alignment: .leading, spacing: AppSpace.s2) {
-                    Text("Name").font(AppFont.body).foregroundStyle(libraryMuted)
-                    HStack {
-                        Text(model.assistantName).font(AppFont.body).lineLimit(1)
-                        Spacer()
-                        Button("Edit") { name = model.assistantName; editing = true }
-                            .font(AppFont.ui.weight(.medium)).foregroundStyle(libraryAction).frame(minHeight: 44)
-                            .accessibilityIdentifier("assistant.editName")
-                    }.padding(.leading, AppSpace.s3).padding(.trailing, AppSpace.s2).frame(minHeight: 44).fieldSurface()
-                }
-                VStack(alignment: .leading, spacing: AppSpace.s3) {
-                    Text("Thoughtful, curious, and here to help.").font(AppFont.h3)
-                    Text("This is a place for your agent’s character to take shape. Your name and appearance choices are saved on this device.")
-                        .font(AppFont.body).foregroundStyle(libraryMuted)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(AppSpace.s5).paperSurface()
-            }.padding(.horizontal, AppLayout.pageInset).padding(.bottom, AppSpace.s8)
-        }.scrollIndicators(.hidden).foregroundStyle(libraryInk)
-            .fullScreenCover(isPresented: $showMemories) { MemoriesView(showsRewinds: false).swipeToDismiss() }
-            .alert("What should I call your agent?", isPresented: $editing) {
-                TextField("Name", text: $name).accessibilityIdentifier("assistant.name")
-                Button("Save") {
-                    let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !clean.isEmpty { model.assistantName = String(clean.prefix(30)); model.persistProfile(); model.syncAccountProfile() }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
-    }
-}
-
+/// The facts about the user and their preferences. The name, links and city are edited in About you → Profile.
 private struct ProfileDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(MemoriesModel.self) private var memories
     @Environment(\.dismiss) private var dismiss
-    @State private var editing = false
-    @State private var name = ""
     var body: some View {
         LibrarySheet(title: "", onBack: { dismiss() }) {
             VStack(alignment: .leading, spacing: AppSpace.s5) {
                 PageHeading(title: "What I know about \(model.nameOrYou)")
-                VStack(alignment: .leading, spacing: AppSpace.s3) {
-                    Text("•  Name: \(model.displayName.isEmpty ? "Not set" : model.displayName)")
-                    Text("•  Time zone: \(TimeZone.current.identifier)")
-                }.font(AppFont.body).frame(maxWidth: .infinity, alignment: .leading).padding(AppSpace.s5).paperSurface()
-                Button(model.displayName.isEmpty ? "Add your name" : "Edit your name") { name = model.displayName; editing = true }
-                    .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("profile.edit")
-                Rectangle().fill(InstantStyle.border).frame(height: 1).padding(.vertical, AppSpace.s1)
                 MemoryList(info: .personal, title: "About \(model.nameOrYou)")
                 MemoryList(info: .preferences, title: "Preferences")
             }
         }.task {
             await memories.load(MemoryCategoryInfo.personal.id)
             await memories.load(MemoryCategoryInfo.preferences.id)
-        }.alert("Your name", isPresented: $editing) {
-            TextField("Name", text: $name).accessibilityIdentifier("profile.name")
-            Button("Save") {
-                let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !clean.isEmpty { model.displayName = String(clean.prefix(40)); model.persistProfile() }
-            }
-            Button("Cancel", role: .cancel) {}
+        }
+        .syncs([SyncResource.memories]) {
+            await memories.load(MemoryCategoryInfo.personal.id)
+            await memories.load(MemoryCategoryInfo.preferences.id)
         }
     }
 }
@@ -599,28 +471,32 @@ private struct MemoryCategoryView: View {
     let info: MemoryCategoryInfo
     var body: some View {
         LibrarySheet(title: info.id == MemoryCategoryInfo.personal.id ? "About \(model.nameOrYou)" : info.title, onBack: { dismiss() }) {
-            VStack(alignment: .leading, spacing: AppSpace.s4) {
-                MemoryList(info: info, title: nil)
-                if info == .health { DeviceAccessCard(kind: "health").padding(.top, AppSpace.s2) }
-            }
+            // The list is the sheet scroll view's direct child so its lazy stack keeps only nearby memories.
+            MemoryList(info: info, title: nil)
         }.task { await memories.load(info.id) }
+            .syncs([SyncResource.memories]) { await memories.load(info.id) }
             .refreshable { await memories.load(info.id) }
     }
 }
 
-/// One category's memories, newest first, with paging and forgetting.
-private struct MemoryList: View {
+extension MemoryList where Footer == EmptyView {
+    init(info: MemoryCategoryInfo, title: String?) { self.init(info: info, title: title) { EmptyView() } }
+}
+/// One category's memories, newest first, with paging and forgetting, then an optional footer row.
+private struct MemoryList<Footer: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(MemoriesModel.self) private var memories
     let info: MemoryCategoryInfo
     let title: String?
+    @ViewBuilder var footer: Footer
     @State private var forgetting: Memory?
     @State private var echoSource: ListeningSegment?
     @State private var loadingEcho = false
     @State private var echoError: String?
     private var items: [Memory] { memories.pages[info.id] ?? [] }
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpace.s3) {
+        // Lazy: a category can hold hundreds of memories. LibrarySheet's scroll view sizes it directly.
+        LazyVStack(alignment: .leading, spacing: AppSpace.s3) {
             if let title { Text(title).font(AppFont.h2).padding(.top, AppSpace.s1).accessibilityAddTraits(.isHeader) }
             if let echoError { Text(echoError).font(AppFont.meta).foregroundStyle(InstantStyle.accent) }
             if items.isEmpty && !memories.loading.contains(info.id) {
@@ -656,6 +532,7 @@ private struct MemoryList: View {
             if memories.hasMore(info.id) {
                 Button("Show more") { Task { await memories.load(info.id, more: true) } }.foregroundStyle(libraryAction)
             }
+            footer
         }
         .fullScreenCover(item: $echoSource) { ListeningTranscriptDetail(segment: $0).swipeToDismiss() }
         .confirmationDialog("Forget this memory?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible) {
@@ -686,25 +563,102 @@ private struct MemoryList: View {
     }
 }
 
-private func memoryDate(_ value: String) -> Date? {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+private func memoryDate(_ value: String) -> Date? { ServerDate.parse(value) }
+
+/// Settings names what belongs to the open space: the person's own in Personal, the Family's in a Family.
+enum SettingsText {
+    static func spaceHeader(family: String?) -> String { family.map { "Group space · \($0)" } ?? "Your space" }
+    static func spaceFooter(family: String?, members: Int?) -> String {
+        guard let family else { return "Only you see and change these. Switch spaces in the sidebar." }
+        let count = members.map { " (\($0) people)" } ?? ""
+        return "Everyone in \(family)\(count) sees and changes these."
+    }
+    static func device(isPad: Bool) -> String {
+        #if targetEnvironment(macCatalyst)
+        "This Mac"
+        #else
+        isPad ? "This iPad" : "This iPhone"
+        #endif
+    }
+    static func deviceFooter(_ device: String) -> String { "Only " + device.prefix(1).lowercased() + device.dropFirst() + "." }
+    static func count(_ count: Int?) -> String { count.map { $0 == 0 ? "None" : String($0) } ?? "Unavailable" }
+    static func memoryCount(_ count: Int?) -> String {
+        guard let count else { return "Unavailable" }
+        return count == 0 ? "No memories" : "\(count) \(count == 1 ? "memory" : "memories")"
+    }
+    static func usage(_ usage: SpaceUsage?, loading: Bool) -> String {
+        if let usage { return "\(usage.percent)% used" }
+        return loading ? "Loading…" : "Unavailable"
+    }
+    static func usageResets(_ resetsAt: String, timeZone: TimeZone = .current, locale: Locale = .current) -> String? {
+        guard let date = ServerDate.parse(resetsAt) else { return nil }
+        let key = "\(locale.identifier)|\(timeZone.identifier)"
+        let weekday = CachedFormatter.formatter("usage.weekday|" + key) { () -> DateFormatter in
+            let formatter = DateFormatter(); formatter.locale = locale; formatter.timeZone = timeZone
+            formatter.setLocalizedDateFormatFromTemplate("EEEE"); return formatter
+        }
+        let time = CachedFormatter.formatter("usage.time|" + key) { () -> DateFormatter in
+            let formatter = DateFormatter(); formatter.locale = locale; formatter.timeZone = timeZone
+            formatter.dateStyle = .none; formatter.timeStyle = .short; return formatter
+        }
+        return "Resets \(weekday.string(from: date)) \(time.string(from: date))"
+    }
+    static func usageFooter(pro: Bool, group: Bool = false) -> String {
+        if group { return "The group owner's Personal space and all their groups share this subscription and weekly allowance." }
+        return FamilyText.sharedBilling + (pro ? "" : " Impo Pro includes more every week.")
+    }
+    static func languages(_ tags: [String]) -> String { tags.isEmpty ? "Not set" : tags.map(AccountLanguages.name).joined(separator: ", ") }
+    static func showsPublicLinks(family: Bool) -> Bool { !family }
+    static func showsDebug(enabled: Bool) -> Bool { enabled }
+    static func notifications(_ preferences: NotificationPreferences?, family: Bool, allowed: Bool?, device: String) -> String {
+        guard let allowed else { return "Loading…" }
+        if !allowed { return "Off on " + device.prefix(1).lowercased() + device.dropFirst() }
+        guard let preferences else { return "Loading…" }
+        let categories = NotificationCategory.allCases.filter { $0 != .family || family }
+        let enabled = categories.filter { preferences[$0] }.count
+        return enabled == 0 ? "All off" : enabled == categories.count ? "All on" : "Some off"
+    }
+    static func originLabel(origin: String?, label: String) -> String { origin == "profile" ? "Memory" : label }
+    /// "Join a Family" shows for a signed-in person the server shows no Family to: they are in none and have no
+    /// invite. Someone it shows Family to has the Family row, whose page has the code entry too.
+    static func showsJoin(live: Bool, familyEnabled: Bool) -> Bool { live && !familyEnabled }
+    static func about(family: String?) -> String { "Memory" }
+    static func aboutDetail(agent: String, family: String?) -> String {
+        family == nil ? "What \(agent) knows about you, your languages and your saved logins"
+            : "What \(agent) knows about the group, and its languages and city, shared with everyone in it"
+    }
+    static func linksDetail(family: String?) -> String {
+        family == nil ? "Public links to your replies, Rewinds and posts" : "Public links to the group's replies, Rewinds and posts"
+    }
+    static func agent(family: String?) -> String { "Agent" }
+    static func agentIntro(family: String?) -> String {
+        family.map { "Choose an avatar for impo in \($0)." } ?? "Choose an avatar for impo."
+    }
+    static func aboutIntro(agent: String, family: String?) -> String {
+        family.map { FamilyText.aboutNote($0) } ?? "What \(agent) understands about you. Correct anything that is wrong."
+    }
 }
 
-private struct LibraryConnectionsView: View {
+struct LibraryConnectionsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        LibrarySheet(title: "Connections", onBack: { dismiss() }) {
+        LibrarySheet(title: "Connections", space: model.activeFamilyName, onBack: { dismiss() }) {
             VStack(alignment: .leading, spacing: AppSpace.s4) {
+                // A connection made while a Family is open is the Family's: say so before anything is connected.
+                FamilySpaceNote(text: FamilyText.connectionsNote)
                 PageHeading(title: "Make a little more possible.",
                             subtitle: "Choose what your agent can read on this iPhone and from connected accounts. When you ask, the relevant results are sent to Impo and its AI service to answer you.")
+                // Connections that stopped working are urgent: say how many, and show them first.
+                if let notice = model.connectors.attentionNotice {
+                    Text(notice).font(AppFont.ui.weight(.semibold)).foregroundStyle(InstantStyle.record)
+                        .accessibilityIdentifier("connection.attention")
+                    ConnectorsSection()
+                }
                 DeviceAccessCard(kind: "calendar")
-                DeviceAccessCard(kind: "health")
                 DeviceAccessCard(kind: "reminders")
                 DeviceAccessCard(kind: "contacts")
-                ConnectorsSection()
+                if model.connectors.attentionNotice == nil { ConnectorsSection() }
                 ImpoLabel("Messages", icon: "message.fill").font(AppFont.h3).padding(.top, AppSpace.s3)
                 Text("iOS does not give Impo access to your existing SMS or iMessage history. You can paste a message into the conversation for help.")
                     .font(AppFont.bodySmall).foregroundStyle(libraryMuted).accessibilityIdentifier("connection.messages.unavailable")
@@ -722,32 +676,16 @@ private struct LibraryConnectionsView: View {
     }
 }
 
-private struct LibraryInfoSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let title: String
-    let symbol: String
-    let text: String
-    var body: some View {
-        LibrarySheet(title: "", onBack: { dismiss() }) {
-            VStack(alignment: .leading, spacing: AppSpace.s5) {
-                ImpoIcon(symbol, size: 36).foregroundStyle(libraryAction)
-                    .frame(width: 80, height: 80).instantGlass(cornerRadius: 24, tint: InstantStyle.accent.opacity(0.2))
-                Text(title).font(AppFont.h1)
-                Text(text).font(AppFont.scaled(18)).foregroundStyle(libraryMuted)
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 45)
-        }
-    }
-}
-
 private struct LibrarySheet<Content: View>: View {
     let title: String
+    var space: String? = nil
     let onBack: () -> Void
     @ViewBuilder var content: Content
     var body: some View {
         ZStack {
             InstantBackground()
             VStack(spacing: 0) {
-                BackHeader(title: title, onBack: onBack)
+                BackHeader(title: title, onBack: onBack, space: space, wrapsTitle: true)
                 ScrollView { content.padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s8) }.scrollIndicators(.hidden)
             }.padding(.top, AppSpace.s2)
         }.foregroundStyle(libraryInk).tint(libraryAction).presentationDragIndicator(.visible)

@@ -4,5 +4,5 @@
     "rootDir": "..", "outDir": "build", "strict": true,
     "esModuleInterop": true, "skipLibCheck": true, "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "../contracts/desktop.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "../contracts/desktop.ts", "../contracts/product-name.ts"]
 }

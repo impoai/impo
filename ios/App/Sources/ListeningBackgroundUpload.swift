@@ -3,8 +3,8 @@ import UIKit
 import InstantClient
 
 /// System-owned file transfers survive suspension. The file and metadata remain
-/// until a verified server receipt. Refresh delayed requests through the shared
-/// token store, with one immediate auth retry if the server still rejects one.
+/// until a verified server receipt. Delayed requests get a current token for the
+/// same account, with one immediate auth retry if the server still rejects one.
 final class ListeningBackgroundUpload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     static let shared = ListeningBackgroundUpload()
     static let identifier = "ai.impo.listening.upload"
@@ -22,6 +22,8 @@ final class ListeningBackgroundUpload: NSObject, URLSessionDataDelegate, @unchec
     private var waiting: [Int: CheckedContinuation<Void, Error>] = [:]
     private var finished: [Int: Result<Void, Error>] = [:]
     private var bodies: [Int: Data] = [:]
+    private var pendingCallbacks = 0
+    private var eventsFinished = false
     private var completion: (@MainActor @Sendable () -> Void)?
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.background(withIdentifier: sessionIdentifier)
@@ -81,7 +83,7 @@ final class ListeningBackgroundUpload: NSObject, URLSessionDataDelegate, @unchec
             // non-discretionary task beyond a Clerk token's lifetime.
             if existing == nil,
                let header = request.value(forHTTPHeaderField: "Authorization"), header.hasPrefix("Bearer "),
-               (try? ClerkTokenStore.Credential(jwt: String(header.dropFirst(7)))) != nil {
+               (try? ClerkTokenProvider.Identity(jwt: String(header.dropFirst(7)))) != nil {
                 task.earliestBeginDate = Date()
             }
             task.taskDescription = encoded
@@ -114,11 +116,12 @@ final class ListeningBackgroundUpload: NSObject, URLSessionDataDelegate, @unchec
         }
     }
 
-    @MainActor static func authorizeDelayedRequest(_ request: URLRequest, store: ClerkTokenStore = .shared) async throws -> URLRequest {
+    @MainActor static func authorizeDelayedRequest(_ request: URLRequest,
+                                                   provider: (ClerkTokenProvider.Identity) -> ClerkTokenProvider = { ClerkTokenProvider(identity: $0) }) async throws -> URLRequest {
         guard let header = request.value(forHTTPHeaderField: "Authorization"), header.hasPrefix("Bearer ") else { throw ClerkTokenError.noToken }
-        let old = try ClerkTokenStore.Credential(jwt: String(header.dropFirst(7)))
+        let owner = try ClerkTokenProvider.Identity(jwt: String(header.dropFirst(7)))
         var fresh = request
-        fresh.setValue("Bearer \(try await store.token(for: old.identity))", forHTTPHeaderField: "Authorization")
+        fresh.setValue("Bearer \(try await provider(owner).token())", forHTTPHeaderField: "Authorization")
         return fresh
     }
 
@@ -130,7 +133,19 @@ final class ListeningBackgroundUpload: NSObject, URLSessionDataDelegate, @unchec
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        let body = lock.withLock { bodies.removeValue(forKey: task.taskIdentifier) ?? Data() }
+        let body = lock.withLock { pendingCallbacks += 1; eventsFinished = false; return bodies.removeValue(forKey: task.taskIdentifier) ?? Data() }
+        Task { @MainActor in await complete(task: task, body: body, error: error) }
+    }
+
+    @MainActor private func complete(task: URLSessionTask, body: Data, error: (any Error)?) async {
+        defer {
+            let callback = lock.withLock { () -> (@MainActor @Sendable () -> Void)? in
+                pendingCallbacks -= 1
+                guard pendingCallbacks == 0, eventsFinished else { return nil }
+                let value = completion; completion = nil; eventsFinished = false; return value
+            }
+            callback?()
+        }
         let result: Result<Void, Error>
         do {
             if let error { throw error }
@@ -147,19 +162,25 @@ final class ListeningBackgroundUpload: NSObject, URLSessionDataDelegate, @unchec
                 // must confirm its checksum and durable transcription job first.
                 ListeningDiagnostics.shared.record("upload.object_stored", ["batchId": descriptor.id, "status": String(status)])
             } else {
-            if status == 202 {
-                if let batch = descriptor.batch {
-                    let receipt = try JSONDecoder().decode(ListeningBatchReceipt.self, from: body)
-                    try ListeningBatchStore(store: ListeningStore(existingDirectory: directory)).verify(receipt, for: batch)
-                } else {
-                    let receipt = try JSONDecoder().decode(ListeningSegment.self, from: body)
-                    guard receipt.clientSegmentId == descriptor.id else { throw InstantClientError.invalidResponse }
-                }
-            } else if status == 401 { throw InstantAuthorizationError(request: task.currentRequest ?? task.originalRequest) }
-            else if status != 410 { throw InstantClientError.unexpectedHTTPStatus(status) }
+            guard let request = task.currentRequest ?? task.originalRequest else { throw InstantClientError.invalidResponse }
+            // The callback may belong to an earlier login or a previous app launch.
+            // Reauthorization verifies the original JWT's user AND login session.
+            _ = try await authorizeRequest(request)
+            // Recheck synchronously after the await: another MainActor job may
+            // have replaced the login before this continuation resumed.
+            try Self.verifyCurrentOwner(request, current: ClerkTokenProvider.clerkIdentity())
+            try Task.checkCancellation()
+            if status == 401 { throw InstantAuthorizationError(request: request) }
             let store = ListeningStore(existingDirectory: directory)
-            if let batch = descriptor.batch { try ListeningBatchStore(store: store).removeConfirmed(batch) }
-            else { try store.remove(descriptor.id) }
+            if let batch = descriptor.batch {
+                try Self.validateBatchResponse(status: status, body: body, batch: batch, store: store)
+                try ListeningBatchStore(store: store).removeConfirmed(batch)
+            } else {
+                guard status == 202 else { throw InstantClientError.unexpectedHTTPStatus(status) }
+                let receipt = try JSONDecoder().decode(ListeningSegment.self, from: body)
+                guard receipt.clientSegmentId == descriptor.id else { throw InstantClientError.invalidResponse }
+                try store.remove(descriptor.id)
+            }
             ListeningDiagnostics.shared.record("upload.receipt", ["batchId":descriptor.id,"status":String(status),"requestId":(task.response as? HTTPURLResponse)?.value(forHTTPHeaderField:"X-Request-Id") ?? "unknown"])
             }
             result = .success(())
@@ -179,21 +200,56 @@ final class ListeningBackgroundUpload: NSObject, URLSessionDataDelegate, @unchec
         continuation?.resume(with: result)
     }
 
+    static func verifyCurrentOwner(_ request: URLRequest, current: ClerkTokenProvider.Identity?) throws {
+        guard let header = request.value(forHTTPHeaderField: "Authorization"), header.hasPrefix("Bearer "),
+              let original = try? ClerkTokenProvider.Identity(jwt: String(header.dropFirst(7))),
+              original == current else { throw ClerkTokenError.notSignedIn }
+    }
+
+    /// This validates only evidence; the caller must still verify the current owner before cleanup.
+    static func validateBatchResponse(status: Int, body: Data, batch: StoredListeningBatch, store: ListeningStore) throws {
+        if status == 202 {
+            let receipt = try JSONDecoder().decode(ListeningBatchReceipt.self, from: body)
+            try ListeningBatchStore(store: store).verify(receipt, for: batch)
+        } else {
+            struct Failure: Decodable { struct Detail: Decodable { let code: String }; let error: Detail }
+            guard status == 410, let failure = try? JSONDecoder().decode(Failure.self, from: body),
+                  failure.error.code == "batch_deleted" else { throw InstantClientError.unexpectedHTTPStatus(status) }
+        }
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        let finished = lock.withLock { let value = completion; completion = nil; return value }
+        let finished = lock.withLock { () -> (@MainActor @Sendable () -> Void)? in
+            eventsFinished = true
+            guard pendingCallbacks == 0 else { return nil }
+            let value = completion; completion = nil; eventsFinished = false; return value
+        }
         Task { @MainActor in finished?() }
     }
 }
 
 final class ListeningAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        if connectingSceneSession.role == .windowApplication { configuration.delegateClass = RewindQuickActionSceneDelegate.self }
+        return configuration
+    }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         PushNotifications.shared.receivedAPNSToken(deviceToken)
     }
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
         PushNotifications.shared.failedAPNSRegistration()
+    }
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        let completion = UncheckedSendable(value: completionHandler), data = UncheckedSendable(value: userInfo)
+        Task { @MainActor in
+            completion.value(await PushNotifications.shared.alerts.received(remote: data.value) ? .newData : .noData)
+        }
     }
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
         guard identifier == ListeningBackgroundUpload.identifier else { completionHandler(); return }

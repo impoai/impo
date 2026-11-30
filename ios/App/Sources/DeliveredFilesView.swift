@@ -3,10 +3,11 @@ import QuickLook
 import UniformTypeIdentifiers
 import InstantClient
 
-/// Files an assistant reply delivered. Tapping one downloads it into the account's
-/// file cache once, then opens Quick Look, which also offers Share and Save to Files.
+/// Image attachments share a gallery; other files keep their native Quick Look actions.
 struct DeliveredFilesView: View {
     let files: [DeliveredFile]
+    var trailing = false
+    var sending = false
     @Environment(AppModel.self) private var model
     @State private var loading: String?
     @State private var preview: URL?
@@ -14,19 +15,24 @@ struct DeliveredFilesView: View {
     @State private var downloadTask: Task<Void, Never>?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpace.s2) {
-            ForEach(files) { file in
+        VStack(alignment: trailing ? .trailing : .leading, spacing: AppSpace.s2) {
+            let images = files.filter(\.isPreviewImage)
+            DeliveredImagesView(files: images, trailing: trailing, sending: sending)
+            ForEach(Array(files.filter { !$0.isPreviewImage }.enumerated()), id: \.element.id) { index, file in
                 Button { open(file) } label: { card(file) }
                     .buttonStyle(.plain)
                     .disabled(loading != nil)
                     .accessibilityLabel("\(file.name), \(Self.size(file.sizeBytes))")
                     .accessibilityHint("Opens the file")
                     .accessibilityIdentifier("message.file")
+                    .sendingIndicator(sending && images.isEmpty && index == 0)
             }
             if let error {
                 Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
             }
         }
+        .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
+        .padding(.leading, trailing ? ConversationStyle.senderInset : 0)
         .quickLookPreview($preview)
         .onDisappear { downloadTask?.cancel() }
     }
@@ -75,6 +81,17 @@ struct DeliveredFilesView: View {
         if type.conforms(to: .archive) { return "doc.zipper" }
         if type.conforms(to: .text) { return "doc.text" }
         return "doc"
+    }
+}
+
+extension DeliveredFile {
+    var isPreviewImage: Bool {
+        let type = mediaType.split(separator: ";", omittingEmptySubsequences: false)[0]
+            .trimmingCharacters(in: .whitespaces).lowercased()
+        if type.hasPrefix("image/") { return true }
+        return (type.isEmpty || type == "application/octet-stream")
+            && ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff", "svg"]
+                .contains((name as NSString).pathExtension.lowercased())
     }
 }
 

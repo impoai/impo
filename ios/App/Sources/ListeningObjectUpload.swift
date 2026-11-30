@@ -4,17 +4,21 @@ import InstantClient
 /// Presigned requests never receive the app's authentication header or cookies.
 enum ListeningObjectUpload {
     @MainActor static func sync(client: InstantClient, batch: StoredListeningBatch, store: ListeningStore, wifiOnly: Bool,
+                               isCurrent: () -> Bool = { true },
                                transfer: (URLRequest, URL) async throws -> Void) async throws {
+        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
         let batches = ListeningBatchStore(store: store)
         let ticket = try await client.prepareListeningUpload(batches.uploadManifest(batch))
+        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
         let receipt: ListeningBatchReceipt
         if ticket.status == "accepted", let accepted = ticket.receipt { receipt = accepted }
         else {
             if ticket.status == "upload" { try await transfer(request(ticket, wifiOnly: wifiOnly), batches.payloadURL(batch.batchId)) }
             else if ticket.status != "uploaded" { throw InstantClientError.invalidResponse }
-            try Task.checkCancellation()
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
             receipt = try await client.completeListeningUpload(batch.batchId)
         }
+        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
         try batches.verify(receipt, for: batch)
         try batches.removeConfirmed(batch)
         ListeningDiagnostics.shared.record("upload.receipt", ["batchId": batch.batchId, "status": "202"])
@@ -23,7 +27,8 @@ enum ListeningObjectUpload {
     static func request(_ ticket: ListeningUploadTicket, wifiOnly: Bool) throws -> URLRequest {
         guard ticket.status == "upload", let url = ticket.url, url.scheme == "https",
               url.user == nil, url.password == nil, let headers = ticket.headers,
-              Set(headers.keys.map { $0.lowercased() }).isSubset(of: ["content-type", "content-length", "x-amz-checksum-sha256"]) else {
+              Set(headers.keys.map { $0.lowercased() }).isSubset(of: ["content-type", "content-length", "x-amz-checksum-sha256", "if-none-match"]),
+              headers.allSatisfy({ $0.key.lowercased() != "if-none-match" || $0.value == "*" }) else {
             throw InstantClientError.invalidResponse
         }
         var request = URLRequest(url: url)

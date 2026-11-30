@@ -82,6 +82,50 @@ final class DeviceToolRunnerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data("{}".utf8))
     }
 
+    /// A photo read whose result POST is lost, then the person takes photos away, then the app reconnects: the
+    /// result of before never leaves; the next pass reads again under the access of now.
+    func testVolatileReadAfterALostAcknowledgementReadsAgainUnderTheAccessOfNow() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("receipts.json")
+        let transport = try DeviceTransportFixture(toolName: "impo_photos_count")
+        let library = PhotoAccess()
+        let read: @Sendable (PendingInvocation) async throws -> DeviceToolExecutionResult = { _ in
+            let photos = await library.readable
+            return DeviceToolExecutionResult(success: true, output: .object(["total": .number(Double(photos.count)), "asset_ids": .array(photos.map(JSONValue.string))]))
+        }
+        let first = try DeviceToolRunner(transport: transport, deviceID: "device-a", receiptFile: file, volatileTools: ["impo_photos_count"])
+        do { try await first.poll(execute: read); XCTFail("the first acknowledgement is lost") } catch is URLError {}
+        let stored = (try? Data(contentsOf: file)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        XCTAssertFalse(stored.contains("removed-photo"), "nothing of the photo read is kept on disk")
+
+        await library.limit(to: ["kept-photo"])   // Photos access changed to Limited while offline
+        let reconnected = try DeviceToolRunner(transport: transport, deviceID: "device-a", receiptFile: file, volatileTools: ["impo_photos_count"])
+        let completed = try await reconnected.poll(execute: read)
+        let results = await transport.results
+        XCTAssertEqual(completed, 1)
+        XCTAssertEqual(results.count, 2)
+        XCTAssertEqual(results.last?.output?["total"], .number(1), "counted under the access of now")
+        XCTAssertEqual(results.last?.output?["asset_ids"], .array([.string("kept-photo")]))
+        let claims = await transport.claims
+        XCTAssertEqual(claims, 2, "claimed again; the server returns the same execution")
+    }
+
+    /// A receipt an older app saved for a tool that is volatile now is never sent.
+    func testAVolatileToolsOldReceiptIsReadAgain() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("receipts.json")
+        let transport = try DeviceTransportFixture(toolName: "impo_photos_search")
+        let older = try DeviceToolRunner(transport: transport, deviceID: "device-a", receiptFile: file)
+        do { try await older.poll { _ in DeviceToolExecutionResult(success: true, output: .object(["photos": .array([.string("removed-photo")])])) } } catch is URLError {}
+        let updated = try DeviceToolRunner(transport: transport, deviceID: "device-a", receiptFile: file, volatileTools: ["impo_photos_search"])
+        _ = try await updated.poll { _ in DeviceToolExecutionResult(success: true, output: .object(["photos": .array([])])) }
+        let results = await transport.results
+        XCTAssertEqual(results.last?.output?["photos"], .array([]))
+        XCTAssertFalse(String(decoding: (try? Data(contentsOf: file)) ?? Data(), as: UTF8.self).contains("removed-photo"))
+    }
+
     func testWrongDeviceAndExpiredDispatchNeverExecute() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -126,6 +170,11 @@ final class DeviceToolRunnerTests: XCTestCase {
         let transport = try DeviceTransportFixture()
         XCTAssertThrowsError(try DeviceToolRunner(transport: transport, deviceID: "device-a", receiptFile: file))
     }
+}
+
+private actor PhotoAccess {
+    private(set) var readable = ["kept-photo", "removed-photo"]
+    func limit(to photos: [String]) { readable = photos }
 }
 
 private actor ExecutionCounter {

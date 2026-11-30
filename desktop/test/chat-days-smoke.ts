@@ -69,7 +69,7 @@ async function main() {
     assert.ok(Math.abs(first.y - anchored.y) <= 2, `Message body moved ${anchored.y-first.y}px`);
     assert.equal(anchored.sameNode, true);
     assert.equal(anchored.header, false, 'Same-day older page removes the former first header');
-    assert.match(anchored.unread, /2 new messages/);
+    assert.match(anchored.unread, /1 new message/);
     assert.ok(anchored.top > 1000, 'Reader stayed in loaded history, away from live reply');
     await shot('electron-prepend-light');
     // Boundary page: its first old date remains a single header; old message body stays anchored.

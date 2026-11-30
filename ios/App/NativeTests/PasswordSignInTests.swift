@@ -6,6 +6,71 @@ import XCTest
 final class PasswordSignInTests: XCTestCase {
     private let email = Factor(strategy: .emailCode, emailAddressId: "email_1", safeIdentifier: "t***@example.com")
 
+    private func clerkError(_ code: String) -> Error {
+        try! JSONDecoder().decode(ClerkAPIError.self, from: Data("{\"code\":\"\(code)\",\"message\":\"You're already signed in.\"}".utf8))
+    }
+
+    func testExistingSessionContinuesWithoutStartingAnotherSignIn() async {
+        let service = FakePasswordService()
+        service.resumableEmail = "user@example.com"
+        var restored = false
+        let flow = PasswordSignInFlow(service: service) { restored = true }
+        await flow.signIn(email: " USER@example.com ", password: "password")
+        XCTAssertTrue(restored)
+        XCTAssertEqual(flow.step, .complete)
+        XCTAssertNil(service.identifier)
+        XCTAssertTrue(service.activated.isEmpty)
+    }
+
+    func testLateSessionRestorationRecoversBothAlreadySignedInErrors() async {
+        for code in ["session_exists", "identifier_already_signed_in"] {
+            let service = FakePasswordService()
+            service.failure = clerkError(code)
+            service.emailAfterRefresh = "user@example.com"
+            let flow = PasswordSignInFlow(service: service) {}
+            await flow.signIn(email: "user@example.com", password: "password")
+            XCTAssertEqual(flow.step, .complete)
+            XCTAssertNil(flow.error)
+            XCTAssertEqual(service.resumeRefreshes, [false, true])
+        }
+    }
+
+    func testExistingSessionForAnotherAccountCannotCompleteEnteredAccount() async {
+        let service = FakePasswordService()
+        service.failure = clerkError("session_exists")
+        service.emailAfterRefresh = "other@example.com"
+        let flow = PasswordSignInFlow(service: service) { XCTFail("Must not substitute another account") }
+        await flow.signIn(email: "user@example.com", password: "password")
+        XCTAssertEqual(flow.step, .credentials)
+        XCTAssertNotNil(flow.error)
+    }
+
+    func testPasswordRejectionNeverUsesSessionRecovery() async {
+        let service = FakePasswordService()
+        service.failure = clerkError("form_password_incorrect")
+        service.emailAfterRefresh = "user@example.com"
+        let flow = PasswordSignInFlow(service: service) { XCTFail("Rejected passwords must not complete") }
+        await flow.signIn(email: "user@example.com", password: "wrong")
+        XCTAssertEqual(flow.step, .credentials)
+        XCTAssertEqual(service.resumeRefreshes, [false])
+    }
+
+    func testProfileFailureAfterSessionResumeCanRetryWithoutAnotherLogin() async {
+        let service = FakePasswordService()
+        service.resumableEmail = "user@example.com"
+        service.profileFailure = URLError(.notConnectedToInternet)
+        let flow = PasswordSignInFlow(service: service) {
+            if let failure = service.profileFailure { throw failure }
+        }
+        await flow.signIn(email: "user@example.com", password: "password")
+        XCTAssertNotNil(flow.error)
+        XCTAssertEqual(flow.step, .credentials)
+        service.profileFailure = nil
+        await flow.signIn(email: "user@example.com", password: "password")
+        XCTAssertEqual(flow.step, .complete)
+        XCTAssertNil(service.identifier)
+    }
+
     func testPasswordSuccessActivatesBeforeRestoringAccount() async {
         let service = FakePasswordService()
         service.result = SignIn(id: "attempt", status: .complete, createdSessionId: "session_A")
@@ -135,10 +200,23 @@ final class PasswordSignInTests: XCTestCase {
 
 @MainActor
 private final class FakePasswordService: PasswordSignInService {
+    var resumableEmail: String?
+    var emailAfterRefresh: String?
+    var resumeRefreshes: [Bool] = []
+    func resumeSession(email: String, refresh: Bool) async throws -> Bool {
+        resumeRefreshes.append(refresh)
+        if refresh { resumableEmail = emailAfterRefresh }
+        guard let resumableEmail else { return false }
+        guard resumableEmail.caseInsensitiveCompare(email) == .orderedSame else {
+            throw PasswordSignInError("Another account is signed in.")
+        }
+        return true
+    }
     var result = SignIn(id: "attempt", status: .needsFirstFactor)
     var failure: Error?
     var sendFailure: Error?
     var activationFailure: Error?
+    var profileFailure: Error?
     var identifier: String?
     var password: String?
     var sentSecondFactor = false

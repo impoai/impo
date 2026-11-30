@@ -40,7 +40,7 @@ async function main() {
       throw new Error(`UI did not reach: ${condition}`);
     };
     const click = async (label: string) => {
-      const find = `Array.from(document.querySelectorAll('button,a,[role="tab"]')).find(x => x.checkVisibility() && (x.getAttribute('aria-label') || x.querySelector('.row-title')?.textContent.trim() || x.innerText.trim()) === ${JSON.stringify(label)})`;
+      const find = `Array.from(document.querySelectorAll('button,a,[role="tab"]')).find(x => x.checkVisibility() && (x.getAttribute('aria-label') || x.querySelector('.row-title')?.textContent.trim() || x.innerText.trim()).replace(/^.+ · (?=Settings$)/, '') === ${JSON.stringify(label)})`;
       await wait(`!!(${find})`);
       await window!.webContents.executeJavaScript(`(${find}).click()`, true);
     };
@@ -50,15 +50,15 @@ async function main() {
       await writeFile(join(output, name), (await window!.webContents.capturePage()).toPNG());
     };
     await wait('document.querySelector("h1")?.textContent === "Gadgets"');
-    await click('Today');
-    await wait('document.querySelector("h1")?.textContent === "Today"');
+    await click('Moments');
+    await wait('document.querySelector("h1")?.textContent === "Moments"');
     assert.equal(await js('location.pathname'), '/app/feed');
     // Today preferences open the Today panel of the Settings page; history returns to Today.
-    await click('Today preferences');
+    await click('Moments preferences');
     await wait('location.pathname === "/app/settings" && location.hash === "#feed" && !!document.querySelector(\'[aria-labelledby="settings-feed-title"]\')?.checkVisibility()');
-    assert.equal(await js('document.querySelector("#settings-feed-title")?.textContent'), 'Today');
+    assert.equal(await js('document.querySelector("#settings-feed-title")?.textContent'), 'Moments');
     window.webContents.navigationHistory.goBack();
-    await wait('location.pathname === "/app/feed" && document.querySelector("h1")?.textContent === "Today"');
+    await wait('location.pathname === "/app/feed" && document.querySelector("h1")?.textContent === "Moments"');
     await click('Gadgets');
     // Gadgets follow the component study: a featured card, study rows and in-page detail, rename and removal views.
     const connected = '.status:not(.attention)';
@@ -122,18 +122,24 @@ async function main() {
       assert.equal(await js('document.documentElement.style.colorScheme'), appearance.toLowerCase());
       // Back leaves the Appearance panel for the index, then Settings for the conversation.
       for (let i = 0; i < 4 && await js('location.pathname === "/app/settings"'); i++) { await click('Back'); await delay(100); }
-      await wait('!!document.querySelector("textarea")');
-      await click('Click to talk');
-      await wait('!!document.querySelector(".message-composer.is-recording")');
-      const visual = await js<{ gradient: string; inner: string; ink: string; stop: boolean }>(`(() => {const composer=document.querySelector('.message-composer');const stop=document.querySelector('button[aria-label="Click to send"]');return {gradient:getComputedStyle(composer).backgroundImage,inner:getComputedStyle(composer.firstElementChild).backgroundColor,ink:getComputedStyle(document.querySelector('.composer-mode')).color,stop:!stop.disabled && stop.getAttribute('aria-disabled')!=='true'}})()`);
+      await wait('!!document.querySelector("textarea, [data-hold-bar]")');
+      // Hold to talk: Space held on the focused voice bar (docs/composer.md).
+      if (!await js('!!document.querySelector("[data-hold-bar]")')) await click('Switch to voice');
+      const space = (type: string) => js(`(() => {const bar=document.querySelector("[data-hold-bar]");bar.focus();bar.dispatchEvent(new KeyboardEvent(${JSON.stringify(type)},{key:" ",bubbles:true}))})()`);
+      await wait('!!document.querySelector("[data-hold-bar]") && !document.querySelector("[data-hold-bar]").disabled');
+      await js('window.__voiceStopped=false');
+      await space('keydown');
+      // The words fade to the recording ink with the button's color transition.
+      await wait('!!document.querySelector(".message-composer.is-recording") && getComputedStyle(document.querySelector(".composer-hold")).color === "rgb(255, 255, 255)"');
+      const visual = await js<{ gradient: string; inner: string; ink: string; hint: string }>(`(() => {const composer=document.querySelector('.message-composer');return {gradient:getComputedStyle(composer).backgroundImage,inner:getComputedStyle(composer.firstElementChild).backgroundColor,ink:getComputedStyle(document.querySelector('.composer-hold')).color,hint:document.querySelector('.hold-overlay').innerText.split('\\n')[0]}})()`);
       assert.match(visual.gradient, /linear-gradient/);
       assert.match(visual.gradient, appearance === 'Light' ? /rgb\(5, 104, 207\)/ : /rgb\(18, 63, 120\)/);
       assert.equal(visual.inner, 'rgba(0, 0, 0, 0)');
       assert.equal(visual.ink, 'rgb(255, 255, 255)');
-      assert.equal(visual.stop, true);
+      assert.equal(visual.hint, 'Release to send · Slide up to cancel');
       await shot(`electron-recording-${appearance.toLowerCase()}.png`);
-      await click('Click to send');
-      await wait('!document.querySelector(".is-recording") && document.querySelector("textarea").value.includes("Android voice fixture transcript")');
+      await space('keyup');
+      await wait('!document.querySelector(".is-recording") && window.__voiceStopped === true');
       assert.equal(await js('window.__voiceStopped'), true);
     }
     window.setMinimumSize(320, 400);
@@ -141,7 +147,7 @@ async function main() {
     await delay(100);
     assert.equal(await js('document.documentElement.scrollWidth > innerWidth'), false);
     const dock = await js<{ label: string; text: string }[]>('Array.from(document.querySelectorAll(".mobile-dock a")).map(x=>({label:x.getAttribute("aria-label"),text:x.textContent}))');
-    assert.ok(dock.some(x => x.label === 'Today'));
+    assert.ok(dock.some(x => x.label === 'Moments'));
     assert.ok(dock.every(x => !x.text));
     await shot('electron-gadget-mobile-dark.png');
     console.log('Today/Gadgets Electron UI passed: names, connection status, in-page rename and removal, history navigation, icon-only mobile nav and synthetic recording in both appearances.');

@@ -88,9 +88,6 @@ struct EchoSyncSettings: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpace.s3) {
-                    SectionEyebrow(text: "Location")
-                    EchoLocationSettings()
-                    Rectangle().fill(InstantStyle.border).frame(height: 1).padding(.vertical, AppSpace.s3).accessibilityHidden(true)
                     SectionEyebrow(text: "Sync")
                     Toggle(isOn: Binding(get: { listening.wifiOnly }, set: { listening.wifiOnly = $0 })) { Text("Upload on Wi-Fi only").font(AppFont.body) }
                         .tint(InstantStyle.forest).frame(minHeight: 44)

@@ -1,10 +1,10 @@
 // Material roles from the October component study (docs/design/component-study/theme.ts):
-// warm paper canvas, opaque reading surfaces and a forest accent.
+// frosted water canvas, translucent reading surfaces and a forest accent.
 // Keep explicit light/dark pairs so manual appearance overrides the OS theme.
 export const materialColors = {
   canvas: ["#F3F1EC", "#191E1C"],
   surface: ["#FCFBF8", "#272E2A"],
-  card: ["#FCFBF8", "#272E2A"],
+  card: ["#FFFFFBA8", "#1E342C8C"],
   sidebar: ["#FCFBF8", "#272E2A"],
   secondary: ["#E8ECE5", "#303B34"],
   text: ["#21382F", "#ECF0E8"],
@@ -17,11 +17,15 @@ export const materialColors = {
   primary: ["#264D3D", "#C3D8C6"],
   onPrimary: ["#F9FBF6", "#20382C"],
   accentMuted: ["#E2EAE0", "#35463A"],
+  // The reader's own message bubble (contracts/family.md, Own message colour): forest in light, a lighter
+  // green with dark text in dark mode, as in WeChat.
+  ownBubble: ["#264D3D", "#5BA57A"],
+  onOwnBubble: ["#F9FBF6", "#0E1F16"],
   focus: ["#385F46", "#B1D6B9"],
   hover: ["#263E300D", "#E1EBDD0F"],
   pressed: ["#263E3014", "#E1EBDD17"],
-  glass: ["#FDFCF6CC", "#364039DD"],
-  edge: ["#FFFFFFD9", "#C9DCC02E"],
+  glass: ["#FFFFFB85", "#1C322A80"],
+  edge: ["#FFFFFFD9", "#DCEBDD29"],
   status: ["#975424", "#F0B689"],
   record: ["#B44034", "#F19C8E"],
   link: ["#2F6B4E", "#9FD0B0"],

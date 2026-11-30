@@ -1,7 +1,7 @@
 # Contributing
 
 Start with the [README](README.md) and the guide for the app you change.
-Keep changes focused and include the checks needed to verify the behavior.
+Keep changes focused and describe the checks you were able to perform.
 
 - A UI or feature change covers iOS, Android and Web/Desktop, or says why a target does not apply.
 - Run `npm run typecheck:web`, `npm run test:web` and `npm run test:desktop` for Web and Desktop changes.

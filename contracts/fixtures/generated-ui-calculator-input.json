@@ -1,0 +1,512 @@
+{
+  "summary": "Calculate locally. Keys never send a message.",
+  "dataModel": {
+    "expression": ""
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Column",
+      "children": [
+        "display",
+        "row0",
+        "row1",
+        "row2",
+        "row3",
+        "clear"
+      ],
+      "styles": {
+        "gap": "12px",
+        "padding": "0px"
+      }
+    },
+    {
+      "id": "display",
+      "component": "Text",
+      "text": {
+        "path": "/expression"
+      },
+      "variant": "h2",
+      "styles": {
+        "min-height": "100px"
+      }
+    },
+    {
+      "id": "row0",
+      "component": "Row",
+      "children": [
+        "key00",
+        "key01",
+        "key02",
+        "key03"
+      ],
+      "styles": {
+        "gap": "12px",
+        "padding": "0px"
+      }
+    },
+    {
+      "id": "key00",
+      "component": "Button",
+      "weight": 1,
+      "child": "key00Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}7"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key00Label",
+      "component": "Text",
+      "text": "7"
+    },
+    {
+      "id": "key01",
+      "component": "Button",
+      "weight": 1,
+      "child": "key01Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}8"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key01Label",
+      "component": "Text",
+      "text": "8"
+    },
+    {
+      "id": "key02",
+      "component": "Button",
+      "weight": 1,
+      "child": "key02Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}9"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key02Label",
+      "component": "Text",
+      "text": "9"
+    },
+    {
+      "id": "key03",
+      "component": "Button",
+      "weight": 1,
+      "child": "key03Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}/"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key03Label",
+      "component": "Text",
+      "text": "/"
+    },
+    {
+      "id": "row1",
+      "component": "Row",
+      "children": [
+        "key10",
+        "key11",
+        "key12",
+        "key13"
+      ],
+      "styles": {
+        "gap": "12px",
+        "padding": "0px"
+      }
+    },
+    {
+      "id": "key10",
+      "component": "Button",
+      "weight": 1,
+      "child": "key10Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}4"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key10Label",
+      "component": "Text",
+      "text": "4"
+    },
+    {
+      "id": "key11",
+      "component": "Button",
+      "weight": 1,
+      "child": "key11Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}5"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key11Label",
+      "component": "Text",
+      "text": "5"
+    },
+    {
+      "id": "key12",
+      "component": "Button",
+      "weight": 1,
+      "child": "key12Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}6"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key12Label",
+      "component": "Text",
+      "text": "6"
+    },
+    {
+      "id": "key13",
+      "component": "Button",
+      "weight": 1,
+      "child": "key13Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}*"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key13Label",
+      "component": "Text",
+      "text": "*"
+    },
+    {
+      "id": "row2",
+      "component": "Row",
+      "children": [
+        "key20",
+        "key21",
+        "key22",
+        "key23"
+      ],
+      "styles": {
+        "gap": "12px",
+        "padding": "0px"
+      }
+    },
+    {
+      "id": "key20",
+      "component": "Button",
+      "weight": 1,
+      "child": "key20Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}1"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key20Label",
+      "component": "Text",
+      "text": "1"
+    },
+    {
+      "id": "key21",
+      "component": "Button",
+      "weight": 1,
+      "child": "key21Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}2"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key21Label",
+      "component": "Text",
+      "text": "2"
+    },
+    {
+      "id": "key22",
+      "component": "Button",
+      "weight": 1,
+      "child": "key22Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}3"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key22Label",
+      "component": "Text",
+      "text": "3"
+    },
+    {
+      "id": "key23",
+      "component": "Button",
+      "weight": 1,
+      "child": "key23Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}-"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key23Label",
+      "component": "Text",
+      "text": "-"
+    },
+    {
+      "id": "row3",
+      "component": "Row",
+      "children": [
+        "key30",
+        "key31",
+        "key32",
+        "key33"
+      ],
+      "styles": {
+        "gap": "12px",
+        "padding": "0px"
+      }
+    },
+    {
+      "id": "key30",
+      "component": "Button",
+      "weight": 1,
+      "child": "key30Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}0"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key30Label",
+      "component": "Text",
+      "text": "0"
+    },
+    {
+      "id": "key31",
+      "component": "Button",
+      "weight": 1,
+      "child": "key31Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key31Label",
+      "component": "Text",
+      "text": "."
+    },
+    {
+      "id": "key32",
+      "component": "Button",
+      "weight": 1,
+      "child": "key32Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "calculate",
+              "args": {
+                "expression": {
+                  "path": "/expression"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key32Label",
+      "component": "Text",
+      "text": "="
+    },
+    {
+      "id": "key33",
+      "component": "Button",
+      "weight": 1,
+      "child": "key33Label",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": {
+              "call": "formatString",
+              "args": {
+                "value": "${/expression}+"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "key33Label",
+      "component": "Text",
+      "text": "+"
+    },
+    {
+      "id": "clear",
+      "component": "Button",
+      "child": "clearLabel",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/expression",
+            "value": ""
+          }
+        }
+      }
+    },
+    {
+      "id": "clearLabel",
+      "component": "Text",
+      "text": "Clear"
+    }
+  ]
+}

@@ -23,7 +23,10 @@ extension InstantClient: DeviceToolTransport {}
 /// Poll the authenticated command API, never execute tools from replayed UI events.
 /// Receipts survive a lost HTTP acknowledgement and app restart. Keep a separate
 /// file for every server/user/device scope. Non-repeatable tools persist uncertainty
-/// before executing, so a crash cannot silently duplicate a native write.
+/// before executing, so a crash cannot silently duplicate a native write. Volatile tools keep no
+/// receipt: their answer depends on access that can change between passes (the photo index under
+/// the Photos access of now), so a lost acknowledgement reads again on the next pass instead of
+/// sending a result computed under the access of before.
 public actor DeviceToolRunner {
     private struct Receipt: Codable {
         let executionID: String
@@ -35,14 +38,18 @@ public actor DeviceToolRunner {
     private let deviceID: String
     private let receiptFile: URL
     private let nonRepeatableTools: Set<String>
+    private let volatileTools: Set<String>
     private var receipts: [String: Receipt]
     private var polling = false
 
-    public init(transport: any DeviceToolTransport, deviceID: String, receiptFile: URL, nonRepeatableTools: Set<String> = []) throws {
+    public init(transport: any DeviceToolTransport, deviceID: String, receiptFile: URL, nonRepeatableTools: Set<String> = [],
+                volatileTools: Set<String> = []) throws {
+        precondition(nonRepeatableTools.isDisjoint(with: volatileTools), "a write cannot be read again")
         self.transport = transport
         self.deviceID = deviceID
         self.receiptFile = receiptFile
         self.nonRepeatableTools = nonRepeatableTools
+        self.volatileTools = volatileTools
         if FileManager.default.fileExists(atPath: receiptFile.path) {
             // A corrupt store must not silently re-execute previously completed work.
             receipts = try JSONDecoder().decode([String: Receipt].self, from: Data(contentsOf: receiptFile))
@@ -71,6 +78,12 @@ public actor DeviceToolRunner {
                 try Task.checkCancellation()
                 guard let claimDeadline = Self.date(claim.expiresAt), claimDeadline > Date() else { continue }
                 let receipt: Receipt
+                let volatile = volatileTools.contains(invocation.toolName)
+                if volatile, receipts[invocation.invocationId] != nil {
+                    // Never sent: a volatile tool's result is read again (a receipt from an older version of the app).
+                    receipts.removeValue(forKey: invocation.invocationId)
+                    try save()
+                }
                 if let saved = receipts[invocation.invocationId] {
                     // Never reuse a result for a different execution fence.
                     guard saved.executionID == claim.executionId else { throw InstantClientError.invalidResponse }
@@ -83,9 +96,11 @@ public actor DeviceToolRunner {
                     }
                     let result = try await execute(invocation)
                     receipt = Receipt(executionID: claim.executionId, expiresAt: claim.expiresAt, result: result)
-                    receipts[invocation.invocationId] = receipt
-                    // Persist before checking cancellation or starting the result POST.
-                    try save()
+                    if !volatile {
+                        receipts[invocation.invocationId] = receipt
+                        // Persist before checking cancellation or starting the result POST.
+                        try save()
+                    }
                 }
                 try Task.checkCancellation()
                 // Revocation must also gate cached-result uploads, not just native reads.

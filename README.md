@@ -4,13 +4,12 @@
 
 # Impo apps
 
-**A proactive agent, always around you.**
+**agent around you**
 
-This repository holds the Impo client applications: native iOS (SwiftUI),
-native Android (Kotlin/Compose), Web (React) and the Mac Desktop client
-(Electron with the same React UI). The agent itself runs on the Impo server,
-which is not part of this repository. Every client speaks the same API,
-described in [`contracts/`](contracts/README.md).
+Explore the open source for Impo's iPhone and Apple Watch apps (SwiftUI),
+Android app (Kotlin and Compose), Web app (React), and Mac app (Electron).
+They share the same [client API](contracts/README.md). Impo hosts the agent
+service separately.
 
 [Website](https://impo.ai) · [Web app](https://impo.ai/app/) · [Gadget SDK](https://github.com/impoai/impo-gadget-sdk) · [Discord](https://discord.gg/84ZYn3xcGV)
 
@@ -19,7 +18,7 @@ described in [`contracts/`](contracts/README.md).
 - **Main Chat** – your primary conversation with your agent, streamed and resumable.
 - **Conversations** – separate threads for your ideas, ongoing work and gadgets.
 - **Triggers** – start a conversation at a chosen time, even when the app is closed.
-- **Today** – briefings and suggestions from your context.
+- **Today and Moments** – briefings, suggestions and highlights from your day.
 - **Rewind** – capture conversations and read source-backed Rewind Notes.
 - **Memory** – browse what your agent remembers and forget what you no longer want kept.
 - **Connections** – external apps, plus calendar, health, reminders and contacts on the phone.
@@ -43,24 +42,12 @@ scripts/client/  Build, icon and dependency scripts for the apps
 Impo was previously named Instant; identifiers such as `InstantClient` and
 `INSTANT_*` remain for compatibility.
 
-## Build
+## Use Impo
 
-You need Node.js 22. iOS needs Xcode and XcodeGen; Android needs the Android SDK.
-
-```sh
-git clone https://github.com/impoai/impo.git
-cd impo
-npm ci
-npm run typecheck:web && npm run test:web    # Web
-npm --workspace @impo/web run build          # Web production build
-npm run test:desktop                         # Desktop
-npm run build:android                        # Android
-npm run generate:ios                         # then open ios/App/Instant.xcodeproj
-```
-
-The apps need an Impo API to talk to. See the [iOS](ios/App/README.md),
-[Android](android/README.md), [Web](web/README.md) and [Desktop](desktop/README.md)
-guides for configuration.
+This is a source snapshot. The apps depend on a hosted Impo API and platform
+services for features such as sign-in. For ready-to-use versions, open the
+[Web app](https://impo.ai/app/) or find the latest client downloads on
+[impo.ai](https://impo.ai).
 
 ## Community
 

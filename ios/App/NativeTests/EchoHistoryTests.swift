@@ -8,13 +8,16 @@ import InstantClient
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [EchoHistoryProtocol.self]
         let session = URLSession(configuration: config)
+        // Blocks run last first: the model's work ends before its session closes.
+        addTeardownBlock { session.invalidateAndCancel() }
         let model = ListeningModel(storageRoot: root)
         model.configure(scope: "echo-test", client: InstantClient(baseURL: URL(string: "https://echo-test.invalid")!, bearerToken: "test", session: session))
+        addTeardownBlock { await model.drain() }
         return (model, session, root)
     }
     func testWindowStaysBoundedAndEvictedRecordsCanBeLoadedInBothDirections() async throws {
-        let (model, session, root) = try model()
-        defer { model.stop(); session.invalidateAndCancel(); try? FileManager.default.removeItem(at: root) }
+        let (model, _, root) = try model()
+        defer { model.stop(); try? FileManager.default.removeItem(at: root) }
         await model.refreshHistory(); XCTAssertEqual(model.history.count, 30)
         for _ in 0..<8 { await model.loadMoreHistory() }
         XCTAssertEqual(model.history.count, 180); XCTAssertEqual(model.history.first?.id, "record-90")
@@ -27,8 +30,8 @@ import InstantClient
         XCTAssertEqual(Set(model.history.map(\.id)).count,180)
     }
     func testOlderWindowRefreshKeepsItsPositionAndReflectsRemoteDeletion() async throws {
-        let (model, session, root) = try model()
-        defer { model.stop(); session.invalidateAndCancel(); try? FileManager.default.removeItem(at: root) }
+        let (model, _, root) = try model()
+        defer { model.stop(); try? FileManager.default.removeItem(at: root) }
         await model.jumpHistory(to: "2026-09-10")
         let first = try XCTUnwrap(model.history.first?.id)
         XCTAssertNotEqual(first,"record-0")
@@ -40,8 +43,8 @@ import InstantClient
         XCTAssertEqual(model.history.count,29)
     }
     func testLateDateJumpCannotReplaceNewerSelectionAndCancelledRequestsStayQuiet() async throws {
-        let (model, session, root) = try model()
-        defer { model.stop(); session.invalidateAndCancel(); try? FileManager.default.removeItem(at: root) }
+        let (model, _, root) = try model()
+        defer { model.stop(); try? FileManager.default.removeItem(at: root) }
         EchoHistoryProtocol.state.hold()
         let slow = Task { await model.jumpHistory(to: "2026-09-10") }
         for _ in 0..<100 where !EchoHistoryProtocol.state.waiting { try await Task.sleep(for: .milliseconds(10)) }
@@ -55,8 +58,8 @@ import InstantClient
         XCTAssertNil(model.historyError);XCTAssertFalse(model.historyLoading)
     }
     func testAccountSwitchFencesHistoryAndCalendarRequests() async throws {
-        let (model, session, root) = try model()
-        defer { model.stop(); session.invalidateAndCancel(); try? FileManager.default.removeItem(at: root) }
+        let (model, _, root) = try model()
+        defer { model.stop(); try? FileManager.default.removeItem(at: root) }
         EchoHistoryProtocol.state.hold()
         let pending = Task { await model.refreshHistory() }
         for _ in 0..<100 where !EchoHistoryProtocol.state.waiting { try await Task.sleep(for: .milliseconds(10)) }

@@ -107,7 +107,7 @@ class RichResponseInstrumentedTest {
     @Test fun longBriefExportsCompleteMultiPagePdfAndTallPngThroughFileProvider() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val body = List(80) { "Line ${it + 1}: a quiet moment, 中文, and a useful next step with room to breathe." }.joinToString("\n")
-        val brief = Brief(id = "export-test", localDate = "2026-09-30", timeZone = "Asia/Shanghai", kind = "morning", label = "Morning Brief", scheduledAt = "2026-09-30T08:00:00Z", createdAt = "2026-09-30T08:00:00Z", status = "completed", content = BriefContent("Room for a good day", "A long edition should retain every line.", listOf(BriefCard("focus", "YOUR FOCUS", "A complete, unhurried plan", body))))
+        val brief = Brief(id = "export-test", localDate = "2026-09-30", timeZone = "Asia/Shanghai", kind = "morning", label = "Morning Brief", scheduledAt = "2026-09-30T08:00:00Z", createdAt = "2026-09-30T08:00:00Z", status = "completed", content = BriefContent(listOf(BriefCard("focus", "YOUR FOCUS", "A complete, unhurried plan", body))))
         val pdf = exportBrief(context, brief, true)
         assertEquals("content", pdf.scheme)
         val pages = context.contentResolver.openFileDescriptor(pdf, "r")!!.use { file -> PdfRenderer(file).use { renderer -> renderer.pageCount } }

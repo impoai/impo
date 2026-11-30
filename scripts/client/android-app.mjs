@@ -84,15 +84,17 @@ async function launch(fixture = false) {
   await device('shell', 'am', 'start', '-n', `${app}/ai.impo.MainActivity`, ...(fixture ? ['--es', 'impo.test.api', 'http://127.0.0.1:3011'] : []));
 }
 if (['build', 'release', 'bundle', 'test', 'lint', 'smoke'].includes(command)) await run(process.execPath, ['scripts/client/setup-agenui.mjs', 'android']);
+if (['build', 'release', 'bundle', 'test', 'lint', 'smoke'].includes(command)) await run(process.execPath, ['scripts/client/setup-photo-intelligence.mjs']);
 switch (command) {
   case 'build': await gradle(':app:assembleDebug'); break;
   case 'signing-init': await initializeSigning(); break;
   case 'release':
   case 'bundle': {
-    const version = [];
+    // An APK is for impo.ai and checks it for updates; a bundle is for Google Play, which updates it.
+    const version = [`-Pimpo.distribution=${command === 'bundle' ? 'play' : 'apk'}`];
     if (process.env.IMPO_ANDROID_VERSION_CODE) version.push(`-Pimpo.versionCode=${process.env.IMPO_ANDROID_VERSION_CODE}`);
     if (process.env.IMPO_ANDROID_VERSION_NAME) version.push(`-Pimpo.versionName=${process.env.IMPO_ANDROID_VERSION_NAME}`);
-    await gradle(...version, command === 'bundle' ? ':app:bundleRelease' : ':app:assembleRelease');
+    await gradle(...version, command === 'bundle' ? ':app:bundleRelease' : ':app:assembleRelease', ':app:uploadCrashlyticsSymbolFileRelease');
     console.log(command === 'bundle'
       ? 'Signed release bundle: android/app/build/outputs/bundle/release/app-release.aab'
       : 'Signed release APK: android/app/build/outputs/apk/release/app-release.apk');

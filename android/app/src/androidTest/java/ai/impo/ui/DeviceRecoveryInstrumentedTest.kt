@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
         compose.setContent { ImpoTheme {
             DeviceRecoveryLine(request, DeviceRecoveryState(listOf(request), loaded = true), "other-device", true, { continued++ }, { cancelled++ }, {})
         } }
-        compose.onNodeWithText("Continue reading Health · Continue on the original device").assertIsDisplayed()
+        compose.onNodeWithText("Needs the device that asked").assertIsDisplayed()
         compose.onNodeWithTag("device-recovery.continue.request").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(0, continued) }
         compose.onNodeWithText("Cancel").performClick()
@@ -65,7 +65,7 @@ import org.junit.runner.RunWith
             val running = request.copy(status = "running", submissionId = "run")
             DeviceRecoveryLine(running, DeviceRecoveryState(listOf(running), loaded = true), "phone", true, {}, { cancelled++ }, {}, canContinue = false)
         } }
-        compose.onNodeWithText("Continue reading Health · Continuing…").assertIsDisplayed()
+        compose.onNodeWithText("Continuing…").assertIsDisplayed()
         compose.onNodeWithText("Continue").assertDoesNotExist()
         compose.onNodeWithText("Cancel").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, cancelled) }
@@ -83,6 +83,6 @@ import org.junit.runner.RunWith
         compose.onNodeWithText("Retry Continue").performClick()
         compose.runOnIdle { assertEquals(1, continued); state.value = state.value.copy(unconfirmed = emptySet()) }
         compose.onNodeWithText("Retry Continue").assertDoesNotExist()
-        compose.onNodeWithText("Continue reading Health · Continuing…").assertIsDisplayed()
+        compose.onNodeWithText("Continuing…").assertIsDisplayed()
     }
 }

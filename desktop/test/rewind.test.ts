@@ -38,21 +38,24 @@ async function fixture(t: TestContext) {
       await writeFile(join(this.directory, `part-${sequence}-${start}-${clock}.m4a`), Buffer.alloc(bytes, 7));
     },
   };
-  const calls: { path: string; body: any }[] = [];
+  const calls: { path: string; body: any; owner: string | null }[] = [];
   const refuse: { path: RegExp; status: number; code: string; times: number }[] = [];
   const api = new DesktopApi('http://127.0.0.1', () => 'synthetic-token', async (url, options) => {
     const path = new URL(String(url)).pathname.replace('/api/v1', '');
     const body = options?.body ? JSON.parse(String(options.body)) : undefined;
-    calls.push({ path, body });
+    calls.push({ path, body, owner: new Headers(options?.headers).get('Impo-Owner') });
     const rule = refuse.find(r => r.path.test(path) && r.times > 0);
     if (rule) { rule.times--; return new Response(JSON.stringify({ error: { code: rule.code, message: `refused ${rule.code}` } }), { status: rule.status }); }
     if (path === '/listening/sessions') return new Response(JSON.stringify({ session: { id: body.sessionId, status: 'recording' } }), { status: 200 });
-    if (path === '/listening/batches') return new Response(JSON.stringify({ batchId: body.batchId, status: 'accepted' }), { status: 200 });
+    if (path === '/listening/batches') return new Response(JSON.stringify({ batchId: body.batchId, streamId: body.streamId, sequence: body.sequence, status: 'accepted' }), { status: 200 });
     if (/\/listening\/sessions\/[^/]+\/end$/.test(path)) return new Response(JSON.stringify({ session: { status: 'ended' } }), { status: 200 });
     return new Response(JSON.stringify({ error: { code: 'not_found' } }), { status: 404 });
   });
-  const rewind = new DesktopRewind({ helper, api: () => api, directory: join(root, 'rewind'), now: () => clock, sleep: async () => undefined, timeZone: () => 'Asia/Shanghai', microphoneWaitMs: 1000 });
-  return { root, helper, calls, refuse, rewind, api, advance: (ms: number) => { clock += ms; } };
+  const alerts: { title: string; body: string }[] = [];
+  const context = { owner: { account: 'fixture', origin: api.origin }, api, signal: new AbortController().signal };
+  const rewind = new DesktopRewind({ helper, account: () => context, directory: join(root, 'rewind'), now: () => clock, sleep: async () => undefined, timeZone: () => 'Asia/Shanghai', microphoneWaitMs: 1000, ended: alert => alerts.push(alert) });
+  const relaunch = () => new DesktopRewind({ helper, account: () => context, directory: join(root, 'rewind'), now: () => clock, sleep: async () => undefined, timeZone: () => 'Asia/Shanghai' });
+  return { root, helper, calls, refuse, rewind, api, alerts, relaunch, advance: (ms: number) => { clock += ms; } };
 }
 
 test('a session registers first, uploads each part as one batch in order, and ends after the last receipt', async t => {
@@ -74,7 +77,7 @@ test('a session registers first, uploads each part as one batch in order, and en
   assert.equal(batches[0].items[0].mimeType, 'audio/mp4');
   assert.equal(Date.parse(batches[0].items[0].endedAt) - Date.parse(batches[0].items[0].startedAt), 60_000);
   assert.equal(Buffer.from(batches[0].items[0].audio, 'base64').length, 1000);
-  assert.deepEqual(await readdir(f.helper.directory), [], 'accepted parts leave the disk');
+  assert.deepEqual(await readdir(f.helper.directory), ['session.json'], 'the durable manifest retains acknowledged part identities');
   assert.equal(f.rewind.state().uploaded, 2);
   f.advance(30_000); await f.helper.part(3, 30);
   const stopped = await f.rewind.stop('manual');
@@ -88,6 +91,52 @@ test('a session registers first, uploads each part as one batch in order, and en
   assert.equal(existsSync(f.helper.directory), false);
 });
 
+// contracts/family.md: a Rewind belongs to the context it started in, through every retry.
+const family = '7d1f0e2a-3b4c-4d5e-8f60-718293a4b5c6';
+test('a Family recording sends its pinned owner on every request, after a relaunch too', async t => {
+  const f = await fixture(t);
+  const started = await f.rewind.start(1, family);
+  f.refuse.push({ path: /\/listening\/batches$/, status: 503, code: 'unavailable', times: 1 });
+  f.advance(60_000); await f.helper.part(1);
+  await f.rewind.tick();
+  await f.rewind.abandon();
+  // The app restarts; the saved recording keeps going to the Family it started in.
+  await f.relaunch().retryUploads();
+  const listening = f.calls.filter(c => c.path.startsWith('/listening/'));
+  assert.ok(listening.some(c => c.path === '/listening/batches' && c.body.sessionId === started.sessionId));
+  assert.ok(listening.some(c => c.path.endsWith('/end')), 'the relaunched upload finished the session');
+  assert.deepEqual([...new Set(listening.map(c => c.owner))], [family]);
+});
+
+test('a Personal recording sends no owner', async t => {
+  const f = await fixture(t);
+  await f.rewind.start(1);
+  f.advance(60_000); await f.helper.part(1);
+  await f.rewind.stop();
+  assert.deepEqual([...new Set(f.calls.map(c => c.owner))], [null]);
+});
+
+test('a refused Family stops the upload and says so; it never falls back to Personal', async t => {
+  const f = await fixture(t);
+  await f.rewind.start(1, family);
+  f.refuse.push({ path: /\/listening\/batches$/, status: 403, code: 'owner_unavailable', times: 1 });
+  f.advance(60_000); await f.helper.part(1);
+  await f.rewind.tick();
+  assert.match(f.rewind.state().error ?? '', /group you can no longer use/);
+  await f.rewind.stop();
+  assert.equal(f.calls.filter(c => c.path === '/listening/batches').length, 1, 'no automatic retry');
+  assert.ok(f.calls.every(c => c.owner === family));
+  assert.ok(existsSync(f.helper.directory), 'the audio stays on this Mac');
+  assert.equal(f.rewind.state().recovery?.blockedSessions, 1);
+});
+
+test('a Family that is no longer available stops the start', async t => {
+  const f = await fixture(t);
+  f.refuse.push({ path: /\/listening\/sessions$/, status: 403, code: 'owner_unavailable', times: 1 });
+  await assert.rejects(f.rewind.start(1, family), /no longer available/);
+  assert.equal(f.helper.recording, false);
+});
+
 test('a lost upload retries with the same ids; the planned end stops the recorder on its own', async t => {
   const f = await fixture(t);
   const started = await f.rewind.start(1);
@@ -95,7 +144,7 @@ test('a lost upload retries with the same ids; the planned end stops the recorde
   f.advance(60_000); await f.helper.part(1);
   await f.rewind.tick();
   assert.equal(f.rewind.state().uploaded, 0);
-  assert.match(f.rewind.state().error ?? '', /refused unavailable/);
+  assert.match(f.rewind.state().error ?? '', /saved on this Mac/);
   await f.rewind.tick();
   const attempts = f.calls.filter(c => c.path === '/listening/batches').map(c => c.body);
   assert.equal(attempts.length, 2);
@@ -112,26 +161,20 @@ test('a lost upload retries with the same ids; the planned end stops the recorde
   assert.match(end.path, /\/end$/);
   assert.equal(end.body.reason, 'duration');
   assert.equal(end.body.endedAt, started.plannedEndAt, 'the end is the planned end, not the tick that noticed it');
+  assert.deepEqual(f.alerts, [{ title: 'Rewind saved', body: 'It stopped after the 1 hour you chose.' }], 'the planned end tells the person once');
 });
 
-test('an unregistered session registers again; an invalid part is dropped rather than retried forever', async t => {
+test('a missing acknowledged session and an invalid part stay recoverable', async t => {
   const f = await fixture(t);
-  const started = await f.rewind.start(1);
+  await f.rewind.start(1);
   f.refuse.push({ path: /\/listening\/batches$/, status: 409, code: 'session_unknown', times: 1 });
   f.advance(60_000); await f.helper.part(1);
-  await f.rewind.tick();
-  assert.deepEqual(f.calls.slice(-2).map(c => c.path), ['/listening/batches', '/listening/sessions']);
-  assert.equal(f.calls.at(-1)!.body.sessionId, started.sessionId);
-  await f.rewind.tick();
-  assert.equal(f.rewind.state().uploaded, 1);
-  f.refuse.push({ path: /\/listening\/batches$/, status: 400, code: 'invalid_batch', times: 5 });
-  f.advance(60_000); await f.helper.part(2);
   await f.rewind.tick(); await f.rewind.tick();
-  assert.equal(f.calls.filter(c => c.body?.sequence === 2).length, 1, 'refused for good: one attempt');
-  assert.equal(f.rewind.state().pending, 0);
-  assert.match(f.rewind.state().error ?? '', /refused invalid_batch/);
-  const stopped = await f.rewind.stop();
-  assert.equal(stopped.status, 'idle');
+  assert.equal(f.calls.filter(c => c.path === '/listening/sessions').length, 1);
+  assert.equal(f.rewind.state().pending, 1);
+  assert.match(f.rewind.state().error ?? '', /no longer on the server/);
+  assert.equal((await f.rewind.stop()).status, 'idle', 'delivery failure never extends capture');
+  assert.ok(existsSync(f.helper.directory));
 });
 
 test('the start fails closed: no session without the grants, a Pro limit is explained, and a recorder that will not start ends the registration', async t => {
@@ -147,12 +190,13 @@ test('the start fails closed: no session without the grants, a Pro limit is expl
   const original = f.helper.audioStart;
   f.helper.audioStart = async () => { throw new Error('no audio source'); };
   await assert.rejects(f.rewind.start(1), /no audio source/);
-  assert.deepEqual(f.calls.slice(-2).map(c => c.path.replace(/[0-9a-f-]{36}/, 'id')), ['/listening/sessions', '/listening/sessions/id/end']);
+  await f.rewind.retryUploads();
+  assert.ok(f.calls.some(c => c.path.endsWith('/end')), 'a failed capture is finalized by durable recovery');
   f.helper.audioStart = original;
   await assert.rejects(f.rewind.start(4 as never), /1, 2, 3 or 8/);
 });
 
-test('an abandoned session leaves its parts for the next start, which uploads them as late batches', async t => {
+test('an abandoned session recovers without starting the microphone or changing its session', async t => {
   const f = await fixture(t);
   const first = await f.rewind.start(1);
   f.advance(60_000); await f.helper.part(1);
@@ -160,15 +204,18 @@ test('an abandoned session leaves its parts for the next start, which uploads th
   assert.equal(f.helper.recording, false);
   assert.equal(f.rewind.state().status, 'idle');
   assert.equal(f.calls.filter(c => c.path === '/listening/batches').length, 0);
-  assert.ok(existsSync(f.helper.directory), 'the part stays on disk');
+  const previousDirectory = f.helper.directory;
+  assert.ok(existsSync(previousDirectory), 'the part stays on disk');
   await mkdir(join(f.root, 'rewind', 'not-a-session'), { recursive: true });
+  await f.rewind.retryUploads();
+  assert.equal(f.helper.recording, false);
   const second = await f.rewind.start(1);
   for (let i = 0; i < 20 && f.calls.filter(c => c.path === '/listening/batches').length < 1; i++) await new Promise(r => setTimeout(r, 10));
   const late = f.calls.filter(c => c.path === '/listening/batches').map(c => c.body);
   assert.equal(late.length, 1);
   assert.equal(late[0].sessionId, first.sessionId);
   assert.notEqual(late[0].sessionId, second.sessionId);
-  for (let i = 0; i < 20 && existsSync(join(f.root, 'rewind', first.sessionId!)); i++) await new Promise(r => setTimeout(r, 10));
-  assert.equal(existsSync(join(f.root, 'rewind', first.sessionId!)), false);
+  for (let i = 0; i < 20 && existsSync(previousDirectory); i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(existsSync(previousDirectory), false);
   await f.rewind.stop();
 });

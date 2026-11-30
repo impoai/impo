@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicReference
         val card = checkNotNull(GeneratedUI.from(Json.parseToJsonElement(assets.open("generated-ui-v1.json").bufferedReader().use { it.readText() })))
         var root: View? = null
         val sent = AtomicReference<String?>()
-        compose.setContent { ImpoTheme { root = LocalView.current.rootView; Column(Modifier.safeDrawingPadding().padding(20.dp)) { GeneratedUICards(listOf(card), true) { sent.set(it) } } } }
+        compose.setContent { ImpoTheme { root = LocalView.current.rootView; Column(Modifier.safeDrawingPadding().padding(20.dp)) { GeneratedWidget(card, true, { sent.set(it) }) } } }
         var label: android.widget.TextView? = null
         compose.waitUntil(10_000) {
             compose.runOnIdle { label = root?.let(::descendants)?.filterIsInstance<android.widget.TextView>()?.firstOrNull { it.text.toString() == "Plan this trip" } }

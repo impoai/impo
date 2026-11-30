@@ -35,7 +35,7 @@ import org.junit.runner.RunWith
         var reloads = 0; var continued = 0
         compose.setContent { ImpoTheme {
             Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()) {
-                ConversationBody(state.value, "", Modifier.weight(1f), "Impo", { error("No file expected") }, below = { id ->
+                ConversationBody(state.value, Modifier.weight(1f), "Impo", { error("No file expected") }, below = { id ->
                     recoveries.recoveries.filter { it.messageId == id }.forEach { DeviceRecoveryLine(it, recoveries, "phone", true, { continued++ }, {}, {}) }
                 }, send = {})
                 ComposerNotices(state.value, null, { error("Nothing to resend") }, { reloads++ })

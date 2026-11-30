@@ -1,0 +1,211 @@
+{
+  "summary": "Line and grouped bar charts compare two weeks. Pie and donut charts show Work 40, Rest 35, Other 25. Adjust Tuesday locally.",
+  "components": [
+    {
+      "id": "root",
+      "component": "Column",
+      "children": [
+        "heading",
+        "amount",
+        "reset",
+        "lineTitle",
+        "line",
+        "barTitle",
+        "bar",
+        "pieTitle",
+        "pie",
+        "donutTitle",
+        "donut",
+        "emptyTitle",
+        "empty"
+      ]
+    },
+    {
+      "id": "heading",
+      "component": "Text",
+      "text": "Charts with local data",
+      "variant": "h3"
+    },
+    {
+      "id": "amount",
+      "component": "Slider",
+      "label": "Tuesday value",
+      "min": -10,
+      "max": 20,
+      "value": {
+        "path": "/comparison/series/0/data/1/value"
+      }
+    },
+    {
+      "id": "reset",
+      "component": "Button",
+      "child": "resetLabel",
+      "action": {
+        "functionCall": {
+          "call": "setValue",
+          "args": {
+            "targetPath": "/comparison/series/0/data/1/value",
+            "value": 8
+          }
+        }
+      }
+    },
+    {
+      "id": "resetLabel",
+      "component": "Text",
+      "text": "Reset value"
+    },
+    {
+      "id": "lineTitle",
+      "component": "Text",
+      "text": "Line chart",
+      "variant": "h4"
+    },
+    {
+      "id": "line",
+      "component": "Chart",
+      "chartType": "line",
+      "data": {
+        "path": "/comparison"
+      },
+      "accessibility": {
+        "label": "Line chart"
+      }
+    },
+    {
+      "id": "barTitle",
+      "component": "Text",
+      "text": "Bar chart",
+      "variant": "h4"
+    },
+    {
+      "id": "bar",
+      "component": "Chart",
+      "chartType": "bar",
+      "data": {
+        "path": "/comparison"
+      },
+      "accessibility": {
+        "label": "Bar chart"
+      }
+    },
+    {
+      "id": "pieTitle",
+      "component": "Text",
+      "text": "Pie chart",
+      "variant": "h4"
+    },
+    {
+      "id": "pie",
+      "component": "Chart",
+      "chartType": "pie",
+      "data": {
+        "path": "/share"
+      },
+      "accessibility": {
+        "label": "Pie chart"
+      }
+    },
+    {
+      "id": "donutTitle",
+      "component": "Text",
+      "text": "Donut chart",
+      "variant": "h4"
+    },
+    {
+      "id": "donut",
+      "component": "Chart",
+      "chartType": "donut",
+      "data": {
+        "path": "/share"
+      },
+      "accessibility": {
+        "label": "Donut chart"
+      }
+    },
+    {
+      "id": "emptyTitle",
+      "component": "Text",
+      "text": "Empty data",
+      "variant": "h4"
+    },
+    {
+      "id": "empty",
+      "component": "Chart",
+      "chartType": "line",
+      "data": {
+        "series": []
+      },
+      "styles": {
+        "height": "480px"
+      }
+    }
+  ],
+  "dataModel": {
+    "comparison": {
+      "xAxis": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu"
+      ],
+      "series": [
+        {
+          "name": "This week",
+          "data": [
+            {
+              "value": 4
+            },
+            {
+              "value": 8
+            },
+            {
+              "value": -3
+            },
+            {
+              "value": 12
+            }
+          ]
+        },
+        {
+          "name": "Last week",
+          "data": [
+            {
+              "value": 2
+            },
+            {
+              "value": 5
+            },
+            {
+              "value": 1
+            },
+            {
+              "value": 9
+            }
+          ]
+        }
+      ]
+    },
+    "share": {
+      "series": [
+        {
+          "name": "Share",
+          "data": [
+            {
+              "value": 40,
+              "label": "Work"
+            },
+            {
+              "value": 35,
+              "label": "Rest"
+            },
+            {
+              "value": 25,
+              "label": "Other"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

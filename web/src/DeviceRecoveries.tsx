@@ -54,10 +54,11 @@ export function useDeviceRecoveries({
   /** An unacknowledged Continue ended unseen; its reply is only in history. */
   onEnded: () => void;
 }): DeviceRecoveryValue | undefined {
-  const { api, account } = useSession();
+  const { api } = useSession();
   const desktop = useDesktop();
   const cache = useQueryClient();
-  const queryKey = useMemo(() => [account, "/device-recoveries"], [account]);
+  // The query cache belongs to one account; the key is the one the change stream invalidates.
+  const queryKey = useMemo(() => ["/device-recoveries"], []);
   const commands = useMemo(
     () => new DeviceRecoveryCommands(api, localStorage),
     [api],
@@ -78,26 +79,15 @@ export function useDeviceRecoveries({
     queryFn: ({ signal }) =>
       api.get<{ recoveries: DeviceRecovery[] }>("/device-recoveries", signal),
     enabled,
-    refetchInterval: 15000,
-    refetchOnWindowFocus: true,
   });
   const refresh = query.refetch;
   useEffect(() => {
     if (!enabled) return;
     alive.current = true;
-    const foreground = () => {
-      if (!document.hidden) void refresh();
-    };
-    window.addEventListener("focus", foreground);
-    window.addEventListener("online", foreground);
-    document.addEventListener("visibilitychange", foreground);
     return () => {
       alive.current = false;
-      window.removeEventListener("focus", foreground);
-      window.removeEventListener("online", foreground);
-      document.removeEventListener("visibilitychange", foreground);
     };
-  }, [enabled, refresh]);
+  }, [enabled]);
   useEffect(() => {
     if (enabled) void refresh();
   }, [enabled, progressKey, refresh]);
@@ -178,15 +168,24 @@ export function useDeviceRecoveries({
     }
   }
 
-  if (!enabled) return undefined;
-  return {
-    recoveries: query.data?.recoveries || [],
-    desktop,
-    busy,
-    errors,
-    unconfirmed,
-    act: (recovery, action) => void act(recovery, action),
-  };
+  const actRef = useRef(act);
+  actRef.current = act;
+  const recoveries = query.data?.recoveries;
+  // Every reply row reads this context: a new value would render each of them again.
+  return useMemo<DeviceRecoveryValue | undefined>(
+    () =>
+      enabled
+        ? {
+            recoveries: recoveries || [],
+            desktop,
+            busy,
+            errors,
+            unconfirmed,
+            act: (recovery, action) => void actRef.current(recovery, action),
+          }
+        : undefined,
+    [enabled, recoveries, desktop, busy, errors, unconfirmed],
+  );
 }
 
 /** Requests that continue a timed-out device read, under the reply that made it. */
@@ -221,10 +220,17 @@ export function MessageDeviceRequests({ messageId }: { messageId: string }) {
             >
               {recovery.status === "running"
                 ? "Continuing…"
-                : "Needs your device"}
+                : availability.canContinue
+                  ? "Needs this computer"
+                  : "Needs your device"}
             </span>
             <h3 className="device-request-title">{recovery.title}</h3>
-            {availability.guidance && <p>{availability.guidance}</p>}
+            <p>
+              {availability.guidance ||
+                (recovery.status === "running"
+                  ? "Impo is reading it now. The result arrives in this conversation."
+                  : "This read timed out on this computer. Click Continue to run it now.")}
+            </p>
             {retrying && (
               <small role="status">
                 Continue wasn’t confirmed. Retry sends it once.

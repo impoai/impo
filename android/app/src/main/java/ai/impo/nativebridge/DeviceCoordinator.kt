@@ -41,14 +41,28 @@ internal class NativeReceiptStore(root: File, private val accountId: String) {
     private fun inputHash(invocation: DeviceInvocation) = sha256(canonicalJson(invocation.input).toString().toByteArray())
 }
 
-/** Polls owned pending work only while the UI is active; SSE replay never authorizes a native read. */
+/**
+ * The photo tools of this phone (contracts/native-device-tools.md, Photos), where it has a photo index. Their results are
+ * never saved to send later: each pass reads again under the account, owner, consent and Photos access of that moment.
+ */
+interface PhotoToolHost {
+    /** The nine tool names this host answers. */
+    val names: List<String>
+    /** Offered for this account now: photo search is on and the photo index belongs to the signed-in person. */
+    fun ready(account: NativeAccount): Boolean
+    /** Before a call runs and again before its result is sent: the person's own chat, and their AI consent now. */
+    fun allowed(invocation: DeviceInvocation): Boolean
+    /** Runs one call: its output, or its error code. Null when the account changed: then nothing is sent. */
+    suspend fun run(invocation: DeviceInvocation): Pair<kotlinx.serialization.json.JsonElement?, String?>?
+}
+
+/** Reads owned pending work only while the UI is active, when told it changed; SSE replay never authorizes a native read. */
 class DeviceCoordinator internal constructor(context: Context, private val lock: Mutex) {
     constructor(context: Context) : this(context, Mutex())
     private val app = context.applicationContext
     private val adapter = DeviceDataAdapter(app)
     private val preferences = app.getSharedPreferences("native_devices", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var loop: Job? = null
     private var registeredAccount: NativeAccount? = null
     private var registeredTools: List<String>? = null
     @Volatile private var identity: Pair<NativeAccount, String>? = null
@@ -59,6 +73,8 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
     }?.second
     private val mutableError = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = mutableError
+    /** The photo index's tools, where this build has one (AppViewModel sets it). */
+    @Volatile var photos: PhotoToolHost? = null
     private val installationId: String = preferences.getString("installationId", null) ?: UUID.randomUUID().toString().also {
         check(preferences.edit().putString("installationId", it).commit())
     }
@@ -80,24 +96,44 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
         }
     }
 
-    fun start() {
-        if (loop?.isActive == true) return
-        loop = scope.launch {
-            while (isActive) {
+    /**
+     * While the UI is active, pending work is read when the account's event stream says some is
+     * waiting for this device (`deviceInvocations`, contracts/sync.md) and once when the stream connects.
+     */
+    @Volatile private var active = false
+    private var reading: Job? = null
+    @Volatile private var again = false
+    fun start() { active = true }
+    fun stop() { active = false; reading?.cancel(); reading = null }
+    /** Reads pending work now; a request while a read runs makes it read once more after. */
+    fun poll() {
+        if (!active) return
+        again = true
+        if (reading?.isActive == true) return
+        reading = scope.launch {
+            while (again && active) {
+                again = false
                 try { pollOnce() }
                 catch (_: AccountChangedException) { clearIdentity() }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { mutableError.value = "Device connections couldn't refresh. They will retry." }
-                delay(3000)
+                catch (_: Exception) { mutableError.value = "Device connections couldn't refresh. They will retry when Impo reconnects." }
             }
         }
     }
-    fun stop() { loop?.cancel(); loop = null }
+
+    /**
+     * Photo search turned on or off, or the index changed account: register again when that changes the tools, as a
+     * Calendar or Health toggle does.
+     */
+    suspend fun refreshTools() {
+        val account = NativeBridge.account() ?: return
+        lock.withLock { requireCurrent(account); synchronizeRegistration(account) }
+    }
 
     /** Explicit continuation checks this installation and current grants before admitting a new read. */
     suspend fun prepareRecovery(recovery: DeviceRecovery): String = lock.withLock {
         val account = NativeBridge.account() ?: throw AccountChangedException()
-        check(loop?.isActive == true) { "Keep Impo open on this device to continue." }
+        check(active) { "Keep Impo open on this device to continue." }
         synchronizeRegistration(account, force = true)
         val id = deviceIdFor(account.accountId)
         check(id == recovery.deviceId) { "Open Impo on the device that received this request to continue." }
@@ -118,14 +154,24 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
             if (invocation.deviceId != id || Instant.parse(invocation.expiresAt) <= Instant.now()) continue
             val tools = currentTools(account)
             if (invocation.toolName !in tools) continue
+            val photoHost = photos?.takeIf { invocation.toolName in it.names }
+            if (photoHost != null && !photoHost.allowed(invocation)) continue
             val claim = account.api.claimDeviceInvocation(invocation.invocationId, id)
             requireCurrent(account)
             if (Instant.parse(claim.expiresAt) <= Instant.now()) continue
             if (invocation.toolName !in currentTools(account)) continue
+            if (photoHost != null) {
+                // Volatile: no receipt; read again on the next pass rather than send a kept result.
+                val (output, error) = photoHost.run(invocation) ?: continue
+                requireCurrent(account)
+                if (invocation.toolName !in currentTools(account) || !photoHost.allowed(invocation)) continue
+                check(account.api.submitDeviceResult(invocation.invocationId, DeviceResult(id, claim.executionId, error == null, output = output, error = error)).accepted)
+                continue
+            }
             var result = receipts.load(invocation, claim)
             if (result == null) {
                 result = try {
-                    val output = adapter.execute(invocation.toolName, invocation.input) { fileId, name, mediaType, bytes -> account.api.uploadAttachment(fileId, name, mediaType, bytes) }
+                    val output = adapter.execute(invocation.toolName, invocation.input) { fileId, name, mediaType, bytes -> account.api.forOwner(invocation.ownerId).uploadAttachment(fileId, name, mediaType, bytes) }
                     DeviceResult(id, claim.executionId, true, output = output)
                 } catch (cancelled: CancellationException) { throw cancelled }
                   catch (failure: Exception) {
@@ -159,7 +205,8 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
         val tools = adapter.enabledTools(preferences.getBoolean("calendar_$key", false), preferences.getBoolean("health_$key", false),
             preferences.getBoolean("contacts_$key", false))
         requireCurrent(account)
-        return tools + ClientAction.capabilities
+        val photoTools = photos?.takeIf { it.ready(account) }?.names ?: emptyList()
+        return tools + ClientAction.capabilities + photoTools
     }
     private fun requireCurrent(account: NativeAccount) { if (NativeBridge.account() !== account) throw AccountChangedException() }
     private fun clearIdentity() { identity = null; registeredAccount = null; registeredTools = null; mutableDeviceId.value = null }

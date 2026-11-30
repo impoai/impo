@@ -1,7 +1,7 @@
 import XCTest
 import UIKit
 @testable import Instant
-@testable import ImpoMarkdown
+@testable import ResponseText
 
 @MainActor final class RenderedResponseTests: XCTestCase {
     private func render(_ source: String) -> NSAttributedString {
@@ -113,6 +113,14 @@ import UIKit
         let selected = (code.string as NSString).range(of: "answer")
         let menu = SelectionMenuItems.build(config: .init(), selectedRange: selected, attributedText: code, source: nil)
         XCTAssertEqual(menu.first(where: { $0.kind == .copyCode })?.pasteboardString, "  let answer = 42\n  print(answer)")
+    }
+
+    func testTableDirectlyUnderParagraphTextIsATable() {
+        // Models often write a label line and the table with no blank line between, as GitHub accepts.
+        let document = Parser.shared.parseMarkdown("**七个环节**\n| 环节 | 要点 |\n|---|---|\n| 看清现状 | 公司砸了钱 |", flags: .commonMark)
+        XCTAssertEqual(document.children.map(\.type), [.paragraph, .table])
+        let plain = Parser.shared.parseMarkdown("line one\nline two\n|---|---|", flags: .commonMark)
+        XCTAssertEqual(plain.children.map(\.type), [.paragraph])
     }
 
     func testClearingStreamWhileSelectingDoesNotRepublishStaleContent() async throws {

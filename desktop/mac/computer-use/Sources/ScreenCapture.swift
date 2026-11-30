@@ -72,7 +72,6 @@ enum ScreenCapture {
         return "CoreGraphics"
     }
 
-    // MARK: the display
 
     static func display(_ id: CGDirectDisplayID) throws -> CGImage {
         if #available(macOS 14.0, *) {
@@ -94,7 +93,6 @@ enum ScreenCapture {
         return image
     }
 
-    // MARK: windows
 
     /// The windows on screen, front to back as the window server orders them.
     static func windows() throws -> [WindowEntry] {

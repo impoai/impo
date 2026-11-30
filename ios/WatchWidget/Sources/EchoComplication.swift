@@ -3,22 +3,23 @@ import WidgetKit
 
 /// One tap on the watch face starts a one-hour Rewind: the complication deep-links into the watch app,
 /// which starts recording as soon as it opens. While a Rewind records, the same complication shows its
-/// remaining time; the app reloads the timeline when a recording starts or stops.
-struct EchoComplicationEntry: TimelineEntry { let date: Date; let countdown: WatchRewindCountdown? }
+/// remaining time; the app reloads the timeline when a recording starts, pauses, resumes or stops.
+/// A paused Rewind shows "Paused" and opens the app; it never offers to start another Rewind.
+struct EchoComplicationEntry: TimelineEntry { let date: Date; let display: WatchComplicationState.Display }
 
 struct EchoComplicationProvider: TimelineProvider {
     private func entry() -> EchoComplicationEntry {
         let now = Date()
-        return EchoComplicationEntry(date: now, countdown: WatchComplicationState.countdown(at: now))
+        return EchoComplicationEntry(date: now, display: WatchComplicationState.display(at: now))
     }
-    func placeholder(in context: Context) -> EchoComplicationEntry { EchoComplicationEntry(date: .now, countdown: nil) }
+    func placeholder(in context: Context) -> EchoComplicationEntry { EchoComplicationEntry(date: .now, display: .idle) }
     func getSnapshot(in context: Context, completion: @escaping (EchoComplicationEntry) -> Void) { completion(entry()) }
     func getTimeline(in context: Context, completion: @escaping (Timeline<EchoComplicationEntry>) -> Void) {
         let current = entry()
         var entries = [current]
-        if let countdown = current.countdown {
+        if let countdown = current.display.countdown {
             // Return to the start button at the deadline even if the app cannot reload us then.
-            entries.append(EchoComplicationEntry(date: countdown.plannedEndAt, countdown: nil))
+            entries.append(EchoComplicationEntry(date: countdown.plannedEndAt, display: .idle))
         }
         completion(Timeline(entries: entries, policy: .never))
     }
@@ -31,9 +32,13 @@ struct EchoComplicationView: View {
     let entry: EchoComplicationEntry
     var body: some View {
         Group {
-            if let countdown = entry.countdown { recording(countdown: countdown) } else { idle }
+            switch entry.display {
+            case .idle: idle
+            case .recording(let countdown): recording(countdown: countdown)
+            case .paused: paused
+            }
         }
-        .widgetURL(EchoDeepLink.start(hours: 1))
+        .widgetURL(entry.display == .idle ? EchoDeepLink.start(hours: 1) : EchoDeepLink.open)
         .containerBackground(for: .widget) { Color.clear }
     }
 
@@ -56,6 +61,34 @@ struct EchoComplicationView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rewind").font(.headline)
                     Text("Rewind 1 hour").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    /// Not recording: no countdown, and a tap only opens the app.
+    @ViewBuilder private var paused: some View {
+        switch family {
+        case .accessoryCircular:
+            ZStack {
+                AccessoryWidgetBackground()
+                VStack(spacing: 1) {
+                    mark(size: 22)
+                    Text("Paused").font(.system(size: 10, weight: .semibold, design: .rounded)).minimumScaleFactor(0.6).lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Rewind paused. Open Impo")
+        case .accessoryCorner:
+            mark(size: 28).widgetLabel { Text("Paused") }
+        case .accessoryInline:
+            Label { Text("Rewind paused") } icon: { inlineMark }
+        default:
+            HStack(spacing: 8) {
+                mark(size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Rewind").font(.headline)
+                    Text("Paused · open Impo").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -87,8 +120,10 @@ struct EchoComplicationView: View {
         }
     }
 
-    private func remaining(_ countdown: WatchRewindCountdown) -> Text {
+    private func remaining(_ countdown: WatchRewindCountdown) -> some View {
         Text(timerInterval: countdown.interval, countsDown: true)
+            // Widget timers keep their archived width when the hour component disappears.
+            .multilineTextAlignment(.center)
     }
 
     private func mark(size: CGFloat) -> some View {

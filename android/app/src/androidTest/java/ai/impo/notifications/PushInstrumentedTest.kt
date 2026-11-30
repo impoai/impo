@@ -52,6 +52,8 @@ class PushInstrumentedTest {
         "expiresAt" to Instant.now().plusSeconds(3600).toString(), "title" to "You have a new reply", "body" to "Tap to read it.")
     @Test fun categorySwitchSyncsAndSurvivesActivityRecreation() {
         compose.onNodeWithTag("settings.open").performClick()
+        // Category switches live on the Notifications page, one row below the Settings index.
+        compose.onNodeWithTag("settings.notifications").performClick()
         compose.onNodeWithTag("notifications.tasks").performScrollTo().assertIsOn().performClick()
         compose.waitUntil(20_000) { !settings().getBoolean("tasks") }
         scenario.recreate()

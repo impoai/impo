@@ -1,7 +1,10 @@
+import { useSpaceLine } from "./FamilyContext";
+import { authorLabel, startedBy } from "./family";
 import { Fragment, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
 import {
+  Bell,
   ChevronRight,
   CirclePause,
   Clock3,
@@ -26,6 +29,8 @@ import {
   TextArea,
   Select,
   Switch,
+  SegmentedControl,
+  SegmentedControlItem,
   TimeInput,
   DateTimeInput,
   Confirm,
@@ -33,24 +38,28 @@ import {
   dateTime,
   humanStatus,
 } from "./ui";
-import { useSession, useApiQuery, useGadgets } from "./session";
-import type { Task, ScheduledTask, ScheduledRun, Schedule } from "./api/types";
+import { useSession, useApiQuery } from "./session";
+import { useConversationPages, useLoadMore } from "./SidebarConversations";
+import type {
+  ScheduledTask,
+  ScheduledRun,
+  Schedule,
+  ScheduleAction,
+} from "./api/types";
 import { messageDate, messageDay } from "./message-time";
+import { TaskUnreadMark } from "./read-state";
 
 export default function Tasks({ triggers = false }: { triggers?: boolean }) {
-  const tasks = useApiQuery<{ tasks: Task[] }>("/tasks", !triggers);
-  const gadgets = useGadgets(!triggers);
+  const space = useSpaceLine();
+  const { pages: tasks, gadgets, conversations } = useConversationPages(!triggers);
+  const more = useLoadMore(() => {
+    if (tasks.hasNextPage && !tasks.isFetchingNextPage && !tasks.isError)
+      void tasks.fetchNextPage();
+  }, tasks.data?.pages.length ?? 0);
   const schedules = useApiQuery<{ schedules: ScheduledTask[] }>(
     "/scheduled-tasks",
     triggers,
   );
-  const gadgetTaskIds = new Set(
-    gadgets.data?.gadgets.flatMap((gadget) =>
-      gadget.conversation ? [gadget.conversation.taskId] : [],
-    ),
-  );
-  const conversations =
-    tasks.data?.tasks.filter((task) => !gadgetTaskIds.has(task.taskId)) ?? [];
   const [params, setParams] = useSearchParams();
   const editing = triggers ? params.get("edit") : null;
   const cache = useQueryClient();
@@ -89,9 +98,10 @@ export default function Tasks({ triggers = false }: { triggers?: boolean }) {
     return (
       <Page
         topTitle="Triggers"
+        space={space}
         eyebrow="Triggers"
         title="Make time for what matters"
-        description="Choose when a conversation starts. A trigger runs even when the app is closed."
+        description="Choose when a conversation starts, or when Impo reminds you on your phone. Triggers fire even when the app is closed."
       >
         {schedules.isPending ? (
           <Loading />
@@ -106,15 +116,24 @@ export default function Tasks({ triggers = false }: { triggers?: boolean }) {
               {schedules.data.schedules.map((t) => (
                 <Row
                   key={t.id}
-                  icon={t.enabled ? Clock3 : CirclePause}
+                  icon={
+                    !t.enabled
+                      ? CirclePause
+                      : t.action === "notify"
+                        ? Bell
+                        : Clock3
+                  }
                   title={t.title}
-                  detail={`${
+                  detail={`${t.action === "notify" ? "Reminder · " : ""}${
                     t.enabled
                       ? t.nextRunAt
                         ? `Next: ${dateTime(t.nextRunAt)}`
                         : "Completed"
                       : "Paused"
-                  } · ${t.schedule.timeZone}`}
+                  } · ${t.schedule.timeZone}${
+                    // contracts/family.md, Authorship: who created it, when someone else did.
+                    authorLabel(t.author) ? ` · By ${authorLabel(t.author)}` : ""
+                  }`}
                   href={`/triggers?edit=${t.id}`}
                 />
               ))}
@@ -192,9 +211,6 @@ export default function Tasks({ triggers = false }: { triggers?: boolean }) {
                         matching[index - 1].createdAt,
                     )
                   : undefined;
-              const running = ["queued", "in_progress", "running"].includes(
-                t.status,
-              );
               const time = messageDate(at)?.toLocaleTimeString(undefined, {
                 hour: "numeric",
                 minute: "2-digit",
@@ -206,35 +222,29 @@ export default function Tasks({ triggers = false }: { triggers?: boolean }) {
                   )}
                   <Link className="row task-row" to={`/tasks/${t.taskId}`}>
                     <HStack gap={3} vAlign="center" className="row-inner">
-                      <MessageCircle className="row-icon" strokeWidth={1.5} />
+                      {t.scheduleId ? (
+                        <Clock3 className="row-icon" strokeWidth={1.5} aria-label="Trigger" />
+                      ) : (
+                        <MessageCircle className="row-icon" strokeWidth={1.5} />
+                      )}
                       <VStack gap={1} className="grow">
                         <h3 className="row-title">{t.title}</h3>
                         <small className="row-detail">
-                          {running
-                            ? time
-                            : [capitalize(humanStatus(t.status)), time]
-                                .filter(Boolean)
-                                .join(" · ")}
+                          {[time, startedBy(t.author)].filter(Boolean).join(" · ")}
                         </small>
                       </VStack>
-                      {running ? (
-                        <p className="status">In progress</p>
-                      ) : t.status === "failed" ? (
-                        <p className="status attention">Failed</p>
-                      ) : (
-                        <ChevronRight
-                          className="row-chevron"
-                          strokeWidth={1.5}
-                        />
-                      )}
+                      <TaskUnreadMark taskId={t.taskId} />
+                      <ChevronRight className="row-chevron" strokeWidth={1.5} />
                     </HStack>
                   </Link>
                 </Fragment>
               );
             })}
           </VStack>
+          {tasks.isFetchingNextPage && <Loading />}
         </>
       )}
+      <div ref={more} aria-hidden className="sidebar-conversations-end" />
       {!(tasks.isPending || gadgets.isPending) && (
         <VStack gap={2}>
           <hr className="rule" />
@@ -244,8 +254,7 @@ export default function Tasks({ triggers = false }: { triggers?: boolean }) {
     </Page>
   );
 }
-const capitalize = (value: string) =>
-  value.charAt(0).toUpperCase() + value.slice(1);
+
 const weekdayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function ScheduleEditor({
   task,
@@ -260,6 +269,10 @@ function ScheduleEditor({
   const { api } = useSession();
   const [title, setTitle] = useState(existing?.title || "");
   const [goal, setGoal] = useState(existing?.goal || "");
+  const [action, setAction] = useState<ScheduleAction>(
+    existing?.action || "run",
+  );
+  const reminder = action === "notify";
   const [frequency, setFrequency] = useState<Schedule["frequency"]>(
     existing?.schedule.frequency || "daily",
   );
@@ -300,7 +313,7 @@ function ScheduleEditor({
         goal.length > 4000
       )
         throw new Error(
-          "Enter a title (up to 120 characters) and instructions (up to 4,000).",
+          `Enter a title (up to 120 characters) and ${reminder ? "reminder" : "instructions"} (up to 4,000).`,
         );
       new Intl.DateTimeFormat("en", { timeZone: zone });
       if (frequency === "once" && (!date || Date.parse(date) <= Date.now()))
@@ -310,6 +323,7 @@ function ScheduleEditor({
       const body = frozen || {
         title: title.trim(),
         goal: goal.trim(),
+        action,
         enabled,
         schedule: {
           frequency,
@@ -342,6 +356,23 @@ function ScheduleEditor({
       title={existing ? existing.title : "New trigger"}
       onBack={() => !busy && close()}
     >
+      <VStack gap={2}>
+        <SegmentedControl
+          label="When it fires"
+          value={action}
+          onChange={(v) => setAction(v as ScheduleAction)}
+          layout="fill"
+          isDisabled={!!frozen}
+        >
+          <SegmentedControlItem value="run" label="Start a conversation" />
+          <SegmentedControlItem value="notify" label="Remind me" />
+        </SegmentedControl>
+        <small className="field-caption">
+          {reminder
+            ? "Impo sends this reminder to your phones at the chosen time. Nothing runs."
+            : "Impo carries out your instructions at the chosen time."}
+        </small>
+      </VStack>
       <TextInput
         label="Title"
         value={title}
@@ -350,8 +381,12 @@ function ScheduleEditor({
         width="100%"
       />
       <TextArea
-        label="Instructions"
-        description="Include the details each run will need. Each result gets its own conversation."
+        label={reminder ? "Reminder" : "Instructions"}
+        description={
+          reminder
+            ? "The notification shows the title and this text."
+            : "Include the details each run will need. Each result gets its own conversation."
+        }
         rows={3}
         value={goal}
         onChange={setGoal}
@@ -396,7 +431,7 @@ function ScheduleEditor({
       <VStack gap={4}>
         {frequency === "once" ? (
           <DateTimeInput
-            label="Run at"
+            label={reminder ? "Remind at" : "Run at"}
             value={date}
             onChange={setDate}
             width="100%"
@@ -437,14 +472,18 @@ function ScheduleEditor({
       {existing && (
         <>
           <Row
-            title="Run history"
+            title={existing.action === "notify" ? "Reminder history" : "Run history"}
             icon={History}
             onClick={() => setRuns(true)}
           />
           <Confirm
             label="Delete trigger"
             title="Delete this trigger?"
-            description="Future runs will stop. Existing results will stay in Conversations."
+            description={
+              existing.action === "notify"
+                ? "Future reminders will stop."
+                : "Future runs will stop. Existing results will stay in Conversations."
+            }
             action={async () => {
               await api.mutate(
                 `/scheduled-tasks/${existing.id}`,
@@ -482,7 +521,7 @@ function RunHistory({
   return (
     <Dialog isOpen onOpenChange={(v) => !v && close()} width={600}>
       <DialogHeader
-        title={`Runs · ${task.title}`}
+        title={`${task.action === "notify" ? "Reminders" : "Runs"} · ${task.title}`}
         onOpenChange={(v) => !v && close()}
       />
       <DialogBody gap={3}>
@@ -500,19 +539,24 @@ function RunHistory({
                   <small>
                     {r.status === "skipped_overlap"
                       ? "Skipped — previous run still working"
-                      : humanStatus(r.status)}
+                      : r.status === "notified"
+                        ? "Reminder sent"
+                        : humanStatus(r.status)}
                   </small>
                 </VStack>
                 {r.taskId && (
-                  <Button
-                    label="Open conversation"
-                    onClick={() => navigate(`/tasks/${r.taskId}`)}
-                  />
+                  <HStack gap={2} vAlign="center">
+                    <TaskUnreadMark taskId={r.taskId} />
+                    <Button
+                      label="Open conversation"
+                      onClick={() => navigate(`/tasks/${r.taskId}`)}
+                    />
+                  </HStack>
                 )}
               </HStack>
             ))
         ) : (
-          <p>No runs yet</p>
+          <p>{task.action === "notify" ? "No reminders yet" : "No runs yet"}</p>
         )}
         {q.hasNextPage && (
           <Button

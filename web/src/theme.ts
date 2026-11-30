@@ -15,6 +15,15 @@ export const impoTheme = defineTheme({
   },
   components: {
     avatar: {
+      "shape:rounded": {
+        ":is(.personal-agent-avatar)": {
+          "--radius-element": "28%",
+          border: "var(--impo-line) solid var(--impo-edge)",
+          boxSizing: "border-box",
+          flexShrink: "0",
+          backgroundColor: "var(--color-background-surface)",
+        },
+      },
       "size:sm": {
         width: "var(--impo-avatar-small-size)",
         height: "var(--impo-avatar-small-size)",
@@ -54,6 +63,8 @@ export const impoTheme = defineTheme({
     button: {
       // Study capsule actions: forest primary, muted secondary and floating glass.
       base: {
+        ":is(.settings-row,.settings-account-card,.settings-link-row) > :first-child > :first-child": { width: "100%", flex: "1 1 auto", minWidth: "0" },
+        ":is(.settings-signout)": { color: "var(--color-text-red)" },
         minHeight: "var(--impo-control-height)",
         minWidth: "var(--impo-control-height)",
         borderRadius: "999px",
@@ -81,7 +92,7 @@ export const impoTheme = defineTheme({
         color: "var(--color-text-primary)",
         border: "var(--impo-line) solid var(--impo-edge)",
         boxShadow: "var(--shadow-med)",
-        backdropFilter: "blur(18px)",
+        backdropFilter: "var(--impo-glass-blur)",
       },
       "variant:row": {
         width: "100%",
@@ -97,7 +108,74 @@ export const impoTheme = defineTheme({
         fontWeight: "var(--font-weight-normal)",
         ":hover": { backgroundColor: "var(--color-overlay-hover)" },
       },
+      // Family everyday (contracts/family-everyday.md): a whole album card or photo opens with one press. The
+      // content stacks and fills the button; Astryx keeps the focus ring, keyboard and accessible name.
+      "variant:card": {
+        width: "100%",
+        height: "auto",
+        flexDirection: "column",
+        alignItems: "stretch",
+        justifyContent: "flex-start",
+        textAlign: "left",
+        whiteSpace: "normal",
+        borderRadius: "var(--radius-container)",
+        padding: "var(--spacing-4)",
+        backgroundColor: "var(--color-background-card)",
+        border: "var(--impo-line) solid var(--impo-edge)",
+        color: "var(--color-text-primary)",
+        fontWeight: "var(--font-weight-normal)",
+        boxShadow: "none",
+        ":hover": { borderColor: "var(--color-border-emphasized)" },
+      },
+      "variant:tile": {
+        position: "relative",
+        width: "100%",
+        height: "auto",
+        aspectRatio: "1",
+        padding: "0",
+        flexDirection: "column",
+        alignItems: "stretch",
+        overflow: "hidden",
+        borderWidth: "0",
+        borderRadius: "var(--radius-element)",
+        backgroundColor: "var(--color-background-muted)",
+        boxShadow: "none",
+      },
+      "variant:avatar": {
+        width: "auto",
+        height: "auto",
+        minHeight: "0",
+        padding: "0",
+        borderWidth: "0",
+        borderRadius: "var(--radius-full)",
+        backgroundColor: "transparent",
+        boxShadow: "none",
+      },
+      "variant:agent-look": {
+        position: "relative",
+        width: "var(--impo-look-choice-size)",
+        height: "var(--impo-look-choice-size)",
+        minWidth: "var(--impo-look-choice-size)",
+        minHeight: "var(--impo-look-choice-size)",
+        padding: "0",
+        borderRadius: "28%",
+        border: "var(--impo-line) solid var(--impo-edge)",
+        boxSizing: "border-box",
+        overflow: "hidden",
+        flexShrink: "0",
+        backgroundColor: "transparent",
+        boxShadow: "none",
+        ":is([aria-pressed=true])": {
+          boxShadow: "0 0 0 var(--impo-focus-width) var(--color-accent)",
+        },
+      },
       "variant:toolbar": {
+        ":is(.top-bar *, .mobile-header *)": {
+          backgroundColor: "var(--impo-glass)",
+          border: "var(--impo-line) solid var(--impo-edge)",
+          boxShadow: "var(--shadow-med)",
+          backdropFilter: "var(--impo-glass-blur)",
+        },
         backgroundColor: "transparent",
         color: "var(--color-icon-secondary)",
         borderWidth: "0",
@@ -163,7 +241,27 @@ export const impoTheme = defineTheme({
         ":hover": { backgroundColor: "var(--color-overlay-hover)" },
       },
     },
-    card: { base: { borderRadius: "var(--radius-container)" } },
+    "radio-list-item": {
+      base: {
+        ":is(.model-options *)": {
+          position: "relative", minHeight: "var(--impo-control-height)", paddingInlineEnd: "calc(var(--impo-control-height) + var(--spacing-2))", gap: "var(--spacing-3)",
+        },
+        // RadioListItem delegates each row to its native input. Move its media wrapper's
+        // radio to the trailing edge through the theme API; the maker stays in the start slot.
+        ":is(.model-options *) > :first-child": { display: "contents" },
+        ":is(.model-options *) > :first-child > :first-child": {
+          position: "absolute", insetInlineEnd: "0", top: "50%", transform: "translateY(-50%)",
+        },
+      },
+    },
+    card: {
+      base: {
+        borderRadius: "var(--radius-container)",
+        backgroundColor: "var(--color-background-card)",
+        borderColor: "var(--impo-edge)",
+        boxShadow: "var(--shadow-low)",
+      },
+    },
     "text-input": {
       base: {
         minHeight: "var(--impo-control-height)",
@@ -236,6 +334,16 @@ export const impoTheme = defineTheme({
     "--text-display-3-weight": "var(--font-weight-medium)",
   },
   localTokens: {
+    "--impo-frosted-background": [
+      'url("/app/assets/frosted-background.jpg")',
+      'url("/app/assets/frosted-background-dark.jpg")',
+    ],
+    "--impo-glass-blur": "blur(18px)",
+    "--impo-rewind": ["#478D68", "#7CD3A4"],
+    "--impo-reply-inset": "14px",
+    "--impo-edge-fade": "24px",
+    "--impo-chat-fade": "28px",
+    "--impo-dock-height": "80px",
     "--impo-logo-body": "#264D3D",
     "--impo-logo-dot": "#E0914D",
     "--impo-feature-paper": "#FAF5E8",
@@ -260,8 +368,10 @@ export const impoTheme = defineTheme({
     "--impo-loader-dot-travel": "-80px",
     "--impo-loader-body-travel": "24px",
     "--impo-sage": colors.accentMuted,
+    "--impo-own-bubble": colors.ownBubble,
+    "--impo-on-own-bubble": colors.onOwnBubble,
     "--impo-peach": colors.accentMuted,
-    "--impo-reading-width": "640px",
+    "--impo-reading-width": "720px",
     "--impo-page-width": "1080px",
     "--impo-sidebar-width": "205px",
     "--impo-nav-row-height": "44px",
@@ -278,6 +388,7 @@ export const impoTheme = defineTheme({
     "--impo-small-control-height": "32px",
     "--impo-account-padding": "2px 4px",
     "--impo-avatar-small-size": "28px",
+    "--impo-look-choice-size": "3.5rem",
     "--impo-line": "1px",
     "--impo-control-height": "44px",
     "--impo-message-action-size": "28px",
@@ -289,9 +400,8 @@ export const impoTheme = defineTheme({
     "--impo-message-surface": colors.secondary,
     "--impo-prose-list-indent": "26px",
     "--impo-prose-list-padding": "3px",
-    "--impo-message-byline-height": "24px",
     "--impo-composer-radius": "24px",
-    "--impo-composer-width": "686px",
+    "--impo-composer-width": "766px",
     "--impo-composer-mode-size": "13px",
     "--impo-mobile-header-height": "68px",
     "--impo-caption-size": "14px",
@@ -308,7 +418,7 @@ export const impoTheme = defineTheme({
     "--impo-settings-width": "768px",
     "--impo-settings-dialog-width": "1120px",
     "--impo-settings-dialog-height": "min(800px, 90dvh)",
-    "--impo-settings-nav-width": "220px",
+    "--impo-settings-nav-width": "280px",
     "--impo-settings-title-size": "24px",
     "--impo-settings-field-width": "360px",
     "--impo-settings-selector-width": "208px",
@@ -318,7 +428,6 @@ export const impoTheme = defineTheme({
     "--impo-theme-choice-height": "64px",
     "--impo-onboarding-width": "560px",
     "--impo-focus-width": "2px",
-    "--impo-focus-offset": "3px",
   },
   adaptations: {
     rules: [

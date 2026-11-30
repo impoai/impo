@@ -219,7 +219,6 @@ public struct GadgetPairingSession: Sendable {
         return plaintext
     }
 
-    // MARK: Commands
 
     public static let deviceInfoCommand = json(["action": "get_device_info"])
     public static let clientFinishedCommand = Data(#"{"action":"pairing_client_finished"}"#.utf8)
@@ -246,7 +245,6 @@ public struct GadgetPairingSession: Sendable {
         return result.networks.sorted { $0.rssi > $1.rssi }.filter { !$0.ssid.isEmpty && seen.insert($0.ssid).inserted }
     }
 
-    // MARK: Encoding
 
     private static func nonce(direction: UInt8, counter: UInt64) -> AES.GCM.Nonce {
         var bytes = Data([direction, 0, 0, 0])

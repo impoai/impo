@@ -21,4 +21,17 @@ final class PlanTests: XCTestCase {
         let response = try JSONDecoder().decode(PlanResponse.self, from: Data(#"{"plan":{"tier":"pro","expiresAt":"2026-11-15T23:10:00Z"}}"#.utf8))
         XCTAssertNotNil(response.plan.expiresAt)
     }
+
+    func testModelsDecodeMakersAndPowerDefaultWithoutOverridingBalanced() throws {
+        let models = try JSONDecoder().decode(ModelCatalog.self, from: Data(#"{"power":[{"id":"sonnet","name":"Sonnet","maker":"anthropic"}],"catalog":[{"id":"sonnet","name":"Sonnet","maker":"anthropic"},{"id":"sol","name":"Sol","maker":"openai"}]}"#.utf8))
+        XCTAssertEqual(models.selectedID(nil), "sonnet")
+        XCTAssertEqual(models.selectedID("sol"), "sol")
+        XCTAssertEqual(models.summary(mode: "Balanced", model: "sol"), "Balanced")
+        XCTAssertEqual(models.summary(mode: "Power", model: nil), "Power · Sonnet")
+        XCTAssertEqual(models.summary(mode: "Power", model: "sol"), "Power · Sol")
+        XCTAssertEqual(models.power.first?.makerName, "Anthropic")
+        XCTAssertEqual(AgentModelChoice(id: "future", name: "Future", maker: "future").makerName, "Other")
+        XCTAssertNil(try JSONDecoder().decode(AccountProfile.self, from: Data(#"{"onboarded":true,"model":null}"#.utf8)).model)
+        XCTAssertEqual(try JSONDecoder().decode(AccountProfile.self, from: Data(#"{"onboarded":true,"model":"sol"}"#.utf8)).model, "sol")
+    }
 }

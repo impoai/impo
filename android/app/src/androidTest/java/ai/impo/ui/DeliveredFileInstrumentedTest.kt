@@ -42,7 +42,7 @@ class DeliveredFileInstrumentedTest {
         try {
             val file = DeliveredFile("instrumented-file", stored.name, "application/pdf", stored.length())
             compose.setContent { CompositionLocalProvider(LocalContext provides viewer) {
-                ImpoTheme { DeliveredFiles(listOf(file)) { stored } }
+                ImpoTheme { DeliveredFiles(listOf(file), download = { stored }) }
             } }
             compose.onNodeWithTag("message.file").performClick()
             compose.waitUntil(5_000) { opened.get() != null }

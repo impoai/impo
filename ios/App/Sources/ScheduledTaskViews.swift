@@ -8,17 +8,18 @@ struct TriggerRoute: Identifiable {
 
 private func scheduleDate(_ value: String?) -> Date? {
     guard let value else { return nil }
-    let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    return ServerDate.parse(value)
 }
 private func scheduleDateLabel(_ value: String?, zone: String) -> String {
     guard let date = scheduleDate(value) else { return "No upcoming run" }
-    let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US")
-    formatter.timeZone = TimeZone(identifier: zone); formatter.dateStyle = .medium; formatter.timeStyle = .short
+    let formatter = CachedFormatter.date("medium-short", zone: TimeZone(identifier: zone), locale: Locale(identifier: "en_US")) {
+        $0.dateStyle = .medium; $0.timeStyle = .short
+    }
     return formatter.string(from: date)
 }
 
 struct TriggersList: View {
+    @Environment(AppModel.self) private var app
     @Environment(ConversationsModel.self) private var tasks
     let open: (ScheduledTask?) -> Void
     var body: some View {
@@ -32,13 +33,13 @@ struct TriggersList: View {
                     ForEach(tasks.schedules) { value in
                         Button { open(value) } label: {
                             HStack(spacing: AppSpace.s3) {
-                                ImpoIcon(value.enabled ? "clock" : "pause.circle", size: 19).frame(width: 24)
-                                    .foregroundStyle(InstantStyle.icon).accessibilityHidden(true)
+                                ImpoIcon(value.enabled ? (value.action == .notify ? "bell" : "clock") : "pause.circle", size: 19).frame(width: 24)
+                                    .foregroundStyle(InstantStyle.icon).accessibilityLabel(value.action == .notify ? "Reminder" : "Trigger")
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(value.title).font(AppFont.rowTitle).foregroundStyle(InstantStyle.ink)
                                     Text(value.enabled ? (value.nextRunAt == nil ? "Completed" : "Next: \(scheduleDateLabel(value.nextRunAt, zone: value.schedule.timeZone))") : "Paused")
                                         .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
-                                    Text("\(value.schedule.frequency.capitalized) · \(value.schedule.timeZone)")
+                                    Text(([FamilyText.byline(value.author)].compactMap { $0 } + ["\(value.schedule.frequency.capitalized) · \(value.schedule.timeZone)"]).joined(separator: " · "))
                                         .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 ImpoIcon("chevron.right", size: 14).foregroundStyle(InstantStyle.icon).accessibilityHidden(true)
@@ -51,6 +52,28 @@ struct TriggersList: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("schedule.new")
         }.tint(InstantStyle.forest)
+            // A reminder alert opens its plan; a fired one-time reminder is gone, so the list is the destination.
+            .task(id: app.notificationScheduleID) {
+                guard let id = app.notificationScheduleID else { return }
+                await tasks.refreshSchedules(using: app)
+                guard app.notificationScheduleID == id else { return }
+                app.notificationScheduleID = nil
+                if let value = tasks.schedules.first(where: { $0.id == id }) { open(value) }
+            }
+    }
+}
+
+extension View {
+    /// Main Chat's Triggers sheet, which a tapped reminder alert also opens.
+    func triggersSheet(isPresented: Binding<Bool>, sidebar: Binding<Bool>) -> some View { modifier(TriggersSheet(isPresented: isPresented, sidebar: sidebar)) }
+}
+private struct TriggersSheet: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Binding var isPresented: Bool
+    @Binding var sidebar: Bool
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented) { TriggersView().swipeToDismiss() }
+            .onChange(of: app.notificationScheduleID, initial: true) { _, id in if id != nil { sidebar = false; isPresented = true } }
     }
 }
 
@@ -62,6 +85,7 @@ struct TriggerEditor: View {
     @State private var source: ScheduledTask?
     @State private var title = ""
     @State private var goal = ""
+    @State private var action = ScheduledTaskAction.run
     @State private var frequency = "daily"
     @State private var zone = TimeZone.current.identifier
     @State private var date = Date().addingTimeInterval(3600)
@@ -82,7 +106,7 @@ struct TriggerEditor: View {
     private let dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
     private var input: ScheduledTaskInput {
-        return .init(title: title.trimmingCharacters(in: .whitespacesAndNewlines), goal: goal.trimmingCharacters(in: .whitespacesAndNewlines),
+        return .init(title: title.trimmingCharacters(in: .whitespacesAndNewlines), goal: goal.trimmingCharacters(in: .whitespacesAndNewlines), action: action,
                      schedule: .init(frequency: frequency, timeZone: zone, runAt: frequency == "once" ? ISO8601DateFormatter().string(from: date) : nil,
                                      time: frequency == "once" ? nil : clockTime, weekdays: frequency == "weekly" ? days.sorted() : []), enabled: enabled)
     }
@@ -94,19 +118,30 @@ struct TriggerEditor: View {
         && TimeZone(identifier: zone) != nil && (frequency != "weekly" || !days.isEmpty)
         && (!enabled || frequency != "once" || date > Date() || input == source?.input)
     }
+    private var reminder: Bool { action == .notify }
     var body: some View {
         NavigationStack {
             Form {
-                Section("Instructions") {
-                    TextField("A short title", text: $title).accessibilityIdentifier("schedule.title")
-                    TextField("What should Impo do?", text: $goal, axis: .vertical).lineLimit(4...10).accessibilityIdentifier("schedule.goal")
-                    Text("Include the details each run will need. Each result gets its own conversation.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+                Section {
+                    Picker("Action", selection: $action) { Text("Start a conversation").tag(ScheduledTaskAction.run); Text("Remind me").tag(ScheduledTaskAction.notify) }
+                        .pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("schedule.action")
+                } footer: {
+                    Text(reminder ? "At each time, Impo sends you a notification with this title and text. Nothing else runs."
+                         : "At each time, Impo carries out your instructions in a new conversation.")
+                }.disabled(saving || pending != nil).listRowBackground(InstantStyle.paperElevated)
+                Section(reminder ? "Reminder" : "Instructions") {
+                    TextField(reminder ? "Notification title" : "A short title", text: $title).accessibilityIdentifier("schedule.title")
+                    TextField(reminder ? "What should Impo remind you of?" : "What should Impo do?", text: $goal, axis: .vertical)
+                        .lineLimit(reminder ? 2...6 : 4...10).accessibilityIdentifier("schedule.goal")
+                    if !reminder {
+                        Text("Include the details each run will need. Each result gets its own conversation.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+                    }
                 }.disabled(saving || pending != nil).listRowBackground(InstantStyle.paperElevated)
                 Section {
                     Picker("Repeat", selection: $frequency) { Text("Once").tag("once"); Text("Every day").tag("daily"); Text("Every week").tag("weekly") }
                         .accessibilityIdentifier("schedule.frequency")
                     if frequency == "once" {
-                        DatePicker("Run at", selection: $date, displayedComponents: [.date, .hourAndMinute])
+                        DatePicker(reminder ? "Remind at" : "Run at", selection: $date, displayedComponents: [.date, .hourAndMinute])
                     } else {
                         DatePicker("Time", selection: recurringClock, displayedComponents: [.hourAndMinute])
                     }
@@ -117,19 +152,24 @@ struct TriggerEditor: View {
                         if days.isEmpty { Text("Choose at least one day.").foregroundStyle(.red) }
                     }
                     NavigationLink { ScheduleTimeZones(selected: $zone) } label: { LabeledContent("Time zone", value: zone.replacingOccurrences(of: "_", with: " ")) }
-                    Toggle("Trigger enabled", isOn: $enabled).accessibilityIdentifier("schedule.enabled")
-                } header: { Text("Trigger") } footer: { Text("The trigger keeps this time zone when you travel. If a run is still working, the next occurrence is skipped.") }
+                    Toggle(reminder ? "Reminder enabled" : "Trigger enabled", isOn: $enabled).accessibilityIdentifier("schedule.enabled")
+                } header: { Text(reminder ? "When" : "Trigger") } footer: {
+                    Text(reminder ? "The reminder keeps this time zone when you travel. A one-time reminder is removed after it is sent."
+                         : "The trigger keeps this time zone when you travel. If a run is still working, the next occurrence is skipped.")
+                }
                     .disabled(saving || pending != nil).listRowBackground(InstantStyle.paperElevated)
                 if let source {
-                    Section("Next run") { Text(source.enabled ? scheduleDateLabel(source.nextRunAt, zone: source.schedule.timeZone) : "Paused") }
+                    Section(source.action == .notify ? "Next reminder" : "Next run") { Text(source.enabled ? scheduleDateLabel(source.nextRunAt, zone: source.schedule.timeZone) : "Paused") }
                         .listRowBackground(InstantStyle.paperElevated)
                     history.listRowBackground(InstantStyle.paperElevated)
                     Section {
                         Button("Delete trigger", role: .destructive) { deleting = true }.disabled(saving).accessibilityIdentifier("schedule.delete")
-                        Text("Pausing or deleting stops future runs. Conversations already started keep their results.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+                        Text(source.action == .notify ? "Pausing or deleting stops future reminders." : "Pausing or deleting stops future runs. Conversations already started keep their results.")
+                            .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
                     }.listRowBackground(InstantStyle.paperElevated)
                 }
-                Section { Text("Control completion alerts in Settings → Notifications → Triggers.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted) }
+                Section { Text(reminder ? "Control reminder alerts in Settings → Notifications → Reminders." : "Control completion alerts in Settings → Notifications → Triggers.")
+                        .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted) }
                     .listRowBackground(InstantStyle.paperElevated)
                 if let error {
                     Section {
@@ -141,7 +181,7 @@ struct TriggerEditor: View {
             }
             .scrollContentBackground(.hidden).background(InstantStyle.paper).foregroundStyle(InstantStyle.ink)
             .environment(\.timeZone, TimeZone(identifier: zone) ?? .current)
-            .navigationTitle(initial == nil ? "New trigger" : "Trigger").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(initial == nil ? (reminder ? "New reminder" : "New trigger") : (reminder ? "Reminder" : "Trigger")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
@@ -151,7 +191,7 @@ struct TriggerEditor: View {
             }
             .confirmationDialog("Delete this trigger?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete trigger", role: .destructive) { Task { await remove() } }
-            } message: { Text("Future runs will stop. Existing results will stay in Conversations.") }
+            } message: { Text(source?.action == .notify ? "Future reminders will stop." : "Future runs will stop. Existing results will stay in Conversations.") }
             .fullScreenCover(item: $runRoute) { route in
                 if case .detail(let id) = route { ConversationView(thread: tasks.thread(for: id, app: app)) }
             }
@@ -162,13 +202,13 @@ struct TriggerEditor: View {
             }
     }
     private var history: some View {
-        Section("Run history") {
-            if runs.isEmpty && !loadingHistory { Text("No runs yet").foregroundStyle(InstantStyle.muted) }
+        Section(source?.action == .notify ? "History" : "Run history") {
+            if runs.isEmpty && !loadingHistory { Text(source?.action == .notify ? "Nothing sent yet" : "No runs yet").foregroundStyle(InstantStyle.muted) }
             ForEach(runs) { run in
                 Button { if let id = run.taskId { runRoute = .detail(id) } } label: {
                     VStack(alignment: .leading, spacing: AppSpace.s1) {
                         Text(scheduleDateLabel(run.scheduledAt, zone: zone))
-                        Text(run.status == "skipped_overlap" ? "Skipped — previous run still working" : run.status.replacingOccurrences(of: "_", with: " ").capitalized)
+                        Text(run.notified ? "Reminder sent" : run.status == "skipped_overlap" ? "Skipped — previous run still working" : run.status.replacingOccurrences(of: "_", with: " ").capitalized)
                             .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                     }
                 }.disabled(run.taskId == nil)
@@ -179,7 +219,7 @@ struct TriggerEditor: View {
         }
     }
     private func apply(_ value: ScheduledTask?) {
-        title = value?.title ?? ""; goal = value?.goal ?? ""; frequency = value?.schedule.frequency ?? "daily"
+        title = value?.title ?? ""; goal = value?.goal ?? ""; action = value?.action ?? .run; frequency = value?.schedule.frequency ?? "daily"
         zone = value?.schedule.timeZone ?? TimeZone.current.identifier; enabled = value?.enabled ?? true
         days = Set(value?.schedule.weekdays.isEmpty == false ? value!.schedule.weekdays : [1, 2, 3, 4, 5])
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: zone) ?? .current
@@ -252,7 +292,6 @@ func scheduledClockDate(_ value: String, timeZone: String) -> Date {
     return calendar.date(from: DateComponents(year: 2020, month: 1, day: 15, hour: clock.first ?? 9, minute: clock.last ?? 0))!
 }
 func scheduledClockString(_ date: Date, timeZone: String) -> String {
-    let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.timeZone = TimeZone(identifier: timeZone); formatter.dateFormat = "HH:mm"
-    return formatter.string(from: date)
+    CachedFormatter.date("HH:mm", zone: TimeZone(identifier: timeZone), locale: Locale(identifier: "en_US_POSIX")) { $0.dateFormat = "HH:mm" }
+        .string(from: date)
 }

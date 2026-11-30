@@ -20,7 +20,6 @@ struct DeviceRemindersContacts {
         return status == .authorized || status == .limited
     }
 
-    // MARK: Reminders
 
     func listReminders(_ input: JSONValue) async throws -> JSONValue {
         guard case .object(let fields) = input else { throw Failure.invalid("invalid_arguments") }
@@ -157,7 +156,6 @@ struct DeviceRemindersContacts {
         return .object(["minutes_before": .number((-alarm.relativeOffset / 60).rounded())])
     }
 
-    // MARK: Contacts
 
     func searchContacts(_ input: JSONValue) async throws -> JSONValue {
         guard case .object(let fields) = input, Set(fields.keys) == ["query", "limit"] else { throw Failure.invalid("invalid_arguments") }
@@ -249,7 +247,6 @@ struct DeviceRemindersContacts {
         return (items, found.count, cut)
     }
 
-    // MARK: Helpers
 
     private func envelope(source: String, truncated: Bool, zone: TimeZone) -> [String: JSONValue] {
         ["source": .string(source), "observed_at": .string(DeviceDataInput.timestamp(Date(), in: zone)), "timezone": .string(zone.identifier), "truncated": .bool(truncated)]

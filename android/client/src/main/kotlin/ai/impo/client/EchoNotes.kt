@@ -1,6 +1,7 @@
 package ai.impo.client
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 @Serializable data class EchoNotePage(val notes: List<EchoNote>, val nextCursor: String? = null)
 @Serializable data class EchoNoteResponse(val note: EchoNote)
@@ -32,10 +33,11 @@ import kotlinx.serialization.Serializable
 }
 /** One chapter of the timeline written while the session ran: a heading, its capture range and the entries' bullets. */
 @Serializable data class EchoNoteChapter(val heading: String, val startedAt: String, val endedAt: String, val items: List<EchoNoteChapterItem> = emptyList()) {
-    val bullets: List<EchoNoteItem> get() = items.map { EchoNoteItem(lead = it.lead, text = it.text, sourceIds = it.sourceIds, children = it.children) }
+    val bullets: List<EchoNoteItem> get() = items.map { EchoNoteItem(lead = it.lead, text = it.text, sourceIds = it.sourceIds, children = it.children, widget = it.widget) }
 }
 @Serializable data class EchoNoteChapterItem(
     val lead: String? = null, val text: String, val sourceIds: List<String>, val children: List<EchoNoteItem> = emptyList(), val startedAt: String, val endedAt: String,
+    val widget: JsonElement? = null,
 )
 /** `items` from servers that write bullets; `paragraphs` from older servers, exposed through `bullets` either way. A section with a table draws it, not the rows flattened into `paragraphs`. */
 @Serializable data class EchoNoteSection(
@@ -45,7 +47,10 @@ import kotlinx.serialization.Serializable
 }
 @Serializable data class EchoNoteParagraph(val text: String, val sourceIds: List<String>)
 /** One bullet: an optional short bold lead, its text, and up to one level of sub-bullets. */
-@Serializable data class EchoNoteItem(val lead: String? = null, val text: String, val sourceIds: List<String>, val children: List<EchoNoteItem> = emptyList()) {
+@Serializable data class EchoNoteItem(
+    val lead: String? = null, val text: String, val sourceIds: List<String>, val children: List<EchoNoteItem> = emptyList(),
+    val widget: JsonElement? = null,
+) {
     val line: String get() = if (lead.isNullOrBlank()) text else "$lead: $text"
     fun plainLines(depth: Int = 0): List<String> = listOf("${if (depth == 0) "• " else "  – "}$line") + children.flatMap { it.plainLines(depth + 1) }
 }

@@ -12,8 +12,10 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /** Below this many messages the chat scrolls fine; older ones load on demand. */
-const val CONVERSATION_PAGE_SIZE = 50
+const val CONVERSATION_PAGE_SIZE = 10
 val TERMINAL_MESSAGE_STATUSES = setOf("completed", "failed", "cancelled")
+private fun ConversationMessage.historyMetadata(read: ConversationMessage) = copy(author = read.author,
+    clientMessageId = clientMessageId ?: read.clientMessageId?.takeIf { role == "user" && read.role == "user" && id == read.id })
 
 /** A finished message with content. An empty finished reply was not hydrated and may fill in later. */
 fun ConversationMessage.isStorable(): Boolean =
@@ -21,8 +23,9 @@ fun ConversationMessage.isStorable(): Boolean =
 
 /**
  * Finished messages of one conversation kept on this device, so the chat opens
- * from local storage and only new messages are fetched. See
- * `contracts/conversation-cache.md`. A stored sequence is never rewritten.
+ * from local storage and only the newest stored page and new messages are fetched.
+ * See `contracts/conversation-cache.md`. A stored message's content is never
+ * rewritten; its `author` follows later reads (a rename, a deleted account).
  */
 interface ConversationCache {
     suspend fun conversationId(): String?
@@ -96,7 +99,8 @@ private class FileConversationCache(private val root: File, private val lock: Mu
         for (message in messages) {
             if (!message.isStorable()) continue
             val target = file(message.sequence)
-            if (read(message.sequence) != null) continue // A valid stored sequence is never rewritten.
+            val stored = read(message.sequence)
+            if (stored != null) { val enriched = stored.historyMetadata(message); if (enriched != stored) write(target, ProtocolJson.encodeToString(enriched)); continue }
             write(target, ProtocolJson.encodeToString(message))
         }
     }
@@ -153,7 +157,11 @@ class MemoryConversationCache : ConversationCache {
     override suspend fun latest(limit: Int) = synchronized(messages) { messages.values.toList().takeLast(limit) }
     override suspend fun before(sequence: Int, limit: Int) = synchronized(messages) { messages.headMap(sequence).values.toList().takeLast(limit) }
     override suspend fun store(messages: List<ConversationMessage>) { synchronized(this.messages) {
-        for (message in messages) if (message.isStorable()) this.messages.putIfAbsent(message.sequence, message)
+        for (message in messages) if (message.isStorable()) {
+            val stored = this.messages[message.sequence]
+            if (stored == null) this.messages[message.sequence] = message
+            else this.messages[message.sequence] = stored.historyMetadata(message)
+        }
     } }
     override suspend fun reachedStart() = synchronized(messages) { reachedStart }
     override suspend fun setReachedStart(value: Boolean) { synchronized(messages) { reachedStart = value } }

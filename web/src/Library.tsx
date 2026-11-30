@@ -19,7 +19,7 @@ import {
   dateTime,
   humanStatus,
 } from "./ui";
-import { useSession, useApiQuery, useProfile } from "./session";
+import { useSession, useApiQuery } from "./session";
 import type { Memory, Recording, SpeakerReview } from "./api/types";
 import { personalAgentName } from "./personal-agent";
 import { Markdown, CopyText } from "./content";
@@ -30,7 +30,7 @@ export function AboutYou() {
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const cache = useQueryClient();
-  const agent = personalAgentName(useProfile().data);
+  const agent = personalAgentName();
   const summary = useApiQuery<{
     total: number;
     categories: Record<string, number>;
@@ -140,7 +140,7 @@ export function AboutYou() {
         />
       )}
       <small className="muted about-you-footnote">
-        {agent} updates these every hour from your conversations and Rewind.
+        {agent} updates these each night from your conversations and Rewind.
       </small>
     </VStack>
   );
@@ -259,8 +259,8 @@ export function RecordingDetail({
             </h3>
             <p className="muted">
               {review.status === "confirmed"
-                ? "Only your selected speech can be used in memories and Brief. You can exclude individual passages below."
-                : "This Rewind is not used in memories or Brief until you confirm your voice."}
+                ? "Only your selected speech can be used in memories and Moments. You can exclude individual passages below."
+                : "This Rewind is not used in memories or Moments until you confirm your voice."}
             </p>
             <VStack gap={3}>
               {speakers.map((s) => (
@@ -329,7 +329,7 @@ export function RecordingDetail({
                 <p>{u.text}</p>
                 {u.speaker && review.selfSpeakerIds.includes(u.speaker) && (
                   <CheckboxInput
-                    label="Include in memories and Brief"
+                    label="Include in memories and Moments"
                     value={!review.excludedUtteranceIds.includes(u.id)}
                     onChange={(checked) =>
                       setReview((v) => ({

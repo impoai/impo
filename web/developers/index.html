@@ -3,6 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try{const mode=localStorage.getItem("impo:appearance");if(mode==="light"||mode==="dark"){document.documentElement.dataset.theme=mode;document.documentElement.style.colorScheme=mode}}catch{}
+    </script>
+    <meta name="theme-color" content="#F3F1EC" />
     <meta
       name="description"
       content="Connect your gadgets and software to Impo. Create a project, get an API key, and build with the Gadget SDK."

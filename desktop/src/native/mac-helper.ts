@@ -212,7 +212,7 @@ function openApp(appPath: string, args: string[]): Promise<void> {
 export function defaultHelperPath(execPath: string, packaged: boolean, projectDir: string, env: NodeJS.ProcessEnv = process.env): string {
   if (!packaged && env.IMPO_COMPUTER_USE_APP) return env.IMPO_COMPUTER_USE_APP;
   if (packaged) return join(execPath, "..", "..", "Helpers", `${HELPER_NAME}.app`);
-  return join(projectDir, "mac", "computer-use", "build", `${HELPER_NAME}.app`);
+  return join(projectDir, "mac", "computer-use", "build.noindex", `${HELPER_NAME}.app`);
 }
 
 /** The glow's words for an action the helper carries out (the operator's own wording, operator.ts). */

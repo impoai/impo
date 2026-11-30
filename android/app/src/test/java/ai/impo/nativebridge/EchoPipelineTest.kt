@@ -20,7 +20,10 @@ class EchoPipelineTest {
     private val start = Instant.parse("2026-09-01T10:00:00Z")
     @After fun clean() { root.deleteRecursively() }
     private fun id() = UUID.randomUUID().toString()
-    private fun store(account: String = "account-a") = EchoBatchStore(root, account)
+    private val encoder = FakeSpeechEncoder()
+    private fun store(account: String = "account-a") = EchoBatchStore(root, account, encoder)
+    private fun audio(pending: PendingAudio) =
+        Base64.getDecoder().decode(nativeJson.decodeFromString<SealedBatch>(pending.bytes.toString(Charsets.UTF_8)).items.single().audio)
 
     @Test fun silenceAndShortTransientsNeverCreateDurableAudio() {
         val store = store()
@@ -41,16 +44,18 @@ class EchoPipelineTest {
         // Simulate a killed process after synchronized PCM plus one torn sample.
         store.pcmFile(journal.batchId).writeBytes(ByteArray(32001) { 42 })
         EchoBatchStore.releaseJournal(store.pcmFile(journal.batchId))
-        assertTrue(EchoBatchStore(root, "account-a").recover().isEmpty())
+        assertTrue(EchoBatchStore(root, "account-a", encoder).recover().isEmpty())
         val pending = store.pending().single()
         val batch = nativeJson.decodeFromString<SealedBatch>(pending.bytes.toString(Charsets.UTF_8))
         assertEquals(wireTimestamp(start.plusSeconds(1)), batch.items.single().endedAt)
         assertEquals(journal.batchId, batch.batchId)
-        assertEquals(32044, Base64.getDecoder().decode(batch.items.single().audio).size)
+        // The torn sample is not encoded.
+        assertArrayEquals(ByteArray(32000) { 42 }, FakeSpeechEncoder.pcm(Base64.getDecoder().decode(batch.items.single().audio)))
         assertFalse(store.pcmFile(journal.batchId).exists())
         val unchanged = pending.bytes
         store.recover()
         assertArrayEquals(unchanged, store.pending().single().bytes)
+        assertEquals(1, encoder.calls)
     }
 
     @Test fun interruptedSpeechSealsBeforeTheGapAndResumesWithTheSameSessionAndCorrectTime() {
@@ -74,8 +79,8 @@ class EchoPipelineTest {
         assertEquals(wireTimestamp(start.plusMillis(320)), first.endedAt)
         assertEquals(wireTimestamp(start.plusMillis(32320)), resumed.startedAt)
         assertEquals(wireTimestamp(start.plusMillis(32640)), resumed.endedAt)
-        val pcm = ByteBuffer.wrap(Base64.getDecoder().decode(resumed.audio)).order(ByteOrder.LITTLE_ENDIAN)
-        pcm.position(44)
+        val pcm = ByteBuffer.wrap(FakeSpeechEncoder.pcm(Base64.getDecoder().decode(resumed.audio))).order(ByteOrder.LITTLE_ENDIAN)
+        assertTrue(pcm.hasRemaining())
         while (pcm.hasRemaining()) assertEquals(23456.toShort(), pcm.short)
     }
 
@@ -107,7 +112,7 @@ class EchoPipelineTest {
             assertEquals(sha256(pending.bytes), pending.manifest.sha256)
             assertTrue(pending.bytes.size <= 1_500_000)
             val item = pending.manifest.batch.items.single()
-            assertTrue(item.audioBytes in 45..800044)
+            assertTrue(item.audioBytes in (FakeSpeechEncoder.HEADER + 2)..(FakeSpeechEncoder.HEADER + EchoBatchStore.MAX_PCM_BYTES))
             assertEquals(stream, pending.manifest.batch.streamId)
             assertEquals(session, pending.manifest.batch.sessionId)
             assertTrue(Instant.parse(item.endedAt) > Instant.parse(item.startedAt))
@@ -177,14 +182,71 @@ class EchoPipelineTest {
         assertEquals(0, store.pendingCount())
     }
 
-    @Test fun waveHeaderMatchesExactPcmFormatAndByteLength() {
-        val pcm = byteArrayOf(0, 1, 2, 3)
-        val wav = EchoBatchStore.wav(pcm)
-        assertEquals("RIFF", wav.copyOfRange(0, 4).toString(Charsets.US_ASCII))
-        val header = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
-        assertEquals(40, header.getInt(4)); assertEquals(16000, header.getInt(24))
-        assertEquals(1.toShort(), header.getShort(22)); assertEquals(16.toShort(), header.getShort(34))
-        assertEquals(pcm.size, header.getInt(40)); assertArrayEquals(pcm, wav.copyOfRange(44, wav.size))
+    @Test fun sealedSpeechIsEncodedOnceAndCarriesTheEncodersType() {
+        val aac = FakeSpeechEncoder("audio/aac")
+        val store = EchoBatchStore(root, "account-a", aac)
+        val journal = store.begin(id(), id(), start)
+        val pcm = ByteArray(32000) { (it % 251).toByte() }
+        store.pcmFile(journal.batchId).writeBytes(pcm)
+        store.seal(journal)
+        val pending = store.pending().single()
+        assertEquals("audio/aac", pending.manifest.batch.items.single().mimeType)
+        assertArrayEquals(pcm, FakeSpeechEncoder.pcm(audio(pending)))
+        assertEquals(1, aac.calls)
+        // The encoder's scratch file is the batch's own, in the account's directory, and gone.
+        assertEquals(store.directory, aac.scratchFiles.single().parentFile)
+        assertTrue(aac.scratchFiles.single().name.startsWith(journal.batchId))
+        assertEquals(listOf("${journal.batchId}.batch.json"), store.directory.listFiles().orEmpty().map { it.name }
+            .filter { it.startsWith(journal.batchId) })
+    }
+
+    @Test fun aSealRepeatedAfterProcessDeathKeepsTheSealedBytesAndNeverEncodesAgain() {
+        val store = store()
+        val journal = store.begin(id(), id(), start)
+        store.pcmFile(journal.batchId).writeBytes(ByteArray(32000) { 7 })
+        store.seal(journal)
+        val sealed = store.pending().single().bytes
+        // The process died after the batch was written but before its journal and PCM were removed.
+        store.checkpoint(journal)
+        store.pcmFile(journal.batchId).writeBytes(ByteArray(32000) { 7 })
+        EchoBatchStore.releaseJournal(store.pcmFile(journal.batchId))
+        assertTrue(EchoBatchStore(root, "account-a", encoder).recover().isEmpty())
+        assertArrayEquals(sealed, store.pending().single().bytes)
+        assertEquals(1, encoder.calls)
+        assertFalse(store.pcmFile(journal.batchId).exists())
+        assertFalse(File(store.directory, "${journal.batchId}.capture.json").exists())
+    }
+
+    @Test fun aJournalThatDisagreesWithItsSealedBatchIsRetainedAndReported() {
+        val store = store()
+        val journal = store.begin(id(), id(), start)
+        store.pcmFile(journal.batchId).writeBytes(ByteArray(32000))
+        store.seal(journal)
+        val sealed = store.pending().single().bytes
+        val other = journal.copy(segmentId = id())
+        store.checkpoint(other)
+        store.pcmFile(other.batchId).writeBytes(ByteArray(32000))
+        EchoBatchStore.releaseJournal(store.pcmFile(other.batchId))
+        assertEquals(1, store.recover().size)
+        assertTrue(store.pcmFile(other.batchId).exists())
+        assertArrayEquals(sealed, store.pending().single().bytes)
+    }
+
+    @Test fun anEncoderFailureKeepsTheSpeechForRecovery() {
+        val failing = object : SpeechEncoder {
+            override val mimeType = "audio/mp4"
+            override fun encode(pcm: ByteArray, scratch: File): ByteArray = throw IllegalStateException("The AAC encoder stalled")
+        }
+        val broken = EchoBatchStore(root, "account-a", failing)
+        val journal = broken.begin(id(), id(), start)
+        broken.pcmFile(journal.batchId).writeBytes(ByteArray(32000) { 3 })
+        assertThrows(IllegalStateException::class.java) { broken.seal(journal) }
+        val store = store()
+        assertTrue(store.pcmFile(journal.batchId).exists())
+        assertEquals(0, store.pendingCount())
+        EchoBatchStore.releaseJournal(store.pcmFile(journal.batchId))
+        assertTrue(store.recover().isEmpty())
+        assertArrayEquals(ByteArray(32000) { 3 }, FakeSpeechEncoder.pcm(audio(store.pending().single())))
     }
 
     @Test fun newBatchesSealCanonicalMillisecondsWithoutReencodingExistingFiles() {

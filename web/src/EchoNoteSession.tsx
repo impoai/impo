@@ -1,8 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { usePageWork } from "./page-activity";
+import { OutgoingRows, OutgoingRecoveryNotice } from "./OutgoingMessages";
+import { OutgoingCommands } from "./api/outgoing-commands";
+import { useDebugMode } from "./debug-mode";
+import { rewindUsageText, type RewindTranscriptionUsage } from "../../contracts/rewind-usage";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { ArrowUp, Check, MessageCircle, User } from "lucide-react";
+import { ArrowUp, Check, MessageCircle, User, X } from "lucide-react";
 import {
   VStack,
   HStack,
@@ -14,9 +19,11 @@ import {
   TopBar,
 } from "./ui";
 import { useSession } from "./session";
+import { rewindCompletion, rewindEmptyText } from "./rewind-completion";
+import { transcriptParagraphs } from "./rewind-reading";
 import { ApiError, clientContext } from "./api/client";
-import { Outbox, type PendingCommand } from "./api/outbox";
-import type { Receipt, Task } from "./api/types";
+import { Outbox, outgoingStorage, type PendingCommand } from "./api/outbox";
+import type { MessageAuthor, Receipt, Task } from "./api/types";
 import type { NoteChapter, NoteSource } from "./EchoNotes";
 
 export interface EchoSpeakerLabel {
@@ -24,25 +31,40 @@ export interface EchoSpeakerLabel {
   sample: string;
   nameId?: string | null;
   name?: string | null;
+  /** A name the model read in the conversation; only a person's choice names the label (contracts/echo-speaker-names.md, Suggestions). */
+  suggestion?: { name: string; evidence: string } | null;
+}
+/** A yes/no check under the Note: did the speaker who said `sample` go by `name` (or is it you, when `owner`)? */
+export interface EchoSpeakerQuestion {
+  speaker: string;
+  name: string;
+  sample: string;
+  owner?: boolean | null;
 }
 export interface EchoSpeakerLabels {
   revision: number;
   passRevision: number;
   items: EchoSpeakerLabel[];
+  questions?: EchoSpeakerQuestion[] | null;
 }
 /** `GET /listening/sessions/:id`; see contracts/echo-sessions.md. */
 export interface EchoSession {
   id: string;
+  /** Who recorded it, in a Family context (contracts/family.md, Authorship). */
+  author?: MessageAuthor;
+  transcriptionUsage?: RewindTranscriptionUsage;
   startedAt: string;
   endedAt: string | null;
   status: string;
   noteId: string | null;
   title?: string | null;
   summary?: string | null;
-  speakers?: { status: string; count?: number | null } | null;
+  speakers?: { status: string; count?: number | null; fallbackReason?: string | null } | null;
   speakerLabels?: EchoSpeakerLabels | null;
   transcription?: NoteSource[] | null;
   transcriptionIncomplete?: boolean | null;
+  missingBatchCount?: number | null;
+  chaptersIncomplete?: boolean | null;
   failedBatchIds?: string[] | null;
   /** While there is no Note: the chapters written so far and the speech up to the watermark. */
   live?: {
@@ -54,7 +76,9 @@ export interface EchoSession {
 }
 
 /** Same wording as the iOS Recordings list. */
-export function sessionStatusLabel(status: string) {
+export function sessionStatusLabel(status: string, session?: EchoSession) {
+  const message = session && rewindCompletion(session).messages[0];
+  if (message) return message;
   switch (status) {
     case "recording":
       return "Rewind is on · notes are written as you go";
@@ -66,7 +90,7 @@ export function sessionStatusLabel(status: string) {
     case "failed":
       return "Summary couldn't be completed. Open to view the transcription.";
     default:
-      return "Summary and transcription ready";
+      return "Summary ready";
   }
 }
 export const sessionProcessing = (status: string) =>
@@ -74,16 +98,12 @@ export const sessionProcessing = (status: string) =>
 
 export function useEchoSession(id: string) {
   const { api } = useSession();
+  const debug = useDebugMode();
   return useQuery({
-    queryKey: ["echo-session", id],
+    queryKey: ["echo-session", id, debug],
     queryFn: ({ signal }) =>
-      api.get<{ session: EchoSession }>(`/listening/sessions/${id}`, signal),
-    // A session still recording, transcribing or summarizing is re-read every five seconds, like iOS,
-    // so live entries show up close behind the conversation (contracts/echo-notes.md, Reading while live).
-    refetchInterval: (query) =>
-      query.state.data && sessionProcessing(query.state.data.session.status)
-        ? 5000
-        : 30000,
+      api.get<{ session: EchoSession }>(`/listening/sessions/${id}${debug ? "?usage=true" : ""}`, signal),
+    // Live entries and the summary arrive as `rewind` notices (contracts/sync.md), not on a timer.
   });
 }
 
@@ -118,55 +138,44 @@ export function transcriptOffset(startedAt: string, at: string) {
   return `${part(Math.floor(seconds / 3600))}:${part(Math.floor(seconds / 60) % 60)}:${part(seconds % 60)}`;
 }
 
-/** Unabridged text in reading order, with the Rewind's speaker labels and time offsets. */
+/** Original speech in readable paragraphs; a voice label appears when the speaker changes. */
 export function EchoTranscript({ session }: { session: EchoSession }) {
   const sources = session.transcription ?? session.live?.transcription;
-  if (!sources)
-    return (
-      <p className="muted">
-        The full transcription will appear here when processing finishes.
-      </p>
-    );
   const done = session.speakers?.status === "done";
   const partial = !session.transcription;
+  const paragraphs = useMemo(() => transcriptParagraphs(sources ?? [], done), [sources, done]);
   return (
     <VStack gap={6} aria-label="Transcript" className="echo-transcript">
-      {partial && (
+      <RewindUsage session={session} />
+      <RewindCompletionNotices session={session} />
+      {partial && sources && (
         <p className="muted" role="status">
           {session.status === "recording"
             ? "Transcription so far. It continues while Rewind is on."
             : "Transcription so far. The rest is still being processed."}
         </p>
       )}
-      {session.transcriptionIncomplete && (
-        <p className="status attention">
-          Some audio couldn't be transcribed. This transcription is incomplete.
-        </p>
-      )}
-      {!sources.length && (
+      {!sources?.length && (
         <p className="muted">
-          {partial
-            ? "Nothing transcribed yet."
-            : session.transcriptionIncomplete
-              ? "No transcription is available yet."
-              : "No speech was detected."}
+          {rewindCompletion(session).sourceIncomplete || !sessionProcessing(session.status)
+            ? rewindEmptyText(session)
+            : sources ? "Nothing transcribed yet." : "The full transcription will appear here when processing finishes."}
         </p>
       )}
-      {sources.map((source) => (
-        <VStack key={source.id} gap={2} className="transcript-passage">
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <mark className="speaker-badge">
-              {transcriptSpeaker(source, done)}
-            </mark>
-            <small className="timestamp">
-              {transcriptOffset(session.startedAt, source.startedAt)}
-            </small>
-          </HStack>
-          <p>{source.text}</p>
+      {paragraphs.map((paragraph) => (
+        <VStack key={paragraph.id} gap={2} className="transcript-passage">
+          {paragraph.showSpeaker && <mark className="speaker-badge">
+            {transcriptSpeaker(paragraph.source, done)}
+          </mark>}
+          <p title={transcriptOffset(session.startedAt, paragraph.source.startedAt)}>{paragraph.text}</p>
         </VStack>
       ))}
     </VStack>
   );
+}
+
+export function RewindCompletionNotices({ session }: { session: EchoSession }) {
+  return <>{rewindCompletion(session).messages.map(message => <p key={message} className="status attention" role="status">{message}</p>)}</>;
 }
 
 /** Names describe voices in this Rewind; the saved-name library belongs to the account. */
@@ -188,15 +197,98 @@ export function EchoPeople({
             key={person.speaker}
             type="button"
             className="speaker-chip"
-            aria-label={`${speakerPlaceholder(person.speaker)}, ${person.name ?? "Add name"}`}
+            aria-label={`${speakerPlaceholder(person.speaker)}, ${person.name ?? (person.suggestion ? `maybe ${person.suggestion.name}` : "Add name")}`}
             title="Choose a name for this speaker throughout this Rewind."
             onClick={() => edit(person)}
           >
             {speakerPlaceholder(person.speaker)}
-            {person.name ? ` · ${person.name}` : ""}
+            {person.name
+              ? ` · ${person.name}`
+              : person.suggestion
+                ? ` · ${person.suggestion.name}?`
+                : ""}
           </button>
         ))}
       </HStack>
+    </VStack>
+  );
+}
+
+/** At most two yes/no checks at the top of the Note; "Yes" names the speaker, "No" and ✕ (not sure) drop the guess (contracts/echo-speaker-names.md, Questions). */
+export function EchoSpeakerQuestions({
+  session,
+  changed,
+}: {
+  session: EchoSession;
+  changed: () => Promise<void>;
+}) {
+  const { api } = useSession();
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState<string>();
+  const labels = session.speakerLabels;
+  if (!labels?.questions?.length) return null;
+  async function answer(question: EchoSpeakerQuestion, yes: boolean) {
+    setBusy(question.speaker);
+    setError(undefined);
+    try {
+      await api.mutate(
+        `/listening/sessions/${session.id}/speaker-names`,
+        {
+          speaker: question.speaker,
+          ...(yes ? { name: question.name } : { reject: true }),
+          revision: labels!.revision,
+          passRevision: labels!.passRevision,
+        },
+        "PATCH",
+      );
+      await changed();
+    } catch (failure) {
+      setError(
+        failure instanceof ApiError && failure.status === 409
+          ? "This Rewind changed on another device. Refresh it and try again."
+          : "Couldn't save your answer. Try again.",
+      );
+    } finally {
+      setBusy(undefined);
+    }
+  }
+  return (
+    <VStack gap={3} as="section" aria-label="Who said this" className="speaker-questions">
+      <Eyebrow>Who said this?</Eyebrow>
+      {labels.questions.map((question) => (
+        <VStack gap={3} key={question.speaker} className="surface speaker-question">
+          <HStack gap={2} vAlign="start">
+            <p className="speaker-sample">“{question.sample}”</p>
+            <Button
+              label="Not sure, skip"
+              isIconOnly
+              icon={<X />}
+              variant="ghost"
+              size="sm"
+              isDisabled={!!busy}
+              clickAction={() => answer(question, false)}
+            />
+          </HStack>
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <p className="speaker-question-text">
+              {question.owner ? "Did you say this?" : `Did ${question.name} say this?`}
+            </p>
+            <Button
+              label="No"
+              variant="secondary"
+              isDisabled={!!busy}
+              clickAction={() => answer(question, false)}
+            />
+            <Button
+              label="Yes"
+              variant="primary"
+              isDisabled={!!busy}
+              clickAction={() => answer(question, true)}
+            />
+          </HStack>
+        </VStack>
+      ))}
+      {error && <p className="status attention" role="status">{error}</p>}
     </VStack>
   );
 }
@@ -275,6 +367,17 @@ export function EchoPersonPage({
             <p className="surface speaker-sample">“{person.sample}”</p>
           )}
         </VStack>
+        {!person.name && person.suggestion && (
+          <VStack gap={1}>
+            <Eyebrow>Suggested</Eyebrow>
+            <p className="muted">“{person.suggestion.evidence}”</p>
+            <Row
+              title={`This is ${person.suggestion.name}`}
+              icon={User}
+              onClick={() => void save(person.suggestion!.name)}
+            />
+          </VStack>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -407,23 +510,27 @@ export function NoteConversations({ noteId }: { noteId: string }) {
  * with the same clientMessageId, exactly as chat messages are.
  */
 export function NoteQuestion({ noteId }: { noteId: string }) {
-  const { api, account } = useSession();
+  const { api } = useSession();
   const navigate = useNavigate();
   const cache = useQueryClient();
+  const deliveryStorage = useMemo(outgoingStorage, []);
   const outbox = useMemo(
-    () => new Outbox(account, `note:${noteId}`, localStorage),
-    [account, noteId],
+    () => new Outbox(api.scope, `note:${noteId}`, deliveryStorage),
+    [api, noteId],
   );
+  const deliveries = useMemo(() => new OutgoingCommands(outbox, `${api.scope}:note:${noteId}`, deliveryStorage, api.controller.signal), [outbox, api.scope, noteId]);
+  const outgoing = useSyncExternalStore(deliveries.subscribe, deliveries.get);
+  const deliveryRecovery = useSyncExternalStore(deliveries.subscribe, deliveries.getRecovery);
   const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState<PendingCommand | null>(() => {
-    try {
-      return outbox.read();
-    } catch {
-      return null;
-    }
-  });
+  const [pending, setPending] = useState<PendingCommand | null>(deliveries.pending);
+  useEffect(() => { setPending(deliveries.pending()); }, [deliveries, outgoing, deliveryRecovery]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const pageWork = usePageWork();
+  useEffect(() => { setPending(deliveries.pending()); setDraft(""); setBusy(false); setError(undefined); }, [outbox]);
+  const target = useMemo(() => ({}), [api, noteId]);
+  const currentTarget = useRef(target);
+  currentTarget.current = target;
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -431,37 +538,34 @@ export function NoteQuestion({ noteId }: { noteId: string }) {
       alive.current = false;
     };
   }, []);
-  // A question saved before the page closed is sent again with the same id, as iOS does on reopen.
-  const retried = useRef(false);
-  useEffect(() => {
-    if (pending && !retried.current) {
-      retried.current = true;
-      void dispatch(pending);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   async function dispatch(command: PendingCommand) {
+    const visible = pageWork();
+    const origin = target;
     setBusy(true);
     setError(undefined);
     try {
-      const receipt = await api.mutate<Receipt>(command.path, command.body);
-      if (!alive.current) return;
-      outbox.clear();
+      const receipt = await deliveries.dispatch(String(command.body.clientMessageId), (frozen) => api.mutate<Receipt>(frozen.path, frozen.body));
+      if (!("submissionId" in receipt)) return;
+      if (receipt.taskId) {
+        const accepted = deliveries.get().find((row) => row.delivery.clientId === command.body.clientMessageId);
+        if (accepted) new OutgoingCommands(new Outbox(api.scope, receipt.taskId, deliveryStorage), `${api.scope}:${receipt.taskId}`, deliveryStorage, api.controller.signal).adopt(accepted);
+      }
+      if (!alive.current || currentTarget.current !== origin || api.controller.signal.aborted || !visible()) return;
       setPending(null);
-      setDraft("");
       await cache.invalidateQueries({
         queryKey: ["echo-note-conversations", noteId],
       });
+      if (!alive.current || currentTarget.current !== origin || api.controller.signal.aborted || !visible()) return;
       if (receipt.taskId) navigate(`/tasks/${receipt.taskId}`);
     } catch (failure) {
-      if (alive.current) setError(failure);
+      if (alive.current && currentTarget.current === origin && !api.controller.signal.aborted) setError(failure);
     } finally {
-      if (alive.current) setBusy(false);
+      if (alive.current && currentTarget.current === origin) setBusy(false);
     }
   }
   function send() {
     const text = draft.trim();
-    if (!text || busy || pending) return;
+    if (!text || busy || pending || deliveryRecovery) return;
     const command: PendingCommand = {
       path: "/tasks",
       body: {
@@ -473,7 +577,8 @@ export function NoteQuestion({ noteId }: { noteId: string }) {
       createdAt: new Date().toISOString(),
     };
     try {
-      outbox.save(command);
+      deliveries.capture(command);
+      setDraft("");
     } catch (failure) {
       setError(failure);
       return;
@@ -483,18 +588,19 @@ export function NoteQuestion({ noteId }: { noteId: string }) {
   }
   return (
     <VStack gap={2} className="note-question">
+      <OutgoingRecoveryNotice message={deliveryRecovery} reload={() => { deliveries.reload(); setPending(deliveries.pending()); }} />
+      <OutgoingRows rows={outgoing} retry={(row) => void dispatch(row.command)} dismiss={deliveryRecovery ? undefined : (row) => { deliveries.dismiss(row.delivery.clientId); setPending(null); }} />
       {!!error && (
         <ErrorNotice
           error={error}
           retry={pending ? () => void dispatch(pending) : undefined}
         />
       )}
-      {pending && !busy && !error && <small className="muted">Sending…</small>}
       <HStack className="note-composer" gap={2} vAlign="center">
         <TextInput
           label="Ask about this note"
           isLabelHidden
-          value={pending ? String(pending.body.text) : draft}
+          value={draft}
           onChange={setDraft}
           onEnter={send}
           isDisabled={busy || !!pending}
@@ -509,10 +615,15 @@ export function NoteQuestion({ noteId }: { noteId: string }) {
           icon={<ArrowUp strokeWidth={2} />}
           variant="primary"
           isLoading={busy}
-          isDisabled={busy || !!pending || !draft.trim()}
+          isDisabled={busy || !!pending || !!deliveryRecovery || !draft.trim()}
           onClick={send}
         />
       </HStack>
     </VStack>
   );
+}
+
+export function RewindUsage({ session }: { session: EchoSession }) {
+  const debug = useDebugMode();
+  return debug ? <p className="rewind-usage" data-testid="echo.transcription-usage">{rewindUsageText(session.transcriptionUsage)}</p> : null;
 }

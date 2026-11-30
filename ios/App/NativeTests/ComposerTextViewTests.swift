@@ -74,6 +74,39 @@ import InstantClient
         XCTAssertTrue(fixture.input.isFirstResponder)
     }
 
+    func testAttachmentsUseTheSendSideOfTheComposer() async throws {
+        let fixture = try await ComposerFixture(dismissOnSend: true)
+        defer { fixture.close() }
+        func capture(name: String, mediaType: String) async throws -> [Int] {
+            fixture.state.attachments = [try JSONDecoder().decode(UploadedAttachment.self, from: Data("""
+                {"id":"sample","name":"\(name)","mediaType":"\(mediaType)","sizeBytes":100,"status":"ready"}
+                """.utf8))]
+            try await Task.sleep(for: .milliseconds(350))
+            let frame = try XCTUnwrap(fixture.attachmentFrame())
+            let image = UIGraphicsImageRenderer(bounds: fixture.window.bounds).image { _ in
+                fixture.window.drawHierarchy(in: fixture.window.bounds, afterScreenUpdates: true)
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Composer with \(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            return try [frame.minX + 22, frame.maxX - 22].map { x in
+                let rect = CGRect(x: x, y: frame.midY - 4, width: 8, height: 8)
+                let pixels = rect.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+                let crop = try XCTUnwrap(image.cgImage?.cropping(to: pixels))
+                var rgb = [UInt8](repeating: 0, count: 4)
+                let context = try XCTUnwrap(CGContext(data: &rgb, width: 1, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return rgb.prefix(3).map(Int.init).reduce(0, +)
+            }
+        }
+        let document = try await capture(name: "Paper.pdf", mediaType: "application/pdf")
+        let photo = try await capture(name: "Photo.jpg", mediaType: "image/jpeg")
+        XCTAssertGreaterThan(document[0], document[1], "A document uses the trailing edge next to Send")
+        XCTAssertGreaterThan(photo[0], photo[1], "A photo uses the trailing edge next to Send")
+    }
+
     private func attach(_ window: UIWindow, name: String) {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -109,7 +142,7 @@ import InstantClient
             Spacer()
             ChatComposer(text: $state.text, focused: $state.focused, attachments: $state.attachments,
                 placeholder: "Chat or hold to speak...", identifier: "composer", voice: voice,
-                onSend: { state.send() }, onClip: { _ in })
+                onSend: { state.send() }, onSpoken: { _ in })
         }.padding(16).background(InstantStyle.paper)
     }
 }
@@ -151,6 +184,15 @@ import InstantClient
         input.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
         // Programmatic UITextInput calls do not provide the keyboard's change callback.
         input.delegate?.textViewDidChange?(input)
+    }
+
+    func attachmentFrame() -> CGRect? {
+        func scrollView(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView, scroll.bounds.height == 44 { return scroll }
+            return view.subviews.lazy.compactMap(scrollView(in:)).first
+        }
+        guard let strip = scrollView(in: window) else { return nil }
+        return strip.convert(strip.bounds, to: window)
     }
 
     func close() {

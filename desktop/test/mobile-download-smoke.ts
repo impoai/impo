@@ -47,7 +47,7 @@ async function main() {
       await delay(50);
     }
     assert.ok(window);
-    window.show(); window.focus(); window.webContents.focus();
+    window.showInactive(); window.webContents.focus();
     const js = <T = unknown>(code: string): Promise<T> => window!.webContents.executeJavaScript(code);
     const wait = async (condition: string) => {
       for (let attempt = 0; attempt < 160; attempt++) {
@@ -144,23 +144,23 @@ async function main() {
     await wait(qrOpen);
     const dark = await assertLayout('dark');
     assert.notEqual(dark.background, light.background, 'The popup must adapt to light and dark appearances');
-    const testFlight = 'https://testflight.apple.com/join/Wgkx6k3V';
-    const android = 'https://impo.ai/android.apk';
-    assert.deepEqual(await js(`Array.from(${popup}.querySelectorAll('a[href]')).map(link=>link.href).sort()`), [testFlight, android].sort());
-    await click('Open TestFlight');
+    const appStore = 'https://apps.apple.com/app/id6816377222';
+    const android = 'https://play.google.com/store/apps/details?id=ai.impo.android';
+    assert.deepEqual(await js(`Array.from(${popup}.querySelectorAll('a[href]')).map(link=>link.href).sort()`), [appStore, android].sort());
+    await click('Open App Store');
     await wait(`${popup}?.querySelector('[role="alert"]')?.textContent.includes('Couldn’t open your browser')`);
     assert.equal(opened.length, 0);
-    assert.deepEqual(ipcCalls.map(call => call.url), [testFlight]);
+    assert.deepEqual(ipcCalls.map(call => call.url), [appStore]);
     await preserved();
     failBrowser = false;
-    await click('Open TestFlight');
+    await click('Open App Store');
     for (let attempt = 0; attempt < 100 && opened.length < 1; attempt++) await delay(20);
-    assert.deepEqual(opened, [testFlight]);
+    assert.deepEqual(opened, [appStore]);
     await wait(`!${popup}?.querySelector('[role="alert"]')`);
-    await click('Download APK');
+    await click('Open Google Play');
     for (let attempt = 0; attempt < 100 && opened.length < 2; attempt++) await delay(20);
-    assert.deepEqual(opened, [testFlight, android]);
-    assert.deepEqual(ipcCalls.map(call => call.url), [testFlight, testFlight, android]);
+    assert.deepEqual(opened, [appStore, android]);
+    assert.deepEqual(ipcCalls.map(call => call.url), [appStore, appStore, android]);
     assert.ok(ipcCalls.every(call => call.contentsId === window!.webContents.id && call.mainFrame && call.frameURL === original.url));
     await preserved();
     await click('Close');

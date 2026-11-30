@@ -36,6 +36,26 @@ class DurableTaskCreatorTest {
             accepted.acknowledge("task"); assertNull(accepted.pendingCommand())
         } finally { server.shutdown() }
     }
+    @Test fun todayDraftSourceSurvivesLostAcceptanceAndProcessRestart() = runBlocking {
+        MockWebServer().use { server ->
+            val directory = temporary.newFolder()
+            val source = FeedTaskSource("11111111-1111-4111-8111-111111111111", "a".repeat(24))
+            val first = DurableTaskCreator(client(server), "alice", FileConversationOutboxStore(directory))
+            assertNull(first.pendingCommand())
+            assertEquals(0, server.requestCount)
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+            try { first.create("My edited draft", feedSource = source); fail("Expected lost response") } catch (_: IOException) {}
+            val body = server.takeRequest().body.readUtf8()
+            assertTrue(body.contains("\"feedSource\"")); assertTrue(body.contains(source.cardId))
+            val restarted = DurableTaskCreator(client(server), "alice", FileConversationOutboxStore(directory))
+            try { restarted.create("My edited draft", feedSource = source.copy(cardId = "b".repeat(24))); fail("Expected source conflict") } catch (_: IllegalStateException) {}
+            server.enqueue(MockResponse().setResponseCode(202).setBody(receipt))
+            assertEquals("task", restarted.retry()!!.taskId)
+            assertEquals(body, server.takeRequest().body.readUtf8())
+            restarted.acknowledge("task")
+            assertNull(restarted.pendingCommand())
+        }
+    }
     @Test fun changingUncertainTaskTextOrSwitchingAccountsCannotDiscardPendingWork() = runBlocking {
         val server = MockWebServer(); server.start()
         try {

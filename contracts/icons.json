@@ -9,7 +9,7 @@
       "text.bubble.fill",
       "message.fill"
     ],
-    "newspaper": [],
+    "aperture": [],
     "history": [],
     "square-check": [],
     "sun": [
@@ -142,6 +142,9 @@
     "heart": [
       "heart.fill"
     ],
+    "watch": [
+      "applewatch"
+    ],
     "list-indent-increase": [
       "list.bullet.indent"
     ],
@@ -220,12 +223,11 @@
     "crown": [
       "crown.fill"
     ],
+    "chart-pie": [],
     "chart-column": [
       "chart.bar.xaxis"
     ],
-    "star": [
-      "star.fill"
-    ],
+    "star": [],
     "users": [
       "figure.2.and.child.holdinghands"
     ],
@@ -301,7 +303,11 @@
       "mic.slash"
     ],
     "globe": [],
+    "gauge": [],
     "keyboard": [],
+    "key-round": [],
+    "eye": [],
+    "eye-off": [],
     "hand": [],
     "mouse-pointer-2": [],
     "lock-open": [],
@@ -319,6 +325,42 @@
     "link-2": [],
     "settings-2": [],
     "list": [],
-    "sun-medium": []
-  }
+    "sun-medium": [],
+    "volume-2": [],
+    "thumbs-up": [],
+    "thumbs-down": [],
+    "image-off": [],
+    "zoom-in": [],
+    "zoom-out": [],
+    "camera": [],
+    "phone": [],
+    "paperclip": [],
+    "switch-camera": [],
+    "maximize": [],
+    "circle-user-round": [],
+    "fast-forward": [],
+    "heart-off": [],
+    "house": [],
+    "info": [],
+    "ellipsis-vertical": [],
+    "credit-card": [],
+    "rewind": [],
+    "send": [],
+    "skip-forward": [],
+    "skip-back": [],
+    "star-half": [],
+    "star-off": [],
+    "upload": [],
+    "volume-1": [],
+    "volume-x": [],
+    "triangle-alert": [],
+    "git-branch": [],
+    "layers": [],
+    "user-plus": []
+  },
+  "filled": [
+    "thumbs-up",
+    "thumbs-down",
+    "star"
+  ]
 }

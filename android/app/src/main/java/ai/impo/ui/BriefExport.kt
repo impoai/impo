@@ -12,6 +12,7 @@ import android.graphics.text.LineBreaker
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
+import ai.impo.R
 import ai.impo.client.Brief
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -56,7 +57,7 @@ private const val ink = 0xff1a1a1a.toInt()
 private const val muted = 0xff4d4d4d.toInt()
 private val contentWidth = pageWidth - (margin * 2).toInt()
 private enum class ExportStyle(val size: Float, val color: Int, val serif: Boolean = false, val bold: Boolean = false) {
-    TITLE(33f, forest, true), SUMMARY(17f, muted), EYEBROW(10f, forest, bold = true),
+    TITLE(33f, forest, true), EYEBROW(10f, forest, bold = true),
     CARD_TITLE(24f, forest, true), BODY(15f, ink), SOURCE(11f, muted),
 }
 private data class ExportRow(val layout: StaticLayout, val line: Int, val gap: Float, val height: Float, val keepNext: Boolean)
@@ -64,7 +65,7 @@ private data class ExportRow(val layout: StaticLayout, val line: Int, val gap: F
 /** PDF is paginated; PNG streams those complete pages vertically without allocating a tall bitmap. */
 @android.annotation.SuppressLint("InlinedApi") // BREAK_STRATEGY_HIGH_QUALITY is the same inlined value on API 28.
 suspend fun exportBrief(context: Context, brief: Brief, pdf: Boolean): Uri = withContext(Dispatchers.Default) {
-    val content = requireNotNull(brief.visibleContent) { "There aren't any completed briefs for this day yet." }
+    val content = requireNotNull(brief.visibleContent) { "There aren't any completed posts for this day yet." }
     val rows = mutableListOf<ExportRow>()
     fun add(text: String, style: ExportStyle, gap: Float = 0f, keepNext: Boolean = false) {
         if (text.isBlank()) return
@@ -82,16 +83,11 @@ suspend fun exportBrief(context: Context, brief: Brief, pdf: Boolean): Uri = wit
             rows += ExportRow(layout, line, before, layout.getLineBottom(line) - layout.getLineTop(line) + before, keepNext || (style == ExportStyle.TITLE || style == ExportStyle.CARD_TITLE) && line + 1 < layout.lineCount)
         }
     }
-    add(content.title, ExportStyle.TITLE, keepNext = true)
-    add(content.summary, ExportStyle.SUMMARY, 14f)
+    // A post is its cards only (contracts/brief.md): the label heads the export.
+    add(brief.label, ExportStyle.TITLE, keepNext = true)
     content.cards.forEach { card ->
         add(card.eyebrow.uppercase(), ExportStyle.EYEBROW, 28f, keepNext = true)
-        add(card.title, ExportStyle.CARD_TITLE, 7f, keepNext = true)
-        card.items.forEach { item ->
-            add("${if (item.completed) "[x]" else "[ ]"} ${item.title}", ExportStyle.CARD_TITLE, 12f, keepNext = true)
-            add(plainResponseText(item.body), ExportStyle.BODY, 7f)
-            item.links.forEach { add("${it.title}\n${it.url}", ExportStyle.SOURCE, 9f) }
-        }
+        add(if (card.intent != null) "${if (card.completed) "[x]" else "[ ]"} ${card.title}" else card.title, ExportStyle.CARD_TITLE, 7f, keepNext = true)
         add(plainResponseText(card.body), ExportStyle.BODY, 12f)
         card.bullets.forEach { add("• ${plainResponseText(it)}", ExportStyle.BODY, 7f) }
         card.links.forEach { add("${it.title}\n${it.url}", ExportStyle.SOURCE, 9f) }
@@ -104,13 +100,13 @@ suspend fun exportBrief(context: Context, brief: Brief, pdf: Boolean): Uri = wit
     }
     if (brief.inputTruncated) add("This edition was prepared from a limited selection of your available context.", ExportStyle.SOURCE, 18f)
     val pages = paginateBriefRows(rows.map { it.height }, contentBottom - contentTop, rows.indices.filterTo(mutableSetOf()) { rows[it].keepNext })
-    require(pages.isNotEmpty()) { "There aren't any completed briefs for this day yet." }
+    require(pages.isNotEmpty()) { "There aren't any completed posts for this day yet." }
     fun draw(canvas: Canvas, page: Int) {
         canvas.drawColor(paper)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = forest; textSize = 28f; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
-        canvas.drawText("Impo", margin, 48f, paint)
+        canvas.drawText(context.getString(R.string.app_name), margin, 48f, paint)
         paint.textSize = 10f; paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        val heading = "Today · ${brief.localDate}"
+        val heading = "${ai.impo.client.FeatureNames.moments} · ${brief.localDate}"
         canvas.drawText(heading, pageWidth - margin - paint.measureText(heading), 44f, paint)
         paint.color = 0xffdedede.toInt(); paint.strokeWidth = 1f
         canvas.drawLine(margin, 66f, pageWidth - margin, 66f, paint)

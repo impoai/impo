@@ -24,8 +24,11 @@ internal val nativeJson = Json { ignoreUnknownKeys = true; encodeDefaults = true
 
 data class PendingAudio(val accountId: String, val manifest: UploadManifest, val bytes: ByteArray)
 
-/** Private, account-scoped durable outbox. No network call may mutate sealed bytes. */
-class EchoBatchStore(root: File, val accountId: String) {
+/**
+ * Private, account-scoped durable outbox. No network call may mutate sealed bytes.
+ * Speech is kept as PCM while it is recorded and encoded once, when it is sealed.
+ */
+class EchoBatchStore internal constructor(root: File, val accountId: String, private val encoder: SpeechEncoder) {
     internal val directory = accountDirectory(root, accountId)
 
     @Synchronized internal fun begin(streamId: String, sessionId: String, startedAt: Instant): CaptureJournal {
@@ -47,6 +50,7 @@ class EchoBatchStore(root: File, val accountId: String) {
     private fun journalFile(batchId: String) = File(directory, "${validId(batchId)}.capture.json")
     private fun batchFile(batchId: String) = File(directory, "${validId(batchId)}.batch.json")
     private fun receiptFile(batchId: String) = File(directory, "${validId(batchId)}.receipt.json")
+    private fun scratchFile(batchId: String) = File(directory, "${validId(batchId)}.encoding")
 
     @Synchronized internal fun checkpoint(journal: CaptureJournal) {
         require(journal.accountId == accountId)
@@ -70,18 +74,27 @@ class EchoBatchStore(root: File, val accountId: String) {
             capturedAt = wireTimestamp(Instant.parse(span.capturedAt)))
         }.filter { Instant.parse(it.from) >= Instant.parse(wireTimestamp(start)) &&
             Instant.parse(it.to) <= Instant.parse(wireTimestamp(end)) && Instant.parse(it.to) > Instant.parse(it.from) }
-        val batch = SealedBatch(journal.batchId, journal.streamId, journal.sequence, journal.sessionId,
-            listOf(AudioItem(journal.segmentId, wireTimestamp(start), wireTimestamp(end), "audio/wav",
-                Base64.getEncoder().encodeToString(wav(raw)), locations.takeIf { it.isNotEmpty() })))
-        val bytes = nativeJson.encodeToString(batch).toByteArray(Charsets.UTF_8)
-        require(bytes.size <= 1_500_000)
-        val destination = batchFile(batch.batchId)
-        if (!destination.exists()) atomicWrite(destination, bytes)
-        else require(destination.readBytes().contentEquals(bytes)) { "Immutable batch conflict" }
+        val destination = batchFile(journal.batchId)
+        if (destination.exists()) {
+            // Sealed before the process died with the journal still here. Those bytes
+            // are the batch: an encoder need not repeat itself, so never encode again.
+            val sealed = nativeJson.decodeFromString<SealedBatch>(destination.readText())
+            require(sealed.batchId == journal.batchId && sealed.streamId == journal.streamId &&
+                sealed.sequence == journal.sequence && sealed.sessionId == journal.sessionId &&
+                sealed.items.singleOrNull()?.segmentId == journal.segmentId) { "Immutable batch conflict" }
+        } else {
+            val audio = encoder.encode(raw, scratchFile(journal.batchId))
+            val batch = SealedBatch(journal.batchId, journal.streamId, journal.sequence, journal.sessionId,
+                listOf(AudioItem(journal.segmentId, wireTimestamp(start), wireTimestamp(end), encoder.mimeType,
+                    Base64.getEncoder().encodeToString(audio), locations.takeIf { it.isNotEmpty() })))
+            val bytes = nativeJson.encodeToString(batch).toByteArray(Charsets.UTF_8)
+            require(bytes.size <= 1_500_000)
+            atomicWrite(destination, bytes)
+        }
         // Only the durable sealed representation replaces a capture journal.
         journalFile(journal.batchId).delete(); pcm.delete()
         activeJournals.remove(pcm.absolutePath)
-        return batch.batchId
+        return journal.batchId
     }
 
     /** Called when no recording owns the journal, including after process death. */
@@ -156,14 +169,7 @@ class EchoBatchStore(root: File, val accountId: String) {
         /** Drop only the in-process claim; the journal and speech bytes remain durable. */
         internal fun releaseJournal(file: File) { activeJournals.remove(file.absolutePath) }
         const val SAMPLE_RATE = 16000
-        const val MAX_PCM_BYTES = SAMPLE_RATE * 2 * 25
-        internal fun wav(pcm: ByteArray): ByteArray {
-            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-            header.put("RIFF".toByteArray()).putInt(pcm.size + 36).put("WAVEfmt ".toByteArray())
-            header.putInt(16).putShort(1).putShort(1).putInt(SAMPLE_RATE).putInt(SAMPLE_RATE * 2)
-            header.putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size)
-            return header.array() + pcm
-        }
+        const val MAX_PCM_BYTES = SAMPLE_RATE * 2 * 30
     }
 }
 

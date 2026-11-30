@@ -4,6 +4,7 @@ import Observation
 
 @MainActor
 protocol PasswordSignInService {
+    func resumeSession(email: String, refresh: Bool) async throws -> Bool
     func start(email: String, password: String?) async throws -> SignIn
     func sendCode(_ signIn: SignIn, factor: Factor, secondFactor: Bool) async throws -> SignIn
     func verify(_ signIn: SignIn, code: String, factor: Factor, secondFactor: Bool) async throws -> SignIn
@@ -11,10 +12,33 @@ protocol PasswordSignInService {
     func activate(sessionID: String) async throws
 }
 
+extension PasswordSignInService {
+    func resumeSession(email: String, refresh: Bool) async throws -> Bool { false }
+}
+
 @MainActor
 struct ClerkPasswordSignInService: PasswordSignInService {
+    func resumeSession(email: String, refresh: Bool) async throws -> Bool {
+        guard ClerkConfig.isConfigured else { return false }
+        if refresh { _ = try await Clerk.shared.refreshClient() }
+        if Clerk.shared.session == nil {
+            let matches = (Clerk.shared.client?.activeSessions ?? []).filter {
+                $0.user?.emailAddresses.contains(where: { $0.emailAddress.caseInsensitiveCompare(email) == .orderedSame }) == true
+            }
+            if matches.count == 1, let session = matches.first {
+                try await Clerk.shared.auth.setActive(sessionId: session.id)
+            }
+        }
+        guard Clerk.shared.session?.status == .active, let user = Clerk.shared.user else { return false }
+        guard user.emailAddresses.contains(where: { $0.emailAddress.caseInsensitiveCompare(email) == .orderedSame }) else {
+            throw PasswordSignInError("Another account is signed in. Cancel and choose Use another account.")
+        }
+        return true
+    }
+
     func start(email: String, password: String?) async throws -> SignIn {
         guard ClerkConfig.isConfigured else { throw PasswordSignInError("Sign-in is unavailable in this build.") }
+        try await AppModel.loadClerkIfNeeded()
         if let password { return try await Clerk.shared.auth.signInWithPassword(identifier: email, password: password) }
         return try await Clerk.shared.auth.signIn(email)
     }
@@ -100,9 +124,32 @@ final class PasswordSignInFlow {
         await perform {
             let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !email.isEmpty, !password.isEmpty else { throw PasswordSignInError("Enter your email and password.") }
-            let attempt = try await self.service.start(email: email, password: password)
-            try await self.advance(attempt)
+            if try await self.resume(email: email) { return }
+            do {
+                let attempt = try await self.service.start(email: email, password: password)
+                try await self.advance(attempt)
+            } catch {
+                // SDK restoration can finish after the form was presented.
+                // Recover only this error and the entered account, never treat
+                // a rejected password or incomplete MFA as successful sign-in.
+                if Self.sessionAlreadyExists(error), try await self.resume(email: email, refresh: true) { return }
+                throw error
+            }
         }
+    }
+
+
+    private func resume(email: String, refresh: Bool = false) async throws -> Bool {
+        guard try await service.resumeSession(email: email, refresh: refresh) else { return false }
+        try Task.checkCancellation()
+        try await onComplete()
+        step = .complete
+        return true
+    }
+
+    static func sessionAlreadyExists(_ error: Error) -> Bool {
+        guard let code = (error as? ClerkAPIError)?.code else { return false }
+        return code == "session_exists" || code == "identifier_already_signed_in"
     }
 
     func sendReset(email: String) async {

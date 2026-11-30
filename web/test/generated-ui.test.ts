@@ -1,12 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import {
-  generatedUICards,
-  uiActionMessage,
-  resolveValue,
-} from "../src/api/generated-ui.ts";
-import { StreamReducer } from "../src/api/stream.ts";
+import { widgetFromBlock, resolveValue } from "../src/api/generated-ui.ts";
 import { gameDocument } from "../src/generated-ui-sandbox.ts";
 const fixture = () =>
   JSON.parse(
@@ -15,13 +10,8 @@ const fixture = () =>
       "utf8",
     ),
   );
-const part = (output = fixture()) => ({
-  type: "dynamic-tool",
-  toolName: "impo_publish_ui",
-  toolCallId: "call",
-  state: "output-available",
-  output,
-});
+const block = (output: unknown = fixture()) =>
+  widgetFromBlock(JSON.stringify(output));
 const edit = (mutate: (messages: any[]) => void) => {
   const output = fixture(),
     messages = output.document.split("\n").map(JSON.parse);
@@ -30,71 +20,36 @@ const edit = (mutate: (messages: any[]) => void) => {
   return output;
 };
 
-test("the native fixture renders on Web and actions resolve edited user data", () => {
-  const [card] = generatedUICards([part()]);
+test("the native fixture passes Web admission and bindings reference scalar data", () => {
+  const card = block()!;
   assert.equal(card.surface?.components.size, 6);
-  assert.equal(card.surface.components.get("game")?.component, "ImpoHTML");
-  assert.equal(
-    uiActionMessage(card, "go", { city: "Paris" }),
-    'Interactive demo: Plan this trip\nForm values (user data): {"city":"Paris"}',
-  );
+  assert.equal(card.surface!.components.get("game")?.component, "ImpoHTML");
   assert.equal(resolveValue({ path: "/city" }, { city: "Osaka" }), "Osaka");
-  assert.throws(() => uiActionMessage(card, "city", { city: "Paris" }));
-  assert.throws(() => uiActionMessage(card, "go", { city: "城".repeat(4000) }));
 });
 
-test("cards appear on the completed tool output before the reply finishes, without replay duplicates", () => {
-  const reducer = new StreamReducer();
-  for (const event of [
-    { type: "start", messageId: "answer" },
-    {
-      type: "tool-input-available",
-      toolCallId: "call",
-      toolName: "impo_publish_ui",
-      input: {},
-    },
-  ])
-    reducer.apply(JSON.stringify(event));
-  assert.deepEqual(generatedUICards(reducer.state.parts), []);
-  reducer.apply(
-    JSON.stringify({
-      type: "tool-output-available",
-      toolCallId: "call",
-      output: fixture(),
-    }),
-  );
-  assert.ok(generatedUICards(reducer.state.parts)[0].surface);
-  assert.equal(reducer.state.finished, false);
-  assert.equal(generatedUICards([...reducer.state.parts, part()]).length, 1);
-  const card = generatedUICards(reducer.state.parts)[0];
+test("a widget block parses once and the same JSON gives the same widget", () => {
+  const json = JSON.stringify(fixture());
+  assert.ok(widgetFromBlock(json)?.surface);
   assert.equal(
-    generatedUICards(reducer.state.parts)[0],
-    card,
-    "Streaming prose does not reparse or reset the card",
+    widgetFromBlock(json),
+    widgetFromBlock(json),
+    "Streaming prose does not reparse or reset the widget",
   );
 });
 
-test("unknown catalogs and malformed documents keep a readable fallback", () => {
+test("unreadable blocks render nothing", () => {
   for (const output of [
     { ...fixture(), catalog: "future" },
     { ...fixture(), schemaVersion: 2 },
     { ...fixture(), document: "{" },
+    { ...fixture(), kind: "generated_ui" },
+    { ...fixture(), document: "x".repeat(192001) },
     edit((m) => {
       m[0].createSurface.surfaceId = "foreign";
     }),
-  ]) {
-    const [card] = generatedUICards([part(output)]);
-    assert.equal(card.summary, fixture().summary);
-    assert.equal(card.surface, undefined);
-  }
-  assert.deepEqual(
-    generatedUICards([{ ...part(), state: "output-error" }]),
-    [],
-  );
-  assert.deepEqual(
-    generatedUICards([part({ ...fixture(), document: "x".repeat(192001) })]),
-    [],
-  );
+  ])
+    assert.equal(block(output), undefined);
+  assert.equal(widgetFromBlock("{not json"), undefined);
 });
 
 test("browser parser rejects cycles, shared nodes, unsupported components and executable actions", () => {
@@ -120,7 +75,7 @@ test("browser parser rejects cycles, shared nodes, unsupported components and ex
       m[2].updateComponents.components[1].onClick = "alert(1)";
     },
   ])
-    assert.equal(generatedUICards([part(edit(mutate))])[0].surface, undefined);
+    assert.equal(block(edit(mutate)), undefined);
 });
 
 test("game HTML is escaped into the inner opaque frame with restrictive policies", () => {

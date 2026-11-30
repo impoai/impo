@@ -1,8 +1,11 @@
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CircleArrowUp } from "lucide-react";
 import { ComputerPermissionGuide, permissionAllowed, permissionLabel } from "./ComputerPermissionGuide";
 import type { DesktopBridge, DesktopPreferences, DesktopState, DesktopUpdate } from "../../contracts/desktop";
+import { productName } from "../../contracts/product-name";
 import { useSession } from "./session";
+import { debugTapCounter } from "./debug-mode";
 import { VStack, HStack, Button, Switch, ErrorNotice } from "./ui";
 
 declare global { interface Window { impoDesktop?: DesktopBridge } }
@@ -14,8 +17,19 @@ let connection = emptyConnection;
 let sessionEpoch = 0;
 let disconnecting: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
-function publish(state: DesktopState | undefined) { current = state; listeners.forEach(listener => listener()); }
-function publishConnection(value: DesktopConnection) { connection = value; listeners.forEach(listener => listener()); }
+// The session re-reads the native state every second. An equal read keeps the old object, so
+// nothing that reads useDesktop() renders again (Chat and every reply row read it).
+const same = (a: unknown, b: unknown) => a === b || (!!a && !!b && JSON.stringify(a) === JSON.stringify(b));
+function publish(state: DesktopState | undefined) {
+  if (same(state, current)) return;
+  current = state;
+  listeners.forEach(listener => listener());
+}
+function publishConnection(value: DesktopConnection) {
+  if (value.error === connection.error && value.refreshing === connection.refreshing && value.retry === connection.retry) return;
+  connection = value;
+  listeners.forEach(listener => listener());
+}
 export function useDesktop() {
   const { account } = useSession();
   return useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => currentAccount === account ? current : undefined, () => undefined);
@@ -25,7 +39,7 @@ function useDesktopConnection() {
   return useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => currentAccount === account ? connection : emptyConnection, () => emptyConnection);
 }
 /** Authentication follows the account, while execution lives in the desktop main process. */
-export function DesktopSession() {
+export function DesktopSession({ onReady }: { onReady: (ready: boolean) => void }) {
   const { api, account } = useSession();
   useEffect(() => {
     const bridge = window.impoDesktop;
@@ -48,6 +62,7 @@ export function DesktopSession() {
           const token = await api.desktopToken();
           if (!isCurrent()) return;
           if (!token) {
+            onReady(false);
             await bridge!.disconnect(account);
             if (!isCurrent()) return;
             publish(undefined);
@@ -58,6 +73,7 @@ export function DesktopSession() {
           pendingConnect = undefined;
           if (!isCurrent()) return;
           lastToken = Date.now();
+          onReady(true);
         }
         const state = await bridge!.state();
         if (!isCurrent()) return;
@@ -75,6 +91,7 @@ export function DesktopSession() {
         refreshing = false;
       }
     }
+    onReady(false);
     currentAccount = account;
     publish(undefined);
     publishConnection({ refreshing: false, retry });
@@ -92,14 +109,59 @@ export function DesktopSession() {
       disconnecting = Promise.all([disconnecting, pendingConnect?.catch(() => undefined)])
         .then(() => bridge.disconnect(account)).catch(() => undefined);
     };
-  }, [api, account]);
+  }, [api, account, onReady]);
   return null;
 }
-/** The installed version stays discoverable even when no update is waiting. */
-export function DesktopUpdateButton() {
+/** The Mac app's update state, pushed by the main process whenever the menu-bar icon changes. */
+function useDesktopUpdate() {
   const [update, setUpdate] = useState<DesktopUpdate>();
+  useEffect(() => {
+    const bridge = window.impoDesktop;
+    if (!bridge) return;
+    let alive = true;
+    void bridge.update().then(value => { if (alive) setUpdate(value); }, () => undefined);
+    const stop = bridge.onUpdate(value => setUpdate(value));
+    return () => { alive = false; stop(); };
+  }, []);
+  return update;
+}
+function RestartToUpdate({ update, variant, onError }: { update: DesktopUpdate; variant: "secondary" | "glass"; onError: (error: unknown) => void }) {
+  const install = () => { onError(undefined); window.impoDesktop!.installUpdate().catch(onError); };
+  // The sidebar button matches Start Rewind beside it; Settings names the version.
+  if (variant === "glass") return <Button label="Restart to update" variant="glass" icon={<CircleArrowUp />} isDisabled={update.status === "installing"} onClick={install} />;
+  return (
+    <Button label={update.version ? `Restart to update to Impo ${update.version}` : "Restart to update Impo"}
+      variant="secondary" isDisabled={update.status === "installing"} onClick={install}>
+      <HStack as="span" gap={2} vAlign="center"><CircleArrowUp size={16} />Restart to update</HStack>
+    </Button>
+  );
+}
+const updateReady = (update?: DesktopUpdate): update is DesktopUpdate => update?.status === "ready" || update?.status === "installing";
+/** Bottom of the sidebar, shown exactly while the menu-bar icon shows the update badge. */
+export function DesktopUpdateNavButton({ iconOnly = false }: { iconOnly?: boolean }) {
+  const update = useDesktopUpdate();
+  const [error, setError] = useState<unknown>();
+  if (!window.impoDesktop || !updateReady(update)) return null;
+  return (
+    <VStack gap={2}>
+      {iconOnly ? (
+        // The folded sidebar keeps the update in view as its icon alone.
+        <Tooltip content="Restart to update" placement="end" delay={150}>
+          <Button label="Restart to update" variant="glass" icon={<CircleArrowUp />} isIconOnly isDisabled={update.status === "installing"}
+            onClick={() => { setError(undefined); window.impoDesktop!.installUpdate().catch(setError); }} />
+        </Tooltip>
+      ) : <RestartToUpdate update={update} variant="glass" onError={setError} />}
+      {!!error && <ErrorNotice error={error} />}
+    </VStack>
+  );
+}
+/** The installed version stays discoverable even when no update is waiting. */
+export function DesktopUpdateButton({ versionOnly = false }: { versionOnly?: boolean }) {
+  const update = useDesktopUpdate();
   const [appInfo, setAppInfo] = useState<{ version: string; build?: number }>();
   const [readingVersion, setReadingVersion] = useState(!!window.impoDesktop?.appInfo);
+  const [debugTap] = useState(debugTapCounter);
+  const [debugNotice, setDebugNotice] = useState<string>();
   const [error, setError] = useState<unknown>();
   useEffect(() => {
     const bridge = window.impoDesktop;
@@ -107,23 +169,18 @@ export function DesktopUpdateButton() {
     let alive = true;
     void bridge.appInfo?.().then(value => { if (alive) setAppInfo(value); }, () => undefined)
       .finally(() => { if (alive) setReadingVersion(false); });
-    const refresh = () => void bridge.update?.().then(value => { if (alive) setUpdate(value); }, () => undefined);
-    refresh();
-    const timer = setInterval(refresh, 30000);
-    return () => { alive = false; clearInterval(timer); };
+    return () => { alive = false; };
   }, []);
   if (!window.impoDesktop) return null;
-  const canUpdate = update?.status === "ready" || update?.status === "installing";
+  const versionLabel = appInfo ? `${productName()} ${appInfo.version}${appInfo.build === undefined ? "" : ` (${appInfo.build})`}` : readingVersion ? "Checking installed version…" : "See Impo → About Impo for the installed version.";
   return (
     <VStack gap={2}>
-      <p className="muted" role="status">{appInfo
-        ? `Impo ${appInfo.version}${appInfo.build === undefined ? "" : ` (build ${appInfo.build})`}`
-        : readingVersion ? "Checking installed version…" : "See Impo → About Impo for the installed version."}</p>
-      {canUpdate && <Button label={update.version ? `Restart to update to Impo ${update.version}` : "Restart to update Impo"}
-        variant="secondary" isDisabled={update.status === "installing"}
-        onClick={() => { setError(undefined); window.impoDesktop!.installUpdate().catch(setError); }}>
-        <HStack as="span" gap={2} vAlign="center"><CircleArrowUp size={16} />Restart to update</HStack>
-      </Button>}
+      {/* Seven taps on the version line switch Debug mode (contracts/internal/debug.md). */}
+      <Button label={versionLabel} variant="ghost" className="muted" data-testid="settings-version" onClick={() => {
+        const on = debugTap(); if (on !== undefined) setDebugNotice(on ? "Debug mode on" : "Debug mode off");
+      }} />
+      {debugNotice && <p className="muted" data-testid="settings-debug-notice">{debugNotice}</p>}
+      {!versionOnly && updateReady(update) && <RestartToUpdate update={update} variant="secondary" onError={setError} />}
       {!!error && <ErrorNotice error={error} />}
     </VStack>
   );

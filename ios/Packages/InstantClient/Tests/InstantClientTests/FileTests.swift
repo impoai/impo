@@ -92,6 +92,51 @@ final class FileTests: XCTestCase {
         do { _ = try await client.downloadFile(escaped, into: directory); XCTFail("IDs cannot be paths") }
         catch InstantClientError.invalidIdentifier { }
     }
+
+    func testCardPicturesDownloadLikeDeliveredFiles() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FileURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = InstantClient(baseURL: URL(string: "http://instant-files.test")!, bearerToken: "files-test", session: session)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let run = "0b9f2f5e-6c1d-4a4e-9a51-5d2b6c7e8f90_med_"
+
+        let media = TodayMedia(fileId: run + "ok", mediaType: "image/png", alt: "A harbour at dusk", width: 1024, height: 1280)
+        let url = try await client.downloadMedia(media, into: directory)
+        XCTAssertEqual(url.lastPathComponent, "Impo Moments.png")
+        XCTAssertEqual(url.deletingLastPathComponent().lastPathComponent, media.fileId, "the same cache layout as delivered files")
+        XCTAssertEqual(try Data(contentsOf: url), Data("PNGDATA".utf8))
+        let again = try await client.downloadMedia(media, into: directory)
+        XCTAssertEqual(again, url)
+
+        let sized = TodayMedia(fileId: run + "sized", mediaType: "image/png", alt: "", sizeBytes: 7)
+        let sizedURL = try await client.downloadMedia(sized, into: directory)
+        XCTAssertEqual(try Data(contentsOf: sizedURL), Data("PNGDATA".utf8), "a body that matches sizeBytes is kept")
+        let wrong = TodayMedia(fileId: run + "wrong", mediaType: "image/png", alt: "", sizeBytes: 8)
+        do { _ = try await client.downloadMedia(wrong, into: directory); XCTFail("a body that differs from sizeBytes must not be kept") }
+        catch { }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(wrong.fileId).path))
+
+        for (suffix, reason) in [("short", "a body shorter than its Content-Length"), ("empty", "an empty body")] {
+            let broken = TodayMedia(fileId: run + suffix, mediaType: "image/png", alt: "")
+            do { _ = try await client.downloadMedia(broken, into: directory); XCTFail("\(reason) must not be kept") }
+            catch { }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(broken.fileId).path), reason)
+        }
+        let gone = TodayMedia(fileId: run + "gone", mediaType: "image/png", alt: "")
+        do {
+            _ = try await client.downloadMedia(gone, into: directory)
+            XCTFail("a deleted post's picture answers 404")
+        } catch let error as InstantAPIError {
+            XCTAssertEqual(error.statusCode, 404)
+        }
+        do {
+            _ = try await client.downloadMedia(media, into: directory) { throw CancellationError() }
+            XCTFail("Cached pictures still require the current account")
+        } catch is CancellationError { }
+    }
 }
 
 private actor FileAccountValidator {
@@ -108,6 +153,15 @@ private final class FileURLProtocol: URLProtocol, @unchecked Sendable {
         guard let url = request.url, request.httpMethod == "GET", url.path.hasPrefix("/api/v1/files/"),
               request.value(forHTTPHeaderField: "Authorization") == "Bearer files-test" else {
             client?.urlProtocol(self, didFailWithError: InstantClientError.invalidResponse)
+            return
+        }
+        if url.lastPathComponent.contains("_med_"), !url.lastPathComponent.hasSuffix("gone") {
+            let body = url.lastPathComponent.hasSuffix("empty") ? Data() : Data("PNGDATA".utf8)
+            let length = url.lastPathComponent.hasSuffix("short") ? "10" : String(body.count)
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png", "Content-Length": length])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
             return
         }
         let found = url.lastPathComponent.hasSuffix("artifact_036c9b83")

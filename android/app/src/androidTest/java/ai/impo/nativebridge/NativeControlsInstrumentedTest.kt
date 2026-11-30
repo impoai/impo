@@ -21,6 +21,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import ai.impo.MainActivity
 import ai.impo.ImpoApplication
+import ai.impo.ui.assertNoDockTabSelected
+import ai.impo.ui.openSidebarPage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -112,8 +114,8 @@ class NativeControlsInstrumentedTest {
                 blockMicrophone(true)
                 awaitMicrophoneWait(true)
                 assertTrue(NativeBridge.recording.value.isRecording)
-                assertEquals(0f, NativeBridge.recording.value.level)
-                assertFalse(NativeBridge.recording.value.speech)
+                assertEquals(0f, NativeBridge.meter.value.level)
+                assertFalse(NativeBridge.meter.value.speech)
                 assertEquals(audioSession, audio.activeRecordingConfigurations.single().clientAudioSessionId)
                 assertTrue(audio.activeRecordingConfigurations.single().isClientSilenced)
                 blockMicrophone(false)
@@ -160,7 +162,7 @@ class NativeControlsInstrumentedTest {
         val dock = compose.onNodeWithTag("nav.echo")
         dock.assertIsDisplayed().assertContentDescriptionEquals("Start Rewind")
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-        val positions = listOf("chat", "brief", "echo", "gadgets", "memories").map { route ->
+        val positions = listOf("chat", "echo", "brief").map { route ->
             compose.onNodeWithTag("nav.$route").fetchSemanticsNode().boundsInRoot.center.x
         }
         assertEquals(positions.sorted(), positions)
@@ -171,28 +173,31 @@ class NativeControlsInstrumentedTest {
         assertEquals("stopped", NativeBridge.recording.value.status)
 
         val routes = listOf("chat", "brief", "gadgets", "memories")
+        val docked = setOf("chat", "brief")
+        fun openRoute(route: String) { if (route in docked) compose.onNodeWithTag("nav.$route").performClick() else compose.openSidebarPage(route) }
+        fun assertOpen(route: String) { if (route in docked) compose.onNodeWithTag("nav.$route").assertIsSelected() else compose.assertNoDockTabSelected() }
         routes.forEachIndexed { index, route ->
-            compose.onNodeWithTag("nav.$route").performClick().assertIsSelected()
+            openRoute(route); assertOpen(route)
             dock.assertContentDescriptionEquals("Start Rewind").performClick()
             compose.onNodeWithTag("echo.confirm").performScrollTo().performClick()
             compose.waitUntil(25_000) { NativeBridge.recording.value.isRecording && context.getSystemService(AudioManager::class.java).activeRecordingConfigurations.isNotEmpty() }
-            compose.onNodeWithTag("nav.$route").assertIsSelected()
+            assertOpen(route)
             dock.assertContentDescriptionEquals("Stop Rewind")
             if (route == "gadgets") {
                 compose.onNodeWithContentDescription("Pause Rewind").performClick()
                 compose.waitUntil(10_000) { NativeBridge.recording.value.isPaused && context.getSystemService(AudioManager::class.java).activeRecordingConfigurations.isEmpty() }
             }
             val nextRoute = routes[(index + 1) % routes.size]
-            compose.onNodeWithTag("nav.$nextRoute").performClick().assertIsSelected()
+            openRoute(nextRoute); assertOpen(nextRoute)
             dock.assertContentDescriptionEquals("Stop Rewind").performClick()
             compose.waitUntil(10_000) { NativeBridge.recording.value.status == "stopped" && recordingNotification() == null && context.getSystemService(AudioManager::class.java).activeRecordingConfigurations.isEmpty() }
             dock.assertContentDescriptionEquals("Start Rewind")
-            compose.onNodeWithTag("nav.$nextRoute").assertIsSelected()
+            assertOpen(nextRoute)
         }
     }
 
     @Test fun microphoneStartsFromUiAndNotificationControlsWorkInBackground() {
-        compose.onNodeWithTag("nav.memories").performClick()
+        compose.openSidebarPage("memories")
         waitTag("echo.start")
         compose.onNodeWithTag("echo.start").performClick()
         compose.onNodeWithTag("echo.confirm").performScrollTo().performClick()

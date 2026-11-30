@@ -10,7 +10,7 @@ struct MemoryCategoryInfo: Identifiable, Hashable {
 
     static let health = MemoryCategoryInfo(id: "health", title: "Health", symbol: "heart.fill")
     static let personal = MemoryCategoryInfo(id: "personal_details", title: "About you", symbol: "person.fill")
-    static let preferences = MemoryCategoryInfo(id: "user_preferences", title: "Preferences", symbol: "star.fill")
+    static let preferences = MemoryCategoryInfo(id: "user_preferences", title: "Preferences", symbol: "star")
     /// Every category except Health, which has its own large card.
     static let folders: [MemoryCategoryInfo] = [
         personal, preferences,
@@ -32,7 +32,7 @@ struct MemoryCategoryInfo: Identifiable, Hashable {
     }
 }
 
-/// Long-term memories written by the server's hourly consolidation. The app only reads them
+/// Long-term memories written by the server's nightly Dreaming feature. The app only reads them
 /// and lets the user forget one; there is no local copy.
 @MainActor @Observable
 final class MemoriesModel {
@@ -42,15 +42,19 @@ final class MemoriesModel {
     var cursors: [String: String] = [:]
     var loading: Set<String> = []
     var error: String?
-    var isLive: Bool { client != nil }
+    /// Stored, not computed over the ignored client, so the screen updates when it changes (docs/ios-rendering.md rule 9).
+    private(set) var isLive = false
     @ObservationIgnored private var client: InstantClient?
     @ObservationIgnored private var scope: String?
     @ObservationIgnored private var revision = UUID()
+    /// Memories forgotten on this device, so a page read before the delete landed cannot bring one back.
+    @ObservationIgnored private var forgotten: Set<String> = []
 
     func configure(scope: String?, client: InstantClient?) {
+        isLive = client != nil
         guard scope != self.scope else { self.client = client; return }
         self.scope = scope; self.client = client; revision = UUID()
-        summary = nil; pages = [:]; cursors = [:]; loading = []; error = nil
+        summary = nil; pages = [:]; cursors = [:]; loading = []; error = nil; forgotten = []
     }
 
     func count(_ category: String) -> Int { summary?.categories[category] ?? 0 }
@@ -83,10 +87,11 @@ final class MemoriesModel {
         do {
             let page = try await client.memories(category: category, cursor: more ? cursors[category] : nil)
             guard token == revision else { return }
+            let fresh = page.memories.filter { !forgotten.contains($0.id) }
             if more {
                 let known = Set((pages[category] ?? []).map(\.id))
-                pages[category, default: []] += page.memories.filter { !known.contains($0.id) }
-            } else { pages[category] = page.memories }
+                pages[category, default: []] += fresh.filter { !known.contains($0.id) }
+            } else { pages[category] = fresh }
             cursors[category] = page.nextCursor
             error = nil
         } catch {
@@ -102,6 +107,7 @@ final class MemoriesModel {
         do {
             try await client.deleteMemory(memory.id)
             guard token == revision else { return }
+            forgotten.insert(memory.id)
             for key in pages.keys { pages[key]?.removeAll { $0.id == memory.id } }
             if let value = try? await client.memorySummary(), token == revision { summary = value }
         } catch {

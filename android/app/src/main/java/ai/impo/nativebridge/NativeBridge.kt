@@ -25,10 +25,13 @@ data class NativeAccount(val accountId: String, val api: ImpoClient) {
     internal val captureSession = EchoCaptureSession(accountId)
 }
 data class EchoRecordingState(
-    val status: String = "stopped", val level: Float = 0f, val speech: Boolean = false,
+    val status: String = "stopped",
     val message: String? = null, val pendingBatches: Int = 0, val stopAt: Instant? = null,
     val sessionId: String? = null, val startedAt: Instant? = null,
 ) { val isRecording get() = status == "recording"; val isPaused get() = status == "paused" }
+
+/** The microphone level and speech flag while Rewind records. They change per audio frame, so they are not in [EchoRecordingState]: only meter views read them. */
+data class EchoMeter(val level: Float = 0f, val speech: Boolean = false)
 
 /** Recovery may finish after recording starts, or after the same account signs in again. */
 internal class EchoRecoveryState(private val state: MutableStateFlow<EchoRecordingState>) {
@@ -56,19 +59,45 @@ internal class EchoRecoveryState(private val state: MutableStateFlow<EchoRecordi
 /** The Application installs an account-bound client provider, also used by restarted workers. */
 object NativeBridge {
     @Volatile private var provider: () -> NativeAccount? = { null }
+    @Volatile private var legacyProvider: () -> NativeAccount? = { null }
+    @Volatile private var personalIsOpen: () -> Boolean = { false }
     private lateinit var application: Context
     internal val mutableRecording = MutableStateFlow(EchoRecordingState())
     val recording: StateFlow<EchoRecordingState> = mutableRecording
+    internal val mutableMeter = MutableStateFlow(EchoMeter())
+    val meter: StateFlow<EchoMeter> = mutableMeter
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val recovery = EchoRecoveryState(mutableRecording)
     private val recoveryJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
-    fun install(context: Context, accountProvider: () -> NativeAccount?) {
-        application = context.applicationContext; provider = accountProvider
+    fun install(context: Context, accountProvider: () -> NativeAccount?, legacyProvider: () -> NativeAccount?, personalIsOpen: () -> Boolean) {
+        application = context.applicationContext
+        provider = accountProvider
+        this.legacyProvider = legacyProvider
+        this.personalIsOpen = personalIsOpen
         EchoUploadWorker.scheduleMaintenance(application)
     }
     internal fun account() = provider()
-    internal fun store(context: Context, accountId: String) = EchoBatchStore(File(context.filesDir, "echo"), accountId)
+    internal fun uploadAccount(accountId: String?): NativeAccount? =
+        if (accountId == null) account() else account()?.takeIf { it.accountId == accountId }
+            ?: legacyProvider()?.takeIf { it.accountId == accountId }
+
+    internal fun recoverLegacy(context: Context) {
+        val legacy = legacyProvider() ?: return
+        val id = legacy.accountId
+        if (!store(context, id).directory.exists()) return
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            store(context, id).recover()
+            if (uploadAccount(id) !== legacy) return@launch
+            flushSessionEnds(context, legacy)
+            EchoUploadWorker.enqueue(context, id, replace = true)
+        }
+        recoveryJobs.put(id, job)?.cancel()
+        job.start()
+    }
+
+    fun rewindBelongsTo(accountId: String): Boolean = account()?.accountId == accountId
+    internal fun store(context: Context, accountId: String) = EchoBatchStore(File(context.filesDir, "echo"), accountId, AacSpeechEncoder)
     suspend fun deleteAccountData(context: Context, accountId: String) {
         recoveryJobs.remove(accountId)?.join()
         EchoRecordingService.finishForDeletion(accountId)
@@ -115,10 +144,24 @@ object NativeBridge {
     /** Sends the starts and ends this device still owes for the account; called at start, at stop and on each foreground refresh. */
     fun flushSessionEnds(context: Context, target: NativeAccount? = account()) {
         val current = target ?: return
-        scope.launch {
-            pendingSessionStarts(context, current.accountId).flush { start -> current.api.startEchoSession(start.sessionId, Instant.ofEpochMilli(start.startedAt), Instant.ofEpochMilli(start.plannedEndAt), start.timeZone) }
-            pendingSessionEnds(context, current.accountId).flush { id, endedAt, reason -> current.api.endEchoSession(id, endedAt, reason) }
+        scope.launch { syncPendingSessions(context, current) }
+    }
+
+    internal suspend fun syncPendingSessions(context: Context, current: NativeAccount): Boolean {
+        fun checkLogin() = requireCurrentRewindUpload(current.captureSession, uploadAccount(current.accountId)?.captureSession)
+        val starts = pendingSessionStarts(context, current.accountId)
+        val ends = pendingSessionEnds(context, current.accountId)
+        starts.flush { start ->
+            checkLogin()
+            current.api.startEchoSession(start.sessionId, Instant.ofEpochMilli(start.startedAt), Instant.ofEpochMilli(start.plannedEndAt), start.timeZone)
+            checkLogin()
         }
+        ends.flush { id, endedAt, reason ->
+            checkLogin()
+            current.api.endEchoSession(id, endedAt, reason)
+            checkLogin()
+        }
+        return starts.pending.isEmpty() && ends.pending.isEmpty()
     }
 
     /** Invoke after restoring or switching identity. Recovery never restarts the microphone. */
@@ -137,19 +180,22 @@ object NativeBridge {
     }
 
     fun startEcho(context: Context, includeLocation: Boolean = false, lengthSeconds: Long = sessionLengthSeconds(context)) {
+        if (!personalIsOpen()) return
         if (account() == null) { mutableRecording.value = EchoRecordingState(message = "Sign in to use Rewind."); return }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            mutableRecording.value = EchoRecordingState(message = "Microphone access is off. Enable it in Android settings to start listening."); return
+            mutableRecording.value = EchoRecordingState(message = "Microphone access is off. Enable it in Android settings to start Rewind."); return
         }
         if (lengthSeconds !in sessionLengthSeconds) return
         setSessionLengthSeconds(context, lengthSeconds)
         sendStart(context, EchoRecordingService.ACTION_START, includeLocation, lengthSeconds)
     }
-    fun resumeEcho(context: Context) = sendStart(context, EchoRecordingService.ACTION_RESUME, null)
+    fun resumeEcho(context: Context) {
+        if (recording.value.sessionId != null || personalIsOpen()) sendStart(context, EchoRecordingService.ACTION_RESUME, null)
+    }
     fun pauseEcho(context: Context) { EchoRecordingService.control(EchoRecordingService.ACTION_PAUSE) }
     fun stopEcho(context: Context) {
         if (!EchoRecordingService.control(EchoRecordingService.ACTION_STOP))
-            mutableRecording.value = recording.value.copy(status = "stopped", level = 0f, speech = false)
+            mutableRecording.value = recording.value.copy(status = "stopped"); mutableMeter.value = EchoMeter()
     }
     private fun sendStart(context: Context, action: String, location: Boolean?, lengthSeconds: Long? = null) {
         val capturedAccount = account() ?: return
@@ -165,10 +211,11 @@ object NativeBridge {
             ContextCompat.startForegroundService(context, intent)
         }.onFailure { if (account() === capturedAccount) mutableRecording.value = recording.value.copy(status = "paused", message = "Couldn't start the microphone. Close other apps that use the microphone and try again.") }
     }
-    fun wifiOnly(context: Context): Boolean = context.getSharedPreferences("native_preferences", Context.MODE_PRIVATE)
-        .getBoolean("wifi_${account()?.accountId?.let { sha256(it.toByteArray()) }}", false)
+    fun wifiOnly(context: Context, accountId: String? = account()?.accountId): Boolean = context.getSharedPreferences("native_preferences", Context.MODE_PRIVATE)
+        .getBoolean("wifi_${accountId?.let { sha256(it.toByteArray()) }}", false)
     fun setWifiOnly(context: Context, enabled: Boolean) {
         val accountId = account()?.accountId ?: return
+        if (wifiOnly(context, accountId) == enabled) return
         context.getSharedPreferences("native_preferences", Context.MODE_PRIVATE).edit()
             .putBoolean("wifi_${sha256(accountId.toByteArray())}", enabled).apply()
         EchoUploadWorker.enqueue(context, accountId, replace = true)
@@ -176,8 +223,10 @@ object NativeBridge {
     fun retryUploads(context: Context) { account()?.let { EchoUploadWorker.enqueue(context, it.accountId, replace = true) } }
     fun setRecordingLocation(context: Context, enabled: Boolean) {
         val id = account()?.accountId ?: return
-        context.getSharedPreferences("native_preferences", Context.MODE_PRIVATE).edit()
-            .putBoolean("location_${sha256(id.toByteArray())}", enabled).apply()
+        val preferences = context.getSharedPreferences("native_preferences", Context.MODE_PRIVATE)
+        val key = "location_${sha256(id.toByteArray())}"
+        if (preferences.getBoolean(key, false) == enabled) return
+        preferences.edit().putBoolean(key, enabled).apply()
         if (!enabled) EchoRecordingService.disableLocation()
     }
     internal fun refreshPending(context: Context, accountId: String) {

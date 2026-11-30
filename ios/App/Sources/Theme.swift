@@ -27,6 +27,10 @@ enum InstantStyle {
     static let iconStrong = adaptive(0x264D3D, 0xD1E0D2)
     static let forest = adaptive(0x264D3D, 0xC3D8C6)
     static let onForest = adaptive(0xF9FBF6, 0x20382C)
+    /// The reader's own message bubble (contracts/family.md, Own message colour): forest in light, a lighter green
+    /// with dark text in dark mode, as in WeChat, so one's own messages stand out while scrolling.
+    static let ownBubble = adaptive(0x264D3D, 0x5BA57A)
+    static let onOwnBubble = adaptive(0xF9FBF6, 0x0E1F16)
     static let accent = forest
     /// Selected rows, choices and the current dock destination.
     static let accentMuted = adaptive(0xE2EAE0, 0x35463A)
@@ -42,6 +46,8 @@ enum InstantStyle {
     static let voiceForeground = Color.white
     static let destructive = adaptive(0xA13D32, 0xF4ABA0)
     static let onDestructive = adaptive(0xFFF8F6, 0x371A16)
+    /// The switch's unread dot and its menu's counts (contracts/family-everyday.md, The switch's layout).
+    static let unreadRed = adaptive(0xFF3B30, 0xFF453A)
     static let paper = adaptive(0xF3F1EC, 0x191E1C)
     static let paperElevated = adaptive(0xFCFBF8, 0x272E2A)
     static let card = paperElevated
@@ -54,9 +60,13 @@ enum InstantStyle {
     static let edgeShadow = adaptive(0x283D30, 0x000000, lightAlpha: 20.0 / 255, darkAlpha: 38.0 / 255)
     static let farShadow = adaptive(0x283D30, 0x000000, lightAlpha: 8.0 / 255, darkAlpha: 20.0 / 255)
     static let floatShadow = adaptive(0x253C30, 0x000000, lightAlpha: 20.0 / 255, darkAlpha: 51.0 / 255)
-    /// Floating controls: header buttons, the dock and sheets that sit above content.
-    static let glass = adaptive(0xFDFCF6, 0x364039, lightAlpha: 0.8, darkAlpha: 0.867)
-    static let glassEdge = adaptive(0xFFFFFF, 0xC9DCC0, lightAlpha: 0.85, darkAlpha: 0.18)
+    /// Floating controls: header buttons, the dock and sheets that sit above content. Over the frosted background they
+    /// let its colour through (the frosted-green Draft, 2026-11-24).
+    static let glass = adaptive(0xFFFFFB, 0x1C322A, lightAlpha: 0.52, darkAlpha: 0.5)
+    static let glassEdge = adaptive(0xFFFFFF, 0xD6E8CE, lightAlpha: 0.88, darkAlpha: 0.18)
+    /// Reading cards (replies, Today posts, rows) on the frosted background: translucent paper with a light edge.
+    static let frostedCard = adaptive(0xFFFFFB, 0x1E342C, lightAlpha: 0.66, darkAlpha: 0.55)
+    static let frostedCardEdge = adaptive(0xFFFFFF, 0xD6E8CE, lightAlpha: 0.92, darkAlpha: 0.15)
     /// Inner top highlight of opaque surfaces.
     static let surfaceHighlight = adaptive(0xFFFFFF, 0xFFFFFF, lightAlpha: 1, darkAlpha: 0.05)
     static let sage = secondary
@@ -74,9 +84,44 @@ extension View {
     func font(_ style: ManusTextStyle) -> some View { manusText(style) }
 }
 
+/// The page background: the impo.ai footer's frosted water (site/assets/frosted-water.svg) in Impo green, light and
+/// dark, drawn by `scripts/frosted-art.py`. The art is laid out against the window, not the view, so every copy lines up:
+/// a sheet, the iPad column and the fades above the dock show the same picture as the page under them.
 struct InstantBackground: View {
     var body: some View {
-        InstantStyle.paper.ignoresSafeArea().accessibilityHidden(true)
+        GeometryReader { proxy in
+            let frame = proxy.frame(in: .global)
+            let canvas = Self.canvas(fallback: proxy.size)
+            // One plain picture, its frost grain baked in: no blending, cheap to keep under scrolling pages.
+            Image("FrostedBackground").resizable().scaledToFill()
+                .frame(width: canvas.width, height: canvas.height).clipped()
+                .offset(x: -frame.minX, y: -frame.minY)
+        }
+        .background(InstantStyle.paper)
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The window's size; every copy of the art fills this same canvas.
+    @MainActor private static func canvas(fallback: CGSize) -> CGSize {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let size = (scene?.keyWindow ?? scene?.windows.first)?.bounds.size ?? .zero
+        return size.width > 0 && size.height > 0 ? size : fallback
+    }
+}
+
+/// The top edge of a scrolling page under its bar: the background fades in over the first points, so rows fade out
+/// there instead of being cut off (the frosted-green Draft's scroll edges).
+struct ScrollTopFade: View {
+    var height: CGFloat = 24
+    var body: some View {
+        InstantBackground()
+            .mask(LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom))
+            .frame(height: height)
+            .allowsHitTesting(false)
     }
 }
 
@@ -108,24 +153,26 @@ struct DotMark: View {
     }
 }
 
-/// Raw values preserve saved choices; 3 remains the default Impo mark and 6 is a custom photo.
+/// Raw values preserve saved choices; 3 remains the default Impo look and 6 is a custom photo. The other five are the
+/// frosted water in five colours (`scripts/frosted-art.py`); until 2026-11-24 they were animals, which Impo has nothing
+/// to do with, so a saved 0–5 now shows the abstract look in the same place.
 enum AssistantLook: Int, CaseIterable {
-    case fox = 0, robin, cat, impo, owl, otter
+    case moss = 0, mist, tide, impo, stone, dusk
 
-    static let choices: [Self] = [.impo, .fox, .robin, .cat, .owl, .otter]
+    static let choices: [Self] = [.impo, .moss, .mist, .tide, .stone, .dusk]
 
     var name: String {
         switch self {
-        case .impo: "Impo"
-        case .fox: "Fox"
-        case .robin: "Robin"
-        case .cat: "Cat"
-        case .owl: "Owl"
-        case .otter: "Otter"
+        case .impo: ProductName.current
+        case .moss: "Moss"
+        case .mist: "Mist"
+        case .tide: "Tide"
+        case .stone: "Stone"
+        case .dusk: "Dusk"
         }
     }
 
-    var asset: String { self == .impo ? "InstantMark" : "Avatar\(name)" }
+    var asset: String { self == .impo ? "AvatarImpo" : "Avatar\(name)" }
 }
 
 struct AssistantAvatar: View {
@@ -137,11 +184,7 @@ struct AssistantAvatar: View {
             if index == 6, let data = UserDefaults.standard.data(forKey: "instant.avatarPhoto"), let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                ZStack {
-                    InstantStyle.paperElevated
-                    if look == .impo { ImpoBrandMark(size: size * 0.78) }
-                    else { Image(look.asset).resizable().scaledToFit() }
-                }
+                Image(look.asset).renderingMode(.original).resizable().scaledToFill()
             }
         }
         .frame(width: size, height: size)
@@ -159,16 +202,20 @@ private struct LowShadow: ViewModifier {
     }
 }
 
+/// A reading card on the frosted background: translucent paper, a light edge and a soft shadow. No live blur, so a
+/// long list stays cheap to scroll; Reduce Transparency keeps the opaque card.
 private struct PaperSurface: ViewModifier {
     var cornerRadius: CGFloat
     var shadow: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let fill = reduceTransparency ? InstantStyle.card : InstantStyle.frostedCard
         content
             .background {
-                if shadow { shape.fill(InstantStyle.card).modifier(LowShadow()) } else { shape.fill(InstantStyle.card) }
+                if shadow { shape.fill(fill).modifier(LowShadow()) } else { shape.fill(fill) }
             }
-            .overlay(shape.strokeBorder(InstantStyle.border, lineWidth: 1).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(reduceTransparency ? InstantStyle.border : InstantStyle.frostedCardEdge, lineWidth: 1).allowsHitTesting(false))
     }
 }
 
@@ -240,7 +287,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct PressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+        configuration.label.contentShape(.interaction, Rectangle()).opacity(configuration.isPressed ? 0.7 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
     }
@@ -264,12 +311,15 @@ struct SecondaryButtonStyle: ButtonStyle {
 
 /// Quiet actions such as Cancel or Not now: centred text without a surface.
 struct TextButtonStyle: ButtonStyle {
+    /// false: as wide as its title (beside text in a row), still 44 pt high.
+    var fills = true
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(AppFont.button)
             .foregroundStyle(configuration.role == .destructive ? InstantStyle.destructive : InstantStyle.ink)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, fills ? 0 : AppSpace.s3)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: 44)
             .background(configuration.isPressed ? InstantStyle.hover : .clear, in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.45)
@@ -299,6 +349,7 @@ struct RowPressStyle: ButtonStyle {
         configuration.label
             .background(configuration.isPressed ? InstantStyle.hover : .clear,
                         in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .contentShape(.interaction, RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 }
 
@@ -312,6 +363,7 @@ struct ToolbarButtonStyle: ButtonStyle {
             .foregroundStyle(selected ? InstantStyle.ink : InstantStyle.icon)
             .background(selected || configuration.isPressed ? InstantStyle.hover : .clear,
                         in: RoundedRectangle(cornerRadius: AppRadii.md, style: .continuous))
+            .contentShape(.interaction, RoundedRectangle(cornerRadius: AppRadii.md, style: .continuous))
             .opacity(isEnabled ? 1 : 0.4)
     }
 }
@@ -328,6 +380,7 @@ struct GlassCircleButtonStyle: ButtonStyle {
             }
             .instantGlass(cornerRadius: 22)
             .clipShape(Circle())
+            .contentShape(.interaction, Circle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
     }
 }
@@ -375,24 +428,78 @@ struct TopBar<Trailing: View>: View {
     var title: String
     var onBack: (() -> Void)?
     var backLabel = "Back"
+    /// The Family whose page this is, under the title; nil in Personal and on pages that are the person's own.
+    /// It only names the space: the switch is in Main Chat (contracts/family-everyday.md).
+    var space: String? = nil
+    var wrapsTitle = false
     @ViewBuilder var trailing: Trailing
+    @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
-        ZStack {
-            Text(title).font(AppFont.navigationTitle).foregroundStyle(InstantStyle.ink).lineLimit(1).truncationMode(.tail)
-                .padding(.horizontal, 104)
-                .accessibilityAddTraits(.isHeader)
+        TopBarLayout(mayStack: wrapsTitle, mustStack: wrapsTitle && textSize.isAccessibilitySize) {
+            VStack(spacing: 0) {
+                Text(title).font(AppFont.navigationTitle).foregroundStyle(InstantStyle.ink).lineLimit(wrapsTitle ? nil : 1).truncationMode(.tail)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                if let space {
+                    Text(space).font(AppFont.label).foregroundStyle(InstantStyle.muted).lineLimit(wrapsTitle ? nil : 1).truncationMode(.tail)
+                        .multilineTextAlignment(.center)
+                        .accessibilityLabel("In \(space)").accessibilityIdentifier("topbar.space")
+                }
+            }
             HStack(spacing: AppSpace.s2) {
                 if let onBack { CircleButton(symbol: "arrow-left", label: backLabel, action: onBack) }
-                Spacer(minLength: AppSpace.s2)
-                trailing
             }
+            HStack(spacing: AppSpace.s2) { trailing }
         }.padding(.horizontal, AppSpace.s4 + 2).frame(minHeight: AppLayout.headerHeight)
     }
 }
 
+private struct TopBarLayout: Layout {
+    var mayStack: Bool
+    var mustStack: Bool
+
+    private struct Plan {
+        var width: CGFloat
+        var inset: CGFloat
+        var controls: CGFloat
+        var stacked: Bool
+        var titleTop: CGFloat { controls > 0 ? controls + AppSpace.s1 : 0 }
+        var titleWidth: CGFloat { stacked ? width : max(0, width - 2 * inset) }
+    }
+
+    private func measure(width: CGFloat?, subviews: Subviews) -> Plan {
+        let leading = subviews[1].sizeThatFits(.unspecified), trailing = subviews[2].sizeThatFits(.unspecified)
+        let side = max(leading.width, trailing.width)
+        let inset = side > 0 ? side + AppSpace.s2 : 0
+        let title = subviews[0].sizeThatFits(.unspecified).width
+        let width = width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? title + 2 * inset
+        return Plan(width: width, inset: inset, controls: max(leading.height, trailing.height),
+                    stacked: mayStack && (mustStack || title > width - 2 * inset))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let plan = measure(width: proposal.width, subviews: subviews)
+        let title = subviews[0].sizeThatFits(ProposedViewSize(width: plan.titleWidth, height: nil))
+        return CGSize(width: plan.width, height: plan.stacked ? plan.titleTop + title.height : max(plan.controls, title.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let plan = measure(width: bounds.width, subviews: subviews)
+        let controlsY = plan.stacked ? bounds.minY + plan.controls / 2 : bounds.midY
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: controlsY), anchor: .leading, proposal: .unspecified)
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: controlsY), anchor: .trailing, proposal: .unspecified)
+        let titleProposal = ProposedViewSize(width: plan.titleWidth, height: nil)
+        if plan.stacked {
+            subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY + plan.titleTop), anchor: .top, proposal: titleProposal)
+        } else {
+            subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: titleProposal)
+        }
+    }
+}
+
 extension TopBar where Trailing == EmptyView {
-    init(title: String, onBack: (() -> Void)? = nil, backLabel: String = "Back") {
-        self.init(title: title, onBack: onBack, backLabel: backLabel) { EmptyView() }
+    init(title: String, onBack: (() -> Void)? = nil, backLabel: String = "Back", space: String? = nil) {
+        self.init(title: title, onBack: onBack, backLabel: backLabel, space: space) { EmptyView() }
     }
 }
 
@@ -400,15 +507,17 @@ extension TopBar where Trailing == EmptyView {
 struct BackHeader<Trailing: View>: View {
     var title: String
     var onBack: () -> Void
+    var space: String? = nil
+    var wrapsTitle = false
     @ViewBuilder var trailing: Trailing
     var body: some View {
-        TopBar(title: title, onBack: onBack) { trailing }
+        TopBar(title: title, onBack: onBack, space: space, wrapsTitle: wrapsTitle) { trailing }
     }
 }
 
 extension BackHeader where Trailing == EmptyView {
-    init(title: String, onBack: @escaping () -> Void) {
-        self.init(title: title, onBack: onBack) { EmptyView() }
+    init(title: String, onBack: @escaping () -> Void, space: String? = nil, wrapsTitle: Bool = false) {
+        self.init(title: title, onBack: onBack, space: space, wrapsTitle: wrapsTitle) { EmptyView() }
     }
 }
 

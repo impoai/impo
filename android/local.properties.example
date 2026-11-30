@@ -7,5 +7,13 @@ impo.clerkKey=pk_test_your_publishable_key
 # Release builds require HTTPS and a pk_live_ key.
 # impo.release.apiUrl=https://your-production-api.example
 # impo.release.clerkKey=pk_live_your_publishable_key
+# Existing Firebase client configuration (public app keys, never service-account credentials).
+# impo.firebase.appId=1:408785080605:android:a012b9e705320ad530d1f4
+# impo.firebase.debug.appId=1:408785080605:android:501de7e227538c6830d1f4
+# impo.firebase.projectId=impo-push
+# impo.firebase.senderId=408785080605
+# impo.firebase.apiKey=your-existing-client-api-key
+# Optional directory of matching unstripped vendor .so files, including ABI subdirectories.
+# impo.firebase.nativeSymbolsDir=/private/path/to/native-symbols
 # impo.versionCode=1
 # impo.versionName=0.1.0

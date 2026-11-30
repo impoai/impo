@@ -2,13 +2,14 @@ package ai.impo.client
 
 import kotlinx.serialization.Serializable
 
-@Serializable data class UploadedAttachment(val id: String, val name: String, val mediaType: String, val sizeBytes: Long, val status: String) {
-    val deliveredFile: DeliveredFile get() = DeliveredFile("upload_$id", name, mediaType, sizeBytes)
+@Serializable data class UploadedAttachment(val id: String, val name: String, val mediaType: String, val sizeBytes: Long, val status: String, val preview: ImagePreview? = null) {
+    val deliveredFile: DeliveredFile get() = DeliveredFile("upload_$id", name, mediaType, sizeBytes, preview)
 }
-@Serializable data class AttachmentManifest(val id: String, val name: String, val mediaType: String, val sizeBytes: Int, val sha256: String)
+@Serializable data class AttachmentManifest(val id: String, val name: String, val mediaType: String, val sizeBytes: Int, val sha256: String, val purpose: String? = null)
 @Serializable data class AttachmentUploadTicket(val status: String, val url: String? = null, val headers: Map<String, String> = emptyMap())
+/** The preview an image's `complete` names: a finished `purpose: "preview"` upload and its pixel size. */
+@Serializable data class PreviewReference(val id: String, val width: Int, val height: Int)
 
-val attachmentFormats = mapOf("pdf" to "application/pdf", "doc" to "application/msword",
-    "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "txt" to "text/plain",
-    "md" to "text/markdown", "csv" to "text/csv", "json" to "application/json", "jpg" to "image/jpeg",
-    "jpeg" to "image/jpeg", "png" to "image/png", "gif" to "image/gif", "webp" to "image/webp")
+/** Any file type is accepted (contracts/attachments.md); a missing or malformed type is sent as application/octet-stream. */
+fun attachmentMediaType(declared: String?): String =
+    declared?.lowercase()?.takeIf { Regex("""[\w!#$&^.+-]+/[\w!#$&^.+-]+""").matches(it) } ?: "application/octet-stream"

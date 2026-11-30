@@ -1,12 +1,15 @@
-// Preserve the iOS artwork; macOS needs its own transparent icon mask and sizes.
+// App icons share the canonical frosted renderer; the tray keeps the original in-app mark.
 import AppKit
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let resources = root.appendingPathComponent("desktop/resources")
-let source = root.appendingPathComponent("ios/App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
-guard let appIcon = NSImage(contentsOf: source),
-      let mark = NSImage(contentsOf: root.appendingPathComponent("web/public/assets/instant-mark.svg")) else {
-    fatalError("The shared Impo artwork could not be loaded")
+let generator = Process()
+generator.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+generator.arguments = ["python3", "-I", root.appendingPathComponent("scripts/frosted-art.py").path, "--icon"]
+try generator.run(); generator.waitUntilExit()
+guard generator.terminationStatus == 0 else { fatalError("The frosted app icon renderer failed") }
+guard let mark = NSImage(contentsOf: root.appendingPathComponent("web/public/assets/instant-mark.svg")) else {
+    fatalError("The in-app Impo mark could not be loaded")
 }
 
 func png(size: Int, draw: (NSRect) -> Void) -> Data {
@@ -21,27 +24,6 @@ func png(size: Int, draw: (NSRect) -> Void) -> Data {
     return bitmap.representation(using: .png, properties: [:])!
 }
 
-try Data(contentsOf: source).write(to: resources.appendingPathComponent("app-icon.png"))
-let iconset = root.appendingPathComponent("desktop/build/Impo.iconset")
-try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
-for size in [16, 32, 128, 256, 512] {
-    for scale in [1, 2] {
-        let pixels = size * scale
-        let data = png(size: pixels) { bounds in
-            let tile = bounds.insetBy(dx: bounds.width * 0.1, dy: bounds.height * 0.1)
-            NSBezierPath(roundedRect: tile, xRadius: tile.width * 0.225, yRadius: tile.height * 0.225).addClip()
-            appIcon.draw(in: tile, from: .zero, operation: .copy, fraction: 1)
-        }
-        try data.write(to: iconset.appendingPathComponent("icon_\(size)x\(size)\(scale == 2 ? "@2x" : "").png"))
-        if pixels == 1024 { try data.write(to: resources.appendingPathComponent("app-icon-mac.png")) }
-    }
-}
-let process = Process()
-process.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-process.arguments = ["-c", "icns", iconset.path, "-o", resources.appendingPathComponent("app-icon.icns").path]
-try process.run(); process.waitUntilExit()
-guard process.terminationStatus == 0 else { fatalError("iconutil failed") }
-
 for scale in [1, 2] {
     let data = png(size: 18 * scale) { bounds in
         let height = bounds.height
@@ -50,5 +32,27 @@ for scale in [1, 2] {
             from: NSRect(x: 440, y: 44, width: 400, height: 1150), operation: .copy, fraction: 1)
     }
     try data.write(to: resources.appendingPathComponent("tray-icon\(scale == 2 ? "@2x" : "").png"))
+}
+// A downloaded update: the same full-color mark beside an orange badge with an up arrow.
+let badge = NSColor(srgbRed: 0xE0 / 255.0, green: 0x91 / 255.0, blue: 0x4D / 255.0, alpha: 1)
+for scale in [1, 2] {
+    let data = png(size: 18 * scale) { bounds in
+        let unit = bounds.height / 18
+        let height = bounds.height
+        let width = height * 400 / 1150
+        mark.draw(in: NSRect(x: 2 * unit, y: 0, width: width, height: height),
+            from: NSRect(x: 440, y: 44, width: 400, height: 1150), operation: .copy, fraction: 1)
+        let circle = NSRect(x: 9 * unit, y: 1 * unit, width: 9 * unit, height: 9 * unit)
+        badge.setFill(); NSBezierPath(ovalIn: circle).fill()
+        let arrow = NSBezierPath()
+        arrow.lineWidth = 1.4 * unit; arrow.lineCapStyle = .round; arrow.lineJoinStyle = .round
+        arrow.move(to: NSPoint(x: circle.midX, y: circle.minY + 2.2 * unit))
+        arrow.line(to: NSPoint(x: circle.midX, y: circle.maxY - 2.2 * unit))
+        arrow.move(to: NSPoint(x: circle.midX - 2 * unit, y: circle.maxY - 4.2 * unit))
+        arrow.line(to: NSPoint(x: circle.midX, y: circle.maxY - 2.2 * unit))
+        arrow.line(to: NSPoint(x: circle.midX + 2 * unit, y: circle.maxY - 4.2 * unit))
+        NSColor.white.setStroke(); arrow.stroke()
+    }
+    try data.write(to: resources.appendingPathComponent("tray-icon-update\(scale == 2 ? "@2x" : "").png"))
 }
 print("Generated Mac app and full-color menu-bar icons from the shared Impo artwork.")

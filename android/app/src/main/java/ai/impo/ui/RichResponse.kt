@@ -5,7 +5,18 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.Gravity
 import android.view.View
+import android.text.style.ClickableSpan
+import android.widget.FrameLayout
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import io.noties.markwon.MarkwonVisitor
 import io.noties.markwon.MarkwonConfiguration
 import io.noties.markwon.LinkResolver
 import io.noties.markwon.MarkwonSpansFactory
@@ -156,14 +167,58 @@ internal fun isSafeResponseLink(link: String): Boolean = runCatching {
     uri.scheme?.lowercase() in setOf("https", "http") && !uri.host.isNullOrBlank()
 }.getOrDefault(false)
 
-internal enum class ResponseBlockKind { MARKDOWN, CODE, TABLE, MATH }
-internal data class ResponseBlock(val kind: ResponseBlockKind, val text: String, val language: String = "", val columns: Int = 1)
+/**
+ * `[label](ai.impo://photos/<deviceId>/<ids>)` in a reply (contracts/photo-life.md, Photo links): a link opens only when it
+ * names this phone's registered device ([device], read at each render) and has photos; any other photo link is its label
+ * as plain text. [open] shows the photos, only those the photo access still lets Impo read.
+ */
+class PhotoLinks(val device: () -> String?, val open: (label: String, ids: List<String>) -> Unit) {
+    fun ids(link: String): List<String>? {
+        val own = device()?.lowercase() ?: return null
+        val (named, ids) = ai.impo.photos.PhotoLifeRules.photoLinkTarget(link.trim().removePrefix("<").removeSuffix(">")) ?: return null
+        return ids.takeIf { named == own && it.isNotEmpty() }
+    }
+}
+
+/** The photo links of the replies below; null (Web-like text) where this build has no photo index or a Family is open. */
+val LocalPhotoLinks = compositionLocalOf<PhotoLinks?> { null }
+
+/** `[label](ai.impo://reply)` sends its label as the user's next message (`contracts/reply-parts.md`). */
+internal fun isReplyLink(link: String): Boolean = link.trim().removePrefix("<").removeSuffix(">").equals("ai.impo://reply", ignoreCase = true)
+
+/** A reply whose last block is a list made only of reply links: the text before it, and the labels in list order. */
+internal data class ReplyChips(val body: String, val labels: List<String>)
+private val replyLinkItem = Regex("^ {0,3}(?:[-*+]|\\d{1,9}[.)])[ \t]+(\\[(?:[^\\[\\]\\\\]|\\\\.)+]\\(\\s*<?ai\\.impo://reply>?\\s*\\))\\s*$", RegexOption.IGNORE_CASE)
+private val listItemStart = Regex("^ {0,3}(?:[-*+]|\\d{1,9}[.)])(?:[ \t]|$)")
+private val fenceLine = Regex("^ {0,3}(`{3,}|~{3,})")
+private val quoteLine = Regex("^ {0,3}>")
+private val quoteInterrupt = Regex("^ {0,3}(?:[-*+][ \t]|\\d{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$)")
+internal fun trailingReplyLinks(source: String): ReplyChips? {
+    val lines = source.trimEnd().split('\n')
+    var start = lines.size
+    while (start > 0 && (lines[start - 1].isBlank() || replyLinkItem.matches(lines[start - 1]))) start--
+    val items = lines.subList(start, lines.size).filter { it.isNotBlank() }
+    if (items.isEmpty()) return null
+    // The line above must end the list: another item or an indented continuation means a mixed list.
+    lines.getOrNull(start - 1)?.let { above -> if (listItemStart.containsMatchIn(above) || above.first().isWhitespace()) return null }
+    // A list inside an unclosed fence is code.
+    var fence: String? = null
+    lines.subList(0, start).forEach { line -> fenceLine.find(line)?.groupValues?.get(1)?.let { marker ->
+        if (fence == null) fence = marker else if (marker.first() == fence!!.first() && marker.length >= fence!!.length && line.trim() == marker) fence = null
+    } }
+    if (fence != null) return null
+    return ReplyChips(lines.subList(0, start).joinToString("\n").trimEnd(), items.map { plainResponseText(replyLinkItem.find(it)!!.groupValues[1]) })
+}
+
+internal enum class ResponseBlockKind { MARKDOWN, CODE, TABLE, MATH, QUOTE }
+/** [copy] is a QUOTE block's readable text for its Copy button. */
+internal data class ResponseBlock(val kind: ResponseBlockKind, val text: String, val language: String = "", val columns: Int = 1, val copy: String = "")
 private fun tableCells(line: String) = line.trim().removePrefix("|").removeSuffix("|").split(Regex("(?<!\\\\)\\|"))
 internal fun responseBlocks(source: String): List<ResponseBlock> {
     val protected = protectResponseMath(source)
     val result = mutableListOf<ResponseBlock>()
     fun markdownBlocks(value: String) {
-        val lines = value.split('\n'); val prose = mutableListOf<String>(); var index = 0
+        val lines = value.split('\n'); val prose = mutableListOf<String>(); var index = 0; var inList = false
         fun flush() { if (prose.any { it.isNotBlank() }) result += ResponseBlock(ResponseBlockKind.MARKDOWN, protected.markdown(prose.joinToString("\n"))); prose.clear() }
         while (index < lines.size) {
             val match = Regex("^ {0,3}(`{3,}|~{3,})(.*)$").find(lines[index])
@@ -186,6 +241,22 @@ internal fun responseBlocks(source: String): List<ResponseBlock> {
                 flush(); val table = mutableListOf(lines[index], lines[index + 1]); val columns = tableCells(lines[index]).size; index += 2
                 while (index < lines.size && lines[index].contains('|') && lines[index].isNotBlank()) table += lines[index++]
                 result += ResponseBlock(ResponseBlockKind.TABLE, protected.markdown(table.joinToString("\n")), columns = columns)
+                continue
+            }
+            // A top-level blockquote is its own block so it can carry a Copy button. An indented
+            // quote under a list item belongs to that item.
+            val line = lines[index]
+            if (line.isNotBlank()) inList = if (listItemStart.containsMatchIn(line)) true else inList && line.first().isWhitespace()
+            if (quoteLine.containsMatchIn(line) && !(inList && line.first().isWhitespace())) {
+                flush(); inList = false; val body = mutableListOf(line); index++
+                while (index < lines.size && lines[index].isNotBlank()) {
+                    val next = lines[index]
+                    // A lazy line continues the quote's paragraph unless it starts another block.
+                    if (!quoteLine.containsMatchIn(next) && (quoteLine.replace(body.last(), "").isBlank() || quoteInterrupt.containsMatchIn(next))) break
+                    body += next; index++
+                }
+                val markdown = body.joinToString("\n")
+                result += ResponseBlock(ResponseBlockKind.QUOTE, protected.markdown(markdown), copy = plainResponseText(protected.restore(markdown)))
                 continue
             }
             prose += lines[index++]
@@ -225,56 +296,194 @@ internal fun plainResponseText(source: String): String {
     return math.restore(read(parser.parse(math.text))).trim()
 }
 
+/**
+ * [replyParts] turns on a chat reply's parts (`contracts/reply-parts.md`): a Copy button on each
+ * top-level blockquote and reply links. [onReplyLink] sends a link's label; null renders the links disabled.
+ * [menuText] is what the long-press menu copies and shares when [text] is one piece of a longer answer
+ * (text between widgets); by default it is [text].
+ */
 @Composable
 fun RichResponse(text: String, modifier: Modifier = Modifier, streaming: Boolean = false, onSelectionChanged: (Boolean) -> Unit = {}, showActions: Boolean = true,
-    messageActions: ResponseMessageActions? = null, selectable: Boolean = true) {
+    messageActions: ResponseMessageActions? = null, selectable: Boolean = true, onMenuClosed: () -> Unit = {},
+    replyParts: Boolean = false, onReplyLink: ((String) -> Unit)? = null, menuText: String? = null) {
     val context = LocalContext.current
+    val visible = LocalTabVisible.current
     val colors = LocalImpoColors.current
     val snapshot = remember { ResponseSnapshot(text) }
     var selectionVersion by remember { mutableIntStateOf(0) }
     var fullSelection by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf<String?>(null) }
     var menuActions by remember { mutableStateOf<ResponseMessageActions?>(null) }
-    val requests = remember { mutableMapOf<String, String>() }
     // Observe selection changes in composition, not just AndroidView.update:
     // ending native selection must derive the latest queued stream snapshot.
     val displayed = remember(text, selectionVersion) { snapshot.receive(text) }
     val selectionListener by rememberUpdatedState(onSelectionChanged)
     DisposableEffect(Unit) { onDispose { selectionListener(false) } }
-    fun finishSelection() { menu = null; fullSelection = null; snapshot.end(); selectionVersion++; selectionListener(false) }
-    fun copy(value: String) { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Impo response", plainResponseText(value))) }
+    fun finishSelection() { if (menu != null) onMenuClosed(); menu = null; fullSelection = null; snapshot.end(); selectionVersion++; selectionListener(false) }
+    val haptics = rememberHaptics()
+    fun copy(value: String) { haptics.tap(); copyResponse(context, value) }
+    fun share(value: String) = shareResponse(context, value)
+    val composition = rememberCompositionContext()
+    val chips = remember(displayed, replyParts) { if (replyParts) trailingReplyLinks(displayed) else null }
+    val sendReply by rememberUpdatedState(onReplyLink)
+    val menuSource by rememberUpdatedState(menuText)
+    val photoLinks = LocalPhotoLinks.current
     Column(modifier) {
         key(colors) { AndroidView(
             factory = { ResponseNativeView(it, colors) },
             update = { view ->
-                view.menuRequested = if (showActions) ({ menuActions = messageActions; menu = snapshot.begin(); selectionVersion++; selectionListener(true) }) else null
+                view.setPageVisible(visible)
+                view.composition = composition
+                view.replyParts = replyParts
+                view.replyLink = onReplyLink?.let { { label: String -> sendReply?.invoke(label) } }
+                view.photoLinks = photoLinks
+                view.menuRequested = if (showActions && visible) ({ menuActions = messageActions; menu = snapshot.begin().let { menuSource ?: it }; selectionVersion++; selectionListener(true) }) else null
                 view.selectionEnabled = selectable && !showActions
-                view.linksEnabled = selectable
+                view.linksEnabled = selectable && visible
                 view.selectionChanged = { active ->
                     if (active) snapshot.begin() else snapshot.end()
                     selectionVersion++
                     selectionListener(active)
                 }
-                view.render(displayed)
+                view.render(chips?.body ?: displayed)
             },
             modifier = Modifier.fillMaxWidth(),
         ) }
+        if (onReplyLink != null) chips?.let { ReplyChipRow(it.labels, onReplyLink) }
     }
     menu?.let { frozen -> MessageActionsDialog(frozen, menuActions,
-        requestID = { requests.getOrPut(it) { java.util.UUID.randomUUID().toString() } }, completedRequest = { requests.clear() },
         dismiss = { finishSelection() }, copy = { copy(frozen) },
         select = { menu = null; fullSelection = plainResponseText(frozen) },
-        share = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, plainResponseText(frozen)) }, "Share response")) }) }
-    fullSelection?.let { frozen ->
-        Dialog(onDismissRequest = { finishSelection() }) {
-            Surface(color = colors.raisedPaper, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) {
-                Column(Modifier.fillMaxWidth().fillMaxHeight(0.86f).padding(16.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Impo response", frozen)) }) { Text("Copy all") }
-                        TextButton(onClick = { finishSelection() }) { Text("Done") }
-                    }
-                    AndroidView(factory = { ctx -> ScrollView(ctx).apply { addView(TextView(ctx).apply { this.text = frozen; textSize = 16f; setTextIsSelectable(true); setPadding(8, 12, 8, 24); setLineSpacing(5f, 1f) }) } }, update = { (it.getChildAt(0) as TextView).setTextColor(colors.ink.toArgb()) }, modifier = Modifier.fillMaxWidth().weight(1f))
+        share = { share(frozen) }) }
+    fullSelection?.let { frozen -> FullResponseSelection(frozen) { finishSelection() } }
+}
+
+/** Reply links at the end of a reply: quiet secondary chips that wrap, in list order. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun ReplyChipRow(labels: List<String>, send: ((String) -> Unit)?) {
+    val haptics = rememberHaptics()
+    FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reply.chips"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { index, label ->
+            // iOS ChoiceChipStyle: 44dp sage capsule, 15sp regular, 12dp sides; an inactive chip fades to 45%.
+            Button({ haptics.tap(); send?.invoke(label) }, Modifier.heightIn(min = 44.dp).testTag("reply.chip.$index"), enabled = send != null, shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Sage, contentColor = Ink, disabledContainerColor = Sage.copy(alpha = .45f), disabledContentColor = Ink.copy(alpha = .45f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+internal fun copyResponse(context: Context, value: String) = copyPlainText(context, plainResponseText(value))
+internal fun copyPlainText(context: Context, value: String) =
+    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Impo response", value))
+internal fun shareResponse(context: Context, value: String) =
+    sharePlainText(context, plainResponseText(value))
+internal fun sharePlainText(context: Context, value: String) =
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, value) }, "Share message"))
+
+/** The native full-response selection panel. */
+@Composable internal fun FullResponseSelection(frozen: String, finishSelection: () -> Unit) {
+    val context = LocalContext.current
+    val colors = LocalImpoColors.current
+    if (!LocalTabVisible.current) return
+    Dialog(onDismissRequest = { finishSelection() }) {
+        Surface(color = colors.raisedPaper, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(0.86f).padding(16.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Impo response", frozen)) }) { Text("Copy all") }
+                    TextButton(onClick = { finishSelection() }) { Text("Done") }
                 }
+                AndroidView(factory = { ctx -> ScrollView(ctx).apply { addView(TextView(ctx).apply { this.text = frozen; textSize = 16f; setTextIsSelectable(true); setPadding(8, 12, 8, 24); setLineSpacing(5f, 1f) }) } }, update = { (it.getChildAt(0) as TextView).setTextColor(colors.ink.toArgb()) }, modifier = Modifier.fillMaxWidth().weight(1f))
+            }
+        }
+    }
+}
+
+/**
+ * One Markdown renderer per palette and display scale, shared by every response view. Markwon
+ * instances are reusable; building one per view (plugins, LaTeX, tables) cost CPU on every list row.
+ * Per-view options come from [target], which is set only while that view renders on the main thread.
+ */
+private class ResponseRenderer(context: Context, colors: ImpoColors, density: Float, fontScale: Float) {
+    var target: ResponseNativeView? = null
+    val markwon: Markwon = Markwon.builder(context)
+        .usePlugin(TablePlugin.create { builder ->
+            builder.tableBorderColor(colors.border.toArgb()).tableBorderWidth(density.toInt().coerceAtLeast(1))
+                .tableCellPadding((8 * density).toInt()).tableHeaderRowBackgroundColor(colors.code.toArgb())
+                .tableOddRowBackgroundColor(colors.code.copy(alpha = .35f).toArgb()).tableEvenRowBackgroundColor(android.graphics.Color.TRANSPARENT)
+        })
+        .usePlugin(StrikethroughPlugin.create())
+        .usePlugin(MarkwonInlineParserPlugin.create())
+        .usePlugin(JLatexMathPlugin.create(16f * density * fontScale) { builder -> builder.inlinesEnabled(true); builder.errorHandler { latex, _ -> FormulaFallback(latex, 16f * density * fontScale, colors.ink.toArgb()) }; builder.theme().textColor(colors.ink.toArgb()).blockFitCanvas(false) })
+        .usePlugin(object : AbstractMarkwonPlugin() {
+            override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
+                builder.linkResolver(object : LinkResolver {
+                    override fun resolve(view: View, link: String) {
+                        // The clicked text's own response view decides; the renderer is shared.
+                        if (generateSequence(view.parent) { it.parent }.filterIsInstance<ResponseNativeView>().firstOrNull()?.linksEnabled == false) return
+                        val uri = Uri.parse(link)
+                        if (!isSafeResponseLink(link)) return
+                        runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }
+                })
+            }
+            // A reply link is link-colored text that sends its label while active, plain text otherwise.
+            override fun configureVisitor(builder: MarkwonVisitor.Builder) {
+                builder.on(Link::class.java) { visitor, link ->
+                    val start = visitor.length()
+                    visitor.visitChildren(link)
+                    val photos = target?.photoLinks
+                    val photoIds = photos?.ids(link.destination)
+                    if (photos != null && photoIds != null) {
+                        val label = visitor.builder().subSequence(start, visitor.length()).toString()
+                        visitor.builder().setSpan(ReplyLinkSpan(label, visitor.configuration().theme()) { photos.open(it, photoIds) }, start, visitor.length())
+                    } else if (!isReplyLink(link.destination)) {
+                        CoreProps.LINK_DESTINATION.set(visitor.renderProps(), link.destination)
+                        visitor.setSpansForNodeOptional(link, start)
+                    } else {
+                        val owner = target
+                        if (owner != null && owner.replyParts && owner.replyLink != null) {
+                            val label = visitor.builder().subSequence(start, visitor.length()).toString()
+                            visitor.builder().setSpan(ReplyLinkSpan(label, visitor.configuration().theme()) { owner.replyLink?.invoke(it) }, start, visitor.length())
+                        }
+                    }
+                }
+            }
+            // A link to a Sandbox path or another non-web destination cannot open on the device
+            // (delivered files appear as cards instead), so it renders as its text only.
+            override fun configureSpansFactory(builder: MarkwonSpansFactory.Builder) {
+                builder.appendFactory(org.commonmark.node.BlockQuote::class.java) { _, _ -> android.text.style.ForegroundColorSpan(colors.muted.toArgb()) }
+                builder.setFactory(Link::class.java) { configuration, props ->
+                    val destination = CoreProps.LINK_DESTINATION.require(props)
+                    if (isSafeResponseLink(destination)) LinkSpan(configuration.theme(), destination, configuration.linkResolver()) else null
+                }
+            }
+            override fun configureTheme(builder: MarkwonTheme.Builder) {
+                // iOS ResponseTypography: headings 21/19/17sp medium, muted bullets, a strong-hairline quote rule.
+                builder.linkColor(colors.link.toArgb()).headingTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
+                    .headingTextSizeMultipliers(floatArrayOf(1.3125f, 1.1875f, 1.0625f, 1.0625f, 1.0625f, 1.0625f))
+                    .headingBreakHeight(0)
+                    .listItemColor(colors.muted.toArgb()).bulletWidth((5 * density).toInt())
+                    .codeBackgroundColor(colors.code.toArgb()).codeBlockBackgroundColor(colors.raisedPaper.toArgb())
+                    .blockQuoteWidth((2 * density).toInt().coerceAtLeast(1)).blockQuoteColor(colors.borderStrong.toArgb())
+            }
+        }).build()
+
+    fun render(owner: ResponseNativeView, view: TextView, markdown: String) {
+        target = owner
+        try { markwon.setMarkdown(view, markdown) } finally { target = null }
+    }
+
+    companion object {
+        private data class Key(val colors: ImpoColors, val density: Float, val fontScale: Float)
+        private val cache = LinkedHashMap<Key, ResponseRenderer>(4, .75f, true)
+        /** Main thread only, like the views that use it. */
+        fun of(context: Context, colors: ImpoColors): ResponseRenderer {
+            val resources = context.resources
+            val key = Key(colors, resources.displayMetrics.density, resources.configuration.fontScale)
+            return cache.getOrPut(key) { ResponseRenderer(context.applicationContext, colors, key.density, key.fontScale) }.also {
+                while (cache.size > 4) cache.remove(cache.keys.first())
             }
         }
     }
@@ -285,75 +494,72 @@ private class ResponseNativeView(context: Context, private val colors: ImpoColor
     var menuRequested: (() -> Unit)? = null
     var selectionEnabled = true
     var linksEnabled = true
-    private var rendered: String? = null
+    var replyParts = false
+    /** Sends a reply link's label; null while the links are inactive. */
+    var replyLink: ((String) -> Unit)? = null
+    /** Opens this phone's photo links; null renders them as text. */
+    var photoLinks: PhotoLinks? = null
+    var composition: CompositionContext? = null
+    private var actionMode: ActionMode? = null
+    fun setPageVisible(visible: Boolean) { if (!visible) { actionMode?.finish(); clearFocus() } }
+    private var rendered: Triple<String, Boolean, String?>? = null
     private val density = resources.displayMetrics.density
     private val fontScale = resources.configuration.fontScale
-    private val renderer = Markwon.builder(context)
-        .usePlugin(TablePlugin.create { builder ->
-            builder.tableBorderColor(colors.border.toArgb()).tableBorderWidth(density.toInt().coerceAtLeast(1))
-                .tableCellPadding((8 * density).toInt()).tableHeaderRowBackgroundColor(colors.code.toArgb())
-                .tableOddRowBackgroundColor(colors.raisedPaper.toArgb()).tableEvenRowBackgroundColor(colors.paper.toArgb())
-        })
-        .usePlugin(StrikethroughPlugin.create())
-        .usePlugin(MarkwonInlineParserPlugin.create())
-        .usePlugin(JLatexMathPlugin.create(16f * density * fontScale) { builder -> builder.inlinesEnabled(true); builder.errorHandler { latex, _ -> FormulaFallback(latex, 16f * density * fontScale, colors.ink.toArgb()) }; builder.theme().textColor(colors.ink.toArgb()).blockFitCanvas(false) })
-        .usePlugin(object : AbstractMarkwonPlugin() {
-            override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
-                builder.linkResolver(object : LinkResolver {
-                    override fun resolve(view: View, link: String) {
-                        if (!linksEnabled) return
-                        val uri = Uri.parse(link)
-                        if (!isSafeResponseLink(link)) return
-                        runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }
-                })
-            }
-            // A link to a Sandbox path or another non-web destination cannot open on the device
-            // (delivered files appear as cards instead), so it renders as its text only.
-            override fun configureSpansFactory(builder: MarkwonSpansFactory.Builder) {
-                builder.setFactory(Link::class.java) { configuration, props ->
-                    val destination = CoreProps.LINK_DESTINATION.require(props)
-                    if (isSafeResponseLink(destination)) LinkSpan(configuration.theme(), destination, configuration.linkResolver()) else null
-                }
-            }
-            override fun configureTheme(builder: MarkwonTheme.Builder) {
-                builder.linkColor(colors.link.toArgb()).headingTypeface(Typeface.create("sans-serif", Typeface.BOLD))
-                    .headingTextSizeMultipliers(floatArrayOf(1.375f, 1.1875f, 1f, 1f, 1f, 1f))
-                    .headingBreakHeight(0)
-                    .codeBackgroundColor(colors.code.toArgb()).codeBlockBackgroundColor(colors.code.toArgb())
-                    .blockQuoteWidth((3 * density).toInt()).blockQuoteColor(colors.code.toArgb())
-            }
-        }).build()
+    private val renderer = ResponseRenderer.of(context, colors)
     init { orientation = VERTICAL; layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT) }
     fun render(source: String) {
-        if (rendered == source) return
-        rendered = source
+        // A photo link becomes a link once this phone's device id is known.
+        val key = Triple(source, replyParts && replyLink != null, photoLinks?.device())
+        if (rendered == key) return
+        rendered = key
         removeAllViews()
         responseBlocks(source).forEach { block ->
             val view = TextView(context).apply {
                 textSize = 16f; setTextColor(colors.ink.toArgb()); setLinkTextColor(colors.link.toArgb())
-                setLineSpacing(5f * density, 1f); includeFontPadding = false
+                // Study prose: 16sp at a 1.7 line height.
+                includeFontPadding = false; lineHeight = (16f * 1.7f * density * fontScale).toInt()
                 setTextIsSelectable(selectionEnabled)
                 customSelectionActionModeCallback = object : ActionMode.Callback {
-                    override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean { selectionChanged(true); return true }
+                    override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean { actionMode = mode; selectionChanged(true); return true }
                     override fun onPrepareActionMode(mode: ActionMode?, menu: Menu?) = false
                     override fun onActionItemClicked(mode: ActionMode?, item: MenuItem?) = false
-                    override fun onDestroyActionMode(mode: ActionMode?) { selectionChanged(false) }
+                    override fun onDestroyActionMode(mode: ActionMode?) { actionMode = null; selectionChanged(false) }
                 }
                 setPadding(0, (4 * density).toInt(), 0, (10 * density).toInt())
             }
             if (block.kind == ResponseBlockKind.CODE) {
+                // iOS code block: 14sp at 21sp leading, 12dp inset.
                 view.typeface = Typeface.MONOSPACE; view.textSize = 14f; view.text = block.text
-                view.setBackgroundColor(colors.code.toArgb()); view.setPadding((12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt())
-            } else runCatching { renderer.setMarkdown(view, block.text) }.onFailure { view.text = block.text }
+                view.lineHeight = (21f * density * fontScale).toInt()
+                view.setPadding((12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt())
+            } else runCatching { renderer.render(this, view, block.text); view.text = studyBlockGaps(view.text, (16 * density).toInt() - (view.lineHeight - view.paint.getFontMetricsInt(null)).coerceAtLeast(0)) }.onFailure { view.text = block.text }
             if (menuRequested != null) {
                 view.isLongClickable = true
                 view.setOnLongClickListener { menuRequested?.invoke(); true }
             }
-            if (block.kind == ResponseBlockKind.MARKDOWN) addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            else {
+            if (block.kind == ResponseBlockKind.MARKDOWN || (block.kind == ResponseBlockKind.QUOTE && !replyParts)) addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            else if (block.kind == ResponseBlockKind.QUOTE) {
+                // The Copy button sits at the quote's top trailing corner; the text keeps clear of it.
+                val frame = FrameLayout(context)
+                view.setPaddingRelative(0, view.paddingTop, (44 * density).toInt(), view.paddingBottom)
+                frame.addView(view, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                val copy = ComposeView(context).apply {
+                    composition?.let { setParentCompositionContext(it) }
+                    setContent { CopyAction("reply.quote.copy", copiedLabel = "Copied") { copyPlainText(context, block.copy) } }
+                }
+                frame.addView(copy, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = (-8 * density).toInt() })
+                addView(frame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            } else {
                 val scroll = HorizontalScrollView(context).apply { isFillViewport = true; isHorizontalScrollBarEnabled = true }
-                if (block.kind == ResponseBlockKind.TABLE) view.minWidth = (max(2, block.columns) * 150 * density).toInt()
+                // iOS code block: surface fill, hairline border and 10dp corners.
+                if (block.kind == ResponseBlockKind.CODE) {
+                    val palette = colors
+                    scroll.background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 10 * density; setColor(palette.raisedPaper.toArgb()); setStroke(density.toInt().coerceAtLeast(1), palette.border.toArgb())
+                    }
+                    scroll.clipToOutline = true
+                }
+                if (block.kind == ResponseBlockKind.TABLE) { view.textSize = 14f; view.lineHeight = (21f * density * fontScale).toInt(); view.minWidth = (max(2, block.columns) * 150 * density).toInt() }
                 if (block.kind == ResponseBlockKind.CODE) {
                     view.setHorizontallyScrolling(true)
                     view.minWidth = ceil(block.text.lines().maxOfOrNull { view.paint.measureText(it) } ?: 0f).toInt() + (24 * density).toInt()
@@ -364,6 +570,23 @@ private class ResponseNativeView(context: Context, private val colors: ImpoColor
             }
         }
     }
+}
+
+/** A reply link: styled like other links, and it sends its label instead of opening anything. */
+private class ReplyLinkSpan(private val label: String, private val theme: MarkwonTheme, private val send: (String) -> Unit) : ClickableSpan() {
+    override fun onClick(widget: View) = send(label)
+    override fun updateDrawState(ds: TextPaint) = theme.applyLinkStyle(ds)
+}
+
+/** The blank line between Markdown blocks is the study's 16dp prose gap, not a full 1.7 line. */
+private fun studyBlockGaps(text: CharSequence, gap: Int): CharSequence {
+    val result = android.text.SpannableStringBuilder(text)
+    for (index in 0 until result.length - 1) if (result[index] == '\n' && result[index + 1] == '\n') {
+        result.setSpan(android.text.style.LineHeightSpan { _, _, _, _, _, metrics ->
+            metrics.ascent = metrics.descent - gap; metrics.top = metrics.ascent; metrics.bottom = metrics.descent
+        }, index + 1, index + 2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    return result
 }
 
 /** Unsupported TeX remains readable instead of becoming an empty drawable. */

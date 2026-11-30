@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
     @Test fun coldHistoryLoadAndForegroundRefreshNeverImplyThinking() {
         val state = mutableStateOf(ConversationState(loading = true))
         compose.setContent { ImpoTheme {
-            ConversationBody(state.value, "", Modifier.fillMaxSize(), "Impo", { error("No file expected") }, send = {})
+            ConversationBody(state.value, Modifier.fillMaxSize(), "Impo", { error("No file expected") }, send = {})
         } }
         compose.onNodeWithContentDescription("Loading conversation…").assertIsDisplayed()
         compose.onNodeWithContentDescription("Thinking…").assertDoesNotExist()
@@ -42,7 +42,7 @@ import org.junit.runner.RunWith
         val state = mutableStateOf(ConversationState(conversationId = "main", busy = true,
             activeSubmissionIds = setOf("run"), messages = listOf(message("old", ""), message("current", "", "running"))))
         compose.setContent { ImpoTheme {
-            ConversationBody(state.value, "", Modifier.fillMaxSize(), "Impo", { error("No file expected") }, send = {})
+            ConversationBody(state.value, Modifier.fillMaxSize(), "Impo", { error("No file expected") }, send = {})
         } }
         compose.onAllNodesWithContentDescription("Thinking…").assertCountEquals(1)
         compose.runOnIdle { state.value = state.value.copy(busy = false, loading = true,

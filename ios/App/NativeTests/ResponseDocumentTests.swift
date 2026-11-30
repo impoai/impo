@@ -1,7 +1,9 @@
 import XCTest
+import ImageIO
 import UIKit
-@testable import ImpoMarkdown
+@testable import ResponseText
 @testable import Instant
+import InstantClient
 
 final class ResponseDocumentTests: XCTestCase {
     func testLogarithmicDifferentiationPreservesBackslashDelimitersAndCommands() {
@@ -116,5 +118,231 @@ final class ResponseDocumentTests: XCTestCase {
         XCTAssertTrue(document.plainText.hasPrefix("Section 1"))
         XCTAssertTrue(document.plainText.contains("中文段落 300，important details."))
         XCTAssertTrue(document.plainText.hasSuffix(#"\[x_{300}^2\]"#))
+    }
+}
+
+/// Copy blocks and reply links (contracts/reply-parts.md).
+@MainActor final class ReplyPartsTests: XCTestCase {
+    func testTrailingListOfReplyLinksBecomesChipsInListOrder() {
+        let parts = ReplyParts("""
+        Here is a draft.
+
+        - [Make it more formal](ai.impo://reply)
+        - [**Shorter**](AI.IMPO://reply)
+        1. [Translate it](ai.impo://reply)
+        """)
+        XCTAssertEqual(parts.choices, ["Translate it"], "Only the last list is the trailing list")
+        let chips = ReplyParts("Here is a draft.\n\n- [Make it more formal](ai.impo://reply)\n- [**Shorter**](AI.IMPO://reply)\n")
+        XCTAssertEqual(chips.choices, ["Make it more formal", "Shorter"])
+        XCTAssertEqual(chips.body, "Here is a draft.")
+        XCTAssertEqual(chips.readableChoices, "Make it more formal\nShorter")
+        XCTAssertEqual(ReplyParts("- [Yes](ai.impo://reply)\n- [No](ai.impo://reply)").body, "")
+    }
+
+    func testOtherListsStayInTheText() {
+        for source in [
+            "- [Yes](ai.impo://reply)\n- No",                          // an item that is not a reply link
+            "- [Yes](ai.impo://reply) please\n- [No](ai.impo://reply)", // text beside the link
+            "- [Docs](https://impo.ai)\n- [No](ai.impo://reply)",       // a web link
+            "- [Yes](ai.impo://reply)\n\nThen tell me more.",           // not at the end
+            "> - [Yes](ai.impo://reply)",                               // inside a quote
+            "- [Yes](ai.impo://reply/extra)",                           // another ai.impo link
+        ] {
+            let parts = ReplyParts(source)
+            XCTAssertEqual(parts.choices, [], source)
+            XCTAssertEqual(parts.body, source, source)
+        }
+    }
+
+    func testChipCutKeepsEquationsBeforeTheList() {
+        let parts = ReplyParts(#"""
+        The result is
+
+        \[
+        \frac{y'}{y}=\ln x+1
+        \]
+
+        - [Explain the steps](ai.impo://reply)
+        """#)
+        XCTAssertEqual(parts.choices, ["Explain the steps"])
+        XCTAssertEqual(parts.body, "The result is\n\n\\[\n\\frac{y'}{y}=\\ln x+1\n\\]")
+    }
+
+    func testBlockquoteCopyTextIsReadableWithoutMarkdown() {
+        let parts = ReplyParts("""
+        Send this:
+
+        > Hi **Sam**, see the [draft](https://impo.ai).
+        > It is short.
+        >
+        > Thanks, $x^2$ and `code`.
+        >
+        > > A nested quote has no button of its own.
+
+        - Point
+
+          > A quote in a list item is still an outer quote.
+        """)
+        XCTAssertEqual(parts.quotes, [
+            "Hi Sam, see the draft. It is short.\n\nThanks, $x^2$ and code.\n\nA nested quote has no button of its own.",
+            "A quote in a list item is still an outer quote.",
+        ])
+        XCTAssertEqual(ReplyParts("No quotes here.").quotes, [])
+    }
+
+    func testReplyLinksAreActiveOnlyOnTheNewestCompletedReply() {
+        let older = ChatMessage(id: "a1", role: "assistant", text: "Old", status: "completed")
+        let user = ChatMessage(id: "u1", role: "user", text: "Hi", status: "completed")
+        let newest = ChatMessage(id: "a2", role: "assistant", text: "New", status: "completed")
+        XCTAssertEqual(ReplyParts.activeMessageID(in: [older, user, newest], running: false), "a2")
+        XCTAssertNil(ReplyParts.activeMessageID(in: [older, user, newest], running: true))
+        var streaming = newest; streaming.status = "streaming"
+        XCTAssertNil(ReplyParts.activeMessageID(in: [older, user, streaming], running: false))
+        var failed = newest; failed.status = "failed"
+        XCTAssertNil(ReplyParts.activeMessageID(in: [older, user, failed], running: false), "An older reply never takes over")
+        XCTAssertNil(ReplyParts.activeMessageID(in: [user], running: false))
+    }
+
+    func testReplyLinkRendersAsLinkOnlyWhenActive() {
+        func links(active: Bool) -> [String] {
+            let config = MarkdownStyleConfig.resolve(layers: [.default, ResponseTypography.theme(bodySize: 16, replyLinks: active)], traitCollection: .current)
+            let text = MarkdownRenderer.render("Say [Yes](ai.impo://reply), see [docs](https://impo.ai) or [open](ai.impo://other).", config: config)
+            var found: [String] = []
+            text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+                if value != nil { found.append((text.string as NSString).substring(with: range)) }
+            }
+            return found
+        }
+        XCTAssertEqual(links(active: true), ["Yes", "docs"])
+        XCTAssertEqual(links(active: false), ["docs"])
+    }
+
+    func testOuterQuotesAreIndexedAndKeepRoomForTheirButton() throws {
+        let config = MarkdownStyleConfig.resolve(layers: [.default, ResponseTypography.theme(bodySize: 16)], traitCollection: .current)
+        let text = MarkdownRenderer.render("> First\n>\n> > Nested\n\nBetween\n\n> Second", config: config)
+        var indexes: [Int] = []
+        text.enumerateAttribute(MarkdownAttribute.blockquoteIndex, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+            if let index = value as? Int, indexes.last != index { indexes.append(index) }
+        }
+        XCTAssertEqual(indexes, [0, 1])
+        let first = (text.string as NSString).range(of: "First")
+        let style = try XCTUnwrap(text.attribute(.paragraphStyle, at: first.location, effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertEqual(style.tailIndent, -ResponseTypography.quoteTrailingInset)
+
+        let view = ResponseMarkdownTextView()
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 600)
+        view.setMarkdownAttributedText(text)
+        view.layoutIfNeeded()
+        let frames = view.blockquoteFrames()
+        XCTAssertEqual(frames.count, 2)
+        XCTAssertLessThan(frames[0].maxY, frames[1].minY)
+        XCTAssertEqual(frames[0].width, 320)
+    }
+
+    func testWholeReplyCopyEndsWithTheChipLabels() {
+        let parts = ReplyParts("Pick one, or [skip](ai.impo://reply).\n\n- [Yes](ai.impo://reply)\n- [No](ai.impo://reply)")
+        let view = ResponseMarkdownTextView()
+        view.setMarkdownAttributedText(MarkdownRenderer.render(parts.body, config: .baseline()))
+        view.messageMenu.readableSuffix = parts.readableChoices
+        view.pasteboard = .withUniqueName()
+        defer { UIPasteboard.remove(withName: view.pasteboard.name) }
+        view.messageMenu.copyResponse()
+        XCTAssertEqual(view.pasteboard.string, "Pick one, or skip.\n\nYes\nNo")
+        XCTAssertEqual(view.messageMenu.readableResponse(), "Pick one, or skip.\n\nYes\nNo")
+        let html = String(data: view.pasteboard.data(forPasteboardType: "public.html") ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(html.hasSuffix("<p>Yes<br>No</p></html>"), html)
+    }
+
+    private func block(_ id: String, summary: String = "S") -> String {
+        "```impo-widget\n" + #"{"kind":"widget","schemaVersion":4,"catalog":"impo.native.v4","surfaceId":"\#(id)","summary":"\#(summary)","document":"{}"}"# + "\n```"
+    }
+
+    func testWidgetBlocksShowInPlaceInReadingOrder() throws {
+        let text = "Spending rose.\n\n\(block("chart", summary: "Spending by month"))\n\nDining doubled.\n\n```json\n{\"not\": \"a widget\"}\n```\n\n\(block("chart", summary: "Again"))\n\n```impo-widget\nnot json\n```\n\nDone, see [old](ai.impo://widget/gone)."
+        let layout = ReplyLayout(text: text)
+        XCTAssertEqual(layout.segments.map(\.id), ["text.0", "widget.1.chart", "text.2", "widget.3.chart", "text.4"])
+        XCTAssertEqual(layout.segments[0], .text("Spending rose.", ordinal: 0))
+        // Other code stays text; an unreadable widget block shows nothing; an old widget link is just a link.
+        XCTAssertEqual(layout.segments[2], .text("Dining doubled.\n\n```json\n{\"not\": \"a widget\"}\n```", ordinal: 2))
+        XCTAssertEqual(layout.segments[4], .text("Done, see [old](ai.impo://widget/gone).", ordinal: 4))
+        // Copy and Share read each widget as its summary.
+        XCTAssertEqual(layout.readableAfterFirstText, "Spending by month\n\nDining doubled.\n\n{\"not\": \"a widget\"}\n\nAgain\n\nDone, see old.")
+    }
+
+    func testATrailLinkAloneOnItsLineIsAMapCard() throws {
+        let id = "6f9619ff-8b86-d011-b42d-00c04fc964ff"
+        let link = "ai.impo://family/trail/\(id)?from=2026-11-18T07:00:00.000Z&to=2026-11-18T09:00:00.000Z"
+        let text = "Leo left school at 3:40.\n\n[Leo, 3–5 pm](\(link))\n\nHe got home at 4:50. See [his route](\(link)) again.\n\n```\n[Leo](\(link))\n```\n\n- [Mei, today](ai.impo://family/trail/\(id)?from=2026-11-18T00:00:00Z&to=2026-11-18T09:00:00Z)\n\n[Bad](ai.impo://family/trail/leo?from=x&to=y)"
+        let layout = ReplyLayout(text: text)
+        XCTAssertEqual(layout.segments.map(\.id), ["text.0", "trail.1", "text.2", "trail.3", "text.4"])
+        guard case .trail(let label, let parsed, _) = layout.segments[1] else { return XCTFail("a trail card") }
+        XCTAssertEqual(label, "Leo, 3–5 pm")
+        XCTAssertEqual(parsed.member, id)
+        XCTAssertEqual(parsed.to, "2026-11-18T09:00:00.000Z")
+        // In a sentence or in code it stays text; a list item alone on its line is a card; an unreadable link stays text.
+        guard case .text(let middle, _) = layout.segments[2] else { return XCTFail("text") }
+        XCTAssertTrue(middle.contains("See [his route]") && middle.contains("```\n[Leo]"))
+        guard case .trail(let second, _, _) = layout.segments[3] else { return XCTFail("a list item card") }
+        XCTAssertEqual(second, "Mei, today")
+        XCTAssertEqual(layout.segments[4], .text("[Bad](ai.impo://family/trail/leo?from=x&to=y)", ordinal: 4))
+        XCTAssertEqual(layout.readableAfterFirstText?.components(separatedBy: "\n\n").first, "Leo, 3–5 pm", "Copy reads the card as its label")
+    }
+
+    func testAFamilyPhotosLinkAloneOnItsLineIsAPhotoRow() throws {
+        let a = "6f9619ff-8b86-d011-b42d-00c04fc964ff", b = "0e9a2b1c-1d2e-4f50-8a6b-7c8d9e0f1a2b"
+        let text = "Mia took these at the park.\n\n[3 photos from the park](ai.impo://family/photos/\(a),\(b))\n\nSee [them](ai.impo://family/photos/\(a)) too.\n\n[Bad](ai.impo://family/photos/park)"
+        let layout = ReplyLayout(text: text)
+        XCTAssertEqual(layout.segments.map(\.id), ["text.0", "photos.1", "text.2"])
+        guard case .photos(let label, let link, _) = layout.segments[1] else { return XCTFail("a photo row") }
+        XCTAssertEqual(label, "3 photos from the park")
+        XCTAssertEqual(link.ids, [a, b])
+        guard case .text(let rest, _) = layout.segments[2] else { return XCTFail("text") }
+        XCTAssertTrue(rest.contains("See [them]") && rest.contains("[Bad]"), "in a sentence or unreadable, it stays text")
+        XCTAssertEqual(layout.readableAfterFirstText?.components(separatedBy: "\n\n").first, "3 photos from the park")
+    }
+
+    func testSharedPhotoThumbnailsAreUprightSmallAndCarryNoMetadata() throws {
+        // A 3000 × 2000 picture shown rotated (as a phone held upright stores it): the thumbnail is 427 × 640.
+        let base = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 2000), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+            .image { context in UIColor.systemGreen.setFill(); context.fill(CGRect(x: 0, y: 0, width: 3000, height: 2000)) }
+        let rotated = UIImage(cgImage: try XCTUnwrap(base.cgImage), scale: 1, orientation: .right)
+        let encoded = try XCTUnwrap(ImageEncoder.preview(of: rotated))
+        XCTAssertEqual([encoded.width, encoded.height], [426, 640])
+        XCTAssertLessThanOrEqual(encoded.data.count, ImageEncoder.previewBytes)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(encoded.data as CFData, nil))
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+        XCTAssertNil(properties[kCGImagePropertyGPSDictionary], "no GPS")
+        XCTAssertNil(properties[kCGImagePropertyExifDictionary].flatMap { ($0 as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] }, "no capture time")
+        XCTAssertEqual((properties[kCGImagePropertyOrientation] as? Int) ?? 1, 1, "upright pixels, no orientation tag")
+    }
+
+    func testCameraPhotosUploadAsTheSendCopy() throws {
+        let base = UIGraphicsImageRenderer(size: CGSize(width: 4032, height: 3024), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+            .image { context in UIColor.systemBlue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 4032, height: 3024)) }
+        let upright = UIImage(cgImage: try XCTUnwrap(base.cgImage), scale: 1, orientation: .right)
+        let copy = try XCTUnwrap(ImageEncoder.sendCopy(of: upright))
+        XCTAssertEqual([copy.width, copy.height], [1536, 2048])
+        XCTAssertLessThanOrEqual(copy.data.count, ImageEncoder.sendBytes)
+        let small = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+            .image { context in UIColor.systemBlue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 300, height: 200)) }
+        XCTAssertEqual(ImageEncoder.sendCopy(of: small).map { [$0.width, $0.height] }, [300, 200])
+    }
+
+    func testTrailStopsJoinPointsAtTheSamePlace() {
+        let leo = FamilyPerson(userId: "u", name: "Leo")
+        func point(_ minute: Int, _ place: String?) -> FamilyLocation {
+            FamilyLocation(latitude: 39.9, longitude: 116.3, accuracy: 10, at: "2026-11-18T07:\(String(format: "%02d", minute)):00Z", place: place)
+        }
+        let trail = FamilyTrail(person: leo, from: "2026-11-18T07:00:00Z", to: "2026-11-18T08:00:00Z",
+                                points: [point(0, "School"), point(5, "School"), point(10, nil), point(20, "Main Street"), point(30, "Home"), point(40, "Home")])
+        XCTAssertEqual(FamilyTrailStops.stops(trail).map(\.place), ["School", "Main Street", "Home"])
+        XCTAssertEqual(FamilyTrailStops.stops(trail).first?.end, FamilyDates.parse("2026-11-18T07:10:00Z"), "an unnamed point joins the stop before it")
+        XCTAssertTrue(FamilyTrailCard.summary(trail).hasPrefix("School → Home · "))
+    }
+
+    func testTextWithoutWidgetBlocksIsOneBlock() {
+        XCTAssertEqual(ReplyLayout(text: "Plain answer.").segments, [.text("Plain answer.", ordinal: 0)])
+        XCTAssertEqual(ReplyLayout(text: "").segments, [])
+        XCTAssertEqual(ReplyLayout(text: "\(block("only"))").segments.map(\.id), ["widget.0.only"])
     }
 }

@@ -13,6 +13,8 @@ import {
   Check,
   ChevronLeft,
   Ellipsis,
+  Eye,
+  EyeOff,
   Globe,
   Keyboard,
   Lock,
@@ -34,7 +36,14 @@ import {
   TextInput,
   VStack,
 } from "./ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSession } from "./session";
+import {
+  signInMessage,
+  vaultLoginFor,
+  type VaultList,
+  type VaultLogin,
+} from "./vault";
 import {
   addressURL,
   browserApi,
@@ -47,24 +56,13 @@ import {
   type BrowserStatus,
   type BrowserViewer,
 } from "./api/browser";
+import { useSyncNotice } from "./sync";
 
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        reject(signal.reason);
-      },
-      { once: true },
-    );
-  });
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 /**
- * One controller per open viewer. Mirrors the iOS sheet: open, poll status,
+ * One controller per open viewer. Mirrors the iOS sheet: open, read status on each change notice,
  * renew the Live View grant and send heartbeats while this viewer is open.
  */
 function useBrowserController(isOpen: boolean, run: number) {
@@ -93,11 +91,18 @@ function useBrowserController(isOpen: boolean, run: number) {
     async (pageId?: string) => {
       const current = statusRef.current;
       if (!current?.generation || current.status !== "ready") return;
+      const before = revision.current;
       const result = await browser.viewer(
         controllerId,
         current.generation,
         pageId,
       );
+      if (
+        before !== revision.current ||
+        statusRef.current?.generation !== current.generation ||
+        statusRef.current?.status !== "ready"
+      )
+        return;
       if (!liveViewURL(result.url, fixture))
         throw new Error("Impo returned an unsupported browser view.");
       show(result);
@@ -108,26 +113,60 @@ function useBrowserController(isOpen: boolean, run: number) {
     [browser, controllerId, fixture, show],
   );
 
+  // A `browser` notice (contracts/sync.md) wakes the status loop; nothing re-reads it on a timer.
+  const wake = useRef<() => void>(undefined);
+  useSyncNotice("browser", () => wake.current?.());
   useEffect(() => {
     if (!isOpen) return;
     const abort = new AbortController();
     const { signal } = abort;
     setError(undefined);
+    /** Resolves on the next `browser` notice ("status") or at `ms` ("timer"). */
+    const nextWake = (ms: number | undefined) =>
+      new Promise<"status" | "timer">((resolve, reject) => {
+        const done = (value: "status" | "timer") => {
+          clearTimeout(timer);
+          wake.current = undefined;
+          signal.removeEventListener("abort", stop);
+          resolve(value);
+        };
+        const stop = () => {
+          clearTimeout(timer);
+          wake.current = undefined;
+          reject(signal.reason);
+        };
+        const timer =
+          ms === undefined ? undefined : setTimeout(() => done("timer"), ms);
+        wake.current = () => done("status");
+        signal.addEventListener("abort", stop, { once: true });
+      });
+    const ours = (value?: BrowserStatus) =>
+      value?.status === "starting" || value?.status === "ready";
     (async () => {
       apply(await browser.control("open", controllerId));
       let reopenAfterCleanup = statusRef.current?.status === "closing";
       let heartbeat = 0;
+      let read: "status" | "timer" = "status";
       while (!signal.aborted) {
         const before = revision.current;
-        const next = await browser.status(signal);
+        // The lease's heartbeat answers with the status, so a timer wake reads nothing else.
+        const beat = read === "timer" && ours(statusRef.current);
+        const next = beat
+          ? await browser.control("heartbeat", controllerId)
+          : await browser.status(signal);
+        if (beat) heartbeat = Date.now();
         if (signal.aborted) return;
-        if (before !== revision.current) continue;
+        if (before !== revision.current) {
+          read = "status";
+          continue;
+        }
         apply(next);
-        if (next.status === "closing") show(undefined);
+        if (next.status !== "ready") show(undefined);
         if (next.status === "idle") {
           if (reopenAfterCleanup) {
             reopenAfterCleanup = false;
             apply(await browser.control("open", controllerId));
+            read = "status";
             continue;
           }
           show(undefined);
@@ -138,34 +177,36 @@ function useBrowserController(isOpen: boolean, run: number) {
         if (next.status === "failed")
           setError(next.error || "Could not open your browser.");
         if (next.status === "ready") {
-          if (next.controllerId !== controllerId) {
-            show(undefined);
-            setError("This browser is open on another screen.");
-            return;
-          }
           if (
             viewerRef.current?.generation !== next.generation ||
             Date.now() >= renewal.current
           )
             await refreshViewer();
         }
-        if (
-          Date.now() - heartbeat > 25_000 &&
-          next.controllerId === controllerId &&
-          (next.status === "starting" || next.status === "ready")
-        ) {
+        if (Date.now() - heartbeat > 25_000 && ours(next)) {
           await browser.control("heartbeat", controllerId);
           heartbeat = Date.now();
         }
-        await sleep(2000, signal);
+        // While this viewer holds the browser, wake for the next heartbeat or Live View renewal.
+        const due = ours(next)
+          ? Math.min(
+              heartbeat + 25_000,
+              next.status === "ready" ? renewal.current : Infinity,
+            ) - Date.now()
+          : undefined;
+        read = await nextWake(due === undefined ? undefined : Math.max(1000, due));
       }
     })().catch((e) => {
-      if (!signal.aborted) setError(message(e));
+      if (!signal.aborted) {
+        show(undefined);
+        setError(message(e));
+      }
     });
     return () => {
       abort.abort();
+      revision.current++;
       show(undefined);
-      // Human sessions close; an agent session may continue without this viewer.
+      // Leaving this view never closes another screen's browser.
       void browser.control("detach", controllerId).catch(() => {});
     };
   }, [isOpen, run, browser, controllerId, apply, show, refreshViewer]);
@@ -197,7 +238,12 @@ function useBrowserController(isOpen: boolean, run: number) {
     },
     [browser, controllerId, apply],
   );
-  const canControl = browserHumanControl(status) && !!viewer && !busy;
+  const canControl =
+    browserHumanControl(status) &&
+    status?.controllerId === controllerId &&
+    viewer?.generation === status?.generation &&
+    !!viewer &&
+    !busy;
   const input = useCallback(
     async (command: BrowserCommand) => {
       const current = statusRef.current,
@@ -205,7 +251,9 @@ function useBrowserController(isOpen: boolean, run: number) {
       if (
         busyRef.current ||
         !browserHumanControl(current) ||
+        current?.controllerId !== controllerId ||
         !current?.generation ||
+        viewerRef.current?.generation !== current.generation ||
         !pageId
       )
         return false;
@@ -234,6 +282,7 @@ function useBrowserController(isOpen: boolean, run: number) {
     setError,
     busy,
     canControl,
+    humanControl: browserHumanControl(status) && status?.controllerId === controllerId,
     control,
     input,
     refreshViewer: (pageId?: string) =>
@@ -252,7 +301,7 @@ export function PersonalBrowserDialog({
   const [run, setRun] = useState(0);
   const browser = useBrowserController(isOpen, run);
   const { status, viewer, error, busy, canControl } = browser;
-  const human = browserHumanControl(status);
+  const human = browser.humanControl;
   const [keyboard, setKeyboard] = useState(false);
   const [secure, setSecure] = useState(false);
   const [text, setText] = useState("");
@@ -291,7 +340,13 @@ export function PersonalBrowserDialog({
     : status?.title || "Your browser";
   const subtitle = ready
     ? hostLabel(page?.url) || "Your browser"
-    : "Connecting…";
+    : status?.status === "idle"
+      ? "Session ended"
+      : status?.status === "failed"
+        ? "Could not connect"
+        : status?.status === "closing"
+          ? "Saving your browser…"
+          : "Connecting…";
   const sendText = async () => {
     if (text && (await browser.input({ type: "text", text }))) setText("");
   };
@@ -567,27 +622,32 @@ export function PersonalBrowserProvider({ children }: { children: ReactNode }) {
 }
 export const useBrowserLauncher = () => useContext(BrowserLauncher);
 
-function BrowserCardView({ card }: { card: BrowserCard }) {
+function BrowserCardView({
+  card,
+  onSignIn,
+}: {
+  card: BrowserCard;
+  onSignIn?: (text: string) => void;
+}) {
   const { api } = useSession();
   const launch = useBrowserLauncher();
   const [preview, setPreview] = useState<string>();
+  const signIn = card.signIn && onSignIn ? card.signIn : undefined;
+  // Read once, then again after each `browser` notice (contracts/sync.md), never on a timer.
+  const [changes, setChanges] = useState(0);
+  useSyncNotice("browser", () => setChanges((n) => n + 1));
   useEffect(() => {
+    if (signIn) return;
     const abort = new AbortController();
-    const browser = browserApi(api);
-    (async () => {
-      while (!abort.signal.aborted) {
-        if (document.visibilityState === "visible") {
-          const result = await browser
-            .preview(abort.signal)
-            .catch(() => undefined);
-          if (result?.image && !abort.signal.aborted)
-            setPreview(`data:image/jpeg;base64,${result.image}`);
-        }
-        await sleep(12_000, abort.signal);
-      }
-    })().catch(() => {});
+    void browserApi(api)
+      .preview(abort.signal)
+      .then((result) => {
+        if (result?.image && !abort.signal.aborted)
+          setPreview(`data:image/jpeg;base64,${result.image}`);
+      })
+      .catch(() => {});
     return () => abort.abort();
-  }, [api]);
+  }, [api, changes, signIn]);
   return (
     <VStack className="browser-card" gap={3} data-testid="browser-card">
       <HStack gap={3} vAlign="center">
@@ -597,19 +657,29 @@ function BrowserCardView({ card }: { card: BrowserCard }) {
           vAlign="center"
           aria-hidden
         >
-          <Globe />
+          {signIn ? <Lock /> : <Globe />}
         </HStack>
         <VStack gap={1}>
-          <h3>Browser</h3>
-          <p className="generated-summary">{card.title}</p>
+          <h3>{signIn ? `Sign in to ${signIn.website}` : "Browser"}</h3>
+          <p className="generated-summary">
+            {signIn
+              ? "Saved to Saved logins. Impo types it into the website; the agent never sees your password."
+              : card.title}
+          </p>
         </VStack>
       </HStack>
-      {preview && (
-        <img className="browser-card-preview" src={preview} alt="" />
+      {signIn ? (
+        <SignInForm
+          website={signIn.website}
+          onSaved={() => onSignIn?.(signInMessage(signIn.website))}
+        />
+      ) : (
+        preview && <img className="browser-card-preview" src={preview} alt="" />
       )}
       {launch && (
         <Button
-          label="Open browser"
+          label={signIn ? "Sign in myself in the browser" : "Open browser"}
+          variant={signIn ? "ghost" : undefined}
           width="100%"
           onClick={launch}
           data-testid="browser-card-open"
@@ -618,8 +688,113 @@ function BrowserCardView({ card }: { card: BrowserCard }) {
     </VStack>
   );
 }
-export function BrowserCards({ cards }: { cards: BrowserCard[] }) {
+
+/** Saves the login to the Vault, then the card sends the follow-up. The password stays in this form. */
+function SignInForm({
+  website,
+  onSaved,
+}: {
+  website: string;
+  onSaved: () => void;
+}) {
+  const { api } = useSession();
+  const queryClient = useQueryClient();
+  const [existing, setExisting] = useState<VaultLogin | null>();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  useEffect(() => {
+    const request = new AbortController();
+    api
+      .get<VaultList>("/vault", request.signal)
+      .then((list) => {
+        const login = vaultLoginFor(list.logins, website) ?? null;
+        setExisting(login);
+        if (login) setUsername((current) => current || login.username);
+      })
+      // Without the list a save could duplicate a login, so the form stays disabled.
+      .catch((e) => !request.signal.aborted && setError(e));
+    return () => request.abort();
+  }, [api, website]);
+  async function save() {
+    if (!password || busy || existing === undefined) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (existing)
+        await api.mutate(
+          `/vault/logins/${existing.id}`,
+          { name: existing.name, username, password, websites: existing.websites },
+          "PUT",
+        );
+      else
+        await api.mutate("/vault/logins", {
+          id: crypto.randomUUID(),
+          name: website,
+          username,
+          password,
+          websites: [website],
+        });
+      setPassword("");
+      await queryClient.invalidateQueries({ queryKey: ["/vault"] });
+      onSaved();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <VStack gap={3}>
+      <TextInput
+        label="Username, email or phone"
+        width="100%"
+        autoComplete="off"
+        value={username}
+        onChange={setUsername}
+        data-testid="sign-in-username"
+      />
+      <HStack gap={2} vAlign="end">
+        <TextInput
+          label="Password"
+          type={showPassword ? "text" : "password"}
+          width="100%"
+          autoComplete="new-password"
+          value={password}
+          onChange={setPassword}
+          data-testid="sign-in-password"
+        />
+        <Button
+          label={showPassword ? "Hide password" : "Show password"}
+          icon={showPassword ? <EyeOff /> : <Eye />}
+          isIconOnly
+          variant="ghost"
+          onClick={() => setShowPassword(!showPassword)}
+        />
+      </HStack>
+      {error !== undefined && <ErrorNotice error={error} />}
+      <Button
+        label="Save and sign in"
+        width="100%"
+        onClick={() => void save()}
+        isLoading={busy}
+        isDisabled={!password || existing === undefined}
+        data-testid="sign-in-save"
+      />
+    </VStack>
+  );
+}
+export function BrowserCards({
+  cards,
+  onSignIn,
+}: {
+  cards: BrowserCard[];
+  /** Present only on the live reply, as for reply links; older sign-in requests show a plain card. */
+  onSignIn?: (text: string) => void;
+}) {
   return cards.map((card) => (
-    <BrowserCardView key={card.browserId} card={card} />
+    <BrowserCardView key={card.browserId} card={card} onSignIn={onSignIn} />
   ));
 }

@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 @preconcurrency import ActivityKit
 import Foundation
 
@@ -9,6 +10,7 @@ enum ListeningIntentBridge {
 @MainActor
 final class ListeningLiveActivity {
     private(set) var activity: Activity<ListeningActivityAttributes>?
+    var isActive: Bool { activity != nil }
     private var lastUpdate = Date.distantPast
     private var isRecording = true
     private var timerStartedAt: Date?
@@ -71,6 +73,12 @@ final class ListeningLiveActivity {
         }
     }
 
+    /// The iPhone just locked: show the current waveform now instead of at the next cadence step.
+    func flushWaveform() {
+        meterCadence = EchoActivityMeterCadence()
+        setWaveform(levels, isSpeaking: isSpeaking)
+    }
+
     private func enqueue(_ activity: Activity<ListeningActivityAttributes>, content: ActivityContent<ListeningActivityAttributes.ContentState>) {
         let previous = updateTask
         updateTask = Task { await previous?.value; await activity.update(content); RewindEnergyMonitor.shared.count("activityUpdates") }
@@ -94,3 +102,21 @@ final class ListeningLiveActivity {
                         staleDate: isRecording ? Date().addingTimeInterval(90) : nil)
     }
 }
+#else
+import Foundation
+
+@MainActor enum ListeningIntentBridge {
+    static weak var model: ListeningModel?
+}
+
+@MainActor final class ListeningLiveActivity {
+    var isActive: Bool { false }
+    func start(sessionID: UUID, startedAt: Date, isPreview: Bool = false) -> String? { nil }
+    func heartbeat() {}
+    func setRecording(_ recording: Bool, startedAt: Date?) {}
+    func setWaveform(_ levels: [UInt8], isSpeaking: Bool) {}
+    func flushWaveform() {}
+    func end() {}
+    func clearOrphans() {}
+}
+#endif

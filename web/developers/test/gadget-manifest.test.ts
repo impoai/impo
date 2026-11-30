@@ -11,8 +11,8 @@ import {
   manifestRows,
   newCommand,
   newEvent,
+  newScenario,
   parseSchema,
-  productIdError,
   productNameError,
   schemaError,
   unitIdError,
@@ -40,13 +40,10 @@ const manifest = (minFirmware: string, revision = 1): Manifest => ({
     { name: "button", description: "The button was pressed.", data: null },
   ],
   instructions: "A desk lamp.\n\nCommands:\n- led.set: Sets the LED color.",
+  scenarios: [],
 });
 
 test("identifiers follow the contract's patterns", () => {
-  assert.equal(productIdError("studio-lamp"), undefined);
-  assert.ok(productIdError("a"));
-  assert.ok(productIdError("StudioLamp"));
-  assert.ok(productIdError("x".repeat(41)));
   assert.equal(productNameError("Studio Lamp"), undefined);
   assert.ok(productNameError(" "));
   assert.ok(productNameError("x".repeat(81)));
@@ -149,6 +146,7 @@ test("a manifest round-trips through the editor draft to ManifestInput", () => {
     systemPrompt: "",
     commands: [],
     events: [],
+    scenarios: [],
   });
 });
 
@@ -170,6 +168,7 @@ test("the editor reports errors per field and per command", () => {
     data,
   });
   const draft: ManifestDraft = {
+    scenarios: [],
     minFirmware: "1.2.3.4.5",
     systemPrompt: "x".repeat(4001),
     commands: [
@@ -220,10 +219,74 @@ test("the editor reports errors per field and per command", () => {
 });
 
 test("delivery reads as a plain sentence about accounts", () => {
-  assert.match(deliverySentence({ routes: 0, updated: 0, failed: 0 }), /when they connect/);
-  assert.equal(deliverySentence({ routes: 1, updated: 1, failed: 0 }), "Updated the gadgets on 1 of 1 account.");
+  assert.match(
+    deliverySentence({ routes: 0, updated: 0, failed: 0 }),
+    /when they connect/,
+  );
+  assert.equal(
+    deliverySentence({ routes: 1, updated: 1, failed: 0 }),
+    "Updated the gadgets on 1 of 1 account.",
+  );
   assert.equal(
     deliverySentence({ routes: 3, updated: 2, failed: 1 }),
     "Updated the gadgets on 2 of 3 accounts. 1 account could not be reached; their gadgets read the current manifest when they next connect.",
+  );
+});
+
+test("scenarios round-trip separately and validate every field before save", () => {
+  const source = {
+    ...manifest("0"),
+    scenarios: [
+      {
+        name: "Focus",
+        when: "The user starts focused work.",
+        instructions: "Turn the lamp on and report its confirmed state.",
+      },
+    ],
+  };
+  const draft = draftOf(source);
+  assert.deepEqual(draftErrors(draft), {});
+  assert.deepEqual(draftInput(draft).scenarios, source.scenarios);
+  assert.equal(draftInput(draft).systemPrompt, source.systemPrompt);
+  const { scenarios: _scenarios, ...legacy } = source;
+  assert.deepEqual(draftOf(legacy).scenarios, []);
+  const bad = draftOf();
+  bad.scenarios = [
+    newScenario(),
+    {
+      ...newScenario(),
+      name: "Focus",
+      when: "x".repeat(501),
+      instructions: "x".repeat(4001),
+    },
+    {
+      ...newScenario(),
+      name: " focus ",
+      when: "When needed.",
+      instructions: "Bad\0text",
+    },
+  ];
+  const errors = draftErrors(bad);
+  for (const path of [
+    "0.name",
+    "0.when",
+    "0.instructions",
+    "1.when",
+    "1.instructions",
+    "2.name",
+    "2.instructions",
+  ]) {
+    assert.ok(errors[`scenarios.${path}`], path);
+  }
+  assert.ok(
+    draftErrors({
+      ...draftOf(),
+      scenarios: Array.from({ length: 17 }, newScenario),
+    }).scenarios,
+  );
+  assert.deepEqual(
+    draftInput(draftOf()).scenarios,
+    [],
+    "an empty editor explicitly clears scenarios",
   );
 });

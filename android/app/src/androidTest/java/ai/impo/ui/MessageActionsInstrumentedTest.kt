@@ -49,6 +49,36 @@ import org.junit.runner.RunWith
             compose.runOnIdle { assertTrue(clipboard.primaryClip!!.getItemAt(0).text.toString().contains("Hello Android")) }
         }
     }
+    @Test fun replyRowCopiesRatesAndReadsAloud() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
+            awaitTag("reply.actions")
+            fun row(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).onLast()
+            row("reply.copy").performScrollTo().assertContentDescriptionEquals("Copy").performClick()
+            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            compose.runOnIdle { assertTrue(clipboard.primaryClip!!.getItemAt(0).text.toString().contains("Hello Android")) }
+            row("reply.feedback.negative").performClick()
+            compose.waitUntil(8_000) { runCatching { row("reply.feedback.negative").assertIsSelected() }.isSuccess }
+            row("reply.feedback.negative").performClick()
+            row("reply.feedback.negative").assertIsSelected()
+            // The fixture's usage line is present because it reads as an admin (--usage).
+            if (compose.onAllNodesWithTag("reply.usage").fetchSemanticsNodes().isNotEmpty()) row("reply.usage").assertTextContains(" in ", substring = true)
+            row("reply.read").assertContentDescriptionEquals("Read aloud").performClick()
+            row("reply.read").assertContentDescriptionEquals("Stop reading")
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("reply.read.playing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            saveAppearanceScreenshot("reply-actions-reading.png")
+            // The development voice is at most ten seconds long; the row returns to idle on its own.
+            compose.waitUntil(20_000) { runCatching { row("reply.read").assertContentDescriptionEquals("Read aloud") }.isSuccess }
+            row("reply.read").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("reply.read.playing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            row("reply.read").performClick()
+            row("reply.read").assertContentDescriptionEquals("Read aloud")
+            row("reply.more").performClick()
+            compose.onNodeWithTag("reply.menu.select.text").performClick()
+            compose.onNodeWithText("Copy all").assertExists()
+            compose.onNodeWithText("Done").performClick()
+        }
+    }
     private fun openMenu() {
         awaitTag("chat.input")
         var native = device.wait(Until.findObject(By.pkg("ai.impo.android.debug").clazz(android.widget.TextView::class.java).textContains("Hello Android")), 5_000)

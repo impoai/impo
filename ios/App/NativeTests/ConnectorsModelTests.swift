@@ -36,6 +36,25 @@ final class ConnectorsModelTests: XCTestCase {
         XCTAssertNil(model.authorization)
     }
 
+    func testTheServersExpiredCountDrivesTheNoticeAndItsOrderIsKept() async throws {
+        let (model, session) = model()
+        defer { session.invalidateAndCancel(); model.pause() }
+        model.configure(endpoint: URL(string: "http://connected.gmail.test")!, identityTag: "healthy", tokenProvider: StaticInstantToken("healthy"))
+        model.resume()
+        try await settled(model)
+        XCTAssertEqual(model.expiredCount, 0, "Connected and disconnected apps need nothing")
+        XCTAssertNil(model.attentionNotice)
+
+        model.configure(endpoint: URL(string: "http://expired.gmail.test")!, identityTag: "expired", tokenProvider: StaticInstantToken("expired"))
+        XCTAssertEqual(model.expiredCount, 0, "A new scope starts without another account's state")
+        model.resume()
+        try await settled(model)
+        XCTAssertEqual(model.expiredCount, 2, "The server's count, not one counted here")
+        XCTAssertEqual(model.attentionNotice, "2 connections need reconnecting")
+        XCTAssertEqual(model.active.map(\.toolkit), ["googlecalendar", "gmail"], "The server's order: expired connections first")
+        XCTAssertEqual(model.statusText("googlecalendar"), "Connection expired · connect again")
+    }
+
     func testAuthorizationNeedsExplicitConnectAndServerVerification() async throws {
         let (model, session) = model()
         defer { session.invalidateAndCancel(); model.pause() }
@@ -94,8 +113,15 @@ private final class ConnectorStateURLProtocol: URLProtocol, @unchecked Sendable 
             json = "{\"redirectURL\":\"\(scheme)://authorization.example.test/start\",\"expiresAt\":\"2026-12-01T00:00:00Z\"}"
         } else if url.path == "/api/v1/connectors" {
             let gmail = url.host == "connected.gmail.test" ? #""status":"connected","email":"example@example.test""# : #""status":"disconnected""#
-            json = #"{"connectors":[{"toolkit":"gmail","name":"Gmail","featured":true,"#
-                + gmail + #"},{"toolkit":"googlecalendar","name":"Google Calendar","featured":true,"status":"disconnected"},{"toolkit":"ynab","name":"YNAB","featured":false,"status":"disconnected"}]}"#
+            let calendar = url.host == "expired.gmail.test" ? #""status":"expired""# : #""status":"disconnected""#
+            // The server lists connections that need reconnecting first and counts them; the
+            // expired fixture's count (2) deliberately differs from its rows, so a local count fails.
+            let expired = url.host == "expired.gmail.test"
+            let calendarRow = #"{"toolkit":"googlecalendar","name":"Google Calendar","featured":true,"# + calendar + "}"
+            let gmailRow = #"{"toolkit":"gmail","name":"Gmail","featured":true,"#
+                + (expired ? #""status":"connected","email":"example@example.test""# : gmail) + "}"
+            json = #"{"connectors":["# + (expired ? calendarRow + "," + gmailRow : gmailRow + "," + calendarRow)
+                + #",{"toolkit":"ynab","name":"YNAB","featured":false,"status":"disconnected"}],"expired":"# + (expired ? "2" : "0") + "}"
         } else {
             json = url.host == "connected.gmail.test" && url.path.hasSuffix("/gmail") ? #"{"status":"connected","email":"example@example.test"}"# : #"{"status":"disconnected"}"#
         }

@@ -1,3 +1,5 @@
+import { FamilySpaceNote, useSpaceLine } from "./FamilyContext";
+import { connectionsNote } from "./family";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Plug, ArrowUpRight, RefreshCw, Monitor } from "lucide-react";
@@ -15,34 +17,63 @@ import {
   Row,
   humanStatus,
 } from "./ui";
-import { useApiQuery, useSession } from "./session";
+import { useSession } from "./session";
+import { expiredCount, reconnectNotice, useConnectors } from "./connectors";
+import { Banner } from "@astryxdesign/core/Banner";
 import type { Connector } from "./api/types";
 import { safeHTTPS } from "./api/client";
+import { CustomConnectorDialog } from "./CustomConnectorDialog";
 export default function Connections() {
-  const { api } = useSession();
+  const space = useSpaceLine();
+  const { api, account } = useSession();
   const [params] = useSearchParams();
-  const query = useApiQuery<{ connectors: Connector[] }>("/connectors");
+  const query = useConnectors();
   const [search, setSearch] = useState(params.get("app") ?? "");
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState<string>();
+  const [custom, setCustom] = useState<Connector | "new">();
+  useEffect(() => setCustom(undefined), [account]);
+  // The server lists connections that need reconnecting first and counts them; keep its order.
+  const expired = expiredCount(query.data);
   const matches =
     query.data?.connectors.filter((c) =>
       `${c.toolkit} ${c.name} ${c.description}`
         .toLowerCase()
         .includes(search.toLowerCase()),
     ) || [];
-  const timer = useRef<ReturnType<typeof setInterval>>(undefined);
   const alive = useRef(true);
+  /**
+   * Sign-ins started here and not yet finished, by toolkit, until their link expires. The server
+   * learns that a sign-in finished only when asked (`POST /connectors/<toolkit>/refresh`), so it is
+   * asked once each time the person comes back to this window, never on a timer; its answer
+   * announces `connectors` and the change stream re-reads the list (contracts/sync.md).
+   */
+  const signingIn = useRef(new Map<string, number>());
   useEffect(() => {
     alive.current = true;
-    const refresh = () => void query.refetch();
-    window.addEventListener("focus", refresh);
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      for (const [toolkit, expiresAt] of signingIn.current) {
+        if (Date.now() >= expiresAt) {
+          signingIn.current.delete(toolkit);
+          continue;
+        }
+        void api
+          .mutate<Connector>(`/connectors/${toolkit}/refresh`)
+          .then((status) => {
+            if (status.status !== "pending") signingIn.current.delete(toolkit);
+          })
+          .catch(() => signingIn.current.delete(toolkit));
+      }
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
     return () => {
       alive.current = false;
-      clearInterval(timer.current);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
     };
-  }, []);
+  }, [api]);
   async function connect(c: Connector) {
     const desktop = window.impoDesktop;
     const popup = desktop ? null : window.open("about:blank", "_blank");
@@ -70,30 +101,12 @@ export default function Connections() {
         setError(new Error("Allow pop-up windows, then try connecting again."));
         return;
       }
+      const expiresAt = Date.parse(result.expiresAt);
+      signingIn.current.set(
+        c.toolkit,
+        Number.isFinite(expiresAt) ? expiresAt : Date.now() + 20 * 60_000,
+      );
       await query.refetch();
-      clearInterval(timer.current);
-      let tries = 0;
-      timer.current = setInterval(async () => {
-        if (++tries > 60) {
-          clearInterval(timer.current);
-          return;
-        }
-        try {
-          const status = await api.mutate<Connector>(
-            `/connectors/${c.toolkit}/refresh`,
-          );
-          if (!alive.current) return;
-          if (status.status !== "pending") {
-            clearInterval(timer.current);
-            await query.refetch();
-            setPending(undefined);
-          }
-        } catch {
-          clearInterval(timer.current);
-          await query.refetch();
-          setPending(undefined);
-        }
-      }, 3000);
     } catch (e) {
       popup?.close();
       setError(e);
@@ -105,9 +118,12 @@ export default function Connections() {
     <Page
       title="Make a little more possible."
       topTitle="Connections"
+      space={space}
       eyebrow="Connections"
       description="Choose what your agent can read from your connected accounts. When you ask, the relevant results are sent to Impo and its AI service to answer you. Connect an account and ask Impo to work in it for you."
       actions={
+        <HStack gap={2} wrap="wrap">
+        <Button label="Add custom connector" variant="secondary" isDisabled={query.data?.customAvailable === false} onClick={() => setCustom("new")} />
         <Button
           label="Refresh"
           icon={<RefreshCw />}
@@ -115,8 +131,19 @@ export default function Connections() {
           isLoading={query.isFetching}
           onClick={() => void query.refetch()}
         />
+        </HStack>
       }
     >
+      <FamilySpaceNote text={connectionsNote} />
+      {expired > 0 && (
+        <Banner
+          status="error"
+          title={reconnectNotice(expired)}
+          description="Your agent can't use them until you reconnect. Reconnect each one below."
+          collapsible={false}
+          data-testid="connections-expired"
+        />
+      )}
       <TextInput
         label="Search apps"
         value={search}
@@ -167,7 +194,7 @@ export default function Connections() {
                   {c.email ? ` · ${c.email}` : ""}
                 </small>
               </VStack>
-              {c.status === "connected" ? (
+              {c.kind === "custom_mcp" ? <Button label="Manage" variant="secondary" onClick={() => setCustom(c)} /> : c.status === "connected" ? (
                 <Confirm
                   title={`Disconnect ${c.name}?`}
                   description="Your agent will no longer be able to use this connection. You can connect it again later."
@@ -210,6 +237,8 @@ export default function Connections() {
           <Row title="This computer" icon={Monitor} href="/settings#computer" />
         </>
       )}
+      {query.data?.catalogUnavailable && <ErrorNotice error={new Error("The app catalog is temporarily unavailable. Your custom connections are still available.")} />}
+      {custom && <CustomConnectorDialog key={account} connector={custom === "new" ? undefined : custom} close={() => setCustom(undefined)} changed={() => query.refetch()} />}
       <p className="settings-help muted">
         Phone permissions, including Health, contacts and location, are managed
         in the Impo app for iPhone or Android. Authorize in the secure browser,

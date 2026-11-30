@@ -1,0 +1,43 @@
+import XCTest
+@testable import Instant
+
+/// The composer shows a draft's leading quote in a bar and edits only the text under it; the draft it sends is unchanged.
+final class QuotedDraftTests: XCTestCase {
+    func testReplyDraftSplitsIntoQuoteAndText() {
+        let draft = replyDraft(quote: "First line\n\nSecond line", draft: "What about Friday?")
+        let quoted = QuotedDraft(draft)
+        XCTAssertEqual(quoted.quote, "First line\n\nSecond line")
+        XCTAssertEqual(quoted.body, "What about Friday?")
+        XCTAssertEqual(quoted.with(body: quoted.body), draft, "The draft sent is the one Reply wrote")
+    }
+
+    func testDiscussPromptKeepsItsMarkdownQuote() {
+        // contracts/brief.md, Discuss: the card's title in bold and its body, then an empty line.
+        let prompt = "> **Sue's pitch list landed after the session started**\n> Sue wrote at 11:31 AM …\n\n"
+        let quoted = QuotedDraft(prompt)
+        XCTAssertEqual(quoted.quote, "**Sue's pitch list landed after the session started**\nSue wrote at 11:31 AM …")
+        XCTAssertEqual(quoted.body, "")
+        XCTAssertEqual(quoted.with(body: "Can you reply to her?"), prompt + "Can you reply to her?")
+    }
+
+    func testTextWithoutALeadingQuoteIsLeftAlone() {
+        for draft in ["", "Hello", "> typed, no empty line yet", "Hi\n> not at the start\n\nok", ">a\nb\n\nc"] {
+            let quoted = QuotedDraft(draft)
+            XCTAssertNil(quoted.quote, draft)
+            XCTAssertEqual(quoted.body, draft)
+            XCTAssertEqual(quoted.with(body: "x"), "x")
+        }
+    }
+
+    func testPreviewIsOneLineWithoutBlockMarks() {
+        XCTAssertEqual(QuotedDraft.preview("Hello — connected.\n## A little room\n\n- Review the Brief\n2. Walk\n> nested\n```swift\nlet a = 1"),
+                       "Hello — connected. A little room Review the Brief Walk nested let a = 1")
+        XCTAssertEqual(QuotedDraft.preview("**Sue's pitch list**\nSue wrote at 11:31 AM"), "**Sue's pitch list** Sue wrote at 11:31 AM")
+    }
+
+    func testRemovingTheQuoteKeepsTheText() {
+        let quoted = QuotedDraft(replyDraft(quote: "A reply", draft: "my note"))
+        XCTAssertEqual(QuotedDraft(quoted.body).quote, nil)
+        XCTAssertEqual(quoted.body, "my note")
+    }
+}

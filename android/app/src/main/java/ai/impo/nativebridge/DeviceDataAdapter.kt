@@ -61,7 +61,6 @@ class DeviceDataAdapter(private val context: Context) {
         put("range", input.range); put("truncated", truncated)
     }.toMutableMap()
 
-    // MARK: Calendar
 
     private class CalendarInfo(val name: String?, val source: String?, val type: String, val allowsModifications: Boolean, val owner: String?)
 
@@ -198,7 +197,6 @@ class DeviceDataAdapter(private val context: Context) {
         return result
     }
 
-    // MARK: Health
 
     /**
      * Reads every raw record for the requested metrics, writes them to CSV part files, uploads the parts as owned

@@ -1,7 +1,7 @@
 import XCTest
 import UIKit
 @testable import Instant
-@testable import ImpoMarkdown
+@testable import ResponseText
 
 @MainActor final class MessageFeedbackMenuTests: XCTestCase {
     func testFailureKeepsRetryIdentityAndNeverShowsUnconfirmedFeedback() async throws {

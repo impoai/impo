@@ -70,9 +70,23 @@ for (const [name, aliases] of Object.entries(manifest.icons)) {
   for (const {path, a} of shapes) kotlin += `            addPath(pathData = PathParser().parsePathString(${JSON.stringify(path)}).toNodes(), fill = ${a.fill ? 'SolidColor(Color.Black)' : 'null'}, stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)\n`;
   kotlin += '        }.build()\n    }\n';
   for (const alias of [name, ...aliases]) {
+    // The generated-UI transport glyph exists alongside Rewind's full-color
+    // brand mark. Preserve the existing native "rewind" brand alias.
+    if (name === 'rewind' && alias === 'rewind') continue;
     if (knownAliases.has(alias)) throw new Error(`Duplicate icon alias: ${alias}`);
     knownAliases.add(alias);
     swiftAliases.push(`        ${JSON.stringify(alias)}: ${JSON.stringify(name)},`);
+  }
+  // A chosen state (a saved rating) fills the same outline, as Web does with `fill: currentColor`.
+  if ((manifest.filled ?? []).includes(name)) {
+    const fill = `${name}-fill`, filledAsset = `ios/App/Resources/Assets.xcassets/ImpoIcon-${fill}.imageset`;
+    outputs.set(`${filledAsset}/${fill}.svg`, outputs.get(`${asset}/${name}.svg`).replace('fill="none"', 'fill="#000000"'));
+    outputs.set(`${filledAsset}/Contents.json`, outputs.get(`${asset}/Contents.json`).replace(`${name}.svg`, `${fill}.svg`));
+    kotlin += `    val ${pascal(fill)}: ImageVector by lazy {\n        ImageVector.Builder(name = "${fill}", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {\n`;
+    for (const {path} of shapes) kotlin += `            addPath(pathData = PathParser().parsePathString(${JSON.stringify(path)}).toNodes(), fill = SolidColor(Color.Black), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)\n`;
+    kotlin += '        }.build()\n    }\n';
+    knownAliases.add(`${name}.fill`);
+    swiftAliases.push(`        ${JSON.stringify(`${name}.fill`)}: ${JSON.stringify(fill)},`);
   }
 }
 kotlin += `    val all: List<Pair<String, ImageVector>> get() = listOf(\n${Object.keys(manifest.icons).map(name => `        "${name}" to ${pascal(name)},`).join('\n')}\n    )\n`;
@@ -87,7 +101,7 @@ outputs.set('ios/App/ListeningWidget/IconLicenses.txt', license);
 const failures = [];
 // Brand artwork stays in its original colors and is shared byte-for-byte.
 const rewind = await readFile(resolve(root, 'ios/Brand/Assets.xcassets/RewindMark.imageset/RewindMark.png'));
-for (const relative of ['android/app/src/main/res/drawable-nodpi/rewind_mark.png']) {
+for (const relative of ['android/app/src/main/res/drawable-nodpi/rewind_mark.png', 'web/public/assets/rewind-mark.png']) {
   const path = resolve(root, relative);
   if (check) {
     const actual = await readFile(path).catch(() => null);

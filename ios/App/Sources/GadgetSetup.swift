@@ -56,7 +56,6 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
 
     init(client: InstantClient) { self.client = client }
 
-    // MARK: Actions
 
     /// Creating the manager is what asks for Bluetooth permission, so it waits for the user to start setup.
     func start() {
@@ -117,7 +116,6 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
         assembler = GadgetBLE.Assembler(); outgoing = []; isWriting = false; isScanningWiFi = false
     }
 
-    // MARK: Session
 
     private func fail(_ message: String) {
         guard step != .done else { return }
@@ -230,7 +228,6 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
         }
     }
 
-    // MARK: CBCentralManagerDelegate
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         switch central.state {
@@ -274,7 +271,6 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
         fail("The gadget disconnected before setup finished. Try again.")
     }
 
-    // MARK: CBPeripheralDelegate
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.service }) else { return fail("This doesn't look like an Impo gadget.") }

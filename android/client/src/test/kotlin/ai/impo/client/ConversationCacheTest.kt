@@ -20,6 +20,21 @@ class ConversationCacheTest {
     private fun client(server: MockWebServer) = ImpoClient(server.url("/").toString(), StaticTokenProvider("token", "alice"), true,
         OkHttpClient.Builder().retryOnConnectionFailure(false).readTimeout(2, TimeUnit.SECONDS).build())
     private fun json(message: ConversationMessage) = ProtocolJson.encodeToString(ConversationMessage.serializer(), message)
+    @Test fun terminalUserIdentityEnrichesMemoryAndDiskWithoutRewritingContent() = runBlocking {
+        val disk = FileConversationCacheStore(temporary.newFolder()).open("alice", null)
+        for (cache in listOf(MemoryConversationCache(), disk)) {
+            val original = message(4, "Original", "user")
+            cache.store(listOf(original))
+            cache.store(listOf(original.copy(text = "Changed", status = "failed", clientMessageId = "original-intent")))
+            assertEquals(original.copy(clientMessageId = "original-intent"), cache.latest().single())
+            cache.store(listOf(original.copy(clientMessageId = "conflicting-intent")))
+            cache.store(listOf(original))
+            assertEquals("original-intent", cache.latest().single().clientMessageId)
+            cache.store(listOf(message(5, "Another", "user")))
+            cache.store(listOf(message(5, "Foreign", "user").copy(id = "another-server-id", clientMessageId = "foreign-intent")))
+            assertNull(cache.latest().last().clientMessageId)
+        }
+    }
 
     @Test fun diskCachePreservesKnownInvalidAndMissingTimestampsExactly() = runBlocking {
         val directory = temporary.newFolder()
@@ -28,6 +43,19 @@ class ConversationCacheTest {
         FileConversationCacheStore(directory).open("alice", null).store(rows)
         val restored = FileConversationCacheStore(directory).open("alice", null).latest()
         assertEquals(rows, restored)
+    }
+    @Test fun aLiveSessionWithNoTextIsStoredWithItsGadgetOrigin() = runBlocking {
+        // contracts/gadget-conversation.md: a Live session's user message has empty text; losing it from the cache would hide the Live row after a relaunch.
+        val live = message(5, "", role = "user").copy(parts = listOf(ProtocolJson.parseToJsonElement(
+            """{"type":"data-impo-gadget","data":{"origin":"live_session","startedAt":"2026-10-24T10:00:00Z","endedAt":"2026-10-24T10:06:00Z","transcript":[{"who":"person","text":"Hi"}]}}""")))
+        assertTrue(live.isStorable())
+        val directory = temporary.newFolder()
+        FileConversationCacheStore(directory).open("alice", "task").store(listOf(message(4), live))
+        val reopened = FileConversationCacheStore(directory).open("alice", "task")
+        assertEquals(5, reopened.newestSequence())
+        val restored = reopened.latest().last()
+        assertEquals(live, restored)
+        assertTrue(restored.gadget is GadgetOrigin.LiveSession)
     }
     /** A server whose history is `messages`, paged like the API: `beforeSequence` reads the newest page below a bound, `afterSequence` reads forward. */
     private fun history(server: MockWebServer, messages: MutableList<ConversationMessage>, conversationId: () -> String = { "main" },
@@ -49,7 +77,7 @@ class ConversationCacheTest {
         return requests
     }
 
-    @Test fun reopenedChatShowsStoredMessagesBeforeAnyRequestAndSyncsOnlyWhatIsNew() = runBlocking {
+    @Test fun reopenedChatShowsStoredMessagesBeforeAnyRequestAndRereadsOnlyItsNewestPageAndWhatIsNew() = runBlocking {
         val server = MockWebServer(); server.start(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val cache = MemoryConversationCacheStore()
@@ -66,11 +94,65 @@ class ConversationCacheTest {
             val reopened = ConversationSession(client(server), "alice", store = MemoryConversationOutboxStore(), scope = scope, cacheStore = cache)
             second = reopened
             reopened.refresh()
-            assertEquals(50, shownAtRequest.get())
-            assertEquals(listOf("before=$NEWEST_SEQUENCE", "after=60"), requests.toList())
-            assertEquals((11..62).toList(), reopened.state.value.messages.map { it.sequence })
+            assertEquals(CONVERSATION_PAGE_SIZE, shownAtRequest.get())
+            assertEquals(listOf("before=$NEWEST_SEQUENCE", "after=50"), requests.toList())
+            assertEquals((61 - CONVERSATION_PAGE_SIZE..62).toList(), reopened.state.value.messages.map { it.sequence })
             assertFalse(reopened.state.value.loading); assertTrue(reopened.state.value.hasOlder)
             reopened.close()
+        } finally { scope.cancel(); server.shutdown() }
+    }
+    /** F11: a Family member's message keeps "QA Outsider" after their account is deleted unless the held page is read again. */
+    @Test fun aHeldMessageTakesTheAuthorOfTheNextReadAndKeepsItAfterARelaunch() = runBlocking {
+        val server = MockWebServer(); server.start(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val directory = temporary.newFolder()
+            val outsider = MessageAuthor("QA Outsider", self = false, kind = "member", userId = "user-outsider", imageUrl = "https://img.example/o")
+            val messages = (1..12).map { message(it) }.toMutableList()
+            messages[10] = message(11, "Hello Family", role = "user").copy(author = outsider)
+            val requests = history(server, messages)
+            val session = ConversationSession(client(server), "alice", store = MemoryConversationOutboxStore(), scope = scope, cacheStore = FileConversationCacheStore(directory))
+            session.refresh()
+            assertEquals("QA Outsider", session.state.value.messages.single { it.id == "m11" }.author?.name)
+            // contracts/family.md, Account deletion: the server now answers "Former member" for the same message.
+            messages[10] = messages[10].copy(author = MessageAuthor("Former member", self = false, kind = "member"))
+            session.refresh()
+            assertEquals("after=2", requests.last())
+            assertEquals(MessageAuthor("Former member", self = false, kind = "member"), session.state.value.messages.single { it.id == "m11" }.author)
+            session.close()
+            val relaunched = FileConversationCacheStore(directory).open("alice", null).latest()
+            assertEquals("Former member", relaunched.single { it.id == "m11" }.author?.name)
+            assertEquals("Hello Family", relaunched.single { it.id == "m11" }.text)
+        } finally { scope.cancel(); server.shutdown() }
+    }
+    /** F11: a deleted member's name on an older page leaves as soon as that page is opened from the device. */
+    @Test fun anOlderPageOpenedFromTheDeviceTakesTheServersAuthorsAndKeepsItsContent() = runBlocking {
+        val server = MockWebServer(); server.start(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val directory = temporary.newFolder()
+            val outsider = MessageAuthor("QA Outsider", self = false, kind = "member", userId = "user-outsider", imageUrl = "https://img.example/o")
+            val former = MessageAuthor("Former member", self = false, kind = "member")
+            val messages = (1..30).map { message(it) }.toMutableList()
+            messages[14] = message(15, "Said 15", role = "user").copy(author = outsider)
+            messages[24] = message(25, "Said 25", role = "user").copy(author = outsider)
+            val requests = history(server, messages)
+            val first = ConversationSession(client(server), "alice", store = MemoryConversationOutboxStore(), scope = scope, cacheStore = FileConversationCacheStore(directory))
+            first.refresh(); first.close()
+            // contracts/family.md, Account deletion: the server now answers "Former member" for both messages.
+            messages[14] = messages[14].copy(author = former); messages[24] = messages[24].copy(author = former)
+            val reopened = ConversationSession(client(server), "alice", store = MemoryConversationOutboxStore(), scope = scope, cacheStore = FileConversationCacheStore(directory))
+            reopened.refresh()
+            fun author(sequence: Int) = reopened.state.value.messages.firstOrNull { it.sequence == sequence }?.author
+            assertEquals(former, author(25))
+            assertEquals(listOf("before=$NEWEST_SEQUENCE", "after=20"), requests.toList())
+            reopened.loadOlder()
+            assertEquals(11, reopened.state.value.messages.minOf { it.sequence })
+            for (attempt in 0 until 200) { if (author(15) == former) break; delay(10) }
+            assertEquals(former, author(15))
+            assertEquals(listOf("before=$NEWEST_SEQUENCE", "after=20", "before=21"), requests.toList())
+            reopened.close()
+            val stored = FileConversationCacheStore(directory).open("alice", null).latest(30).single { it.sequence == 15 }
+            assertEquals(former, stored.author)
+            assertEquals("Said 15", stored.text)
         } finally { scope.cancel(); server.shutdown() }
     }
     @Test fun olderPagesComeFromTheDeviceWhenItHasThem() = runBlocking {
@@ -85,10 +167,13 @@ class ConversationCacheTest {
             first.close()
             val reopened = ConversationSession(client(server), "alice", store = MemoryConversationOutboxStore(), scope = scope, cacheStore = cache)
             reopened.refresh()
-            assertEquals(50, reopened.state.value.messages.size); assertTrue(reopened.state.value.hasOlder)
-            reopened.loadOlder(); reopened.loadOlder()
+            assertEquals(CONVERSATION_PAGE_SIZE, reopened.state.value.messages.size); assertTrue(reopened.state.value.hasOlder)
+            while (reopened.state.value.hasOlder) reopened.loadOlder()
             assertEquals((1..120).toList(), reopened.state.value.messages.map { it.sequence }); assertFalse(reopened.state.value.hasOlder)
-            assertEquals(listOf("before=$NEWEST_SEQUENCE", "before=71", "before=21", "after=120"), requests.toList())
+            delay(100)
+            // The forward sync from the newest stored page, then only reads of opened pages for their authors.
+            assertEquals(listOf("before=$NEWEST_SEQUENCE", "before=71", "before=21", "after=110"), requests.take(4))
+            assertTrue(requests.drop(4).isNotEmpty() && requests.drop(4).all { it.startsWith("before=") })
             reopened.close()
         } finally { scope.cancel(); server.shutdown() }
     }
@@ -105,7 +190,7 @@ class ConversationCacheTest {
             messages[19] = message(20, "Complete answer")
             val reopened = ConversationSession(client(server), "alice", store = MemoryConversationOutboxStore(), scope = scope, cacheStore = cache)
             reopened.refresh()
-            assertEquals("after=19", requests.last())
+            assertEquals("after=9", requests.last())
             assertEquals("Complete answer", reopened.state.value.messages.single { it.id == "m20" }.text)
             assertEquals(20, cache.open("alice", null).newestSequence())
             reopened.close()
@@ -123,7 +208,7 @@ class ConversationCacheTest {
             conversationId = "fresh"; messages.clear(); messages += message(1, "New"); messages += message(2, "Start")
             val reopened = ConversationSession(client(server), "alice", store = MemoryConversationOutboxStore(), scope = scope, cacheStore = cache)
             reopened.refresh()
-            assertEquals(listOf("before=$NEWEST_SEQUENCE", "after=60", "before=$NEWEST_SEQUENCE"), requests.toList())
+            assertEquals(listOf("before=$NEWEST_SEQUENCE", "after=50", "before=$NEWEST_SEQUENCE"), requests.toList())
             assertEquals(listOf("New", "Start"), reopened.state.value.messages.map { it.text })
             assertEquals("fresh", reopened.state.value.conversationId); assertFalse(reopened.state.value.hasOlder)
             assertEquals("fresh", cache.open("alice", null).conversationId()); assertEquals(2, cache.open("alice", null).newestSequence())

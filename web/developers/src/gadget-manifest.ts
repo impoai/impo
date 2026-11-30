@@ -1,4 +1,4 @@
-// Gadgets (gadget products): shapes and client-side checks for contracts/gadget-identity.md,
+// Products: shapes and client-side checks for contracts/gadget-identity.md,
 // "Developer API" and "The manifest". The API repeats every check on save.
 
 export type GadgetEnvironment = "dev" | "production";
@@ -13,15 +13,22 @@ export interface ManifestEvent {
   description: string;
   data: Schema | null;
 }
+export interface ManifestScenario {
+  name: string;
+  when: string;
+  instructions: string;
+}
 export interface ManifestInput {
   minFirmware: string;
   systemPrompt: string;
   commands: ManifestCommand[];
   events: ManifestEvent[];
+  scenarios?: ManifestScenario[];
 }
 export interface Manifest extends ManifestInput {
   revision: number;
   instructions: string;
+  scenarios: ManifestScenario[];
 }
 export interface Unit {
   [key: string]: unknown;
@@ -46,21 +53,17 @@ export interface ProductSummary {
   [key: string]: unknown;
   id: string;
   name: string;
-  description: string;
   createdAt: string;
   devManifests: number;
   productionManifests: number;
-  /** Highest revision in each channel, when the API reports it. */
-  devRevision?: number | null;
-  productionRevision?: number | null;
+  /** Highest revision in each channel; null without a manifest there. */
+  devRevision: number | null;
+  productionRevision: number | null;
   units: number;
-  /** Unrevoked API keys for setup without the Impo app. */
-  activeKeys: number;
 }
 export interface Product {
   id: string;
   name: string;
-  description: string;
   createdAt: string;
   manifests: { dev: Manifest[]; production: Manifest[] };
   batches: Batch[];
@@ -72,33 +75,25 @@ export interface Delivery {
 }
 
 export const limits = {
-  gadgetDescription: 500,
   productName: 80,
   systemPrompt: 4000,
   commands: 64,
   commandDescription: 500,
   events: 32,
   eventDescription: 200,
+  scenarios: 16,
+  scenarioName: 80,
+  scenarioWhen: 500,
+  scenarioInstructions: 4000,
   schemaDepth: 4,
   schemaBytes: 8 * 1024,
 } as const;
-export const productIdPattern = /^[a-z0-9-]{2,40}$/;
 export const batchIdPattern = /^[a-z0-9.-]{2,60}$/;
 export const unitIdPattern = /^[0-9a-f]{12}$/;
 export const firmwarePattern = /^\d{1,9}(?:\.\d{1,9}){0,3}$/;
 export const commandNamePattern = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+){0,3}$/;
 export const eventNamePattern = /^[a-z_]{1,32}$/;
 
-export function productIdError(id: string) {
-  return productIdPattern.test(id)
-    ? undefined
-    : "Use 2–40 lowercase letters, digits or hyphens.";
-}
-export function gadgetDescriptionError(description: string) {
-  return description.length > limits.gadgetDescription
-    ? `At most ${limits.gadgetDescription} characters.`
-    : undefined;
-}
 export function productNameError(name: string) {
   if (!name.trim()) return "Enter a name.";
   return name.length > limits.productName
@@ -273,11 +268,15 @@ export interface EventDraft {
   description: string;
   data: string;
 }
+export interface ScenarioDraft extends ManifestScenario {
+  key: number;
+}
 export interface ManifestDraft {
   minFirmware: string;
   systemPrompt: string;
   commands: CommandDraft[];
   events: EventDraft[];
+  scenarios: ScenarioDraft[];
 }
 
 let nextKey = 1;
@@ -294,10 +293,17 @@ export function newCommand(): CommandDraft {
 export function newEvent(): EventDraft {
   return { key: nextKey++, name: "", description: "", data: "" };
 }
+export function newScenario(): ScenarioDraft {
+  return { key: nextKey++, name: "", when: "", instructions: "" };
+}
 export function draftOf(manifest?: ManifestInput): ManifestDraft {
   return {
     minFirmware: manifest?.minFirmware ?? "0",
     systemPrompt: manifest?.systemPrompt ?? "",
+    scenarios: (manifest?.scenarios ?? []).map((scenario) => ({
+      ...scenario,
+      key: nextKey++,
+    })),
     commands:
       manifest?.commands.map((c) => ({
         key: nextKey++,
@@ -327,6 +333,31 @@ export function draftErrors(draft: ManifestDraft) {
     errors.commands = `At most ${limits.commands} commands.`;
   if (draft.events.length > limits.events)
     errors.events = `At most ${limits.events} events.`;
+  if (draft.scenarios.length > limits.scenarios)
+    errors.scenarios = `At most ${limits.scenarios} scenarios.`;
+  const scenarioNames = new Set<string>();
+  draft.scenarios.forEach((scenario, i) => {
+    for (const [field, max] of [
+      ["name", limits.scenarioName],
+      ["when", limits.scenarioWhen],
+      ["instructions", limits.scenarioInstructions],
+    ] as const) {
+      const value = scenario[field].trim();
+      if (!value) errors[`scenarios.${i}.${field}`] = "Enter text.";
+      else if (value.length > max)
+        errors[`scenarios.${i}.${field}`] = `At most ${max} characters.`;
+      else if (
+        value.includes("\0") ||
+        (field === "name" && /[\r\n]/.test(value))
+      )
+        errors[`scenarios.${i}.${field}`] =
+          "Remove unsupported control characters.";
+    }
+    const name = scenario.name.trim().toLowerCase();
+    if (name && scenarioNames.has(name))
+      errors[`scenarios.${i}.name`] = "This name is already in the list.";
+    scenarioNames.add(name);
+  });
   const rows = (
     kind: "commands" | "events",
     pattern: RegExp,
@@ -382,6 +413,11 @@ export function draftInput(draft: ManifestDraft): ManifestInput {
   return {
     minFirmware: draft.minFirmware.trim(),
     systemPrompt: draft.systemPrompt.trim(),
+    scenarios: draft.scenarios.map((scenario) => ({
+      name: scenario.name.trim(),
+      when: scenario.when.trim(),
+      instructions: scenario.instructions.trim(),
+    })),
     commands: draft.commands.map((c) => ({
       name: c.name.trim(),
       description: c.description.trim(),

@@ -2,7 +2,7 @@
 # Build "Impo Computer Use.app" — the helper that holds the hands' macOS permissions
 # (Sources/main.swift says what it does; docs/desktop.md "macOS permissions" says why).
 #
-#   harness/desktop/mac/computer-use/build.sh            → build/Impo Computer Use.app
+#   harness/desktop/mac/computer-use/build.sh            → build.noindex/Impo Computer Use.app
 #
 # Plain swiftc, no Xcode project: one binary per architecture (arm64 and x86_64, or ARCHS
 # to pick), joined with lipo; the frameworks (AppKit, Network, CoreGraphics, ScreenCaptureKit)
@@ -27,7 +27,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 desktop="$(cd "$here/../.." && pwd)"
-out="${OUT_DIR:-$here/build}"
+# .noindex keeps Spotlight and Launchpad from listing the built helper as an installed app.
+out="${OUT_DIR:-$here/build.noindex}"
 name="Impo Computer Use"
 app="$out/$name.app"
 min="${MACOSX_DEPLOYMENT_TARGET:-12.3}"

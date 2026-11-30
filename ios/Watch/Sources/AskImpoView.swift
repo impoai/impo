@@ -6,7 +6,15 @@ struct AskImpoView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                if let recording = session.questionRecording {
+                if session.active != nil {
+                    FeatureMark(feature: .rewind)
+                    Text("Rewind is still on").font(.headline).multilineTextAlignment(.center)
+                        .accessibilityIdentifier("watch.question.rewind-active")
+                    Text("To use Ask Impo, return to Rewind and choose Stop. Your Rewind keeps running until you confirm.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Back to Rewind") { session.showingQuestion = false }
+                        .accessibilityIdentifier("watch.question.back-to-rewind")
+                } else if let recording = session.questionRecording {
                     FeatureMark(feature: .impo)
                     Text(recording.createdAt, style: .timer)
                         .font(.system(.title, design: .rounded)).monospacedDigit()
@@ -39,13 +47,16 @@ struct AskImpoView: View {
                         Label("Speak again", systemImage: "mic.fill").frame(maxWidth: .infinity)
                     }.accessibilityIdentifier("watch.question.again")
                 }
-                if let error = session.questionError {
+                if session.active == nil, let error = session.questionError {
                     Text(error).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
-                Text(session.questionRecording != nil ? "Up to 2 minutes. Tap Send when done." : "Only your latest unsent voice message is kept.")
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if session.active == nil {
+                    Text(session.questionRecording != nil ? "Up to 2 minutes. Tap Send when done." : "Only your latest unsent voice message is kept.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
             }.padding(.horizontal, 4)
         }
+        .containerBackground(for: .navigation) { WatchFrostedBackground() }
         .navigationTitle("Ask Impo")
         .onAppear { session.refreshQuestions(); session.startQuestionIfRequested() }
         .onDisappear { session.finishQuestion() }

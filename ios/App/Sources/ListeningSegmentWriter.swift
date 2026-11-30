@@ -34,7 +34,6 @@ final class ListeningSegmentWriter {
             guard var next = item else { return }
             file = nil // close/update CAF before conversion
             next.endedAt = origin.addingTimeInterval(Double(sample) / 16_000)
-            next.locations = store.locationHistory?.spans(from: next.startedAt, to: next.endedAt)
             if next.endedAt.timeIntervalSince(next.startedAt) <= (next.overlapSeconds ?? 0) {
                 try store.remove(next.id); item = nil; return
             }
@@ -52,7 +51,6 @@ final class ListeningSegmentWriter {
         try file.write(from: buffer)
         if file.framePosition - lastCheckpoint >= 16_000 * 5 {
             next.endedAt = next.startedAt.addingTimeInterval(Double(file.framePosition) / 16_000)
-            next.locations = store.locationHistory?.spans(from: next.startedAt, to: next.endedAt)
             try store.save(next); item = next; lastCheckpoint = file.framePosition
         }
     }
@@ -79,7 +77,6 @@ final class ListeningSegmentWriter {
         try FileManager.default.moveItem(at: destination, to: target)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: target.path)
         item.endedAt = item.startedAt.addingTimeInterval(Double(input.length) / 16_000)
-        if let history = store.locationHistory { item.locations = history.spans(from: item.startedAt, to: item.endedAt) }
         item.ready = true
         try store.save(item)
         ListeningDiagnostics.shared.record("segment.saved", ["segmentId":item.id,"seconds":"\(item.endedAt.timeIntervalSince(item.startedAt))","bytes":"\((try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)"])

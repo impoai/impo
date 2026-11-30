@@ -25,8 +25,8 @@ struct EchoSpeakerTranscript: View {
                             .accessibilityIdentifier("echo.speakers.edit")
                     }
                     Text(review.status == "confirmed"
-                         ? "Only your selected speech can be used in memories and Brief. You can exclude individual passages below."
-                         : "This Rewind is not used in memories or Brief until you confirm your voice.")
+                         ? "Only your selected speech can be used in memories and Moments. You can exclude individual passages below."
+                         : "This Rewind is not used in memories or Moments until you confirm your voice.")
                         .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
                     Text("Speaker labels apply only to this Rewind. The full transcript stays in Rewind.")
                         .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
@@ -49,7 +49,7 @@ struct EchoSpeakerTranscript: View {
                             }
                         }
                         Text(turn.text).font(AppFont.body).lineSpacing(9).textSelection(.enabled)
-                        if isSelf && !included { Text("Excluded from memories and Brief").font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
+                        if isSelf && !included { Text("Excluded from memories and Moments").font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
@@ -57,7 +57,7 @@ struct EchoSpeakerTranscript: View {
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("listening.full-transcript")
                 if segment.status == "transcribed", !segment.transcript.isEmpty {
                     Text(segment.speakerReview == nil ? "Speaker labels are not available for this Rewind."
-                         : "Speaker labels are not available. This Rewind is not used in memories or Brief.")
+                         : "Speaker labels are not available. This Rewind is not used in memories or Moments.")
                         .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
                 }
             }
@@ -131,7 +131,7 @@ struct EchoSpeakerEditor: View {
                     }
                     choice("Not sure", status: "unconfirmed", identifier: "unknown")
                     choice("None of these is me", status: "not_present", identifier: "none")
-                    Text("Only confirmed speech is eligible for personal memories and Brief. Changing your choice withdraws memories and Briefs that relied on the previous choice. The full transcript remains in Rewind.")
+                    Text("Only confirmed speech is eligible for personal memories and Moments. Changing your choice withdraws memories and Moments posts that relied on the previous choice. The full transcript remains in Rewind.")
                         .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                     if let error { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.accent).accessibilityIdentifier("echo.speakers.error") }
                 }.padding(.horizontal, AppLayout.pageInset).padding(.vertical, AppSpace.s5).disabled(saving || needsRefresh)

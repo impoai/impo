@@ -1,3 +1,6 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+import com.google.gms.googleservices.GoogleServicesTask
+import groovy.json.JsonOutput
 import java.util.Properties
 import java.net.URI
 import java.security.KeyStore
@@ -8,6 +11,8 @@ plugins {
     kotlin("android")
     kotlin("plugin.serialization")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.gms.google-services")
+    id("com.google.firebase.crashlytics")
 }
 val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
 fun config(name: String) = providers.gradleProperty(name).orNull ?: local.getProperty(name, "")
@@ -16,8 +21,15 @@ val releaseApiUrl = config("impo.release.apiUrl").ifBlank { config("impo.apiUrl"
 val releaseClerkKey = config("impo.release.clerkKey").ifBlank { config("impo.clerkKey") }
 val signingFile = rootProject.file(config("impo.signingProperties").ifBlank { "../.local/android/release/signing.properties" })
 val signing = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
-val releaseVersionCode = config("impo.versionCode").ifBlank { "61" }.toInt()
-val releaseVersionName = config("impo.versionName").ifBlank { "0.1.60" }
+val releaseVersionCode = config("impo.versionCode").ifBlank { "200" }.toInt()
+val releaseVersionName = config("impo.versionName").ifBlank { "0.1.199" }
+// Where a release build goes: "apk" (impo.ai, checks impo.ai for updates) or "play" (asks Google Play for updates).
+val distribution = config("impo.distribution")
+require(distribution in setOf("", "apk", "play")) { "impo.distribution must be apk or play" }
+gradle.taskGraph.whenReady {
+    if (hasTask(":app:assembleRelease") && distribution != "apk") throw GradleException("The release APK is for impo.ai: pass -Pimpo.distribution=apk")
+    if (hasTask(":app:bundleRelease") && distribution != "play") throw GradleException("The release bundle is for Google Play: pass -Pimpo.distribution=play")
+}
 android {
     namespace = "ai.impo"
     compileSdk = 36
@@ -29,6 +41,7 @@ android {
         versionName = releaseVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", quoted(config("impo.apiUrl")))
+        buildConfigField("String", "DISTRIBUTION", quoted(distribution.ifBlank { "apk" }))
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", quoted(config("impo.clerkKey")))
         for (field in listOf("appId", "apiKey", "senderId", "projectId")) {
             buildConfigField("String", "FIREBASE_" + field.uppercase(), quoted(config("impo.firebase.$field")))
@@ -47,6 +60,10 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             buildConfigField("String", "FIREBASE_APPID", quoted(config("impo.firebase.debug.appId")))
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = false
+                nativeSymbolUploadEnabled = false
+            }
         }
         release {
             isDebuggable = false
@@ -54,13 +71,58 @@ android {
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("String", "API_BASE_URL", quoted(releaseApiUrl))
             buildConfigField("String", "CLERK_PUBLISHABLE_KEY", quoted(releaseClerkKey))
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = true
+                nativeSymbolUploadEnabled = true
+                val symbols = files(layout.buildDirectory.dir("intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib"))
+                config("impo.firebase.nativeSymbolsDir").takeIf { it.isNotBlank() }?.let { symbols.from(rootProject.file(it)) }
+                unstrippedNativeLibsDir = symbols
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // The impo.ai APK carries 64-bit ARM native code only: the photo index (ONNX Runtime, ML Kit) for all four
+            // ABIs would make it about 400 MB. Google Play splits a bundle by ABI itself.
+            if (distribution == "apk") ndk { abiFilters += "arm64-v8a" }
         }
     }
+    // A Play build has no photo-library permission and so no photo index (src/play/AndroidManifest.xml).
+    if (distribution == "play") sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/LICENSE.md", "META-INF/LICENSE-notice.md") }
     testOptions { unitTests.isReturnDefaultValues = true }
+}
+val firebaseConfigs = listOf("debug", "release").associateWith { variant ->
+    val appId = config(if (variant == "debug") "impo.firebase.debug.appId" else "impo.firebase.appId")
+    val output = layout.projectDirectory.file("src/$variant/google-services.json")
+    val generateConfig = tasks.register("generate${variant.replaceFirstChar { it.uppercase() }}FirebaseConfig") {
+        val values = mapOf("appId" to appId, "apiKey" to config("impo.firebase.apiKey"),
+            "senderId" to config("impo.firebase.senderId"), "projectId" to config("impo.firebase.projectId"))
+        inputs.properties(values)
+        outputs.file(output)
+        onlyIf { appId.isNotBlank() }
+        doLast {
+            val file = output.asFile
+            file.parentFile.mkdirs()
+            file.writeText(JsonOutput.toJson(mapOf(
+                "project_info" to mapOf("project_number" to values.getValue("senderId"), "project_id" to values.getValue("projectId")),
+                "client" to listOf(mapOf(
+                    "client_info" to mapOf("mobilesdk_app_id" to appId,
+                        "android_client_info" to mapOf("package_name" to if (variant == "debug") "ai.impo.android.debug" else "ai.impo.android")),
+                    "api_key" to listOf(mapOf("current_key" to values.getValue("apiKey"))),
+                )),
+                "configuration_version" to "1",
+            )))
+        }
+    }
+    generateConfig
+}
+tasks.withType<GoogleServicesTask>().configureEach {
+    val variant = if (name.contains("Debug")) "debug" else "release"
+    dependsOn(firebaseConfigs.getValue(variant))
+    onlyIf { variant == "release" || config("impo.firebase.debug.appId").isNotBlank() }
+}
+tasks.matching { it.name == "generateCrashlyticsSymbolFileRelease" }.configureEach {
+    dependsOn("mergeReleaseNativeLibs")
 }
 val validateReleaseConfiguration = tasks.register("validateReleaseConfiguration") {
     doLast {
@@ -70,6 +132,9 @@ val validateReleaseConfiguration = tasks.register("validateReleaseConfiguration"
             "Release requires a public HTTPS impo.release.apiUrl (or impo.apiUrl)."
         }
         check(releaseClerkKey.startsWith("pk_live_") && releaseClerkKey.length > 16) { "Release requires a live Clerk publishable key in impo.release.clerkKey (or impo.clerkKey)." }
+        check(config("impo.firebase.appId") == "1:408785080605:android:a012b9e705320ad530d1f4" &&
+            config("impo.firebase.projectId") == "impo-push" && config("impo.firebase.senderId") == "408785080605" &&
+            config("impo.firebase.apiKey").isNotBlank()) { "Release requires the existing impo-push Firebase configuration for ai.impo.android." }
         check(releaseVersionCode > 0 && releaseVersionCode <= 2_100_000_000 && releaseVersionName.isNotBlank()) { "Release version code/name must be valid and increase for each publication." }
         check(signingFile.isFile) { "Missing private signing properties. Run npm run android:signing:init once; never replace an existing release key." }
         listOf("storeFile", "storePassword", "keyAlias", "keyPassword", "certificateSha256").forEach { name ->
@@ -87,7 +152,8 @@ val validateReleaseConfiguration = tasks.register("validateReleaseConfiguration"
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(validateReleaseConfiguration) }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
-    implementation(files("../../.local/vendor/agenui-sdk/AGenUI-1.6.0-android.aar"))
+    implementation("com.github.PhilJay:MPAndroidChart:v3.1.0")
+    implementation(files("../../.local/vendor/agenui-sdk/AGenUI-1.7.0-impo.1-android.aar"))
     // A release AAR has no Maven POM; these are its upstream runtime dependencies.
     implementation("com.squareup.picasso:picasso:2.8")
     implementation("com.google.code.gson:gson:2.10.1")
@@ -96,9 +162,17 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
     implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.firebase:firebase-analytics")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation(project(":client"))
+    implementation(project(":voiceinput"))
+    implementation("com.google.firebase:firebase-crashlytics")
+    implementation("com.google.firebase:firebase-crashlytics-ndk")
+    implementation("com.google.firebase:firebase-perf")
+    implementation("com.google.firebase:firebase-config")
     implementation("com.android.billingclient:billing:9.1.0")
+    implementation("com.google.android.play:app-update-ktx:2.1.0")
+    implementation("com.android.installreferrer:installreferrer:2.2")
     implementation(platform("androidx.compose:compose-bom:2026.02.00"))
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.compose.ui:ui")
@@ -109,12 +183,24 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.browser:browser:1.9.0")
+    implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.navigation:navigation-compose:2.9.7")
     implementation("androidx.datastore:datastore-preferences:1.2.0")
     implementation("androidx.work:work-runtime-ktx:2.11.0")
     implementation("androidx.health.connect:connect-client:1.1.0")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.2")
+    // The release the photo models' SDK is built and verified with (Silero VAD runs on it too).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // Photo Recap's on-device index (contracts/photo-intelligence.md; npm run setup:photo-intelligence). Debug builds take
+    // the debug AAR: development attestation and plain http to a local server.
+    debugImplementation("com.photolife:photointelligence-debug:0.1.1")
+    releaseImplementation("com.photolife:photointelligence:0.1.1")
     implementation("com.clerk:clerk-android-api:1.0.1")
+    implementation("com.googlecode.libphonenumber:libphonenumber:9.0.34")
+    implementation("com.caverock:androidsvg-aar:1.4")
+    // A Family's Location tab, trails and photo maps: MapLibre Native with OpenFreeMap tiles (no key; OSM attribution).
+    // The OpenGL ES build: `android-sdk` renders with Vulkan and declares Vulkan 1.0 a required feature, so Google
+    // Play stopped offering the app to 3,066 devices that had it (Play release 163).
+    implementation("org.maplibre.gl:android-sdk-opengl:13.7.1")
     implementation("io.noties.markwon:core:4.6.2")
     implementation("io.noties.markwon:ext-tables:4.6.2")
     implementation("io.noties.markwon:ext-strikethrough:4.6.2")
@@ -124,10 +210,12 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.3.2")
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.02.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    // Matches the OkHttp 5 that Clerk brings into the app.
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:5.3.2")
 }

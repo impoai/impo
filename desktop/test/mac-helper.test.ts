@@ -131,5 +131,5 @@ test('packaged helper resolution cannot be redirected by a development environme
   const env = { IMPO_COMPUTER_USE_APP: '/untrusted/helper.app' };
   assert.equal(defaultHelperPath('/Applications/Impo.app/Contents/MacOS/Impo', true, '/workspace/desktop', env), '/Applications/Impo.app/Contents/Helpers/Impo Computer Use.app');
   assert.equal(defaultHelperPath('/Electron', false, '/workspace/desktop', env), '/untrusted/helper.app');
-  assert.equal(defaultHelperPath('/Electron', false, '/workspace/desktop', {}), '/workspace/desktop/mac/computer-use/build/Impo Computer Use.app');
+  assert.equal(defaultHelperPath('/Electron', false, '/workspace/desktop', {}), '/workspace/desktop/mac/computer-use/build.noindex/Impo Computer Use.app');
 });

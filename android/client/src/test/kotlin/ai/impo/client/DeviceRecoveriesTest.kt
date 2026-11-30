@@ -208,23 +208,31 @@ class DeviceRecoveriesTest {
 
     @Test fun continuationFollowsSubmissionWhenHistoryHasNotCaughtUp() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody("""{"conversationId":"main","messages":[],"activeSubmissions":[],"hasMore":false,"nextAfterSequence":0}"""))
-            server.enqueue(MockResponse().setBody("""{"submissionId":"run","messageId":"reply","status":"running"}"""))
-            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setHeader("x-vercel-ai-ui-message-stream", "v1")
-                .setBody(listOf("""{"type":"start","messageId":"reply"}""",
-                    """{"type":"data-instant-submission","data":{"schemaVersion":1,"submissionId":"run","status":"completed"}}""",
-                    """{"type":"text-start","id":"text"}""", """{"type":"text-delta","id":"text","delta":"Your Health reading is ready."}""",
-                    """{"type":"text-end","id":"text"}""", """{"type":"finish"}""", "[DONE]").joinToString("") { "data: $it\n\n" }))
-            server.enqueue(MockResponse().setBody("""{"conversationId":"main","messages":[{"id":"reply","role":"assistant","sequence":1,"text":"Your Health reading is ready.","status":"completed","createdAt":"2026-10-16T00:00:00Z"}],"activeSubmissions":[],"hasMore":false,"nextAfterSequence":1}"""))
+            val stream = listOf("""{"type":"start","messageId":"reply"}""",
+                """{"type":"data-instant-submission","data":{"schemaVersion":1,"submissionId":"run","status":"completed"}}""",
+                """{"type":"text-start","id":"text"}""", """{"type":"text-delta","id":"text","delta":"Your Health reading is ready."}""",
+                """{"type":"text-end","id":"text"}""", """{"type":"finish"}""", "[DONE]").joinToString("") { "data: $it\n\n" }
+            val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    val path = request.path!!.substringBefore('?'); paths += path
+                    return if (path == "/api/v1/submissions/run/stream") MockResponse().setHeader("Content-Type", "text/event-stream")
+                        .setHeader("x-vercel-ai-ui-message-stream", "v1").setBody(stream)
+                    // History has not caught up: no messages and no active run.
+                    else MockResponse().setBody("""{"conversationId":"main","messages":[],"activeSubmissions":[],"hasMore":false,"nextAfterSequence":0}""")
+                }
+            }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val client = ImpoClient(server.url("/").toString(), StaticTokenProvider("alice", "alice"), true)
             val chat = ConversationSession(client, "alice", store = MemoryConversationOutboxStore(), scope = scope)
             try {
                 chat.followSubmission("run")
-                withTimeout(5000) { while (chat.state.value.messages.none { it.text == "Your Health reading is ready." }) delay(10) }
-                assertEquals("GET", server.takeRequest().method)
-                assertEquals("/api/v1/submissions/run", server.takeRequest().path)
-                assertEquals("/api/v1/submissions/run/stream", server.takeRequest().path)
+                // contracts/message-store.md, Followed: the run is active at once and its stream writes the reply.
+                assertTrue(chat.state.value.busy)
+                withTimeout(5000) { while (chat.state.value.messages.none { it.text == "Your Health reading is ready." && it.status == "completed" }) delay(10) }
+                withTimeout(5000) { while (chat.state.value.busy) delay(10) }
+                assertTrue("/api/v1/submissions/run/stream" in paths)
+                assertFalse("/api/v1/submissions/run" in paths)
             } finally { chat.close(); scope.cancel() }
         }
     }

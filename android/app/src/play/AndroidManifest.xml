@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Google Play build (impo.distribution=play), over the release manifest: Google Play's photo and video permissions
+     policy allows a chat app only the system Photo Picker, so this build has no photo-library access, even through a
+     library, and no photo index (contracts/photo-intelligence.md). The SDK's background run is never started here, so
+     WorkManager's foreground service declares no type. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove" />
+    <application>
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService" tools:remove="android:foregroundServiceType" />
+    </application>
+</manifest>

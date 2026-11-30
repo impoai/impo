@@ -1,0 +1,181 @@
+{
+  "summary": "Synthetic chart, text and form layout checks.",
+  "dataModel": {
+    "note": ""
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Column",
+      "children": [
+        "tabs"
+      ],
+      "styles": {
+        "gap": "24px"
+      }
+    },
+    {
+      "id": "tabs",
+      "component": "Tabs",
+      "tabs": [
+        {
+          "title": "Charts",
+          "child": "charts"
+        },
+        {
+          "title": "Form",
+          "child": "form"
+        }
+      ]
+    },
+    {
+      "id": "charts",
+      "component": "Column",
+      "children": [
+        "heading",
+        "intro",
+        "bar",
+        "explanation",
+        "line",
+        "footer"
+      ],
+      "styles": {
+        "gap": "16px"
+      }
+    },
+    {
+      "id": "heading",
+      "component": "Text",
+      "variant": "h3",
+      "text": "Text must stay above its chart"
+    },
+    {
+      "id": "intro",
+      "component": "Text",
+      "text": "This is a longer description that wraps on a phone. The chart below must leave room for every line of this text."
+    },
+    {
+      "id": "bar",
+      "component": "Chart",
+      "chartType": "bar",
+      "data": {
+        "series": [
+          {
+            "name": "Sample",
+            "data": [
+              {
+                "label": "A",
+                "value": 4
+              },
+              {
+                "label": "B",
+                "value": 8
+              },
+              {
+                "label": "C",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "styles": {
+        "height": "220px"
+      }
+    },
+    {
+      "id": "explanation",
+      "component": "Text",
+      "text": "A second description belongs between the two charts. It must remain readable when the card is narrow or shown in full screen."
+    },
+    {
+      "id": "line",
+      "component": "Chart",
+      "chartType": "line",
+      "data": {
+        "series": [
+          {
+            "name": "Sample",
+            "data": [
+              {
+                "label": "A",
+                "value": 4
+              },
+              {
+                "label": "B",
+                "value": 8
+              },
+              {
+                "label": "C",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "styles": {
+        "height": "200px"
+      }
+    },
+    {
+      "id": "footer",
+      "component": "Text",
+      "variant": "caption",
+      "text": "The final caption must be inside the scrollable content."
+    },
+    {
+      "id": "form",
+      "component": "Column",
+      "children": [
+        "formTitle",
+        "field",
+        "submit"
+      ],
+      "styles": {
+        "gap": "16px"
+      }
+    },
+    {
+      "id": "formTitle",
+      "component": "Text",
+      "variant": "h3",
+      "text": "Authored form dimensions"
+    },
+    {
+      "id": "field",
+      "component": "TextField",
+      "variant": "longText",
+      "label": "A note",
+      "value": {
+        "path": "/note"
+      },
+      "styles": {
+        "height": "240px"
+      }
+    },
+    {
+      "id": "submit",
+      "component": "Button",
+      "child": "submitLabel",
+      "action": {
+        "event": {
+          "name": "Send note",
+          "context": {
+            "note": {
+              "path": "/note"
+            }
+          }
+        }
+      },
+      "styles": {
+        "height": "96px",
+        "padding": "8px"
+      }
+    },
+    {
+      "id": "submitLabel",
+      "component": "Text",
+      "text": "Send note"
+    }
+  ]
+}

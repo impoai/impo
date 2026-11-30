@@ -15,27 +15,6 @@ export type DeveloperKey = {
   lastUsedAt: string | null;
   revokedAt: string | null;
 };
-export type Connection = {
-  id: string;
-  name: string;
-  decision: "pending" | "approved" | "denied" | "revoked";
-  createdAt: string;
-  expiresAt: string;
-  credentialsIssuedAt: string | null;
-  gadgetName?: string;
-};
-/** A gadget's keys, connections and recent activity (Keys & connections tab). */
-export type GadgetAccess = {
-  keys: DeveloperKey[];
-  connections: Connection[];
-  activity: { id: string; action: string; label: string; createdAt: string }[];
-};
-export type Consent = {
-  gadget: { name: string; description: string };
-  name: string;
-  decision: Connection["decision"];
-  expiresAt: string;
-};
 export type RequestAPI = <T>(
   path: string,
   method?: string,

@@ -1,6 +1,9 @@
 package ai.impo.ui
 
 import ai.impo.client.ConversationMessage
+import ai.impo.client.OutgoingDelivery
+import ai.impo.client.OutgoingMessage
+import ai.impo.client.conversationRows
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -28,6 +31,23 @@ class ChatDaySeparatorsTest {
         assertEquals(mapOf("old" to "Dec 30, 2024", "yesterday" to "Yesterday", "today" to "Today"),
             chatDayLabels(rows, context("2025-01-01")))
         assertEquals("Today", chatDayLabels(rows.take(1), context("2024-12-31", "Asia/Tokyo"))["old"])
+    }
+
+    @Test fun aLocalRowSentTodayHasTheDayLabelItsServerRowWillHave() {
+        val older = message("older", "2026-11-28T18:00:00Z")
+        val sent = OutgoingMessage(OutgoingDelivery("scope", "c1", "Hi", phase = "sending"), "2026-11-29T18:00:00.000Z")
+        val today = context("2026-11-29")
+        val sending = conversationRows(listOf(older), listOf(sent), mapOf("c1" to 1))
+        assertEquals(listOf(sent), sending.local)
+        assertEquals(mapOf("older" to "Yesterday", "outgoing:c1" to "Today"), chatDayLabels(sending, today))
+        val server = ConversationMessage("m2", "user", 2, "Hi", "completed", "2026-11-29T18:00:01Z", clientMessageId = "c1")
+        val accepted = sent.copy(delivery = sent.delivery.copy(phase = "accepted", serverMessageId = "m2"))
+        val history = conversationRows(listOf(older, server), listOf(accepted), mapOf("c1" to 1))
+        assertEquals(emptyList<OutgoingMessage>(), history.local)
+        assertEquals(mapOf("older" to "Yesterday", "m2" to "Today"), chatDayLabels(history, today))
+        val reply = ConversationMessage("m3", "assistant", 3, "Sure", "streaming", "2026-11-29T18:00:05Z")
+        assertEquals("a reply held below the local row on the same day takes no second label",
+            mapOf("older" to "Yesterday", "outgoing:c1" to "Today"), chatDayLabels(conversationRows(listOf(older, reply), listOf(sent), mapOf("c1" to 1)), today))
     }
 
     @Test fun unknownDatesNeitherInventHeadingsNorBreakAKnownDay() {
@@ -102,5 +122,25 @@ class ChatDaySeparatorsTest {
             }
             assertEquals(scenario.getValue("name").jsonPrimitive.content, expected, chatDayLabels(rows, ChatDayContext.current(now, zone)))
         }
+    }
+
+    @Test fun earlierPageKeepsTheFirstVisibleMessageNotTheLoadEarlierRow() {
+        val old = (51..100).map { "m$it" }
+        val new = (1..50).map { "m$it" } + old
+        // The "Load earlier messages" row is on screen above the message being read.
+        val visible = listOf<Pair<Any, Int>>("older" to -12, "m51" to 96, "m52" to 400)
+        assertEquals(ChatDayScrollAnchor(51, -96), prependScrollAnchor(old, new, visible, leadingRows = 1))
+        // The last page drops the row: the message keeps its offset at its new index.
+        assertEquals(ChatDayScrollAnchor(50, -96), prependScrollAnchor(old, new, visible, leadingRows = 0))
+        // A message partly above the viewport keeps its exact offset, minus a heading the page removed.
+        assertEquals(ChatDayScrollAnchor(53, 30 - 40), prependScrollAnchor(old, new, listOf<Pair<Any, Int>>("m53" to -30, "m54" to 200), 1) { if (it == "m53") 40 else 0 })
+    }
+
+    @Test fun noAnchorWithoutAPrependOrAVisibleMessage() {
+        val ids = listOf("a", "b", "c")
+        assertNull(prependScrollAnchor(ids, ids, listOf<Pair<Any, Int>>("a" to 0), 1))
+        assertNull(prependScrollAnchor(ids, ids + "d", listOf<Pair<Any, Int>>("a" to 0), 1))
+        assertNull(prependScrollAnchor(emptyList(), ids, listOf<Pair<Any, Int>>("a" to 0), 1))
+        assertNull(prependScrollAnchor(ids, listOf("z") + ids, listOf<Pair<Any, Int>>("older" to 0, "progress" to 10), 1))
     }
 }

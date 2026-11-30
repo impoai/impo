@@ -1,4 +1,4 @@
-import struct ImpoMarkdown.ResponseMath
+import struct ResponseText.ResponseMath
 import Foundation
 import Markdown
 
@@ -21,6 +21,10 @@ struct ResponseDocument: Equatable {
     }
     let blocks: [Block]
     let plainText: String
+    /// Labels of the trailing list when its every item is only a reply link.
+    let replyChoices: [String]
+    /// The source without that list.
+    let replyBody: String
 
     init(_ source: String) {
         let math = ResponseMath(source)
@@ -85,6 +89,39 @@ struct ResponseDocument: Equatable {
         }
         blocks = document.children.flatMap(convert)
         plainText = Self.text(blocks)
+        // A trailing list made only of reply links becomes chips (contracts/reply-parts.md).
+        func replyLabel(_ item: ListItem) -> String? {
+            guard item.checkbox == nil, item.childCount == 1, let paragraph = item.child(at: 0) as? Paragraph else { return nil }
+            let content = paragraph.children.filter { node in
+                !(node is SoftBreak) && !((node as? Markdown.Text)?.string.allSatisfy(\.isWhitespace) ?? false)
+            }
+            guard content.count == 1, let link = content.first as? Markdown.Link, ReplyParts.isReplyLink(link.destination) else { return nil }
+            let label = plain(link).trimmingCharacters(in: .whitespacesAndNewlines)
+            return label.isEmpty ? nil : label
+        }
+        if let list = document.child(at: document.childCount - 1) as? ListItemContainer,
+           case let labels = Array(list.listItems).map(replyLabel), !labels.isEmpty, labels.allSatisfy({ $0 != nil }),
+           let line = list.range?.lowerBound.line {
+            replyChoices = labels.compactMap { $0 }
+            let before = math.protected.components(separatedBy: "\n").prefix(line - 1).joined(separator: "\n")
+            replyBody = math.restore(before).replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        } else {
+            replyChoices = []
+            replyBody = source
+        }
+    }
+
+    /// The readable text of each blockquote that no other blockquote encloses, in order.
+    var quotes: [String] { Self.quotes(in: blocks) }
+
+    static func quotes(in blocks: [Block]) -> [String] {
+        blocks.flatMap { block -> [String] in
+            switch block {
+            case .quote(let children): [text(children)]
+            case .list(let entries): entries.flatMap { quotes(in: $0.blocks) }
+            default: []
+            }
+        }
     }
 
     static func text(_ blocks: [Block]) -> String {
@@ -105,4 +142,4 @@ private extension String {
     var trimmingTrailingNewline: String { hasSuffix("\n") ? String(dropLast()) : self }
 }
 
-typealias ResponseMath = ImpoMarkdown.ResponseMath
+typealias ResponseMath = ResponseText.ResponseMath

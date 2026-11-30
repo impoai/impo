@@ -1,6 +1,6 @@
 {
   "name": "@impo/desktop",
-  "version": "0.1.34",
+  "version": "0.1.155",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "commonjs",
@@ -12,22 +12,25 @@
     "build:helper": "bash mac/computer-use/build.sh",
     "start": "npm run compile && electron .",
     "test": "npm run compile && node --test build/desktop/test/*.test.js",
-    "test:ui": "npm run compile && electron build/desktop/test/ui-smoke.js",
+    "test:ui": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/ui-smoke.js",
+    "test:composer": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/composer-smoke.js",
     "pack": "npm run build && electron-builder --dir",
-    "test:auth": "npm run compile && electron build/desktop/test/auth-smoke.js",
-    "test:connections": "npm run compile && electron build/desktop/test/connections-smoke.js",
-    "test:today": "npm run compile && electron build/desktop/test/today-gadgets-smoke.js",
-    "test:voice": "npm run compile && electron build/desktop/test/voice-input-smoke.js",
-    "test:settings": "npm run compile && electron build/desktop/test/settings-recovery-smoke.js",
-    "test:media-permissions": "npm run compile && electron build/desktop/test/media-permissions-smoke.js",
-    "test:mobile-download": "npm run compile && electron build/desktop/test/mobile-download-smoke.js",
-    "test:chat-days": "npm run compile && electron build/desktop/test/chat-days-smoke.js",
-    "test:computer-access": "npm run compile && electron build/desktop/test/computer-access-smoke.js",
-    "test:computer-use-main": "npm run compile && electron build/desktop/test/computer-use-main-smoke.js"
+    "test:auth": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/auth-smoke.js",
+    "test:connections": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/connections-smoke.js",
+    "test:today": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/today-gadgets-smoke.js",
+    "test:voice": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/voice-input-smoke.js",
+    "test:badge": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/badge-smoke.js",
+    "test:media-permissions": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/media-permissions-smoke.js",
+    "test:mobile-download": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/mobile-download-smoke.js",
+    "test:chat-days": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/chat-days-smoke.js",
+    "test:computer-access": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/computer-access-smoke.js",
+    "test:computer-use-main": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/computer-use-main-smoke.js",
+    "audit:focus": "npm run compile && IMPO_DESKTOP_BACKGROUND=1 electron build/desktop/test/focus-audit.js"
   },
   "dependencies": {
     "@clerk/electron": "0.1.0",
-    "@computer-use/nut-js": "4.2.0"
+    "@computer-use/nut-js": "4.2.0",
+    "@sentry/electron": "8.3.0"
   },
   "optionalDependencies": {
     "@computer-use/mac-screen-capture-permissions": "1.0.2",
@@ -44,7 +47,7 @@
     "appId": "ai.impo.desktop",
     "productName": "Impo",
     "directories": {
-      "output": "dist"
+      "output": "dist.noindex"
     },
     "files": [
       "build/desktop/src/**",
@@ -52,7 +55,12 @@
       "build/contracts/**",
       "LICENSE",
       "NOTICE",
-      "licenses/**"
+      "licenses/**",
+      "!**/node_modules/@sentry/bundler-plugins/**",
+      "!**/node_modules/sentry/**",
+      "!**/node_modules/oxc-parser/**",
+      "!**/node_modules/@oxc-parser/**",
+      "!**/node_modules/@oxc-project/**"
     ],
     "extraResources": [
       {
@@ -65,13 +73,25 @@
       "icon": "resources/app-icon.icns",
       "extraFiles": [
         {
-          "from": "mac/computer-use/build/Impo Computer Use.app",
+          "from": "mac/computer-use/build.noindex/Impo Computer Use.app",
           "to": "Helpers/Impo Computer Use.app"
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "mac/locales/zh_CN.lproj/InfoPlist.strings",
+          "to": "zh_CN.lproj/InfoPlist.strings"
+        },
+        {
+          "from": "mac/locales/zh_TW.lproj/InfoPlist.strings",
+          "to": "zh_TW.lproj/InfoPlist.strings"
         }
       ],
       "extendInfo": {
         "NSAppleEventsUsageDescription": "Impo can control this computer when you allow a desktop action.",
-        "NSMicrophoneUsageDescription": "Impo uses your microphone when you choose to record a voice message."
+        "NSMicrophoneUsageDescription": "Impo uses your microphone for voice input when you hold or tap Hold to talk.",
+        "NSCameraUsageDescription": "Impo uses your camera when you choose to take a photo for a message.",
+        "LSHasLocalizedDisplayName": true
       },
       "identity": "-",
       "hardenedRuntime": true,

@@ -11,6 +11,27 @@ import org.junit.Test
 
 class PasswordSignInTest {
     private val email = Factor("email_code", emailAddressId = "email_1")
+    // A Family join sends the invited email's code: a sign-in when an account uses it, else the caller signs up.
+    @Test fun emailCodeStartsSignInForAnExistingAccount() = runTest {
+        val service = FakePasswordService()
+        service.result = SignIn("attempt", SignIn.Status.NEEDS_FIRST_FACTOR, supportedFirstFactors = listOf(email))
+        val flow = PasswordSignInFlow(service)
+        assertTrue(flow.startEmailCode(" lin@example.com "))
+        assertEquals("lin@example.com", service.identifier)
+        assertNull(service.password)
+        assertEquals(PasswordStep.Code, flow.state.value.step)
+        assertFalse(flow.state.value.busy)
+        assertTrue(service.activated.isEmpty())
+    }
+    @Test fun emailCodeForAnUnknownEmailLeavesTheSignUpToTheCaller() = runTest {
+        val service = FakePasswordService()
+        service.notRegistered = true
+        val flow = PasswordSignInFlow(service)
+        assertFalse(flow.startEmailCode("new@example.com"))
+        assertNull(flow.state.value.error)
+        assertFalse(flow.state.value.busy)
+        assertTrue(service.activated.isEmpty())
+    }
     @Test fun passwordSuccessActivatesOnlyTheCreatedSession() = runTest {
         val service = FakePasswordService()
         service.result = SignIn("attempt", SignIn.Status.COMPLETE, createdSessionId = "session_A")
@@ -144,10 +165,12 @@ private class FakePasswordService : PasswordSignInService {
     var verifiedSecondFactor = false
     var verifyCalls = 0
     var startCalls = 0
+    var notRegistered = false
     val activated = mutableListOf<String>()
     override suspend fun start(email: String, password: String?): SignIn {
         startCalls++; identifier = email; this.password = password
         gate?.await()
+        if (notRegistered) throw EmailNotRegistered()
         failure?.let { error(it) }
         return result
     }

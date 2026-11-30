@@ -15,6 +15,7 @@ import InstantClient
         await refresh.value
         XCTAssertNil(model.error)
         XCTAssertFalse(model.isLoading)
+        XCTAssertFalse(model.loaded)
         let next = InstantClient(baseURL: URL(string: "https://empty.today-test.invalid/instant")!, bearerToken: "test", session: session)
         model.configure(scope: "user", client: next)
         await model.refresh()
@@ -22,6 +23,9 @@ import InstantClient
         XCTAssertFalse(model.isLoading)
         XCTAssertTrue(model.briefs.isEmpty)
         XCTAssertFalse(model.hasMore)
+        XCTAssertTrue(model.loaded, "A successful empty response is loaded too")
+        model.configure(scope: "another-user", client: next)
+        XCTAssertFalse(model.loaded, "A different account cannot inherit the loaded flag")
     }
     func testURLSessionCancellationIsNotAVisibleErrorEvenWithoutTaskCancellation() async {
         let (model, session) = makeModel("cancel")
@@ -29,7 +33,7 @@ import InstantClient
         await model.refresh()
         XCTAssertNil(model.error)
         XCTAssertFalse(model.isLoading)
-        await model.syncContext(displayName: "Test")
+        await model.loadSettings()
         XCTAssertNil(model.error)
     }
     func testRealHTTPAndNetworkFailuresRemainVisibleAndRecover() async {
@@ -64,12 +68,51 @@ private final class TodayModelProtocol: URLProtocol, @unchecked Sendable {
         }
         XCTAssertEqual(request.url?.path, "/instant/api/v1/today/briefs")
         XCTAssertEqual(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems,
-                       [URLQueryItem(name: "limit", value: "10"), URLQueryItem(name: "cardVersion", value: "3")])
+                       [URLQueryItem(name: "limit", value: "10"), URLQueryItem(name: "cardVersion", value: "5")])
         let failed = scenario == "server-error"
         let body = failed ? #"{"error":{"code":"internal_error","message":"Server error","retryable":true},"requestId":"today-test-request"}"# : #"{"briefs":[],"nextCursor":null}"#
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: failed ? 500 : 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+extension TodayModelTests {
+    func testSuggestionSettingWaitsForTheServerAndARefusalKeepsTheSavedValue() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TodaySettingsProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let model = TodayModel()
+        model.configure(scope: "settings", client: InstantClient(baseURL: URL(string: "https://accept.today-settings.invalid")!, bearerToken: "test", session: session))
+        await model.loadSettings()
+        XCTAssertEqual(model.settings?.enabled, true)
+        let write = Task { try await model.save(enabled: false) }
+        await Task.yield()
+        XCTAssertEqual(model.settings?.enabled, true, "A pending write cannot claim the choice is saved")
+        try await write.value
+        XCTAssertEqual(model.settings?.enabled, false)
+        model.configure(scope: "settings", client: InstantClient(baseURL: URL(string: "https://refuse.today-settings.invalid")!, bearerToken: "test", session: session))
+        do { try await model.save(enabled: true); XCTFail("A refused write must report failure") }
+        catch { XCTAssertEqual((error as? InstantAPIError)?.statusCode, 400) }
+        XCTAssertEqual(model.settings?.enabled, false)
+    }
+}
+
+private final class TodaySettingsProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix(".today-settings.invalid") == true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        XCTAssertEqual(request.url?.path, "/api/v1/today/settings")
+        let refused = request.url?.host?.hasPrefix("refuse.") == true
+        let reading = request.httpMethod == "GET"
+        let body = refused ? #"{"error":{"code":"invalid_request","message":"Synthetic refusal","retryable":false}}"# : reading ? #"{"settings":{"enabled":true}}"# : #"{"settings":{"enabled":false}}"#
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(80)) { [self] in
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: refused ? 400 : 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
     }
     override func stopLoading() {}
 }

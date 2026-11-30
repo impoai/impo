@@ -78,7 +78,7 @@ struct AppearancePicker: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("settings.appearance")
-            Text("Choose a look for this iPhone. System follows your device settings.")
+            Text("Choose a look for this device. System follows your device settings.")
                 .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
         }.padding(.vertical, AppSpace.s1)
     }

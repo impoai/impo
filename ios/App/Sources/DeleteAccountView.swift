@@ -12,6 +12,8 @@ struct DeleteAccountView: View {
     @State private var error: String?
     @State private var appleAuthorization = AppleDeletionAuthorization()
     @State private var appleUnavailable = false
+    /// The Family owner must dissolve the Family first (contracts/family.md, Account deletion).
+    @State private var familyOwner = false
 
     var body: some View {
         NavigationStack {
@@ -21,10 +23,15 @@ struct DeleteAccountView: View {
                     Text(challenge == nil ? "Delete your account?" : "One final confirmation")
                         .font(AppFont.scaled(27, weight: .medium)).tracking(-0.6).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("account-deletion.heading")
-                    Text("This permanently deletes your conversations, triggers, Briefs, memories and Rewinds, including audio waiting to upload on this iPhone. Your connected apps will be disconnected.")
+                    Text("This permanently deletes your conversations, triggers, Moments posts, memories and Rewinds, including audio waiting to upload on this iPhone. Your connected apps will be disconnected.")
                         .font(AppFont.body).foregroundStyle(InstantStyle.muted)
                     Text("You will be signed out immediately. Cloud cleanup normally finishes within 24 hours. This cannot be undone. Data in your connected apps stays in those apps.")
                         .font(AppFont.body).foregroundStyle(InstantStyle.muted)
+                    // App Store account-deletion guidance: billing continues through Apple until the user cancels.
+                    Text("Deleting your account does not cancel an Impo Pro subscription. Apple keeps billing it until you cancel it in [Manage subscriptions](https://apps.apple.com/account/subscriptions).")
+                        .font(AppFont.body).foregroundStyle(InstantStyle.muted).tint(InstantStyle.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("account-deletion.subscription")
                     if challenge != nil {
                         Text("Type DELETE to confirm.").font(AppFont.h3)
                         TextField("DELETE", text: $confirmation).textInputAutocapitalization(.characters).autocorrectionDisabled()
@@ -32,6 +39,10 @@ struct DeleteAccountView: View {
                             .accessibilityIdentifier("account-deletion.confirmation")
                     }
                     if let error { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.destructive).accessibilityIdentifier("account-deletion.error") }
+                    if familyOwner {
+                        Button("Open Group settings") { dismiss(); model.openFamily = true }
+                            .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("account-deletion.family")
+                    }
                     Button(action: { proceed() }) {
                         HStack(spacing: AppSpace.s2) { if busy { ProgressView().tint(challenge == nil ? InstantStyle.onForest : InstantStyle.onDestructive) }; Text(challenge == nil ? "Continue" : "Permanently delete account") }
                     }.buttonStyle(PrimaryButtonStyle(role: challenge == nil ? nil : .destructive))
@@ -74,11 +85,13 @@ struct DeleteAccountView: View {
                     try await model.deleteAccount(challenge: challenge, confirmation: confirmation, appleAuthorizationCode: code, listening: listening)
                 }
                 else {
-                    guard let client = model.listeningClient() else { throw CancellationError() }
+                    // Account deletion is an identity route: it always acts on the person.
+                    guard let client = model.accountClient() else { throw CancellationError() }
                     challenge = try await client.prepareAccountDeletion()
                 }
             } catch let failure as InstantAPIError {
-                error = failure.message
+                familyOwner = failure.code == "family_owner"
+                error = familyOwner ? FamilyText.message(for: failure) : failure.message
                 if failure.statusCode == 409 { challenge = nil; confirmation = "" }
             } catch { self.error = "Couldn't confirm account deletion. Check your connection and try again." }
         }

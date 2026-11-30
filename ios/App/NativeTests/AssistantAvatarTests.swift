@@ -5,7 +5,9 @@ import UIKit
 @MainActor final class AssistantAvatarTests: XCTestCase {
     func testShippedAvatarChoicesDecodeToSixDifferentImages() throws {
         XCTAssertEqual(AssistantLook.choices.count, 6)
-        XCTAssertEqual(AssistantLook.choices.filter { $0.asset == "InstantMark" }.count, 1)
+        XCTAssertEqual(AssistantLook.impo.rawValue, 3)
+        XCTAssertEqual(AssistantLook(rawValue: 3)?.asset, "AvatarImpo")
+        XCTAssertEqual(AssistantLook.choices.filter { $0.asset == "AvatarImpo" }.count, 1)
         var rendered = Set<Data>()
         for look in AssistantLook.choices {
             let image = try XCTUnwrap(UIImage(named: look.asset), "Missing compiled asset: \(look.asset)")

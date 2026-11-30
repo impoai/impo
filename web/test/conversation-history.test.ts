@@ -4,10 +4,11 @@ import { ImpoClient } from "../src/api/client.ts";
 import { ConversationController } from "../src/api/conversation.ts";
 import {
   MemoryConversationCache,
+  PAGE_SIZE,
   TolerantConversationCache,
   type ConversationCache,
 } from "../src/api/conversation-cache.ts";
-import type { Message } from "../src/api/types.ts";
+import type { Message, MessageAuthor } from "../src/api/types.ts";
 
 const message = (sequence: number, status = "completed"): Message => ({
   id: `m${sequence}`,
@@ -16,6 +17,44 @@ const message = (sequence: number, status = "completed"): Message => ({
   text: `Message ${sequence}`,
   status,
   createdAt: "2026-10-08T00:00:00Z",
+});
+test("older terminal cache rows gain client identity without rewriting content or losing it on an older-server read", async () => {
+  const cache = new MemoryConversationCache();
+  const original = { ...message(7), role: "user", parts: [{ type: "data-original", data: "immutable" }] };
+  await cache.store([original]);
+  await cache.store([{ ...original, text: "Changed", parts: [], status: "failed", clientMessageId: "original-intent" }]);
+  assert.deepEqual((await cache.latest())[0], { ...original, clientMessageId: "original-intent" });
+  await cache.store([{ ...original, clientMessageId: "conflicting-intent" }]);
+  await cache.store([original]);
+  assert.equal((await cache.latest())[0].clientMessageId, "original-intent");
+  const other = new MemoryConversationCache(); await other.store([original]);
+  await other.store([{ ...original, id: "different-server-row", clientMessageId: "foreign-intent" }]);
+  assert.equal((await other.latest())[0].clientMessageId, undefined);
+});
+
+test("a retained hidden chat catches up once on visible reattachment without losing loaded history", async () => {
+  const f = fixture(3);
+  try {
+    await f.controller.refresh();
+    const reads = f.requests.length;
+    f.controller.detach();
+    f.messages.push(message(4), message(5));
+    for (let n = 0; n < 4; n++) f.controller.changed();
+    assert.equal(f.requests.length, reads, "hidden notices do not fetch");
+    assert.equal(f.controller.state.messages.length, 3);
+    f.controller.attach(() => {});
+    // Chat's visible effect reconnects the observer, then explicitly refreshes.
+    await f.controller.refresh();
+    assert.equal(f.requests.length, reads + 1);
+    assert.deepEqual(
+      f.controller.state.messages.map((item) => item.sequence),
+      [1, 2, 3, 4, 5],
+    );
+    // The newest stored page (1-3) is read again with what is new.
+    assert.equal(f.requests.at(-1)!.searchParams.get("afterSequence"), "0");
+  } finally {
+    f.close();
+  }
 });
 
 test("a stalled local cache cannot keep a cold chat blank or require reopening", async () => {
@@ -67,7 +106,7 @@ test("blank-history recovery is bounded and a truly empty or tool-only history s
       parts: [
         {
           type: "dynamic-tool",
-          toolName: "impo_publish_ui",
+          toolName: "impo_remember",
           state: "output-available",
         },
       ],
@@ -93,6 +132,8 @@ function fixture(count: number, cache?: ConversationCache) {
   let conversationId = "main";
   let olderGate: Promise<void> | undefined;
   let failOlder = false;
+  let readGate: Promise<void> | undefined;
+  let failReads = false;
   const api = new ImpoClient(
     "alice",
     async () => "test",
@@ -102,6 +143,12 @@ function fixture(count: number, cache?: ConversationCache) {
       const before = Number(url.searchParams.get("beforeSequence"));
       const after = Number(url.searchParams.get("afterSequence"));
       const backward = url.searchParams.has("beforeSequence");
+      await readGate;
+      if (failReads)
+        return Response.json(
+          { error: { message: "Offline", code: "offline" } },
+          { status: 503 },
+        );
       if (backward && before !== Number.MAX_SAFE_INTEGER) {
         if (failOlder)
           return Response.json(
@@ -145,12 +192,52 @@ function fixture(count: number, cache?: ConversationCache) {
     failOlder: (value: boolean) => {
       failOlder = value;
     },
+    delayReads: (gate: Promise<void>) => {
+      readGate = gate;
+    },
+    failReads: (value: boolean) => {
+      failReads = value;
+    },
     close: () => {
       controller.close();
       api.close();
     },
   };
 }
+
+test("group receipts appear during a stale history read and merge by server sequence", async () => {
+  const f = fixture(1);
+  try {
+    await f.controller.refresh();
+    const staleRead = f.controller.refresh();
+    const createdAt = "2026-10-08T01:00:00Z";
+    const parts = [{ type: "data-instant-file", data: { fileId: "upload_photo" } }];
+    f.controller.acceptedGroupMessage(
+      { messageId: "m2", sequence: 2, text: "Transcribed group message" },
+      createdAt,
+      parts,
+    );
+    assert.deepEqual(f.controller.state.messages.at(-1), {
+      id: "m2", sequence: 2, role: "user", text: "Transcribed group message",
+      status: "completed", createdAt, parts,
+    });
+    assert.deepEqual(f.controller.state.active, []);
+
+    f.controller.acceptedGroupMessage({ messageId: "m4", sequence: 4, text: "Next" }, createdAt);
+    await staleRead;
+    assert.deepEqual(f.controller.state.messages.map((m) => m.id), ["m1", "m2", "m4"]);
+
+    const first = { ...f.controller.state.messages[1], author: { name: "Bob", self: true } };
+    const peer = { ...message(3), role: "user", author: { name: "Alice", self: false } };
+    f.messages.push(first, peer, { ...message(4), role: "user", text: "Next" });
+    await f.controller.refresh();
+    assert.deepEqual(f.controller.state.messages.map((m) => m.id), ["m1", "m2", "m3", "m4"]);
+    assert.deepEqual(f.controller.state.messages[1], first);
+    assert.equal(f.requests.at(-1)?.searchParams.get("afterSequence"), "0");
+  } finally {
+    f.close();
+  }
+});
 
 test("opening a long chat fetches only the newest page; older pages are explicit and deduplicated", async () => {
   const f = fixture(600);
@@ -171,7 +258,7 @@ test("opening a long chat fetches only the newest page; older pages are explicit
     assert.equal(f.requests[1].searchParams.get("beforeSequence"), "551");
     assert.equal(f.controller.state.messages.length, 100);
     await f.controller.refresh();
-    assert.equal(f.requests.at(-1)!.searchParams.get("afterSequence"), "600");
+    assert.equal(f.requests.at(-1)!.searchParams.get("afterSequence"), "590");
     assert.equal(f.controller.state.messages.length, 100);
   } finally {
     f.close();
@@ -186,7 +273,7 @@ test("forward catch-up can span multiple pages without fetching unseen older his
     await f.controller.refresh();
     assert.deepEqual(
       f.requests.slice(1).map((r) => r.searchParams.get("afterSequence")),
-      ["600", "650", "700"],
+      ["590", "640", "690"],
     );
     assert.equal(f.controller.state.messages[0].sequence, 551);
     assert.equal(f.controller.state.messages.at(-1)!.sequence, 705);
@@ -240,7 +327,7 @@ test("an unfinished reply below the sync cursor is reread to recover its final t
       1,
     );
     await f.controller.refresh();
-    assert.equal(f.requests[2].searchParams.get("afterSequence"), "20");
+    assert.equal(f.requests[2].searchParams.get("afterSequence"), "10");
   } finally {
     f.close();
   }
@@ -293,12 +380,12 @@ test("a reopened chat shows the stored tail before any request and syncs only wh
     const states: number[] = [];
     f.controller.attach((state) => states.push(state.messages.length));
     await f.controller.refresh();
-    // Attach reports the empty controller, the cache restores 50, then the sync adds two.
-    assert.deepEqual(states.slice(0, 2), [0, 50]);
+    // Attach reports the empty controller, the cache restores a page, then the sync adds two.
+    assert.deepEqual(states.slice(0, 2), [0, PAGE_SIZE]);
     assert.equal(f.requests.length, 1);
-    assert.equal(f.requests[0].searchParams.get("afterSequence"), "600");
+    assert.equal(f.requests[0].searchParams.get("afterSequence"), "590");
     assert.equal(f.controller.state.loading, false);
-    assert.equal(f.controller.state.messages.length, 52);
+    assert.equal(f.controller.state.messages.length, PAGE_SIZE + 2);
     assert.equal(f.controller.state.hasOlder, true);
   } finally {
     f.close();
@@ -316,15 +403,29 @@ test("older pages come from the cache when the device has them", async () => {
   const f = fixture(120, cache);
   try {
     await f.controller.refresh();
-    assert.equal(f.controller.state.messages.length, 50);
+    assert.equal(f.controller.state.messages.length, PAGE_SIZE);
     assert.equal(f.controller.state.hasOlder, true);
-    await f.controller.loadOlder();
-    await f.controller.loadOlder();
+    const shownAtRead: number[] = [];
+    while (f.controller.state.hasOlder) {
+      const reads = f.requests.length;
+      await f.controller.loadOlder();
+      // The page shows from the cache before its one author read answers.
+      shownAtRead.push(f.controller.state.messages.length);
+      assert.ok(f.requests.length <= reads + 1);
+    }
+    await settle();
     assert.equal(f.controller.state.messages.length, 120);
     assert.equal(f.controller.state.hasOlder, false);
-    // Only the forward sync touched the server.
-    assert.equal(f.requests.length, 1);
-    assert.equal(f.requests[0].searchParams.get("afterSequence"), "120");
+    assert.deepEqual(shownAtRead.slice(0, 2), [20, 30]);
+    // The forward sync from the newest stored page, then one author read per older page opened.
+    assert.equal(f.requests[0].searchParams.get("afterSequence"), "110");
+    assert.deepEqual(
+      f.requests
+        .slice(1)
+        .map((r) => Number(r.searchParams.get("beforeSequence")))
+        .sort((a, b) => b - a),
+      Array.from({ length: 11 }, (_, i) => 111 - 10 * i),
+    );
   } finally {
     f.close();
   }
@@ -341,7 +442,7 @@ test("unfinished replies are never stored and are reread on the next open", asyn
   try {
     f.messages[19] = { ...message(20), text: "Complete answer" };
     await f.controller.refresh();
-    assert.equal(f.requests[0].searchParams.get("afterSequence"), "19");
+    assert.equal(f.requests[0].searchParams.get("afterSequence"), "9");
     assert.equal(
       f.controller.state.messages.find((m) => m.id === "m20")!.text,
       "Complete answer",
@@ -368,7 +469,7 @@ test("a replaced conversation resets the cache and starts from the newest page",
           ? `after=${r.searchParams.get("afterSequence")}`
           : "newest",
       ),
-      ["after=60", "newest"],
+      ["after=50", "newest"],
     );
     assert.deepEqual(
       f.controller.state.messages.map((m) => m.sequence),
@@ -422,6 +523,80 @@ test("returning to a conversation clears a stale older-page error so scrolling l
   }
 });
 
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const outsider = {
+  kind: "member" as const,
+  userId: "user-outsider",
+  name: "QA Outsider",
+  imageUrl: "https://img.example/o",
+  self: false,
+};
+const former = { kind: "member" as const, userId: null, name: "Former member", imageUrl: null, self: false };
+const said = (sequence: number, author: MessageAuthor = outsider): Message => ({
+  ...message(sequence),
+  role: "user",
+  text: `Said ${sequence}`,
+  author,
+});
+
+test("F11: a deleted member's name leaves the newest stored page on the next read and an older cached page when it is opened", async () => {
+  const cache = new MemoryConversationCache();
+  const first = fixture(30, cache);
+  first.messages[14] = said(15);
+  first.messages[24] = said(25);
+  await first.controller.refresh();
+  first.close();
+  // contracts/family.md, Account deletion: the server now answers "Former member" for both messages.
+  const f = fixture(30, cache);
+  f.messages[14] = said(15, former);
+  f.messages[24] = said(25, former);
+  try {
+    await f.controller.refresh();
+    assert.equal(f.requests[0].searchParams.get("afterSequence"), "20");
+    const shown = (id: string) => f.controller.state.messages.find((m) => m.id === id);
+    assert.deepEqual(shown("m25")!.author, former);
+    // Below the newest stored page: shown from the cache as stored, then read once.
+    await f.controller.loadOlder();
+    assert.equal(f.controller.state.messages[0].sequence, 11);
+    await settle();
+    assert.equal(f.requests[1].searchParams.get("beforeSequence"), "21");
+    assert.deepEqual(shown("m15")!.author, former);
+    const stored = (await cache.latest(30)).find((m) => m.id === "m15")!;
+    assert.deepEqual(stored.author, former);
+    assert.equal(stored.text, "Said 15", "stored content is never rewritten");
+  } finally {
+    f.close();
+  }
+});
+
+test("a cache rewrite changes only the author, and a failed author read keeps the cached page", async () => {
+  const cache = new MemoryConversationCache();
+  await cache.store([said(1)]);
+  await cache.store([{ ...said(1, former), text: "Changed" }]);
+  const [stored] = await cache.latest();
+  assert.deepEqual(stored.author, former);
+  assert.equal(stored.text, "Said 1");
+  const { author: _, ...withoutAuthor } = said(1);
+  await cache.store([withoutAuthor]);
+  assert.equal((await cache.latest())[0].author, undefined);
+  await cache.reset();
+  const first = fixture(30, cache);
+  await first.controller.refresh();
+  first.close();
+  const f = fixture(30, cache);
+  try {
+    await f.controller.refresh();
+    f.failOlder(true);
+    await f.controller.loadOlder();
+    await settle();
+    assert.equal(f.requests.at(-1)!.searchParams.get("beforeSequence"), "21");
+    assert.equal(f.controller.state.messages.length, 20);
+    assert.equal(f.controller.state.olderError, undefined, "a failed author read is not an older-page error");
+  } finally {
+    f.close();
+  }
+});
+
 test("a delayed acceptance preserves the original persisted submission timestamp", () => {
   const f = fixture(0);
   const createdAt = "2026-10-15T23:59:59-07:00";
@@ -444,6 +619,101 @@ test("a delayed acceptance preserves the original persisted submission timestamp
       f.controller.state.messages.find((m) => m.id === "submitted")?.createdAt,
       createdAt,
     );
+  } finally {
+    f.close();
+  }
+});
+
+test("a reopened conversation is behind the server until the read after the attach ends", async () => {
+  const f = fixture(3);
+  try {
+    assert.equal(f.controller.state.catchingUp, true);
+    await f.controller.refresh();
+    assert.equal(f.controller.state.catchingUp, false);
+    f.controller.detach();
+    assert.equal(f.controller.state.catchingUp, true);
+    assert.equal(f.controller.state.messages.length, 3, "the kept history stays");
+    f.messages.push(message(4));
+    const seen: { catchingUp?: boolean; messages: number }[] = [];
+    f.controller.attach((state) =>
+      seen.push({
+        catchingUp: state.catchingUp,
+        messages: state.messages.length,
+      }),
+    );
+    assert.deepEqual(seen, [{ catchingUp: true, messages: 3 }]);
+    await f.controller.refresh();
+    assert.equal(f.controller.state.catchingUp, false);
+    assert.deepEqual(seen.at(-1), { catchingUp: false, messages: 4 });
+    assert.equal(
+      seen.find((state) => !state.catchingUp)?.messages,
+      4,
+      "the new message is there when the catch-up ends",
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("a read that began before the view left does not end the next view's catch-up", async () => {
+  const f = fixture(2);
+  try {
+    await f.controller.refresh();
+    let release = () => {};
+    f.delayReads(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const early = f.controller.refresh();
+    f.controller.detach();
+    f.controller.attach(() => {});
+    const asked = f.controller.refresh();
+    f.messages.push(message(3));
+    release();
+    await early;
+    await asked;
+    assert.equal(f.controller.state.catchingUp, true);
+    await settle();
+    assert.equal(f.controller.state.catchingUp, false);
+    assert.equal(f.controller.state.messages.length, 3);
+  } finally {
+    f.close();
+  }
+});
+
+test("a failed read leaves a reopened conversation behind the server", async () => {
+  const f = fixture(2);
+  try {
+    await f.controller.refresh();
+    f.controller.detach();
+    f.controller.attach(() => {});
+    f.failReads(true);
+    await f.controller.refresh();
+    assert.equal(f.controller.state.catchingUp, true);
+    assert.equal(f.controller.state.messages.length, 2);
+    f.failReads(false);
+    await f.controller.refresh();
+    assert.equal(f.controller.state.catchingUp, false);
+  } finally {
+    f.close();
+  }
+});
+
+test("a read that ends after the view left does not mark the kept history as current", async () => {
+  const f = fixture(2);
+  try {
+    let release = () => {};
+    f.delayReads(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const read = f.controller.refresh();
+    f.controller.detach();
+    release();
+    await read;
+    assert.equal(f.controller.state.catchingUp, true);
   } finally {
     f.close();
   }

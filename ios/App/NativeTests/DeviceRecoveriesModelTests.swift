@@ -162,12 +162,12 @@ import XCTest
         XCTAssertNil(model.deviceID)
     }
 
-    func testRefreshingDoesNotTurnDeniedOrMissingHealthDataIntoPermissionClaims() async throws {
+    func testRefreshingDoesNotTurnDeniedOrMissingDeviceDataIntoPermissionClaims() async throws {
         let (defaults, suite) = try defaults(); defer { defaults.removePersistentDomain(forName: suite) }
         let model = DeviceRecoveriesModel(defaults: defaults)
         model.configure(scope: "account-a", client: RecoveryTransportDouble())
         await model.refresh()
-        XCTAssertEqual(model.recoveries.first?.toolName, "ios_get_health_summary")
+        XCTAssertEqual(model.recoveries.first?.toolName, "impo_list_calendar_events")
         XCTAssertTrue(model.actionErrors.isEmpty)
     }
 }
@@ -185,7 +185,7 @@ private actor RecoveryTransportDouble: DeviceRecoveryTransport {
 
     static func record(_ status: String, submissionID: String? = nil) throws -> DeviceRecovery {
         try JSONDecoder().decode(DeviceRecovery.self, from: Data("""
-        {"id":"recovery-a","conversationId":"main-a","messageId":"message-a","deviceId":"phone-a","toolName":"ios_get_health_summary","title":"Read your Health data","detail":"Your iPhone is needed.","status":"\(status)","createdAt":"2026-10-16T10:00:00Z","expiresAt":"2026-10-23T10:00:00Z","submissionId":\(submissionID.map { "\"\($0)\"" } ?? "null")}
+        {"id":"recovery-a","conversationId":"main-a","messageId":"message-a","deviceId":"phone-a","toolName":"impo_list_calendar_events","title":"Read your calendar","detail":"Your iPhone is needed.","status":"\(status)","createdAt":"2026-10-16T10:00:00Z","expiresAt":"2026-10-23T10:00:00Z","submissionId":\(submissionID.map { "\"\($0)\"" } ?? "null")}
         """.utf8))
     }
     func deviceRecoveries() async throws -> [DeviceRecovery] {

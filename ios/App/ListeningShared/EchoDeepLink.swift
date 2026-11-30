@@ -8,6 +8,8 @@ enum EchoDeepLink {
     static let allowedHours = [1, 2, 3, 8]
 
     static func start(hours: Int) -> URL { URL(string: "impo://rewind/start?hours=\(hours)")! }
+    /// Opens the watch app without starting anything, for a paused Rewind's complication.
+    static let open = URL(string: "impo://rewind/open")!
 
     static func hours(from url: URL) -> Int? {
         guard url.scheme == "impo", let host = url.host, ["rewind", "echo"].contains(host), url.path == "/start",

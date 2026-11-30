@@ -1,0 +1,70 @@
+include:
+  - project.yml
+name: ImpoMac
+configFiles:
+  Debug: Catalyst.xcconfig
+  Release: Catalyst.xcconfig
+packages:
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: 9.31.0
+  ONNXRuntime:
+    path: ../../.local/catalyst-onnx/Package
+  PhotoIntelligence:
+    path: ../../.local/catalyst-photo-sdk/photo-life
+targets:
+  Instant:
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.impo.desktop.catalyst
+        PRODUCT_NAME: Impo Catalyst
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        TARGETED_DEVICE_FAMILY: '2'
+        ARCHS: arm64
+        MACOSX_DEPLOYMENT_TARGET: '15.0'
+        CODE_SIGN_ENTITLEMENTS: Catalyst.entitlements
+    postBuildScripts:REPLACE:
+      - name: Install macOS ONNX Runtime
+        script: |
+          set -eu
+          destination="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          mkdir -p "$destination"
+          cp "$SRCROOT/../../.local/catalyst-onnx/libImpoONNXRuntime.dylib" "$destination/"
+          cp "$SRCROOT/../../.local/catalyst-onnx/LICENSE" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ONNXRuntime-LICENSE.txt"
+          codesign --force --sign - "$destination/libImpoONNXRuntime.dylib"
+        basedOnDependencyAnalysis: false
+    dependencies:REPLACE:
+      - package: DGCharts
+        product: DGCharts
+      - framework: ../../.local/catalyst-agenui/AGenUI.xcframework
+        embed: false
+      - package: Firebase
+        product: FirebaseMessaging
+      - package: Firebase
+        product: FirebaseAnalyticsCore
+      - package: Markdown
+        product: Markdown
+      - sdk: libc++.tbd
+      - package: InstantClient
+        product: InstantClient
+      - package: ManusUI
+        product: ManusUI
+      - package: ConversationUI
+        product: ConversationUI
+      - package: ConversationUI
+        product: ResponseText
+      - package: Clerk
+        product: ClerkKit
+      - package: PhoneNumberKit
+        product: PhoneNumberKit
+      - package: Sentry
+        product: Sentry
+      - package: ONNXRuntime
+        product: onnxruntime
+      - package: PhotoIntelligence
+        product: PhotoIntelligence
+      - package: VoiceInput
+        product: VoiceInputCore
+      - package: VoiceInput
+        product: VoiceInputUI

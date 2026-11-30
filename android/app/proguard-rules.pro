@@ -1,5 +1,6 @@
 -keep class ai.onnxruntime.** { *; }
 -keep class org.scilab.forge.jlatexmath.** { *; }
+-keep class com.caverock.androidsvg.** { *; }
 -keepattributes Signature
 -keep class com.google.gson.reflect.TypeToken { *; }
 -keep class * extends com.google.gson.reflect.TypeToken

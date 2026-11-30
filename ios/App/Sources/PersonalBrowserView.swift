@@ -17,25 +17,44 @@ final class PersonalBrowserModel {
     private var resumeId = UUID().uuidString
     private var operation = UUID()
     private var controlRevision = 0
-    var canControl: Bool { status?.humanControl == true && viewer != nil && !busy }
+    var statusLabel: String {
+        switch status?.status {
+        case "ready": domain.isEmpty ? "Your browser" : domain
+        case "idle": "Session ended"
+        case "failed": "Could not connect"
+        case "closing": "Saving your browser…"
+        default: "Connecting…"
+        }
+    }
+    var humanControl: Bool { status?.humanControl == true && status?.controllerId == controllerId }
+    var canControl: Bool { humanControl && viewer != nil && viewer?.generation == status?.generation && !busy }
 
+    /// Fired by `browser` notices (contracts/sync.md).
+    let changes = ChangeSignal()
+
+    /// Reads the browser's state once, then again on each `browser` notice. While this screen
+    /// controls a starting or ready browser it also sends the 25-second heartbeat that keeps the
+    /// controller ownership fresh and renews the viewer grant; it does not extend session lifetime.
     func run(_ client: InstantClient) async {
         let operation = UUID(); self.operation = operation; self.client = client
         do {
             status = try await client.browserControl("open", controllerId: controllerId)
             var reopenAfterCleanup = status?.status == "closing"
             var heartbeat = Date.distantPast
+            var read = true
             while !Task.isCancelled && self.operation == operation {
                 let revision = controlRevision
-                let next = try await client.browserStatus()
+                let next: PersonalBrowserStatus
+                if read || status == nil { next = try await client.browserStatus() } else { next = status! }
                 guard !Task.isCancelled, self.operation == operation else { return }
-                if revision != controlRevision { continue }
+                if revision != controlRevision { read = true; continue }
                 status = next
-                if next.status == "closing" { viewer = nil }
+                if next.status != "ready" { viewer = nil; pageId = nil }
                 if next.status == "idle" {
                     if reopenAfterCleanup {
                         reopenAfterCleanup = false
                         status = try await client.browserControl("open", controllerId: controllerId)
+                        read = true
                         continue
                     }
                     viewer = nil
@@ -43,22 +62,32 @@ final class PersonalBrowserModel {
                 }
                 if next.status == "failed" { error = next.error ?? "Could not open your browser." }
                 if next.status == "ready" {
-                    if next.controllerId != controllerId { viewer = nil; error = "This browser is open on another screen."; return }
                     if viewer?.generation != next.generation || Date() >= renewal { try await refreshViewer() }
                 }
-                if Date().timeIntervalSince(heartbeat) > 25, next.controllerId == controllerId, ["starting", "ready"].contains(next.status) {
-                    _ = try await client.browserControl("heartbeat", controllerId: controllerId); heartbeat = Date()
+                let leased = ["starting", "ready"].contains(next.status)
+                if leased, Date().timeIntervalSince(heartbeat) > 25 {
+                    status = try await client.browserControl("heartbeat", controllerId: controllerId); heartbeat = Date()
+                    read = false
+                    continue
                 }
-                try await Task.sleep(for: .seconds(2))
+                var due: Duration?
+                if leased {
+                    let renewAt = next.status == "ready" ? renewal : .distantFuture
+                    due = .seconds(max(1, min(heartbeat.addingTimeInterval(25), renewAt).timeIntervalSinceNow))
+                }
+                // A notice reads the state again; a due heartbeat or renewal works from the known state.
+                read = await changes.wait(timeout: due)
             }
         } catch {
-            if !Task.isCancelled && self.operation == operation { self.error = error.localizedDescription }
+            if !Task.isCancelled && self.operation == operation { viewer = nil; pageId = nil; self.error = error.localizedDescription }
         }
     }
     func refreshViewer(_ selected: String? = nil) async throws {
         guard let client, let generation = status?.generation, status?.status == "ready" else { return }
+        let operation = self.operation, revision = controlRevision
         let result = try await client.browserViewer(controllerId: controllerId, generation: generation, pageId: selected)
         try Task.checkCancellation()
+        guard operation == self.operation, revision == controlRevision, status?.generation == generation, status?.status == "ready" else { return }
         viewer = result; pageId = result.pageId; error = nil
         renewal = Date().addingTimeInterval(TimeInterval(result.refreshAfterSeconds ?? 480))
         if let page = result.pages?.first(where: { $0.id == result.pageId }) { setLocation(page.url) }
@@ -93,42 +122,122 @@ final class PersonalBrowserModel {
 
 struct BrowserCards: View {
     let cards: [BrowserCard]
-    var body: some View { ForEach(cards) { BrowserCardView(card: $0) } }
+    /// Set only on the live reply, as for reply links; older sign-in requests show a plain card.
+    var onSignIn: ((String) -> Void)? = nil
+    var body: some View { ForEach(cards) { BrowserCardView(card: $0, onSignIn: onSignIn) } }
 }
 private struct BrowserCardView: View {
     @Environment(AppModel.self) private var app
     let card: BrowserCard
+    var onSignIn: ((String) -> Void)?
     @State private var showBrowser = false
     @State private var preview: UIImage?
+    private var signIn: BrowserCard.SignIn? { onSignIn == nil ? nil : card.signIn }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                ImpoIcon("globe").font(.system(size: 21)).foregroundStyle(.white)
+                ImpoIcon(signIn == nil ? "globe" : "lock").font(.system(size: 21)).foregroundStyle(.white)
                     .frame(width: 42, height: 42).background(Color.blue, in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Browser").font(AppFont.h3)
-                    Text(card.title).font(AppFont.ui).foregroundStyle(InstantStyle.muted).lineLimit(2)
+                    Text(signIn.map { "Sign in to \($0.website)" } ?? "Browser").font(AppFont.h3)
+                    Text(signIn == nil ? card.title : "Saved to Saved logins. Impo types it into the website; the agent never sees your password.")
+                        .font(AppFont.ui).foregroundStyle(InstantStyle.muted).lineLimit(signIn == nil ? 2 : nil)
                 }
                 Spacer(minLength: 0)
             }
-            if let preview {
+            if let signIn, let onSignIn {
+                BrowserSignInForm(website: signIn.website) { onSignIn(VaultSignIn.message(signIn.website)) }
+            } else if let preview {
                 Image(uiImage: preview).resizable().scaledToFill().frame(height: 184, alignment: .top)
                     .clipped().clipShape(RoundedRectangle(cornerRadius: 14)).accessibilityHidden(true)
             }
             Button { showBrowser = true } label: {
-                Text("Open browser").font(AppFont.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 48)
-                    .background(InstantStyle.paper, in: Capsule())
+                Text(signIn == nil ? "Open browser" : "Sign in myself in the browser")
+                    .font(AppFont.body.weight(signIn == nil ? .semibold : .regular)).frame(maxWidth: .infinity, minHeight: signIn == nil ? 48 : 36)
+                    .background(signIn == nil ? InstantStyle.paper : .clear, in: Capsule())
+                    .contentShape(Capsule())
+                    .foregroundStyle(signIn == nil ? InstantStyle.ink : InstantStyle.muted)
             }.buttonStyle(.plain).accessibilityIdentifier("browser.card.open")
         }.padding(16).background(InstantStyle.paperElevated, in: RoundedRectangle(cornerRadius: 22))
             .sheet(isPresented: $showBrowser) { PersonalBrowserView().id(app.listeningScope) }
-            .task(id: app.listeningScope) {
-                guard let client = app.listeningClient() else { return }
-                while !Task.isCancelled {
-                    if let result = try? await client.browserPreview(), let image = result.image,
-                       let data = Data(base64Encoded: image), !Task.isCancelled { preview = UIImage(data: data) }
-                    do { try await Task.sleep(for: .seconds(12)) } catch { return }
-                }
+            .task(id: app.listeningScope) { if signIn == nil { await loadPreview() } }
+            // The preview follows `browser` notices (contracts/sync.md).
+            .syncs([SyncResource.browser]) { if signIn == nil { await loadPreview() } }
+    }
+
+    private func loadPreview() async {
+        guard let client = app.listeningClient() else { return }
+        if let result = try? await client.browserPreview(), let image = result.image,
+           let data = Data(base64Encoded: image), !Task.isCancelled { preview = UIImage(data: data) }
+    }
+}
+
+/// Saves the login to the Vault, then the card sends the follow-up (contracts/personal-browser.md#sign-in-requests).
+/// The password lives only in this form's state and is cleared once saved.
+private struct BrowserSignInForm: View {
+    @Environment(AppModel.self) private var app
+    let website: String
+    let onSaved: () -> Void
+    @State private var existing: VaultLogin?
+    @State private var loaded = false
+    @State private var username = ""
+    @State private var password = ""
+    @State private var showPassword = false
+    @State private var saving = false
+    @State private var error: String?
+    @State private var newID = UUID().uuidString.lowercased()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Username, email or phone", text: $username)
+                .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .padding(.horizontal, 14).frame(minHeight: 46).background(InstantStyle.paper, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityIdentifier("browser.signIn.username")
+            HStack(spacing: 8) {
+                Group {
+                    if showPassword { TextField("Password", text: $password) } else { SecureField("Password", text: $password) }
+                }.textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.go).onSubmit { Task { await save() } }
+                    .accessibilityIdentifier("browser.signIn.password")
+                Button { showPassword.toggle() } label: {
+                    ImpoIcon(showPassword ? "eye-off" : "eye").foregroundStyle(InstantStyle.muted).frame(width: 32, height: 32).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(showPassword ? "Hide password" : "Show password")
+            }.padding(.leading, 14).padding(.trailing, 6).frame(minHeight: 46).background(InstantStyle.paper, in: RoundedRectangle(cornerRadius: 12))
+            if let error { Text(error).font(AppFont.meta).foregroundStyle(.red).accessibilityIdentifier("browser.signIn.error") }
+            Button { Task { await save() } } label: {
+                Group { if saving { ProgressView() } else { Text("Save and sign in") } }
+                    .font(AppFont.body.weight(.semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 48)
+                    .background(InstantStyle.ink, in: Capsule())
+            }.buttonStyle(.plain).disabled(password.isEmpty || !loaded || saving).opacity(password.isEmpty || !loaded ? 0.5 : 1)
+                .accessibilityIdentifier("browser.signIn.save")
+        }
+        .task(id: app.listeningScope) { await load() }
+    }
+
+    @MainActor private func load() async {
+        guard let client = app.liveClient() else { error = "Sign in to save logins."; return }
+        do {
+            existing = VaultSignIn.login(in: try await client.vault().logins, for: website)
+            if let existing, username.isEmpty { username = existing.username }
+            loaded = true
+        } catch { if !Task.isCancelled { self.error = "Couldn't read your saved logins. Try again later or sign in in the browser." } }
+    }
+
+    @MainActor private func save() async {
+        guard !password.isEmpty, loaded, !saving, let client = app.liveClient() else { return }
+        saving = true; error = nil
+        defer { saving = false }
+        do {
+            if let existing {
+                _ = try await client.updateVaultLogin(existing.id, .init(name: existing.name, username: username, password: password, websites: existing.websites))
+            } else {
+                _ = try await client.createVaultLogin(id: newID, .init(name: website, username: username, password: password, websites: [website]))
             }
+            password = ""
+            onSaved()
+        } catch {
+            self.error = (error as? InstantAPIError).flatMap { $0.code == "invalid_vault_login" ? $0.message : nil }
+                ?? "Couldn't save. Check your connection and try again."
+        }
     }
 }
 
@@ -146,7 +255,7 @@ struct PersonalBrowserView: View {
     @State private var runId = UUID()
     @FocusState private var textFocused: Bool
     private let surface = InstantStyle.paper
-    private var human: Bool { browser.status?.humanControl == true }
+    private var human: Bool { browser.humanControl }
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
@@ -165,7 +274,7 @@ struct PersonalBrowserView: View {
                     Text(human ? "You're in control" : browser.status?.title ?? "Your browser")
                         .font(AppFont.navigationTitle).lineLimit(1)
                     Button { if human { showAddress = true } } label: {
-                        Text(browser.status?.status == "ready" ? (browser.domain.isEmpty ? "Your browser" : browser.domain) : "Connecting…")
+                        Text(browser.statusLabel)
                             .font(AppFont.scaled(13)).foregroundStyle(InstantStyle.muted).lineLimit(1)
                     }.buttonStyle(.plain)
                 }.frame(maxWidth: .infinity)
@@ -240,6 +349,7 @@ struct PersonalBrowserView: View {
                 guard scenePhase == .active, let client = app.listeningClient() else { return }
                 await browser.run(client)
             }
+            .syncs([SyncResource.browser]) { browser.changes.fire() }
             .onDisappear { text = ""; browser.detach() }
             .onChange(of: scenePhase) { _, phase in if phase != .active { text = ""; showKeyboard = false; browser.detach() } }
             .onChange(of: human) { _, value in if !value { showKeyboard = false; text = "" } }

@@ -22,19 +22,42 @@ public struct DeliveredFile: Codable, Equatable, Hashable, Sendable, Identifiabl
     public let name: String
     public let mediaType: String
     public let sizeBytes: Int
+    /// An uploaded image's small JPEG (contracts/attachments.md, Images); thumbnails load it instead of the original.
+    public let preview: AttachmentPreview?
     public var id: String { fileId }
 
-    public init(fileId: String, name: String, mediaType: String, sizeBytes: Int) {
-        self.fileId = fileId; self.name = name; self.mediaType = mediaType; self.sizeBytes = sizeBytes
+    public init(fileId: String, name: String, mediaType: String, sizeBytes: Int, preview: AttachmentPreview? = nil) {
+        self.fileId = fileId; self.name = name; self.mediaType = mediaType; self.sizeBytes = sizeBytes; self.preview = preview
     }
 
-    /// Accepts schema version 1 `data-instant-file` data; anything else is not a file.
+    /// Accepts schema version 1 `data-instant-file` data; anything else is not a file. A malformed `preview` is
+    /// dropped and the file still shows from its original.
     init?(_ data: JSONValue?) {
         guard let data, data["schemaVersion"] == .number(1), let fileId = data["fileId"]?.string, !fileId.isEmpty,
               let name = data["name"]?.string, !name.isEmpty, let mediaType = data["mediaType"]?.string,
               case .number(let size)? = data["sizeBytes"], size.isFinite, size >= 0, size <= 9_007_199_254_740_991, size == size.rounded() else { return nil }
-        self.init(fileId: fileId, name: name, mediaType: mediaType, sizeBytes: Int(size))
+        self.init(fileId: fileId, name: name, mediaType: mediaType, sizeBytes: Int(size), preview: AttachmentPreview(data["preview"]))
     }
+
+    enum CodingKeys: String, CodingKey { case fileId, name, mediaType, sizeBytes, preview }
+
+    /// Stored files decode as the stream does: a malformed preview is dropped, never the file.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        fileId = try container.decode(String.self, forKey: .fileId)
+        name = try container.decode(String.self, forKey: .name)
+        mediaType = try container.decode(String.self, forKey: .mediaType)
+        sizeBytes = try container.decode(Int.self, forKey: .sizeBytes)
+        preview = (try? container.decodeIfPresent(AttachmentPreview.self, forKey: .preview)) ?? nil
+    }
+
+    /// What a thumbnail loads: the preview when the file has one, else the original.
+    public enum ThumbnailSource: Equatable, Sendable {
+        case preview(AttachmentPreview)
+        case original(DeliveredFile)
+    }
+
+    public var thumbnailSource: ThumbnailSource { preview.map(ThumbnailSource.preview) ?? .original(self) }
 
     /// A single path component: the server name without separators or a leading dot.
     public var localName: String {
@@ -89,9 +112,6 @@ public struct UIMessageState: Equatable, Sendable {
     }
     public var browserViews: [BrowserCard] {
         BrowserCard.unique(toolOrder.compactMap { tools[$0] }.compactMap { $0.name == "impo_browser" ? BrowserCard($0.output) : nil })
-    }
-    public var generatedUI: [GeneratedUI] {
-        toolOrder.compactMap { tools[$0] }.compactMap { $0.name == "impo_publish_ui" ? GeneratedUI($0.output) : nil }
     }
     public var deviceRequests: [String: DeviceRequest] = [:]
     /// Intermediate steps in first-seen order; updated in place by ID.

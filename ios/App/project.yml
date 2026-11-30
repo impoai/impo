@@ -6,30 +6,43 @@ options:
   createIntermediateGroups: true
   developmentLanguage: en
 packages:
+  DGCharts:
+    url: https://github.com/ChartsOrg/Charts.git
+    exactVersion: 5.1.0
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk
     exactVersion: 12.19.2
   Markdown:
     url: https://github.com/swiftlang/swift-markdown
     exactVersion: 0.6.0
-  MathJaxSwift:
-    url: https://github.com/colinc86/MathJaxSwift
-    from: 3.4.0
-  SwiftDraw:
-    url: https://github.com/swhitty/SwiftDraw
-    from: 0.20.1
   ONNXRuntime:
-    url: https://github.com/microsoft/onnxruntime-swift-package-manager
-    exactVersion: 1.24.2
+    path: ../third_party/ONNXRuntime
   InstantClient:
     path: ../Packages/InstantClient
   ManusUI:
     path: ../Packages/ManusUI
+  ConversationUI:
+    url: https://github.com/ReByteAI/conversation-ui.git
+    revision: 1d8bd957c4ee039105111b26fbb9983afa915a05
+  # Phone field metadata (countries, formatting, validation); the same version ClerkKit resolves.
+  PhoneNumberKit:
+    url: https://github.com/PhoneNumberKit/PhoneNumberKit
+    exactVersion: 5.0.11
   # Only ClerkKit (headless) is used, never ClerkKitUI — Instant keeps its own
   # onboarding/login screens and drives Clerk from them directly.
   Clerk:
     url: https://github.com/clerk/clerk-ios
     from: 1.2.0
+  # On-device photo search for Photo Recap (contracts/photo-intelligence.md); private repository.
+  # 8210350: the host module with access-checked search, facets and people for host screens, and model parts
+  # downloaded from presigned S3 URLs (D-32); the server package is server-node-v0.2.0 (8210350,
+  # server/external). Change the two pins on purpose.
+  PhotoIntelligence:
+    url: https://github.com/impoai/photo-life.git
+    revision: 9e9e6938627148d399a904f2891ba55a963462be
+  VoiceInput:
+    url: https://github.com/nomoat/voice-input
+    revision: 1d68815b08a1037d5da62ff23ccf406cc2cde137
 configFiles:
   Debug: Config.xcconfig
   Release: Config.xcconfig
@@ -38,13 +51,12 @@ settings:
     SWIFT_VERSION: '6.0'
     IPHONEOS_DEPLOYMENT_TARGET: '18.0'
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: '1.0'
-    CURRENT_PROJECT_VERSION: '147'
+    MARKETING_VERSION: '1.5'
+    CURRENT_PROJECT_VERSION: '343'
     INSTANT_DEVELOPMENT_SERVER_URL: ''
     TARGETED_DEVICE_FAMILY: '1,2'
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: complete
-    SWIFT_INCLUDE_PATHS: $(inherited) $(SRCROOT)/../Vendor/EnrichedMarkdown/cpp
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
     SUPPORTS_MACCATALYST: NO
     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
@@ -59,8 +71,13 @@ targets:
         excludes:
           - '**/*.md'
           - README.md
+          - AppIcon.icon
+      - path: Resources/AppIcon.icon
+        type: file
+        buildPhase: resources
       - path: ListeningShared
       - path: EnergyShared
+      - path: ShareShared
       - path: ../Brand
         excludes:
           - "*.md"
@@ -82,29 +99,59 @@ targets:
       - name: Verify ONNX minimum iOS version
         script: /usr/bin/python3 "$SRCROOT/../../scripts/client/fix-onnx-framework.py"
         basedOnDependencyAnalysis: false
+      - name: Upload dSYMs to Crashlytics
+        script: /bin/sh "$SRCROOT/../../scripts/client/upload-ios-dsyms.sh"
+        inputFiles:
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${EXECUTABLE_NAME}
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist
+          - ${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist
+          - ${TARGET_BUILD_DIR}/${EXECUTABLE_PATH}
+        basedOnDependencyAnalysis: false
     dependencies:
+      - package: DGCharts
+        product: DGCharts
       - framework: ../Vendor/AGenUI/AGenUI.xcframework
         embed: false
       - package: Firebase
         product: FirebaseMessaging
+      - package: Firebase
+        product: FirebaseAnalyticsCore
       - target: ListeningWidget
+        embed: true
+      - target: ImpoShare
         embed: true
       - target: ImpoWatch
         embed: true
       - package: Markdown
         product: Markdown
-      - target: ImpoMarkdown
-        embed: false
-      - target: EnrichedMarkdownCppShim
       - sdk: libc++.tbd
       - package: InstantClient
         product: InstantClient
       - package: ManusUI
         product: ManusUI
+      - package: ConversationUI
+        product: ConversationUI
+      - package: ConversationUI
+        product: ResponseText
       - package: Clerk
         product: ClerkKit
+      - package: PhoneNumberKit
+        product: PhoneNumberKit
+      - package: Firebase
+        product: FirebaseCrashlytics
+      - package: Firebase
+        product: FirebasePerformance
+      - package: Firebase
+        product: FirebaseRemoteConfig
       - package: ONNXRuntime
         product: onnxruntime
+      - package: PhotoIntelligence
+        product: PhotoIntelligence
+      - package: VoiceInput
+        product: VoiceInputCore
+      - package: VoiceInput
+        product: VoiceInputUI
   ImpoWatch:
     type: application
     platform: watchOS
@@ -112,18 +159,24 @@ targets:
     sources:
       - path: ../Watch/Sources
       - path: ../Watch/Assets.xcassets
+      - path: ../Watch/AppIcon.icon
+        type: file
+        buildPhase: resources
+      - path: ../Watch/Resources
       - path: ../Brand
         excludes:
           - '*.md'
       - path: ListeningShared/EchoWatchProtocol.swift
       - path: ListeningShared/WatchQuestion.swift
       - path: ListeningShared/EchoDeepLink.swift
+      - path: ListeningShared/EchoWaveform.swift
       - path: EnergyShared
       - path: Sources/ListeningDiagnostics.swift
       - path: Sources/ListeningUploadPolicy.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.impo.watchkitapp
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         PRODUCT_NAME: Impo
         CODE_SIGN_ENTITLEMENTS: ../Watch/Impo.entitlements
         INFOPLIST_FILE: ../Watch/Info.plist
@@ -136,15 +189,13 @@ targets:
       - target: ImpoWatchWidget
       - package: InstantClient
         product: InstantClient
-    scheme:
-      testTargets:
-        - ImpoWatchUITests
   ImpoWatchWidget:
     type: app-extension
     platform: watchOS
     deploymentTarget: '10.0'
     sources:
       - path: ../WatchWidget/Sources
+      - path: ../WatchWidget/Resources
       - path: ../Brand
         excludes:
           - '*.md'
@@ -160,53 +211,6 @@ targets:
         WATCHOS_DEPLOYMENT_TARGET: '10.0'
         TARGETED_DEVICE_FAMILY: '4'
         SKIP_INSTALL: YES
-  ImpoWatchUITests:
-    type: bundle.ui-testing
-    platform: watchOS
-    deploymentTarget: '10.0'
-    sources:
-      - path: ../Watch/UITests
-    dependencies:
-      - target: ImpoWatch
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: ai.impo.watchkitapp.uitests
-        TEST_TARGET_NAME: ImpoWatch
-        GENERATE_INFOPLIST_FILE: YES
-        WATCHOS_DEPLOYMENT_TARGET: '10.0'
-        TARGETED_DEVICE_FAMILY: '4'
-  EnrichedMarkdownCppShim:
-    type: library.static
-    platform: iOS
-    sources:
-      - path: ../Vendor/EnrichedMarkdown/core
-      - path: ../Vendor/EnrichedMarkdown/cpp
-    settings:
-      base:
-        GCC_PREPROCESSOR_DEFINITIONS: $(inherited) MD4C_USE_UTF8=1
-        HEADER_SEARCH_PATHS: $(inherited) $(SRCROOT)/../Vendor/EnrichedMarkdown/core/md4c $(SRCROOT)/../Vendor/EnrichedMarkdown/core/parser
-        CLANG_CXX_LANGUAGE_STANDARD: c++17
-        SKIP_INSTALL: YES
-  ImpoMarkdown:
-    type: framework
-    platform: iOS
-    sources:
-      - path: ../Vendor/EnrichedMarkdown/Sources
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: ai.impo.markdown
-        MACH_O_TYPE: staticlib
-        GENERATE_INFOPLIST_FILE: YES
-        SWIFT_VERSION: '5.0'
-        SWIFT_STRICT_CONCURRENCY: minimal
-        SWIFT_INCLUDE_PATHS: $(inherited) $(SRCROOT)/../Vendor/EnrichedMarkdown/cpp
-        SKIP_INSTALL: YES
-    dependencies:
-      - target: EnrichedMarkdownCppShim
-      - package: MathJaxSwift
-        product: MathJaxSwift
-      - package: SwiftDraw
-        product: SwiftDraw
   ListeningWidget:
     type: app-extension
     platform: iOS
@@ -226,12 +230,33 @@ targets:
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) LISTENING_WIDGET_EXTENSION
+  # Share to Impo (contracts/share-to-impo.md): the system share sheet entry.
+  ImpoShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+      - path: ShareShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.impo.share
+        PRODUCT_NAME: ImpoShare
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ImpoShare.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
   InstantNativeTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: NativeTests
+      - path: ../Watch/Sources/WatchUploader.swift
+      - path: ../Watch/Sources/WatchCredentialStore.swift
+      - path: ../Watch/Sources/WatchRewindInterruption.swift
       - path: ../../contracts/fixtures/chat-day-separators.json
+        buildPhase: resources
+      - path: ../../contracts/fixtures/response-math.json
         buildPhase: resources
     settings:
       base:
@@ -241,45 +266,11 @@ targets:
         BUNDLE_LOADER: $(TEST_HOST)
     dependencies:
       - target: Instant
-  InstantDeviceLiveTests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources:
-      - path: LiveTests
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: ai.impo.devicelivetests
-        GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: Instant
-    dependencies:
-      - target: Instant
-  InstantUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources:
-      - path: Tests
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: ai.impo.uitests
-        GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: Instant
-    dependencies:
-      - target: Instant
 schemes:
-  InstantDeviceLive:
-    build:
-      targets:
-        Instant: all
-        InstantDeviceLiveTests: [test]
-    test:
-      config: Debug
-      targets:
-        - InstantDeviceLiveTests
   Instant:
     build:
       targets:
         Instant: all
-        InstantUITests: [test]
         InstantNativeTests: [test]
     run:
       config: Debug
@@ -289,7 +280,6 @@ schemes:
       config: Debug
       storeKitConfiguration: Impo.storekit
       targets:
-        - InstantUITests
         - InstantNativeTests
     profile:
       config: Release

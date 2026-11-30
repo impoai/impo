@@ -22,7 +22,6 @@ struct PendingRecording: Codable, Identifiable, Equatable {
 struct ListeningStore {
     let directory: URL
     var sessionId: String? = nil
-    var locationHistory: EchoLocationHistory? = nil
 
     init(scope: String, root: URL? = nil) throws {
         let base = try root ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)

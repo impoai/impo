@@ -1,13 +1,19 @@
-import { hasMessageContent, terminal, type Message } from "./types";
+import {
+  hasMessageContent,
+  terminal,
+  type Message,
+  type MessageAuthor,
+} from "./types";
 
 /** Below this many messages the chat scrolls fine; older ones load on demand. */
-export const PAGE_SIZE = 50;
+export const PAGE_SIZE = 10;
 
 /**
  * Finished messages of one conversation kept on this device, so the chat
- * opens from local storage and only new messages are fetched. See
- * `contracts/conversation-cache.md`. Only terminal messages are stored and a
- * stored sequence is never rewritten.
+ * opens from local storage and only the newest stored page and new messages
+ * are fetched. See `contracts/conversation-cache.md`. Only terminal messages
+ * are stored. A stored message's content is never rewritten; its `author`
+ * follows later reads (a rename, a deleted account).
  */
 export interface ConversationCache {
   conversationId(): Promise<string | undefined>;
@@ -24,6 +30,28 @@ export interface ConversationCache {
   setReachedStart(value: boolean): Promise<void>;
   /** Drops this conversation; the next read starts from the server again. */
   reset(): Promise<void>;
+}
+
+export function withAuthor(
+  stored: Message,
+  read: Message,
+): Message | undefined {
+  const clientMessageId = stored.clientMessageId ?? (stored.id === read.id && stored.role === "user" && read.role === "user" ? read.clientMessageId : undefined);
+  if (sameAuthor(stored.author, read.author) && clientMessageId === stored.clientMessageId) return undefined;
+  const { author: _, ...content } = stored;
+  const enriched = clientMessageId ? { ...content, clientMessageId } : content;
+  return read.author === undefined ? enriched : { ...enriched, author: read.author };
+}
+function sameAuthor(a?: MessageAuthor, b?: MessageAuthor) {
+  if (!a || !b) return a === b;
+  return (
+    a.name === b.name &&
+    a.self === b.self &&
+    a.kind === b.kind &&
+    (a.userId ?? null) === (b.userId ?? null) &&
+    (a.imageUrl ?? null) === (b.imageUrl ?? null) &&
+    a.pairingId === b.pairingId
+  );
 }
 
 /** A finished message with content. An empty finished reply may hydrate later. */
@@ -72,9 +100,12 @@ export class MemoryConversationCache implements ConversationCache {
       .map((s) => this.messages.get(s)!);
   }
   async store(messages: Message[]) {
-    for (const message of messages)
-      if (storable(message) && !this.messages.has(message.sequence))
-        this.messages.set(message.sequence, message);
+    for (const message of messages) {
+      if (!storable(message)) continue;
+      const stored = this.messages.get(message.sequence);
+      const next = stored ? withAuthor(stored, message) : message;
+      if (next) this.messages.set(message.sequence, next);
+    }
   }
   async reachedStart() {
     return this.meta.reachedStart;
@@ -88,7 +119,10 @@ export class MemoryConversationCache implements ConversationCache {
   }
 }
 
-const DATABASE = "impo-conversations";
+// The name changes when cached messages can no longer be read as current parts;
+// retired databases are deleted (-2: widgets moved from tool parts into the answer text).
+const DATABASE = "impo-conversations-3";
+const RETIRED = ["impo-conversations", "impo-conversations-2"];
 let database: Promise<IDBDatabase> | undefined;
 
 function request<T>(target: IDBRequest<T>): Promise<T> {
@@ -136,6 +170,7 @@ const complete = (db: IDBDatabase) =>
   db.objectStoreNames.contains("meta");
 function open(): Promise<IDBDatabase> {
   return (database ??= (async () => {
+    for (const name of RETIRED) indexedDB.deleteDatabase(name);
     const db = await openVersion();
     if (complete(db)) return db;
     // The database exists without its stores (opened elsewhere without a
@@ -233,10 +268,17 @@ export class IndexedDBConversationCache implements ConversationCache {
     const store = transaction.objectStore("messages");
     for (const message of rows) {
       const key = [this.scope, message.sequence];
-      // A stored sequence is never rewritten.
-      const existing = await request(store.getKey(key));
+      // A stored sequence keeps its content; only the author follows the server.
+      const existing = (await request(store.get(key))) as
+        | { message: Message }
+        | undefined;
       if (existing === undefined)
         store.add({ scope: this.scope, sequence: message.sequence, message });
+      else {
+        const next = withAuthor(existing.message, message);
+        if (next)
+          store.put({ scope: this.scope, sequence: message.sequence, message: next });
+      }
     }
     await done(transaction);
   }
@@ -338,7 +380,8 @@ export async function clearConversationCaches(): Promise<void> {
   try {
     if (database) (await database.catch(() => undefined))?.close();
     database = undefined;
-    await request(indexedDB.deleteDatabase(DATABASE));
+    for (const name of [DATABASE, ...RETIRED])
+      await request(indexedDB.deleteDatabase(name));
   } catch (error) {
     console.warn("Conversation cache could not be cleared", error);
   }

@@ -1,7 +1,8 @@
 import SwiftUI
 import InstantClient
 
-/// A device request under the reply whose device read timed out. Showing it never executes it.
+/// A device request under the reply whose device read timed out: a card that says what Impo
+/// needs from this iPhone and offers the one action. Showing it never executes it.
 struct DeviceRequestLine: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
@@ -13,28 +14,32 @@ struct DeviceRequestLine: View {
     var body: some View {
         let wrongDevice = model.deviceID.map { $0 != recovery.deviceId } ?? false
         let busy = model.changingID != nil || app.preparingDeviceRecoveryID != nil
-        VStack(alignment: .leading, spacing: AppSpace.s1) {
+        let unconfirmed = model.hasUnconfirmedContinuation(recovery)
+        let running = recovery.status == .running && !unconfirmed
+        VStack(alignment: .leading, spacing: AppSpace.s2) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Circle().fill(recovery.status == .running ? InstantStyle.forest : InstantStyle.attention)
+                Circle().fill(running ? InstantStyle.forest : InstantStyle.attention)
                     .frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                     .accessibilityHidden(true)
-                Text("\(recovery.title) · \(status(wrongDevice: wrongDevice))")
-                    .font(AppFont.meta.weight(.medium)).foregroundStyle(InstantStyle.muted)
+                Text(status(wrongDevice: wrongDevice, unconfirmed: unconfirmed, running: running))
+                    .font(AppFont.meta.weight(.medium)).foregroundStyle(running ? InstantStyle.forest : InstantStyle.attention)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("deviceRecovery.status.\(recovery.id)")
                 if model.changingID == recovery.id || app.preparingDeviceRecoveryID == recovery.id {
                     ProgressView().controlSize(.mini).accessibilityLabel("Updating device request")
                 }
             }
-            if let error = model.actionErrors[recovery.id] {
-                Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("deviceRecovery.error.\(recovery.id)")
-            }
-            HStack(spacing: AppSpace.s4) { actions(wrongDevice: wrongDevice, busy: busy) }
-                .font(AppFont.meta.weight(.semibold)).padding(.leading, 13)
+            Text(recovery.title).font(AppFont.rowTitle).foregroundStyle(InstantStyle.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(model.actionErrors[recovery.id] ?? guidance(wrongDevice: wrongDevice, unconfirmed: unconfirmed, running: running))
+                .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(model.actionErrors[recovery.id] == nil ? "deviceRecovery.guidance.\(recovery.id)" : "deviceRecovery.error.\(recovery.id)")
+            actions(wrongDevice: wrongDevice, busy: busy, unconfirmed: unconfirmed).padding(.top, AppSpace.s1)
         }
+        .padding(AppSpace.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .paperSurface(cornerRadius: AppRadii.lg, shadow: false)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deviceRecovery.card.\(recovery.id)")
         .sheet(isPresented: Binding(get: { reviewConnection != nil }, set: { if !$0 { reviewConnection = nil } })) {
@@ -50,42 +55,51 @@ struct DeviceRequestLine: View {
         }
     }
 
-    @ViewBuilder private func actions(wrongDevice: Bool, busy: Bool) -> some View {
-        let unconfirmed = model.hasUnconfirmedContinuation(recovery)
-        if recovery.status == .pending || unconfirmed {
-            Button { Task { await app.continueDeviceRecovery(recovery) } } label: { label(unconfirmed ? "Retry Continue" : "Continue") }
-                .foregroundStyle(InstantStyle.forest)
-                .disabled(wrongDevice || busy || phase != .active || (app.isThinking && !unconfirmed) || app.isSending || app.hasPendingChatInput)
-                .opacity(wrongDevice || busy || (app.isThinking && !unconfirmed) ? 0.45 : 1)
-                .accessibilityIdentifier("deviceRecovery.continue.\(recovery.id)")
-            if model.deviceID == recovery.deviceId, !app.deviceRecoveryCapabilityAvailable(recovery), let kind = connection(recovery.toolName) {
-                Button { reviewConnection = kind } label: { label("Review access") }
-                    .foregroundStyle(InstantStyle.ink).disabled(busy)
+    /// Continue is the card's one primary action; Cancel stays quiet beside it.
+    @ViewBuilder private func actions(wrongDevice: Bool, busy: Bool, unconfirmed: Bool) -> some View {
+        let offered = recovery.status == .pending || unconfirmed
+        let review = offered && model.deviceID == recovery.deviceId && !app.deviceRecoveryCapabilityAvailable(recovery) ? connection(recovery.toolName) : nil
+        VStack(spacing: AppSpace.s2) {
+            HStack(spacing: AppSpace.s2) {
+                if offered {
+                    Button { Task { await app.continueDeviceRecovery(recovery) } } label: { Text(unconfirmed ? "Retry Continue" : "Continue") }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(wrongDevice || busy || phase != .active || (app.isThinking && !unconfirmed) || app.isSending || app.hasPendingChatInput)
+                        .accessibilityIdentifier("deviceRecovery.continue.\(recovery.id)")
+                }
+                Button { Task { await model.cancel(recovery) } } label: { Text("Cancel") }
+                    .buttonStyle(TextButtonStyle())
+                    .fixedSize(horizontal: offered, vertical: false)
+                    .disabled(busy || phase != .active)
+                    .accessibilityIdentifier("deviceRecovery.cancel.\(recovery.id)")
+            }
+            if let kind = review {
+                Button { reviewConnection = kind } label: { Text("Review access") }
+                    .buttonStyle(SecondaryButtonStyle()).disabled(busy)
                     .accessibilityIdentifier("deviceRecovery.access.\(recovery.id)")
             }
         }
-        Button { Task { await model.cancel(recovery) } } label: { label("Cancel") }
-            .foregroundStyle(InstantStyle.muted)
-            .disabled(busy || phase != .active)
-            .accessibilityIdentifier("deviceRecovery.cancel.\(recovery.id)")
     }
 
-    /// Text buttons keep a 44-point touch target without a card around them.
-    private func label(_ title: String) -> some View {
-        Text(title).frame(minHeight: 44).contentShape(Rectangle())
+    private func status(wrongDevice: Bool, unconfirmed: Bool, running: Bool) -> String {
+        if unconfirmed { return "Continue wasn't confirmed" }
+        if running { return "Continuing…" }
+        if wrongDevice { return "Needs the device that asked" }
+        return app.isThinking ? "Ready after this reply" : "Needs your iPhone"
     }
 
-    private func status(wrongDevice: Bool) -> String {
-        if model.hasUnconfirmedContinuation(recovery) { return "Continue wasn't confirmed" }
-        if recovery.status == .running { return "Continuing…" }
-        if wrongDevice { return "Continue on the device that made this request" }
-        return app.isThinking ? "Ready after the current reply" : "Waiting for your iPhone"
+    /// One sentence that says what happened and what the tap does.
+    private func guidance(wrongDevice: Bool, unconfirmed: Bool, running: Bool) -> String {
+        if unconfirmed { return "Retry sends it once." }
+        if running { return "Impo is reading it now. The result arrives in this conversation." }
+        if wrongDevice { return "Open Impo on the device that made this request to continue." }
+        if app.isThinking { return "Tap Continue once the current reply finishes." }
+        return "This read timed out on your iPhone. Tap Continue to run it now."
     }
 
     private func connection(_ toolName: String) -> String? {
         switch toolName {
-        case "ios_get_health_summary", "impo_get_health_summary": "health"
-        case "ios_list_calendar_events", "impo_list_calendar_events": "calendar"
+        case "impo_list_calendar_events": "calendar"
         case "impo_list_reminders": "reminders"
         case "impo_search_contacts": "contacts"
         default: nil

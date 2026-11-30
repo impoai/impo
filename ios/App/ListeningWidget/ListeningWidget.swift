@@ -10,7 +10,9 @@ struct ListeningWidgetBundle: WidgetBundle {
 
 struct ListeningActivityWidget: Widget {
     private let forest = EchoWaveform.surface
-    private let orange = Color(red: 0.94, green: 0.64, blue: 0.004)
+    /// Rewind's accent on the Dynamic Island and the watch's Smart Stack: Impo green, not the orange of Apple's Alarm and
+    /// Timer (the owner, 2026-11-24). A light green reads on the island's black.
+    private let green = Color(red: 0.486, green: 0.827, blue: 0.643)
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ListeningActivityAttributes.self) { context in
@@ -56,14 +58,14 @@ struct ListeningActivityWidget: Widget {
             } compactLeading: {
                 compactWaveform(context)
             } compactTrailing: {
-                if context.isStale { ImpoIcon("circle-alert").foregroundStyle(orange) }
-                else if !context.state.isRecording { ImpoIcon("pause").foregroundStyle(orange) }
+                if context.isStale { ImpoIcon("circle-alert").foregroundStyle(green) }
+                else if !context.state.isRecording { ImpoIcon("pause").foregroundStyle(green) }
                 else { timer(context).frame(width: 54).font(.caption.monospacedDigit()) }
             } minimal: {
                 compactWaveform(context)
             }
             .widgetURL(URL(string: "ai.impo://listening"))
-            .keylineTint(orange)
+            .keylineTint(green)
         }
     }
 
@@ -83,7 +85,7 @@ struct ListeningActivityWidget: Widget {
     }
     @ViewBuilder private func compactWaveform(_ context: ActivityViewContext<ListeningActivityAttributes>) -> some View {
         if context.isStale || !context.state.isRecording {
-            ImpoIcon(symbol(context)).foregroundStyle(orange)
+            ImpoIcon(symbol(context)).foregroundStyle(green)
         } else {
             FeatureMark(feature: .rewind, size: 22)
         }

@@ -14,8 +14,8 @@
   <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>ai.impo.echo</string><key>CFBundleURLSchemes</key><array><string>impo</string></array></dict></array>
   <key>WKApplication</key><true/>
   <key>WKCompanionAppBundleIdentifier</key><string>ai.impo</string>
-  <key>WKRunsIndependentlyOfCompanionApp</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Capture Rewinds and voice messages on your Apple Watch, then send them through your paired iPhone.</string>
+  <key>WKRunsIndependentlyOfCompanionApp</key><false/>
+  <key>NSMicrophoneUsageDescription</key><string>When you start a Rewind or ask Impo on your Apple Watch, Impo records your voice and uploads it to your Impo account, where Google Gemini turns it into text and Impo's AI services answer you.</string>
   <key>UIBackgroundModes</key><array><string>audio</string></array>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string></array>
 </dict>

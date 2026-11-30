@@ -75,8 +75,8 @@ final class ListeningTests: XCTestCase {
 
     func testLateHistoryResponseCannotRestoreDeletedTranscript() async throws {
         HistoryProtocol.fixture.prepare(pages: [historyPage(id: "deleted"), historyPage(id: "deleted")], holdSecond: true)
-        let (model, session, root) = try historyModel()
-        defer { session.invalidateAndCancel(); try? FileManager.default.removeItem(at: root) }
+        let (model, _, root) = try historyModel()
+        defer { try? FileManager.default.removeItem(at: root) }
         await model.refreshHistory()
         let deleted = try XCTUnwrap(model.history.first)
         let refresh = Task { await model.refreshHistory() }
@@ -91,8 +91,8 @@ final class ListeningTests: XCTestCase {
 
     func testHistoryRefreshKeepsNewGapReachableThroughPagination() async throws {
         HistoryProtocol.fixture.prepare(pages: [historyPage(id: "old"), historyPage(id: "new", cursor: "new-gap")])
-        let (model, session, root) = try historyModel()
-        defer { session.invalidateAndCancel(); try? FileManager.default.removeItem(at: root) }
+        let (model, _, root) = try historyModel()
+        defer { try? FileManager.default.removeItem(at: root) }
         await model.refreshHistory()
         XCTAssertNil(model.historyCursor)
         await model.refreshHistory()
@@ -104,8 +104,11 @@ final class ListeningTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [HistoryProtocol.self]
         let session = URLSession(configuration: config)
+        // Blocks run last first: the model's work ends before its session closes.
+        addTeardownBlock { session.invalidateAndCancel() }
         let model = ListeningModel(storageRoot: root, observeNetwork: false)
         model.configure(scope: "history-test", client: InstantClient(baseURL: URL(string: "https://history.invalid")!, bearerToken: "test", session: session))
+        addTeardownBlock { await model.drain() }
         return (model, session, root)
     }
 
@@ -121,13 +124,14 @@ final class ListeningTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ListeningQueueProtocol.self]
         let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
+        addTeardownBlock { session.invalidateAndCancel() }
         let model = ListeningModel(storageRoot: root, observeNetwork: false)
         let scope = "test|alice"
         let storage = try ListeningStore(scope: scope, root: root)
         let item = PendingRecording(id: UUID().uuidString, startedAt: Date().addingTimeInterval(-10), endedAt: Date(), hasSpeech: true, ready: true)
         try storage.save(item); try Data([1, 2, 3]).write(to: storage.audioURL(item.id))
         model.configure(scope: scope, client: InstantClient(baseURL: URL(string: "https://fail.listening.invalid")!, bearerToken: "alice", session: session))
+        addTeardownBlock { await model.drain() }
         await model.sync()
         XCTAssertNotNil(model.uploadError)
         XCTAssertEqual(model.pending.map(\.id), [item.id])

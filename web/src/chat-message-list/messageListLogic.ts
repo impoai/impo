@@ -2,6 +2,12 @@
  * Pure message-list state management — extracted from ChatMessageList.
  * No React, no DOM. 100% testable with plain unit tests.
  */
+// Only tolerate fractional layout rounding; nearby history is not the bottom.
+export const BOTTOM_ROUNDING_TOLERANCE = 1;
+export function isAtConversationBottom(distance: number): boolean {
+  return distance <= BOTTOM_ROUNDING_TOLERANCE;
+}
+
 export const PREPEND_START_INDEX = 1_000_000;
 
 export type AppendBehaviorInput =
@@ -34,6 +40,7 @@ export function appendItems<T>(
   state: MessageListState<T>,
   newItems: T[],
   behavior?: AppendBehaviorInput,
+  countsAsUnread: (item: T) => boolean = () => true,
 ): MessageListState<T> {
   const resolvedBehavior = behavior ?? "auto";
 
@@ -47,7 +54,9 @@ export function appendItems<T>(
   const items = [...state.items, ...newItems];
 
   const unreadCount =
-    effectiveBehavior === false ? state.unreadCount + newItems.length : 0;
+    effectiveBehavior === false
+      ? state.unreadCount + newItems.filter(countsAsUnread).length
+      : 0;
 
   return {
     ...state,

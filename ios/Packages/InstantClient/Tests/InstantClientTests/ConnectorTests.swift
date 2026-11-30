@@ -57,13 +57,38 @@ final class ConnectorTests: XCTestCase {
     func testListDecodesTheShelfWithOptionalMetadata() async throws {
         let (client, session) = fixture("list")
         defer { session.invalidateAndCancel() }
-        let result = try await client.connectors()
+        let list = try await client.connectors()
+        XCTAssertEqual(list.expired, 0)
+        let result = list.connectors
         XCTAssertEqual(result.map(\.toolkit), ["gmail", "ynab"])
         XCTAssertEqual(result[0].connection, ConnectorStatus(status: .connected, email: "reader@example.test"))
         XCTAssertTrue(result[0].featured)
         XCTAssertEqual(result[1].name, "YNAB")
         XCTAssertNil(result[1].logoURL)
         XCTAssertEqual(result[1].status, .disconnected)
+    }
+
+    func testCustomShelfAndWriteOnlyDraftKeepRemoteIdentityAndCredentialsSeparate() throws {
+        let data = Data(#"{"connectors":[{"id":"01234567-89ab-cdef-0123-456789abcdef","toolkit":"mcp_0123456789abcdef0123456789abcdef","kind":"custom_mcp","name":"Files","featured":false,"status":"connected","revision":3,"url":"https://example.test/mcp?…","authType":"headers","headerNames":["X-Key"],"toolCount":2,"pendingEdit":false}],"expired":0,"customAvailable":true}"#.utf8)
+        let shelf = try JSONDecoder().decode(ConnectorList.self, from: data)
+        let item = try XCTUnwrap(shelf.connectors.first)
+        XCTAssertTrue(item.isCustom); XCTAssertTrue(shelf.customAvailable == true)
+        XCTAssertEqual(item.customID, "01234567-89ab-cdef-0123-456789abcdef")
+        XCTAssertEqual(item.with(.init(status: .expired)).headerNames, ["X-Key"])
+        let draft = CustomConnectorDraft(name: "Files", authType: "headers", headers: ["X-Key": "synthetic-only"])
+        let encoded = try JSONEncoder().encode(draft.body(requestID: "request", revision: 3))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(body["expectedRevision"] as? Int, 3)
+        XCTAssertNil(body["url"], "Omission retains the exact stored endpoint, including its private query")
+        XCTAssertEqual(body["headers"] as? [String: String], ["X-Key": "synthetic-only"])
+    }
+
+    func testOlderServerFallsBackToLegacyShelfWithoutCustomCapability() async throws {
+        let (client, session) = fixture("legacy-list")
+        defer { session.invalidateAndCancel() }
+        let shelf = try await client.connectors()
+        XCTAssertFalse(shelf.connectors.isEmpty)
+        XCTAssertNil(shelf.customAvailable)
     }
 
     private func fixture(_ scenario: String) -> (InstantClient, URLSession) {
@@ -84,12 +109,20 @@ private final class GmailFixtureProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         do {
             let scenario = String(request.url!.host!.split(separator: ".")[0])
-            let operation = scenario.hasPrefix("status-") || scenario == "error" ? "status" : scenario
+            let operation = scenario.hasPrefix("status-") || scenario == "error" ? "status" : scenario == "legacy-list" ? "list" : scenario
             let method = operation == "disconnect" ? "DELETE" : ["connect", "refresh"].contains(operation) ? "POST" : "GET"
             let path = operation == "list" ? "/api/v1/connectors" : "/api/v1/connectors/gmail" + (["connect", "refresh"].contains(operation) ? "/\(operation)" : "")
+            if scenario == "legacy-list", request.url?.query != nil {
+                XCTAssertEqual(request.url?.query, "include=custom_mcp")
+                let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data(#"{"error":{"code":"invalid_request","message":"Connector routes do not accept query parameters","retryable":false}}"#.utf8))
+                client?.urlProtocolDidFinishLoading(self)
+                return
+            }
             XCTAssertEqual(request.httpMethod, method)
             XCTAssertEqual(request.url?.path, path)
-            XCTAssertNil(request.url?.query)
+            XCTAssertEqual(request.url?.query, operation == "list" && scenario != "legacy-list" ? "include=custom_mcp" : nil)
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer swift-gmail-test")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
             let data = try requestData()
@@ -104,12 +137,12 @@ private final class GmailFixtureProtocol: URLProtocol, @unchecked Sendable {
             if scenario == "error" {
                 status = 409
                 body = ["error": ["code": "connector_connection_required", "message": "Connect Gmail first", "retryable": false], "requestId": "synthetic-request"]
-            } else if scenario == "list" {
+            } else if operation == "list" {
                 status = 200
                 body = ["connectors": [
                     ["toolkit": "gmail", "name": "Gmail", "description": "Mail", "logoURL": "https://logos.example.test/gmail", "featured": true, "status": "connected", "email": "reader@example.test"],
                     ["toolkit": "ynab", "name": "YNAB", "featured": false, "status": "disconnected"],
-                ]]
+                ], "expired": 0]
             } else if scenario == "connect" {
                 status = 200
                 body = ["redirectURL": "https://connect.example.test/authorize?state=synthetic", "expiresAt": "2026-09-23T00:00:00Z"]

@@ -36,7 +36,7 @@ import org.junit.runner.RunWith
             message(5, today, "A fresh thought for today."),
         ))
         compose.setContent { ImpoTheme(appearance.value) {
-            ConversationBody(state, "", Modifier.fillMaxSize().background(Paper).safeDrawingPadding(), "Impo", { error("No download expected") }, send = {})
+            ConversationBody(state, Modifier.fillMaxSize().background(Paper).safeDrawingPadding(), "Impo", { error("No download expected") }, send = {})
         } }
         for (mode in listOf(Appearance.Light, Appearance.Dark)) {
             compose.runOnIdle { appearance.value = mode }
@@ -56,7 +56,7 @@ import org.junit.runner.RunWith
         val rows = (11..40).map { message(it, today, "Message $it. " + "Keep this reading position. ".repeat(6)) }
         val state = mutableStateOf(ConversationState(conversationId = "task-gadget", hasOlder = true, messages = rows))
         compose.setContent { ImpoTheme {
-            ConversationBody(state.value, "", Modifier.fillMaxSize().background(Paper), "Impo", { error("No download expected") }, loadOlder = {}, send = {})
+            ConversationBody(state.value, Modifier.fillMaxSize().background(Paper), "Impo", { error("No download expected") }, loadOlder = {}, send = {})
         } }
         compose.waitForIdle()
         compose.onNodeWithTag("conversation.messages").performTouchInput { swipeDown() }
@@ -73,5 +73,31 @@ import org.junit.runner.RunWith
         compose.onNodeWithTag("conversation.day.message-11").assertDoesNotExist()
         compose.onNodeWithText("Latest reply").assertIsDisplayed()
         compose.onNodeWithText("3 new messages").assertDoesNotExist()
+    }
+
+    @Test fun loadingEarlierPagesKeepsTheMessageBelowTheLoadEarlierRow() {
+        val today = LocalDate.now()
+        val rows = (101..150).map { message(it, today, "Message $it. " + "Keep this reading position. ".repeat(6)) }
+        val state = mutableStateOf(ConversationState(conversationId = "main", hasOlder = true, messages = rows))
+        compose.setContent { ImpoTheme {
+            ConversationBody(state.value, Modifier.fillMaxSize().background(Paper), "Impo", { error("No download expected") }, loadOlder = {}, send = {})
+        } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("conversation.messages").performTouchInput { swipeDown() }
+        // An earlier page while more remain, then the last page that removes the button row.
+        // Earlier pages are earlier days, so the read message keeps its day heading (the same-day case is covered above).
+        for ((range, hasOlder) in listOf(51..100 to true, 1..50 to false)) {
+            val day = today.minusDays(if (hasOlder) 1 else 2)
+            compose.onNodeWithTag("conversation.messages").performScrollToIndex(0)
+            compose.waitForIdle()
+            compose.onNodeWithTag("conversation.older").assertIsDisplayed()
+            val first = state.value.messages.first()
+            val before = compose.onNodeWithText(first.text).fetchSemanticsNode().boundsInRoot.top
+            compose.runOnIdle { state.value = state.value.copy(hasOlder = hasOlder, messages = range.map { message(it, day) } + state.value.messages) }
+            compose.waitForIdle()
+            val after = compose.onNodeWithText(first.text).fetchSemanticsNode().boundsInRoot.top
+            assertEquals("The message read before ${range.first} was prepended must not move", before, after, 1f)
+        }
+        compose.onNodeWithTag("conversation.older").assertDoesNotExist()
     }
 }

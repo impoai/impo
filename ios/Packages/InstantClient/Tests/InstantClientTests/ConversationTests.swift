@@ -46,6 +46,12 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(restored.id, "assistant-2")
         XCTAssertEqual(restored.text, "Partial reply")
         XCTAssertEqual(restored.status, "cancelled")
+
+        // Only Debug mode asks for each reply's usage.
+        ConversationURLProtocol.usage = []
+        _ = try await client.conversation(limit: 2)
+        _ = try await client.conversation(afterSequence: 0, limit: 2, usage: true)
+        XCTAssertEqual(ConversationURLProtocol.usage, [nil, "true"])
     }
 
     func testTheNewestPageReadsBackward() async throws {
@@ -67,8 +73,10 @@ private final class ConversationURLProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "instant-history.test" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
+    nonisolated(unsafe) static var usage: [String?] = []
 
     override func startLoading() {
+        if let url = request.url { Self.usage.append(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "usage" }?.value) }
         guard let url = request.url,
               request.httpMethod == "GET", url.path == "/api/v1/conversation",
               request.value(forHTTPHeaderField: "Authorization") == "Bearer history-test",

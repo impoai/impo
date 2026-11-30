@@ -5,6 +5,8 @@ import { record, type Part } from "./types";
 export interface BrowserCard {
   browserId: string;
   title: string;
+  /** The agent asked for a login to this website host; the card shows a sign-in form. */
+  signIn?: { website: string };
 }
 export interface BrowserStatus {
   enabled: boolean;
@@ -58,9 +60,14 @@ export function browserCard(value: unknown): BrowserCard | undefined {
     typeof v.title !== "string"
   )
     return;
-  return { browserId: v.browserId, title: v.title };
+  const website = record(v.signIn)?.website;
+  return {
+    browserId: v.browserId,
+    title: v.title,
+    ...(typeof website === "string" && website ? { signIn: { website } } : {}),
+  };
 }
-/** Browser cards in tool order, deduplicated by ID with the latest title. */
+/** Browser cards in tool order, deduplicated by ID with the latest title and sign-in request. */
 export function browserCards(parts: Part[] | undefined): BrowserCard[] {
   const cards: BrowserCard[] = [];
   for (const part of parts ?? []) {
@@ -74,7 +81,11 @@ export function browserCards(parts: Part[] | undefined): BrowserCard[] {
     if (!card) continue;
     const index = cards.findIndex((c) => c.browserId === card.browserId);
     if (index < 0) cards.push(card);
-    else cards[index] = card;
+    else {
+      // A later observe in the same reply keeps the sign-in request it follows.
+      const signIn = card.signIn ?? cards[index].signIn;
+      cards[index] = signIn ? { ...card, signIn } : card;
+    }
   }
   return cards;
 }

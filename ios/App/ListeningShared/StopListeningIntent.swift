@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 import AppIntents
 @preconcurrency import ActivityKit
 
@@ -23,3 +24,4 @@ struct StopListeningIntent: LiveActivityIntent {
         return .result()
     }
 }
+#endif

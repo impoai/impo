@@ -227,7 +227,7 @@
     --color-syntax-background: light-dark(#ffffff, #111111);
     --color-background-surface: light-dark(#FCFBF8, #272E2A);
     --color-background-body: light-dark(#F3F1EC, #191E1C);
-    --color-background-card: light-dark(#FCFBF8, #272E2A);
+    --color-background-card: light-dark(#FFFFFBA8, #1E342C8C);
     --color-background-popover: light-dark(#FCFBF8, #272E2A);
     --color-background-muted: light-dark(#E8ECE5, #303B34);
     --color-accent: light-dark(#264D3D, #C3D8C6);
@@ -317,7 +317,7 @@
     --shadow-inset-error: inset 0px 0px 0px 2px #de47454D;
     --color-background-inverted: light-dark(#21382F, #ECF0E8);
     --color-track: light-dark(#526A574D, #D5E3D14D);
-    --radius-chat: 24px;
+    --radius-chat: 22px;
     --astryx-theme-neutral-color-status-fill-accent: light-dark(#0074e2, #6d9cfe);
     --astryx-theme-neutral-color-status-fill-success: light-dark(#198100, #64af4c);
     --astryx-theme-neutral-color-status-fill-warning: #ffce2f;
@@ -328,12 +328,19 @@
     --astryx-theme-neutral-color-on-tint-overlay-pressed: light-dark(#fafafa33, #0a0a0a33);
     --astryx-theme-neutral-color-destructive-overlay-hover: light-dark(#ff7f770D, #ee736c0D);
     --astryx-theme-neutral-color-destructive-overlay-pressed: light-dark(#ff7f771A, #ee736c1A);
+    --impo-frosted-background: light-dark(url("/app/assets/frosted-background.jpg"), url("/app/assets/frosted-background-dark.jpg"));
+    --impo-glass-blur: blur(18px);
+    --impo-rewind: light-dark(#478D68, #7CD3A4);
+    --impo-reply-inset: 14px;
+    --impo-edge-fade: 24px;
+    --impo-chat-fade: 28px;
+    --impo-dock-height: 80px;
     --impo-logo-body: #264D3D;
     --impo-logo-dot: #E0914D;
     --impo-feature-paper: #FAF5E8;
     --impo-sidebar: light-dark(#FCFBF8, #272E2A);
-    --impo-glass: light-dark(#FDFCF6CC, #364039DD);
-    --impo-edge: light-dark(#FFFFFFD9, #C9DCC02E);
+    --impo-glass: light-dark(#FFFFFB85, #1C322A80);
+    --impo-edge: light-dark(#FFFFFFD9, #DCEBDD29);
     --impo-status: light-dark(#975424, #F0B689);
     --impo-record: light-dark(#B44034, #F19C8E);
     --impo-sidebar-padding: 25px 16px;
@@ -352,8 +359,10 @@
     --impo-loader-dot-travel: -80px;
     --impo-loader-body-travel: 24px;
     --impo-sage: light-dark(#E2EAE0, #35463A);
+    --impo-own-bubble: light-dark(#264D3D, #5BA57A);
+    --impo-on-own-bubble: light-dark(#F9FBF6, #0E1F16);
     --impo-peach: light-dark(#E2EAE0, #35463A);
-    --impo-reading-width: 640px;
+    --impo-reading-width: 720px;
     --impo-page-width: 1080px;
     --impo-sidebar-width: 205px;
     --impo-nav-row-height: 44px;
@@ -370,6 +379,7 @@
     --impo-small-control-height: 32px;
     --impo-account-padding: 2px 4px;
     --impo-avatar-small-size: 28px;
+    --impo-look-choice-size: 3.5rem;
     --impo-line: 1px;
     --impo-control-height: 44px;
     --impo-message-action-size: 28px;
@@ -381,9 +391,8 @@
     --impo-message-surface: light-dark(#E8ECE5, #303B34);
     --impo-prose-list-indent: 26px;
     --impo-prose-list-padding: 3px;
-    --impo-message-byline-height: 24px;
-    --impo-composer-radius: 24px;
-    --impo-composer-width: 686px;
+    --impo-composer-radius: 22px;
+    --impo-composer-width: 766px;
     --impo-composer-mode-size: 13px;
     --impo-mobile-header-height: 68px;
     --impo-caption-size: 14px;
@@ -400,7 +409,7 @@
     --impo-settings-width: 768px;
     --impo-settings-dialog-width: 1120px;
     --impo-settings-dialog-height: min(800px, 90dvh);
-    --impo-settings-nav-width: 220px;
+    --impo-settings-nav-width: 280px;
     --impo-settings-title-size: 24px;
     --impo-settings-field-width: 360px;
     --impo-settings-selector-width: 208px;
@@ -410,24 +419,20 @@
     --impo-theme-choice-height: 64px;
     --impo-onboarding-width: 560px;
     --impo-focus-width: 2px;
-    --impo-focus-offset: 3px;
-    --impo-composer-padding: 9px;
-    --impo-composer-gap: 8px;
     --impo-composer-text-size: 16px;
     --impo-composer-leading: 24px;
-    --impo-composer-editor-height: 42px;
-    --impo-composer-field-radius: 12px;
-    --impo-composer-field-fill: var(--color-background-surface);
-    --impo-composer-field-border: var(--color-border-emphasized);
+    --impo-composer-editor-height: 44px;
     --impo-composer-button-size: 44px;
     --impo-composer-icon-size: 20px;
-    --impo-composer-border: var(--color-border-emphasized);
+    --impo-composer-border: var(--impo-edge);
     --impo-composer-focus-border: var(--color-accent);
-    --impo-composer-shadow: var(--shadow-low);
+    --impo-composer-shadow: var(--shadow-med);
     --impo-composer-disabled-opacity: 0.45;
     --impo-recording-blue: light-dark(#0568cf, #123f78);
     --impo-recording-glow: light-dark(#68c9ff80, #246da880);
     --impo-recording-ink: #ffffff;
+    --impo-recording-cancel: light-dark(#c2412d, #7d2a1f);
+    --impo-recording-cancel-glow: light-dark(#ff9b8a80, #b4513f80);
     --impo-recording-control-fill: #ffffff1f;
     --impo-recording-control-hover: #ffffff33;
   }
@@ -560,6 +565,16 @@
     --_button-radius: 999px;
   }
 
+  .astryx-button:is(.settings-row,.settings-account-card,.settings-link-row) > :first-child > :first-child {
+    width: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .astryx-button:is(.settings-signout) {
+    color: var(--color-text-red);
+  }
+
   .astryx-button[data-variant="primary"] {
     background-color: var(--color-accent);
     color: var(--color-on-accent);
@@ -578,7 +593,7 @@
     color: var(--color-text-primary);
     border: var(--impo-line) solid var(--impo-edge);
     box-shadow: var(--shadow-med);
-    backdrop-filter: blur(18px);
+    backdrop-filter: var(--impo-glass-blur);
   }
 
   .astryx-button[data-variant="row"] {
@@ -600,6 +615,77 @@
     background-color: var(--color-overlay-hover);
   }
 
+  .astryx-button[data-variant="card"] {
+    width: 100%;
+    height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    text-align: left;
+    white-space: normal;
+    border-radius: var(--radius-container);
+    padding: var(--spacing-4);
+    background-color: var(--color-background-card);
+    border: var(--impo-line) solid var(--impo-edge);
+    color: var(--color-text-primary);
+    font-weight: var(--font-weight-normal);
+    box-shadow: none;
+    --_button-radius: var(--radius-container);
+  }
+
+  .astryx-button[data-variant="card"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
+    border-color: var(--color-border-emphasized);
+  }
+
+  .astryx-button[data-variant="tile"] {
+    position: relative;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    padding: 0;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: hidden;
+    border-width: 0;
+    border-radius: var(--radius-element);
+    background-color: var(--color-background-muted);
+    box-shadow: none;
+    --_button-radius: var(--radius-element);
+  }
+
+  .astryx-button[data-variant="avatar"] {
+    width: auto;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: var(--radius-full);
+    background-color: transparent;
+    box-shadow: none;
+    --_button-radius: var(--radius-full);
+  }
+
+  .astryx-button[data-variant="agent-look"] {
+    position: relative;
+    width: var(--impo-look-choice-size);
+    height: var(--impo-look-choice-size);
+    min-width: var(--impo-look-choice-size);
+    min-height: var(--impo-look-choice-size);
+    padding: 0;
+    border-radius: 28%;
+    border: var(--impo-line) solid var(--impo-edge);
+    box-sizing: border-box;
+    overflow: hidden;
+    flex-shrink: 0;
+    background-color: transparent;
+    box-shadow: none;
+    --_button-radius: 28%;
+  }
+
+  .astryx-button[data-variant="agent-look"]:is([aria-pressed=true]) {
+    box-shadow: 0 0 0 var(--impo-focus-width) var(--color-accent);
+  }
+
   .astryx-button[data-variant="toolbar"] {
     background-color: transparent;
     color: var(--color-icon-secondary);
@@ -607,6 +693,13 @@
     border-radius: 999px;
     box-shadow: none;
     --_button-radius: 999px;
+  }
+
+  .astryx-button[data-variant="toolbar"]:is(.top-bar *, .mobile-header *) {
+    background-color: var(--impo-glass);
+    border: var(--impo-line) solid var(--impo-edge);
+    box-shadow: var(--shadow-med);
+    backdrop-filter: var(--impo-glass-blur);
   }
 
   .astryx-button[data-variant="toolbar"]:is(:hover,:focus-visible):not(:disabled):not([aria-disabled="true"]) {
@@ -738,6 +831,29 @@
 
   .astryx-button[data-variant="composer-recording"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
     background-color: var(--impo-recording-control-hover);
+  }
+
+  .astryx-button[data-variant="composer-hold"] {
+    height: var(--impo-composer-editor-height);
+    width: 100%;
+    background-color: transparent;
+    color: var(--color-text-primary);
+    border-width: 0;
+    border-radius: var(--radius-full);
+    font-size: var(--impo-composer-text-size);
+    font-weight: 600;
+    user-select: none;
+    touch-action: none;
+    --_button-radius: var(--radius-full);
+  }
+
+  .astryx-button[data-variant="composer-hold"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: var(--color-overlay-hover);
+  }
+
+  .astryx-button[data-variant="composer-hold"]:is(.is-recording *) {
+    color: var(--impo-recording-ink);
+    background-color: transparent;
   }
 
   .astryx-button[data-variant="composer-send"] {
@@ -961,12 +1077,23 @@
 
   .astryx-card {
     border-radius: var(--radius-container);
+    background-color: var(--color-background-card);
+    border-color: var(--impo-edge);
+    box-shadow: var(--shadow-low);
     --astryx-card-padding: var(--spacing-3);
     --_card-radius: var(--radius-container);
   }
 
   .astryx-section {
     --astryx-section-padding: var(--spacing-3);
+  }
+
+  .astryx-avatar[data-shape="rounded"]:is(.personal-agent-avatar) {
+    --radius-element: 28%;
+    border: var(--impo-line) solid var(--impo-edge);
+    box-sizing: border-box;
+    flex-shrink: 0;
+    background-color: var(--color-background-surface);
   }
 
   .astryx-avatar[data-size="sm"] {
@@ -1010,6 +1137,24 @@
     background-color: var(--color-accent-muted);
   }
 
+  .astryx-radio-list-item:is(.model-options *) {
+    position: relative;
+    min-height: var(--impo-control-height);
+    padding-inline-end: calc(var(--impo-control-height) + var(--spacing-2));
+    gap: var(--spacing-3);
+  }
+
+  .astryx-radio-list-item:is(.model-options *) > :first-child {
+    display: contents;
+  }
+
+  .astryx-radio-list-item:is(.model-options *) > :first-child > :first-child {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
   .astryx-text-input {
     min-height: var(--impo-control-height);
     background-color: var(--color-background-surface);
@@ -1017,29 +1162,28 @@
   }
 
   .astryx-text-area {
-    background-color: var(--impo-composer-field-fill);
-    border-radius: var(--impo-composer-field-radius);
-    border: var(--impo-line) solid var(--impo-composer-field-border);
+    background-color: transparent;
+    border-radius: 0;
+    border: 0;
     box-shadow: none;
     outline: none;
     padding: 0;
   }
 
   .astryx-text-area:hover:where(:not(:disabled,[aria-disabled="true"])) {
-    background-color: var(--impo-composer-field-fill);
-    border: var(--impo-line) solid var(--impo-composer-field-border);
-    border-radius: var(--impo-composer-field-radius);
+    background-color: transparent;
+    border: 0;
+    border-radius: 0;
     box-shadow: none;
     outline: none;
   }
 
   .astryx-text-area:focus-within {
-    background-color: var(--impo-composer-field-fill);
-    border: var(--impo-line) solid var(--impo-composer-field-border);
-    border-radius: var(--impo-composer-field-radius);
+    background-color: transparent;
+    border: 0;
+    border-radius: 0;
     box-shadow: none;
     outline: none;
-    border-color: var(--impo-composer-focus-border);
   }
 
   .astryx-dialog-header {
@@ -1048,24 +1192,29 @@
 
   .astryx-chat-composer {
     --focus-outline-offset: calc(-1 * var(--impo-line));
+  }
+
+  .astryx-stack:is(.message-composer) {
     width: 100%;
-    --_chat-composer-padding: var(--impo-composer-padding);
-    gap: var(--impo-composer-gap);
     border-radius: var(--impo-composer-radius);
     border: var(--impo-line) solid var(--impo-composer-border);
-    background-color: var(--color-background-surface);
+    background-color: var(--impo-glass);
+    backdrop-filter: var(--impo-glass-blur);
     box-shadow: var(--impo-composer-shadow);
     transition: border-color var(--duration-fast) var(--ease-standard);
   }
 
-  .astryx-chat-composer:focus-within {
+  .astryx-stack:is(.message-composer):focus-within {
     border-color: var(--impo-composer-focus-border);
+    outline: var(--impo-line) solid var(--impo-composer-focus-border);
   }
 
-  .astryx-chat-composer:is(.is-recording) {
-    --color-background-popover: transparent;
-    --impo-composer-field-fill: transparent;
-    --impo-composer-field-border: var(--impo-recording-control-hover);
+  .astryx-stack:is(.message-composer.is-recording.is-cancelling) {
+    background-image: linear-gradient(to top, var(--impo-recording-cancel) 0%, var(--impo-recording-cancel) 40%, var(--impo-recording-cancel-glow) 70%, transparent 100%);
+    border-color: var(--impo-recording-cancel);
+  }
+
+  .astryx-stack:is(.message-composer.is-recording) {
     background-image: linear-gradient(to top, var(--impo-recording-blue) 0%, var(--impo-recording-blue) 40%, var(--impo-recording-glow) 70%, transparent 100%);
     border-color: var(--impo-recording-blue);
   }
@@ -1074,8 +1223,8 @@
     min-height: var(--impo-composer-editor-height);
     max-height: calc(var(--impo-composer-leading) * 9);
     width: 100%;
-    padding-block: 9px;
-    padding-inline: 12px;
+    padding-block: 10px;
+    padding-inline: var(--spacing-1);
     font-size: var(--impo-composer-text-size);
     line-height: var(--impo-composer-leading);
     resize: none;

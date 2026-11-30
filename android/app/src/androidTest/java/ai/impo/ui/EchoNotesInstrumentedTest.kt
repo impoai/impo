@@ -23,6 +23,16 @@ import java.net.URL
     private val title = "Making room for walks and creative time"
     private fun awaitTag(tag: String) { compose.waitUntil(20_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
     private fun waitText(text: String) { compose.waitUntil(20_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
+    /** The Rewind list is lazy: Rewinds saved on this phone by earlier tests can push a row below the composed viewport, so scroll to it. */
+    private fun waitListed(text: String) {
+        val deadline = System.currentTimeMillis() + 20_000
+        while (true) {
+            val found = runCatching { compose.onNodeWithTag("echo.notes").performScrollToNode(hasText(text)) }.isSuccess
+            if (found) return
+            if (System.currentTimeMillis() > deadline) throw AssertionError("\"$text\" never appeared in the Rewind list")
+            Thread.sleep(250)
+        }
+    }
     private fun fixture(mode: String? = null, resource: String = "echo-notes"): JSONObject {
         val connection = URL("http://127.0.0.1:3011/fixture/$resource${mode?.let { "?mode=$it" } ?: ""}").openConnection() as HttpURLConnection
         connection.requestMethod = if (mode == null) "GET" else "POST"
@@ -35,10 +45,10 @@ import java.net.URL
         val original = store.appearance.value
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
-                awaitTag("nav.memories")
-                compose.onNodeWithTag("nav.gadgets").assertExists()
-                compose.onNodeWithTag("nav.memories").performClick()
-                waitText(title)
+                awaitTag("nav.chat")
+                compose.onNodeWithTag("nav.gadgets").assertDoesNotExist()
+                compose.openSidebarPage("memories")
+                waitListed(title)
                 compose.onNodeWithText("Memories").assertDoesNotExist()
                 for (appearance in listOf(Appearance.Light, Appearance.Dark)) {
                     compose.runOnIdle { store.set(appearance) }; compose.waitForIdle(); Thread.sleep(350)
@@ -54,9 +64,11 @@ import java.net.URL
                 compose.onNodeWithTag("echo.speaker.S0").performClick()
                 awaitTag("echo.speaker-name")
                 compose.onNodeWithTag("echo.speaker-name").performTextInput("Alex")
-                compose.onNodeWithText("Save").performClick()
+                compose.onNodeWithText("Save").performScrollTo().performClick()
                 compose.waitUntil(20_000) { compose.onAllNodesWithTag("echo.speaker-name").fetchSemanticsNodes().isEmpty() }
                 compose.onNodeWithTag("echo.speaker.S0").assertTextContains("Alex")
+                // Bring the overview (people, heading, overview) to the top so its first citation is on screen on any display size.
+                compose.onNodeWithTag("echo.note-reader").performScrollToIndex(2)
                 compose.onAllNodesWithContentDescription("Source 1")[0].performClick()
                 waitText("Open original Rewind")
                 compose.onNodeWithText("Open original Rewind").performClick()
@@ -87,7 +99,7 @@ import java.net.URL
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
-                awaitTag("nav.memories"); compose.onNodeWithTag("nav.memories").performClick(); waitText(title)
+                awaitTag("nav.chat"); compose.openSidebarPage("memories"); waitListed(title)
                 compose.onNodeWithTag("echo.notes").performScrollToNode(hasText("Earlier Rewinds"))
                 compose.onNodeWithText("Earlier Rewinds").performClick()
                 waitText("Couldn't load earlier Rewinds. Try again.")
@@ -99,6 +111,7 @@ import java.net.URL
                 compose.onNodeWithTag("echo.notes").performScrollToNode(hasText("Earlier reflection 10"))
                 compose.onNodeWithText("Earlier reflection 10").assertExists()
                 compose.onNodeWithTag("echo.notes").performScrollToIndex(0)
+                compose.onNodeWithTag("echo.notes").performScrollToNode(hasText(title))
                 compose.onNodeWithText(title).assertExists()
             }
         } finally { fixture("reset") }
@@ -108,10 +121,10 @@ import java.net.URL
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
-                awaitTag("nav.memories"); compose.onNodeWithTag("nav.memories").performClick()
-                waitText("Earlier Rewinds")
+                awaitTag("nav.chat"); compose.openSidebarPage("memories")
+                waitListed("Earlier Rewinds")
                 compose.onNodeWithText("No speech was detected.").assertDoesNotExist()
-                compose.onNodeWithText("Earlier Rewinds").performClick(); waitText(title)
+                compose.onNodeWithText("Earlier Rewinds").performClick(); waitListed(title)
             }
         } finally { fixture("reset", "echo-sessions") }
     }
@@ -120,7 +133,7 @@ import java.net.URL
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
-                awaitTag("nav.memories"); compose.onNodeWithTag("nav.memories").performClick(); waitText(title)
+                awaitTag("nav.chat"); compose.openSidebarPage("memories"); waitListed(title)
                 compose.onNodeWithText(title).performClick()
                 waitText("A live conversation")
                 compose.onNodeWithTag("echo.question.input").assertDoesNotExist()
@@ -129,13 +142,15 @@ import java.net.URL
                 compose.onNodeWithTag("echo.transcript").performScrollToNode(hasText("I would like to make more time for walking this week."))
                 compose.onNodeWithText("I would like to make more time for walking this week.").assertExists()
                 fixture("speaker-conflict", "echo-sessions")
-                compose.onNodeWithContentDescription("Back").performClick(); awaitTag("echo.question.input")
+                compose.onNodeWithContentDescription("Back").performClick(); awaitTag("echo.note-reader")
+                // The reader only polls a recording session every 30s; refresh so the summarized session (and its composer) loads now.
+                compose.onNodeWithContentDescription("Refresh note").performClick(); awaitTag("echo.question.input")
                 compose.onNodeWithTag("echo.note-reader").performScrollToIndex(0)
                 compose.onNodeWithTag("echo.speaker.S0").performClick()
                 compose.onNodeWithTag("echo.speaker-name").performTextInput("Morgan")
-                compose.onNodeWithText("Save").performClick(); waitText("Refresh this Rewind.")
+                compose.onNodeWithText("Save").performScrollTo().performClick(); waitText("Refresh this Rewind.")
                 compose.onNodeWithTag("echo.speaker-name").assertTextContains("Morgan")
-                compose.onNodeWithText("Save").performClick()
+                compose.onNodeWithText("Save").performScrollTo().performClick()
                 compose.waitUntil(20_000) { compose.onAllNodesWithTag("echo.speaker-name").fetchSemanticsNodes().isEmpty() }
                 compose.onNodeWithTag("echo.speaker.S0").assertTextContains("Morgan")
             }

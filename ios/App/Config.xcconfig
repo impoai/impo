@@ -2,4 +2,7 @@
 IMPO_CLERK_KEY_DEBUG =
 IMPO_CLERK_KEY_RELEASE =
 IMPO_API_BASE_URL = https:/$()/api.example.invalid
+IMPO_SENTRY_DSN_RELEASE =
+IMPO_SENTRY_DSN =
+IMPO_SENTRY_DSN[config=Release][sdk=macosx*] = $(IMPO_SENTRY_DSN_RELEASE)
 #include? "Config.local.xcconfig"

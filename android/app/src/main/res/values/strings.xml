@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The product name; Chinese locales show their own (values-zh, values-b+zh+Hant). -->
+    <string name="app_name">Impo</string>
+    <string name="settings_voice_input">Voice input</string>
+    <string name="speech_input_doubao">Doubao (ByteDance)</string>
+    <string name="speech_input_gemini">Gemini (Google)</string>
+    <string name="speech_input_note">Doubao is best for Chinese. Gemini is best for other languages.</string>
+</resources>

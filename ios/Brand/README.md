@@ -1,7 +1,11 @@
 # Shared feature artwork
 
-Rewind uses a custom orange counterclockwise arrow around a green Impo i and
-orange dot, generated with the built-in image generator on 2026-10-15.
+Rewind uses a custom green counterclockwise arrow around a green Impo i and
+orange dot, generated with the built-in image generator on 2026-10-15. The arrow
+was orange until 2026-11-24, when the owner asked for green: on Apple Watch the
+orange read as the Alarm and Timer apps' colour, for a similar meaning.
+`scripts/frosted-art.py` recolours only the arrow (found by shape, so it can run
+again); the i and its dot keep the brand colours.
 `Assets.xcassets/RewindMark.imageset/RewindMark.png` is the source of truth.
 The iOS app, Live Activity, Watch app and every watch-face complication family
 compile this same catalog. `npm run icons:sync` copies the exact PNG to Web/Desktop
@@ -20,7 +24,7 @@ The Watch app refreshes widget timelines on launch so existing face
 placements receive the renamed configuration and artwork. App Shortcuts require
 a system glyph: Start Rewind uses backward.fill, while Ask Impo uses mic.fill.
 
-Ask Impo and the application identity retain the original full-color Impo logo.
+Ask Impo retains the original full-color in-app Impo mark. The iPhone, iPad and Watch launcher icons use the Icon Composer files in `App/Resources/AppIcon.icon` and `Watch/AppIcon.icon`; `scripts/frosted-art.py --icon` generates both. The default agent look (stored value 3) uses the separate `AvatarImpo` asset from the same tile. The plain mark and Rewind artwork are unchanged.
 Brand images must never inherit a button's foreground tint. Android's system
 notification small icon uses the Rewind artwork's alpha silhouette.
 

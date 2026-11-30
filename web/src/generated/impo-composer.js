@@ -99,7 +99,7 @@ export const impoComposerTheme = {
     "--color-syntax-background": "light-dark(#ffffff, #111111)",
     "--color-background-surface": "light-dark(#FCFBF8, #272E2A)",
     "--color-background-body": "light-dark(#F3F1EC, #191E1C)",
-    "--color-background-card": "light-dark(#FCFBF8, #272E2A)",
+    "--color-background-card": "light-dark(#FFFFFBA8, #1E342C8C)",
     "--color-background-popover": "light-dark(#FCFBF8, #272E2A)",
     "--color-background-muted": "light-dark(#E8ECE5, #303B34)",
     "--color-accent": "light-dark(#264D3D, #C3D8C6)",
@@ -189,7 +189,7 @@ export const impoComposerTheme = {
     "--shadow-inset-error": "inset 0px 0px 0px 2px #de47454D",
     "--color-background-inverted": "light-dark(#21382F, #ECF0E8)",
     "--color-track": "light-dark(#526A574D, #D5E3D14D)",
-    "--radius-chat": "24px"
+    "--radius-chat": "22px"
   },
   localTokens: {
     "--astryx-theme-neutral-color-status-fill-accent": "light-dark(#0074e2, #6d9cfe)",
@@ -202,12 +202,19 @@ export const impoComposerTheme = {
     "--astryx-theme-neutral-color-on-tint-overlay-pressed": "light-dark(#fafafa33, #0a0a0a33)",
     "--astryx-theme-neutral-color-destructive-overlay-hover": "light-dark(#ff7f770D, #ee736c0D)",
     "--astryx-theme-neutral-color-destructive-overlay-pressed": "light-dark(#ff7f771A, #ee736c1A)",
+    "--impo-frosted-background": "light-dark(url(\"/app/assets/frosted-background.jpg\"), url(\"/app/assets/frosted-background-dark.jpg\"))",
+    "--impo-glass-blur": "blur(18px)",
+    "--impo-rewind": "light-dark(#478D68, #7CD3A4)",
+    "--impo-reply-inset": "14px",
+    "--impo-edge-fade": "24px",
+    "--impo-chat-fade": "28px",
+    "--impo-dock-height": "80px",
     "--impo-logo-body": "#264D3D",
     "--impo-logo-dot": "#E0914D",
     "--impo-feature-paper": "#FAF5E8",
     "--impo-sidebar": "light-dark(#FCFBF8, #272E2A)",
-    "--impo-glass": "light-dark(#FDFCF6CC, #364039DD)",
-    "--impo-edge": "light-dark(#FFFFFFD9, #C9DCC02E)",
+    "--impo-glass": "light-dark(#FFFFFB85, #1C322A80)",
+    "--impo-edge": "light-dark(#FFFFFFD9, #DCEBDD29)",
     "--impo-status": "light-dark(#975424, #F0B689)",
     "--impo-record": "light-dark(#B44034, #F19C8E)",
     "--impo-sidebar-padding": "25px 16px",
@@ -226,8 +233,10 @@ export const impoComposerTheme = {
     "--impo-loader-dot-travel": "-80px",
     "--impo-loader-body-travel": "24px",
     "--impo-sage": "light-dark(#E2EAE0, #35463A)",
+    "--impo-own-bubble": "light-dark(#264D3D, #5BA57A)",
+    "--impo-on-own-bubble": "light-dark(#F9FBF6, #0E1F16)",
     "--impo-peach": "light-dark(#E2EAE0, #35463A)",
-    "--impo-reading-width": "640px",
+    "--impo-reading-width": "720px",
     "--impo-page-width": "1080px",
     "--impo-sidebar-width": "205px",
     "--impo-nav-row-height": "44px",
@@ -244,6 +253,7 @@ export const impoComposerTheme = {
     "--impo-small-control-height": "32px",
     "--impo-account-padding": "2px 4px",
     "--impo-avatar-small-size": "28px",
+    "--impo-look-choice-size": "3.5rem",
     "--impo-line": "1px",
     "--impo-control-height": "44px",
     "--impo-message-action-size": "28px",
@@ -255,9 +265,8 @@ export const impoComposerTheme = {
     "--impo-message-surface": "light-dark(#E8ECE5, #303B34)",
     "--impo-prose-list-indent": "26px",
     "--impo-prose-list-padding": "3px",
-    "--impo-message-byline-height": "24px",
-    "--impo-composer-radius": "24px",
-    "--impo-composer-width": "686px",
+    "--impo-composer-radius": "22px",
+    "--impo-composer-width": "766px",
     "--impo-composer-mode-size": "13px",
     "--impo-mobile-header-height": "68px",
     "--impo-caption-size": "14px",
@@ -274,7 +283,7 @@ export const impoComposerTheme = {
     "--impo-settings-width": "768px",
     "--impo-settings-dialog-width": "1120px",
     "--impo-settings-dialog-height": "min(800px, 90dvh)",
-    "--impo-settings-nav-width": "220px",
+    "--impo-settings-nav-width": "280px",
     "--impo-settings-title-size": "24px",
     "--impo-settings-field-width": "360px",
     "--impo-settings-selector-width": "208px",
@@ -284,24 +293,20 @@ export const impoComposerTheme = {
     "--impo-theme-choice-height": "64px",
     "--impo-onboarding-width": "560px",
     "--impo-focus-width": "2px",
-    "--impo-focus-offset": "3px",
-    "--impo-composer-padding": "9px",
-    "--impo-composer-gap": "8px",
     "--impo-composer-text-size": "16px",
     "--impo-composer-leading": "24px",
-    "--impo-composer-editor-height": "42px",
-    "--impo-composer-field-radius": "12px",
-    "--impo-composer-field-fill": "var(--color-background-surface)",
-    "--impo-composer-field-border": "var(--color-border-emphasized)",
+    "--impo-composer-editor-height": "44px",
     "--impo-composer-button-size": "44px",
     "--impo-composer-icon-size": "20px",
-    "--impo-composer-border": "var(--color-border-emphasized)",
+    "--impo-composer-border": "var(--impo-edge)",
     "--impo-composer-focus-border": "var(--color-accent)",
-    "--impo-composer-shadow": "var(--shadow-low)",
+    "--impo-composer-shadow": "var(--shadow-med)",
     "--impo-composer-disabled-opacity": "0.45",
     "--impo-recording-blue": "light-dark(#0568cf, #123f78)",
     "--impo-recording-glow": "light-dark(#68c9ff80, #246da880)",
     "--impo-recording-ink": "#ffffff",
+    "--impo-recording-cancel": "light-dark(#c2412d, #7d2a1f)",
+    "--impo-recording-cancel-glow": "light-dark(#ff9b8a80, #b4513f80)",
     "--impo-recording-control-fill": "#ffffff1f",
     "--impo-recording-control-hover": "#ffffff33"
   },
@@ -316,6 +321,13 @@ export const impoComposerTheme = {
     "--astryx-theme-neutral-color-on-tint-overlay-pressed": "neutral",
     "--astryx-theme-neutral-color-destructive-overlay-hover": "neutral",
     "--astryx-theme-neutral-color-destructive-overlay-pressed": "neutral",
+    "--impo-frosted-background": "impo",
+    "--impo-glass-blur": "impo",
+    "--impo-rewind": "impo",
+    "--impo-reply-inset": "impo",
+    "--impo-edge-fade": "impo",
+    "--impo-chat-fade": "impo",
+    "--impo-dock-height": "impo",
     "--impo-logo-body": "impo",
     "--impo-logo-dot": "impo",
     "--impo-feature-paper": "impo",
@@ -340,6 +352,8 @@ export const impoComposerTheme = {
     "--impo-loader-dot-travel": "impo",
     "--impo-loader-body-travel": "impo",
     "--impo-sage": "impo",
+    "--impo-own-bubble": "impo",
+    "--impo-on-own-bubble": "impo",
     "--impo-peach": "impo",
     "--impo-reading-width": "impo",
     "--impo-page-width": "impo",
@@ -358,6 +372,7 @@ export const impoComposerTheme = {
     "--impo-small-control-height": "impo",
     "--impo-account-padding": "impo",
     "--impo-avatar-small-size": "impo",
+    "--impo-look-choice-size": "impo",
     "--impo-line": "impo",
     "--impo-control-height": "impo",
     "--impo-message-action-size": "impo",
@@ -369,7 +384,6 @@ export const impoComposerTheme = {
     "--impo-message-surface": "impo",
     "--impo-prose-list-indent": "impo",
     "--impo-prose-list-padding": "impo",
-    "--impo-message-byline-height": "impo",
     "--impo-composer-radius": "impo",
     "--impo-composer-width": "impo",
     "--impo-composer-mode-size": "impo",
@@ -398,15 +412,9 @@ export const impoComposerTheme = {
     "--impo-theme-choice-height": "impo",
     "--impo-onboarding-width": "impo",
     "--impo-focus-width": "impo",
-    "--impo-focus-offset": "impo",
-    "--impo-composer-padding": "impo-composer",
-    "--impo-composer-gap": "impo-composer",
     "--impo-composer-text-size": "impo-composer",
     "--impo-composer-leading": "impo-composer",
     "--impo-composer-editor-height": "impo-composer",
-    "--impo-composer-field-radius": "impo-composer",
-    "--impo-composer-field-fill": "impo-composer",
-    "--impo-composer-field-border": "impo-composer",
     "--impo-composer-button-size": "impo-composer",
     "--impo-composer-icon-size": "impo-composer",
     "--impo-composer-border": "impo-composer",
@@ -416,6 +424,8 @@ export const impoComposerTheme = {
     "--impo-recording-blue": "impo-composer",
     "--impo-recording-glow": "impo-composer",
     "--impo-recording-ink": "impo-composer",
+    "--impo-recording-cancel": "impo-composer",
+    "--impo-recording-cancel-glow": "impo-composer",
     "--impo-recording-control-fill": "impo-composer",
     "--impo-recording-control-hover": "impo-composer"
   },
@@ -525,6 +535,14 @@ export const impoComposerTheme = {
         "borderColor": "transparent"
       },
       "base": {
+        ":is(.settings-row,.settings-account-card,.settings-link-row) > :first-child > :first-child": {
+          "width": "100%",
+          "flex": "1 1 auto",
+          "minWidth": "0"
+        },
+        ":is(.settings-signout)": {
+          "color": "var(--color-text-red)"
+        },
         "minHeight": "var(--impo-control-height)",
         "minWidth": "var(--impo-control-height)",
         "borderRadius": "999px",
@@ -546,7 +564,7 @@ export const impoComposerTheme = {
         "color": "var(--color-text-primary)",
         "border": "var(--impo-line) solid var(--impo-edge)",
         "boxShadow": "var(--shadow-med)",
-        "backdropFilter": "blur(18px)"
+        "backdropFilter": "var(--impo-glass-blur)"
       },
       "variant:row": {
         "width": "100%",
@@ -564,7 +582,74 @@ export const impoComposerTheme = {
           "backgroundColor": "var(--color-overlay-hover)"
         }
       },
+      "variant:card": {
+        "width": "100%",
+        "height": "auto",
+        "flexDirection": "column",
+        "alignItems": "stretch",
+        "justifyContent": "flex-start",
+        "textAlign": "left",
+        "whiteSpace": "normal",
+        "borderRadius": "var(--radius-container)",
+        "padding": "var(--spacing-4)",
+        "backgroundColor": "var(--color-background-card)",
+        "border": "var(--impo-line) solid var(--impo-edge)",
+        "color": "var(--color-text-primary)",
+        "fontWeight": "var(--font-weight-normal)",
+        "boxShadow": "none",
+        ":hover": {
+          "borderColor": "var(--color-border-emphasized)"
+        }
+      },
+      "variant:tile": {
+        "position": "relative",
+        "width": "100%",
+        "height": "auto",
+        "aspectRatio": "1",
+        "padding": "0",
+        "flexDirection": "column",
+        "alignItems": "stretch",
+        "overflow": "hidden",
+        "borderWidth": "0",
+        "borderRadius": "var(--radius-element)",
+        "backgroundColor": "var(--color-background-muted)",
+        "boxShadow": "none"
+      },
+      "variant:avatar": {
+        "width": "auto",
+        "height": "auto",
+        "minHeight": "0",
+        "padding": "0",
+        "borderWidth": "0",
+        "borderRadius": "var(--radius-full)",
+        "backgroundColor": "transparent",
+        "boxShadow": "none"
+      },
+      "variant:agent-look": {
+        "position": "relative",
+        "width": "var(--impo-look-choice-size)",
+        "height": "var(--impo-look-choice-size)",
+        "minWidth": "var(--impo-look-choice-size)",
+        "minHeight": "var(--impo-look-choice-size)",
+        "padding": "0",
+        "borderRadius": "28%",
+        "border": "var(--impo-line) solid var(--impo-edge)",
+        "boxSizing": "border-box",
+        "overflow": "hidden",
+        "flexShrink": "0",
+        "backgroundColor": "transparent",
+        "boxShadow": "none",
+        ":is([aria-pressed=true])": {
+          "boxShadow": "0 0 0 var(--impo-focus-width) var(--color-accent)"
+        }
+      },
       "variant:toolbar": {
+        ":is(.top-bar *, .mobile-header *)": {
+          "backgroundColor": "var(--impo-glass)",
+          "border": "var(--impo-line) solid var(--impo-edge)",
+          "boxShadow": "var(--shadow-med)",
+          "backdropFilter": "var(--impo-glass-blur)"
+        },
         "backgroundColor": "transparent",
         "color": "var(--color-icon-secondary)",
         "borderWidth": "0",
@@ -678,6 +763,25 @@ export const impoComposerTheme = {
         "borderWidth": "0",
         ":hover": {
           "backgroundColor": "var(--impo-recording-control-hover)"
+        }
+      },
+      "variant:composer-hold": {
+        "height": "var(--impo-composer-editor-height)",
+        "width": "100%",
+        "backgroundColor": "transparent",
+        "color": "var(--color-text-primary)",
+        "borderWidth": "0",
+        "borderRadius": "var(--radius-full)",
+        "fontSize": "var(--impo-composer-text-size)",
+        "fontWeight": "600",
+        "userSelect": "none",
+        "touchAction": "none",
+        ":hover": {
+          "backgroundColor": "var(--color-overlay-hover)"
+        },
+        ":is(.is-recording *)": {
+          "color": "var(--impo-recording-ink)",
+          "backgroundColor": "transparent"
         }
       },
       "variant:composer-send": {
@@ -874,7 +978,10 @@ export const impoComposerTheme = {
     "card": {
       "base": {
         "padding": "var(--spacing-3)",
-        "borderRadius": "var(--radius-container)"
+        "borderRadius": "var(--radius-container)",
+        "backgroundColor": "var(--color-background-card)",
+        "borderColor": "var(--impo-edge)",
+        "boxShadow": "var(--shadow-low)"
       }
     },
     "section": {
@@ -883,6 +990,15 @@ export const impoComposerTheme = {
       }
     },
     "avatar": {
+      "shape:rounded": {
+        ":is(.personal-agent-avatar)": {
+          "--radius-element": "28%",
+          "border": "var(--impo-line) solid var(--impo-edge)",
+          "boxSizing": "border-box",
+          "flexShrink": "0",
+          "backgroundColor": "var(--color-background-surface)"
+        }
+      },
       "size:sm": {
         "width": "var(--impo-avatar-small-size)",
         "height": "var(--impo-avatar-small-size)"
@@ -925,6 +1041,25 @@ export const impoComposerTheme = {
         "backgroundColor": "var(--color-accent-muted)"
       }
     },
+    "radio-list-item": {
+      "base": {
+        ":is(.model-options *)": {
+          "position": "relative",
+          "minHeight": "var(--impo-control-height)",
+          "paddingInlineEnd": "calc(var(--impo-control-height) + var(--spacing-2))",
+          "gap": "var(--spacing-3)"
+        },
+        ":is(.model-options *) > :first-child": {
+          "display": "contents"
+        },
+        ":is(.model-options *) > :first-child > :first-child": {
+          "position": "absolute",
+          "insetInlineEnd": "0",
+          "top": "50%",
+          "transform": "translateY(-50%)"
+        }
+      }
+    },
     "text-input": {
       "base": {
         "minHeight": "var(--impo-control-height)",
@@ -934,26 +1069,25 @@ export const impoComposerTheme = {
     },
     "text-area": {
       "base": {
-        "backgroundColor": "var(--impo-composer-field-fill)",
-        "borderRadius": "var(--impo-composer-field-radius)",
-        "border": "var(--impo-line) solid var(--impo-composer-field-border)",
+        "backgroundColor": "transparent",
+        "borderRadius": "0",
+        "border": "0",
         "boxShadow": "none",
         "outline": "none",
         "padding": "0",
         ":hover": {
-          "backgroundColor": "var(--impo-composer-field-fill)",
-          "border": "var(--impo-line) solid var(--impo-composer-field-border)",
-          "borderRadius": "var(--impo-composer-field-radius)",
+          "backgroundColor": "transparent",
+          "border": "0",
+          "borderRadius": "0",
           "boxShadow": "none",
           "outline": "none"
         },
         ":focus-within": {
-          "backgroundColor": "var(--impo-composer-field-fill)",
-          "border": "var(--impo-line) solid var(--impo-composer-field-border)",
-          "borderRadius": "var(--impo-composer-field-radius)",
+          "backgroundColor": "transparent",
+          "border": "0",
+          "borderRadius": "0",
           "boxShadow": "none",
-          "outline": "none",
-          "borderColor": "var(--impo-composer-focus-border)"
+          "outline": "none"
         }
       }
     },
@@ -964,22 +1098,29 @@ export const impoComposerTheme = {
     },
     "chat-composer": {
       "base": {
-        "--focus-outline-offset": "calc(-1 * var(--impo-line))",
-        "width": "100%",
-        "--_chat-composer-padding": "var(--impo-composer-padding)",
-        "gap": "var(--impo-composer-gap)",
-        "borderRadius": "var(--impo-composer-radius)",
-        "border": "var(--impo-line) solid var(--impo-composer-border)",
-        "backgroundColor": "var(--color-background-surface)",
-        "boxShadow": "var(--impo-composer-shadow)",
-        "transition": "border-color var(--duration-fast) var(--ease-standard)",
-        ":focus-within": {
-          "borderColor": "var(--impo-composer-focus-border)"
+        "--focus-outline-offset": "calc(-1 * var(--impo-line))"
+      }
+    },
+    "stack": {
+      "base": {
+        ":is(.message-composer)": {
+          "width": "100%",
+          "borderRadius": "var(--impo-composer-radius)",
+          "border": "var(--impo-line) solid var(--impo-composer-border)",
+          "backgroundColor": "var(--impo-glass)",
+          "backdropFilter": "var(--impo-glass-blur)",
+          "boxShadow": "var(--impo-composer-shadow)",
+          "transition": "border-color var(--duration-fast) var(--ease-standard)"
         },
-        ":is(.is-recording)": {
-          "--color-background-popover": "transparent",
-          "--impo-composer-field-fill": "transparent",
-          "--impo-composer-field-border": "var(--impo-recording-control-hover)",
+        ":is(.message-composer):focus-within": {
+          "borderColor": "var(--impo-composer-focus-border)",
+          "outline": "var(--impo-line) solid var(--impo-composer-focus-border)"
+        },
+        ":is(.message-composer.is-recording.is-cancelling)": {
+          "backgroundImage": "linear-gradient(to top, var(--impo-recording-cancel) 0%, var(--impo-recording-cancel) 40%, var(--impo-recording-cancel-glow) 70%, transparent 100%)",
+          "borderColor": "var(--impo-recording-cancel)"
+        },
+        ":is(.message-composer.is-recording)": {
           "backgroundImage": "linear-gradient(to top, var(--impo-recording-blue) 0%, var(--impo-recording-blue) 40%, var(--impo-recording-glow) 70%, transparent 100%)",
           "borderColor": "var(--impo-recording-blue)"
         }
@@ -990,8 +1131,8 @@ export const impoComposerTheme = {
         "minHeight": "var(--impo-composer-editor-height)",
         "maxHeight": "calc(var(--impo-composer-leading) * 9)",
         "width": "100%",
-        "paddingBlock": "9px",
-        "paddingInline": "12px",
+        "paddingBlock": "10px",
+        "paddingInline": "var(--spacing-1)",
         "fontSize": "var(--impo-composer-text-size)",
         "lineHeight": "var(--impo-composer-leading)",
         "resize": "none",

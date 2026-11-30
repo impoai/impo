@@ -2,23 +2,30 @@ import CryptoKit
 import Foundation
 import InstantClient
 
-/// Finished messages of one account's main conversation, kept on this iPhone so
-/// the chat opens from disk and only new messages are fetched.
-///
-/// Each message is one file named by its zero-padded sequence, holding the JSON
-/// the server sent, so a directory listing is the sequence order and a message
-/// is never rewritten. Only terminal messages are stored: a reply that is still
-/// streaming is re-read from the server. The store is keyed by server and
-/// account; clearing an account's state removes its directory.
+enum OutgoingStoredJSON {
+    static let recoveryMessage = "Some saved messages could not be read. The original data is kept. You can still read available history. Reload saved messages before sending a new message."
+    static func object(_ data: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] }
+    static func array(_ data: Data) -> [Any]? { (try? JSONSerialization.jsonObject(with: data)) as? [Any] }
+    static func decode<T: Decodable>(_ type: T.Type, _ value: Any) -> T? {
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+    static func encode<T: Encodable>(_ value: T) -> Any? {
+        guard let data = try? JSONEncoder().encode(value) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+    }
+}
+
 struct ConversationStore {
     static let terminalStatuses: Set<String> = ["completed", "failed", "cancelled"]
     /// Below this many pages the chat scrolls fine; older ones load on demand.
-    static let pageSize = 50
+    static let pageSize = 10
 
     let directory: URL
     private let decoder = JSONDecoder()
 
     init(scope: String) {
+        _ = Self.obsoleteRemoved
         directory = Self.base.appendingPathComponent(Self.name(for: scope), isDirectory: true)
         try? FileManager.default.createDirectory(at: directory.appendingPathComponent("messages", isDirectory: true), withIntermediateDirectories: true)
     }
@@ -28,9 +35,13 @@ struct ConversationStore {
         SHA256.hash(data: Data(scope.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static var base: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Conversations", isDirectory: true)
-    }
+    private static var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+    /// Versioned: earlier caches hold widget tool parts that are no longer read (contracts/generated-ui.md).
+    private static var base: URL { support.appendingPathComponent("Conversations-3", isDirectory: true) }
+    /// Earlier caches are removed once per launch; their messages are read from the server again.
+    private static let obsoleteRemoved: Void = {
+        for name in ["Conversations", "Conversations-2"] { try? FileManager.default.removeItem(at: support.appendingPathComponent(name, isDirectory: true)) }
+    }()
 
     /// Every account's stored conversation; used when the signed-in account changes.
     static func removeAll() { try? FileManager.default.removeItem(at: base) }
@@ -47,7 +58,6 @@ struct ConversationStore {
         nonmutating set { try? newValue?.write(to: directory.appendingPathComponent("conversation"), atomically: true, encoding: .utf8) }
     }
 
-    // MARK: Reading
 
     /// Every stored sequence, ascending.
     private var sequences: [Int] {
@@ -58,6 +68,13 @@ struct ConversationStore {
     // A filename is not a cursor: a partial or obsolete cache entry must not
     // cause the next server read to skip messages this device never decoded.
     var newestSequence: Int? { newestValid(in: sequences, limit: 1).last?.sequence }
+
+    /// Where the server read starts: the newest stored page again, because a message's `author` can change after
+    /// it was sent (contracts/family.md: a rename, a deleted account), and a reply still to recover (`syncAfter`).
+    /// Nil when nothing is stored: read the newest page.
+    func readAfter(_ conversation: MessageStore) -> Int? {
+        latest().first.map { conversation.syncAfter($0.sequence - 1) }
+    }
 
     /// The newest `limit` messages, oldest first.
     func latest(_ limit: Int = pageSize) -> [ConversationMessage] {
@@ -96,7 +113,6 @@ struct ConversationStore {
         }
     }
 
-    // MARK: Writing
 
     /// Stores the finished messages of a page. A completed message with
     /// no content was not hydrated and may fill in later, so it is not stored.
@@ -104,19 +120,37 @@ struct ConversationStore {
     func store(_ page: ConversationPage) { store(messages: page.messages, raw: page.rawMessages) }
     func store(_ page: TaskConversationPage) { store(messages: page.messages, raw: page.rawMessages) }
 
-    private func store(messages: [ConversationMessage], raw: [Data]) {
+    func store(messages: [ConversationMessage], raw: [Data]) {
         for (message, raw) in zip(messages, raw) where Self.isStorable(message) {
             let destination = file(message.sequence)
             if let existing = try? Data(contentsOf: destination),
                let decoded = try? decoder.decode(ConversationMessage.self, from: existing),
-               decoded.sequence == message.sequence, Self.isStorable(decoded) { continue }
+               decoded.sequence == message.sequence, Self.isStorable(decoded) {
+                if decoded.author != message.author || (decoded.id == message.id && decoded.clientMessageId == nil && message.clientMessageId != nil),
+                   let updated = Self.author(of: raw, in: existing) {
+                    try? updated.write(to: destination, options: .atomic)
+                }
+                continue
+            }
             try? raw.write(to: destination, options: .atomic)
         }
+    }
+
+    /// The stored JSON with the `author` the server sent in `read`, or without one when `read` has none.
+    private static func author(of read: Data, in stored: Data) -> Data? {
+        guard var message = (try? JSONSerialization.jsonObject(with: stored)) as? [String: Any],
+              let source = (try? JSONSerialization.jsonObject(with: read)) as? [String: Any] else { return nil }
+        message["author"] = source["author"]
+        if message["id"] as? String == source["id"] as? String, message["role"] as? String == "user", source["role"] as? String == "user", message["clientMessageId"] as? String == nil,
+           let clientMessageId = source["clientMessageId"] as? String { message["clientMessageId"] = clientMessageId }
+        return try? JSONSerialization.data(withJSONObject: message)
     }
 
     static func isStorable(_ message: ConversationMessage) -> Bool {
         guard terminalStatuses.contains(message.status) else { return false }
         if message.role == "assistant" && message.status != "completed" { return true }
-        return !message.text.isEmpty || !message.files.isEmpty || !message.actions.isEmpty || !message.products.isEmpty || !message.generatedUI.isEmpty || !message.browserViews.isEmpty
+        // A gadget's Live session has no text; its origin is its content.
+        if message.role == "user" && message.gadget != nil { return true }
+        return !message.text.isEmpty || !message.files.isEmpty || !message.actions.isEmpty || !message.products.isEmpty || !message.browserViews.isEmpty
     }
 }

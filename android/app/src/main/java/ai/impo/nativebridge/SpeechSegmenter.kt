@@ -6,8 +6,8 @@ class SpeechSegmenter(
     private val startFrames: Int = 5,
     private val endSilence: Int = 12800,
     private val tail: Int = 8000,
-    // PCM/WAV stays below the API's 1 MiB decoded audio limit, including header.
-    private val maximum: Int = 16000 * 25,
+    // 30 s of PCM, the batch store's limit (EchoBatchStore.MAX_PCM_BYTES); sealed as AAC it is about 90 KB.
+    private val maximum: Int = 16000 * 30,
 ) {
     sealed interface Event {
         data class Begin(val sample: Long, val audio: ShortArray) : Event

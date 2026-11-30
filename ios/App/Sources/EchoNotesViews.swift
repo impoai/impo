@@ -46,7 +46,8 @@ struct EchoNotesLibrary: View {
             .onChange(of: nearEnd) { _, _ in loadNextPageIfNeeded() }
             .onChange(of: model.cursor) { _, _ in loadNextPageIfNeeded() }
             .refreshable { await model.refresh() }
-            .task(id: scenePhase) { if scenePhase == .active { await model.refresh() } }
+            .task { await model.refresh() }
+            .syncs([SyncResource.rewind]) { await model.refresh() }
             .fullScreenCover(item: $selected, onDismiss: { Task { await model.refresh() } }) { selection in
                 EchoNoteReader(model: model, id: selection.id).swipeToDismiss()
             }
@@ -68,7 +69,6 @@ struct EchoNoteReader: View {
     @Environment(AppModel.self) private var app
     @Environment(ConversationsModel.self) private var tasks
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedSource: SourceSelection?
     @State private var recording: ListeningSegment?
     @State private var sourceError: String?
@@ -77,54 +77,67 @@ struct EchoNoteReader: View {
     @State private var voice = VoiceInput()
     @State private var conversation: SourceSelection?
     @State private var conversationTitle = ""
+    @State private var readingTranscript = false
+    @State private var sharing = false
+    @State private var shareError: String?
     var body: some View {
         // Keep the composer outside the navigation viewport so every reader can scroll fully above it.
         VStack(spacing: 0) {
             NavigationStack {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: AppSpace.s6) {
+                    // Lazy, with each chapter heading and bullet as its own row: a day-long note has thousands of bullets.
+                    LazyVStack(alignment: .leading, spacing: AppSpace.s6) {
                         if model.loadingDetail { ProgressView("Loading Rewind…") }
                         if let error = model.detailError {
                             Text(error).foregroundStyle(InstantStyle.muted)
                             Button("Try again") { Task { await model.open(id) } }
                         }
+                        if let shareError {
+                            Text(shareError).font(AppFont.meta).foregroundStyle(InstantStyle.muted).accessibilityIdentifier("echo.note.share.error")
+                        }
                         EchoPeopleView(model: model)
+                        if let session = model.selectedSession, session.id == id { EchoCompletionNotices(session: session) }
                         if let note = model.selected, note.id == id {
-                            NoteHeading(title: note.title, startedAt: note.startedAt, endedAt: note.endedAt)
+                            NoteHeading(title: note.title, startedAt: note.startedAt, endedAt: note.endedAt, author: model.selectedSession?.id == id ? model.selectedSession?.author : nil)
+                            if note.document != nil { EchoSpeakerQuestionsView(model: model) }
                             if let document = note.document {
                                 let citations = NoteCitations(document: document, speakers: (model.selectedSession?.speakerLabels?.items ?? []).compactMap { $0.displayName ?? $0.name })
-                                VStack(alignment: .leading, spacing: AppSpace.s3) {
-                                    ForEach(Array(document.overview.enumerated()), id: \.offset) { _, paragraph in
-                                        citations.text(paragraph.text, lead: nil, sourceIds: paragraph.sourceIds).font(AppFont.body).lineSpacing(9)
-                                    }
-                                }
-                                if !document.highlightItems.isEmpty {
-                                    VStack(alignment: .leading, spacing: AppSpace.s2) {
-                                        ForEach(Array(document.highlightItems.enumerated()), id: \.offset) { _, item in NoteBullet(item: item, depth: 0, citations: citations) }
-                                    }.padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(InstantStyle.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                        .accessibilityIdentifier("echo.note.highlights")
-                                }
-                                NoteChapters(chapters: document.chapterItems, sessionStart: note.startedAt, citations: citations)
-                                ForEach(Array(document.sections.enumerated()), id: \.offset) { index, section in
+                                // The Note's text is selectable (long press, Copy); Group keeps each row lazy.
+                                Group {
                                     VStack(alignment: .leading, spacing: AppSpace.s3) {
-                                        Text(section.heading).font(AppFont.h2).accessibilityAddTraits(.isHeader)
-                                        ForEach(Array(section.bulletItems.enumerated()), id: \.offset) { _, item in NoteBullet(item: item, depth: 0, citations: citations) }
-                                        if let table = section.table { NoteTableView(table: table, citations: citations).accessibilityIdentifier("echo.note.table.\(index)") }
+                                        ForEach(Array(document.overview.enumerated()), id: \.offset) { _, paragraph in
+                                            citations.text(paragraph.text, lead: nil, sourceIds: paragraph.sourceIds).font(AppFont.body).lineSpacing(9)
+                                        }
                                     }
-                                }
+                                    if !document.highlightItems.isEmpty {
+                                        VStack(alignment: .leading, spacing: AppSpace.s2) {
+                                            ForEach(Array(document.highlightItems.enumerated()), id: \.offset) { _, item in NoteBullet(item: item, depth: 0, citations: citations) }
+                                        }.padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(InstantStyle.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                            .accessibilityIdentifier("echo.note.highlights")
+                                    }
+                                    NoteChapters(chapters: document.chapterItems, sessionStart: note.startedAt, citations: citations)
+                                    ForEach(noteRows(document.sections, in: "section")) { row in
+                                        let index = row.position, section = row.item
+                                        Text(section.heading).font(AppFont.h2).accessibilityAddTraits(.isHeader)
+                                        ForEach(noteRows(section.bulletItems, in: row.id)) { NoteBullet(item: $0.item, depth: 0, citations: citations).noteRowGap() }
+                                        if let table = section.table { NoteTableView(table: table, citations: citations).accessibilityIdentifier("echo.note.table.\(index)").noteRowGap() }
+                                    }
+                                }.textSelection(.enabled)
                                 Text("From your Rewinds · Updated \(noteDate(note.updatedAt))").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                             }
                         }
                         if let session = model.selectedSession, session.id == id {
                             if model.selected == nil {
-                                NoteHeading(title: session.title ?? "Rewind", startedAt: session.startedAt, endedAt: nil)
-                                StatusLine(text: session.statusLabel, tone: session.status == "failed" ? .attention : .normal)
-                                    .accessibilityElement(children: .combine).accessibilityIdentifier("echo.session.status")
+                                NoteHeading(title: session.title ?? "Rewind", startedAt: session.startedAt, endedAt: nil, author: session.author)
+                                if session.completionMessages.isEmpty {
+                                    StatusLine(text: session.statusLabel, tone: session.status == "failed" ? .attention : .normal)
+                                        .accessibilityElement(children: .combine).accessibilityIdentifier("echo.session.status")
+                                }
                                 if let live = session.live {
                                     // The note written so far: chapters grow while the recording runs (contracts/echo-notes.md, Reading while live).
                                     NoteChapters(chapters: live.chapters, sessionStart: session.startedAt, citations: NoteCitations(chapters: live.chapters, speakers: (session.speakerLabels?.items ?? []).compactMap { $0.displayName ?? $0.name }), live: session.status == "recording")
-                                        .accessibilityIdentifier("echo.note.live")
+                                        .textSelection(.enabled).accessibilityIdentifier("echo.note.live")
                                 }
                             }
                             Rectangle().fill(InstantStyle.border).frame(height: 1).accessibilityHidden(true)
@@ -134,6 +147,7 @@ struct EchoNoteReader: View {
                             }
                             NavigationLink {
                                 EchoTranscriptReader(model: model, id: id)
+                                    .onAppear { readingTranscript = true }.onDisappear { readingTranscript = false }
                             } label: {
                                 ListRowLabel(icon: "file-text", title: "Transcript", detail: "Read the full conversation")
                             }.buttonStyle(RowPressStyle()).padding(.horizontal, -AppSpace.s3).padding(.top, -AppSpace.s3)
@@ -161,7 +175,12 @@ struct EchoNoteReader: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { ImpoIcon("arrow-left", size: 19) }.accessibilityLabel("Back") }
                         ToolbarItem(placement: .topBarTrailing) {
-                            if let document = model.selected?.document { ShareLink(item: document.plainText) { ImpoIcon("share-2", size: 19) }.accessibilityLabel("Share note") }
+                            // A public link to the Note (contracts/shares.md). There is no Copy button: the Note's text is selectable.
+                            if model.selected?.document != nil {
+                                Button(action: shareNote) {
+                                    if sharing { ProgressView().controlSize(.small) } else { ImpoIcon("share", size: 19) }
+                                }.disabled(sharing).accessibilityLabel(sharing ? "Sharing" : "Share").accessibilityIdentifier("echo.note.share")
+                            }
                         }
                     }
                     .environment(\.openURL, OpenURLAction { url in
@@ -177,6 +196,11 @@ struct EchoNoteReader: View {
             }
             if model.selected?.id == id {
                 VStack(alignment: .leading, spacing: AppSpace.s2) {
+                    if let recovery = questions.deliveryRecovery { OutgoingStorageRecoveryNotice(message: recovery, reload: questions.reloadSavedMessages) }
+                    if let outgoing = questions.outgoing {
+                        LocalOutgoingMessage(text: outgoing.text, files: outgoing.files, delivery: outgoing.delivery, retry: submitQuestion)
+                        if questions.acceptedCreation != nil { Button("Open conversation", action: submitQuestion).buttonStyle(TextButtonStyle()) }
+                    }
                     if let error = questions.error {
                         Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("echo.question.error")
@@ -187,37 +211,31 @@ struct EchoNoteReader: View {
                     }
                     ChatComposer(text: $questions.draft, focused: $focused, attachments: $questions.attachments,
                                  placeholder: "Ask about this note…", identifier: "echo.question",
-                                 sendDisabled: questions.sending || questions.hasPending, voice: voice, onSend: submitQuestion) { clip in
-                        let token = questions.contextID
-                        let spoken = try await app.transcribe(clip)
-                        guard token == questions.contextID else { return }
-                        questions.draft = questions.draft.isEmpty ? spoken : questions.draft + " " + spoken
+                                 sendDisabled: questions.sending || questions.hasPending || questions.deliveryRecovery != nil, voice: voice, voiceTarget: "rewind:\(id)",
+                                 onSend: submitQuestion) { spoken in
+                        questions.draft = VoiceInput.joined(questions.draft, spoken)
                         if !questions.hasPending { submitQuestion() }
                     }
                 }.padding(.horizontal, 18).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s3).background(InstantStyle.paper)
             }
         }
         .background(InstantStyle.paper)
-        .overlay { VoiceOverlay(voice: voice) }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
+        .task(id: readingTranscript) {
             selectedSource = nil
-            repeat {
-                await model.open(id)
-                guard let session = model.selectedSession, session.isProcessing else { break }
-                // Live entries land every couple of minutes; avoid frequent reads between entries.
-                try? await Task.sleep(for: .seconds(30))
-            } while !Task.isCancelled
+            // The transcription is hours of speech: it is read again only while the transcript is open.
+            await model.open(id, transcription: readingTranscript || model.selectedSession?.id != id)
         }
+        // New live entries and the finished summary arrive as `rewind` notices (contracts/sync.md).
+        .syncs([SyncResource.rewind]) { await model.open(id, transcription: readingTranscript || model.selectedSession?.id != id) }
         .task(id: model.contextID) {
             questions.configure(scope: app.listeningScope, noteID: id, client: app.liveClient())
             // Conversations hang off the Note; a session still recording or summarizing has none yet.
             if model.selected?.id == id { await questions.refresh() }
         }
-        .onChange(of: model.contextID) { _, _ in voice.cancel(app.dictation); dismiss() }
+        .onChange(of: model.contextID) { _, _ in voice.leave(app.dictation); dismiss() }
         .fullScreenCover(item: $conversation, onDismiss: { Task { await questions.refresh(); await tasks.refresh(using: app) } }) { selection in
             if let api = app.liveClient() {
-                ConversationView(thread: ConversationThreadModel(taskId: selection.id, title: conversationTitle, backend: .live(api), storeScope: app.listeningScope)).swipeToDismiss()
+                ConversationView(thread: ConversationThreadModel(taskId: selection.id, title: conversationTitle, backend: .live(api), storeScope: app.listeningScope, asksForUsage: app.debugMode, initialDelivery: questions.acceptedCreation)).swipeToDismiss()
             }
         }
         .tint(InstantStyle.forest)
@@ -234,13 +252,34 @@ struct EchoNoteReader: View {
         }
     }
 
+    /// Makes (or reuses) the Note's public link, then opens the system share sheet with it.
+    private func shareNote() {
+        guard !sharing, let client = app.listeningClient() else { return }
+        Haptics.tap()
+        let scope = app.listeningScope
+        sharing = true; shareError = nil
+        Task {
+            defer { sharing = false }
+            do {
+                let share = try await client.shareRewind(noteID: id)
+                guard app.listeningScope == scope else { return }
+                guard ShareLinkSheet.present(share) else { throw InstantClientError.invalidResponse }
+            } catch {
+                guard app.listeningScope == scope else { return }
+                shareError = "Couldn't share this Rewind"
+                try? await Task.sleep(for: .seconds(3))
+                if shareError == "Couldn't share this Rewind" { shareError = nil }
+            }
+        }
+    }
+
     @ViewBuilder private func sourceSheet(_ sourceId: String) -> some View {
         if let note = model.selected, let source = note.sources?.first(where: { $0.id == sourceId }) {
             let citations = note.document.map { NoteCitations(document: $0) }
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpace.s3) {
                     HStack(spacing: AppSpace.s2) {
-                        if let number = citations?.number(of: source.id) { Text(NoteCitations.glyph(number)).font(AppFont.h2).foregroundStyle(InstantStyle.forest) }
+                        if let number = citations?.number(of: source.id) { EchoCitationBadge(number: number) }
                         EchoSpeakerBadge(label: source.speakerName ?? (source.isSelf ? "You" : source.speaker == nil ? "Unknown speaker" : speakerName(source, in: note)))
                     }
                     Text("\(source.timePrecision == "utterance" ? "Around" : "Rewind") · \(noteDate(source.startedAt)) – \(noteDate(source.endedAt))").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
@@ -295,25 +334,20 @@ private struct NoteCitations {
                 .fontWeight(.semibold)
         }
         result = result + EchoSpeakerText.text(text, speakers: speakers).fontWeight(.regular)
-        var attributed = AttributedString()
         let numbers = sourceIds.compactMap { number(of: $0) }
+        func link(_ label: String, _ sourceId: String) -> AttributedString {
+            var marker = AttributedString(label)
+            marker.link = URL(string: "impo-source://\(sourceId.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) ?? sourceId)")
+            marker.foregroundColor = InstantStyle.forest; marker.font = .caption2.weight(.semibold).monospacedDigit()
+            return marker
+        }
+        // Each number gets the same drawn ring (EchoCitationAttribute); font glyphs such as ⑱ vary in size and stop at ⑳.
         for (index, number) in numbers.prefix(4).enumerated() {
-            var marker = AttributedString(index == 0 ? " \(Self.glyph(number))" : "\u{2009}\(Self.glyph(number))")
-            marker.link = URL(string: "impo-source://\(sourceIds[index].addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) ?? sourceIds[index])")
-            marker.foregroundColor = InstantStyle.forest; marker.font = .footnote.weight(.medium)
-            attributed += marker
+            // No-break gaps keep the markers together on one line, like Web's nowrap group.
+            result = result + Text(index == 0 ? " " : "\u{00a0}") + Text(link("\u{00a0}\(number)\u{00a0}", sourceIds[index])).customAttribute(EchoCitationAttribute())
         }
-        if numbers.count > 4 {
-            var more = AttributedString("\u{2009}+\(numbers.count - 4)")
-            more.link = URL(string: "impo-source://\(sourceIds[4].addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) ?? sourceIds[4])")
-            more.foregroundColor = InstantStyle.forest; more.font = .footnote.weight(.medium)
-            attributed += more
-        }
-        return (result + Text(attributed)).textRenderer(EchoSpeakerRenderer())
-    }
-
-    static func glyph(_ number: Int) -> String {
-        (1...20).contains(number) ? String(UnicodeScalar(0x2460 + number - 1)!) : "(\(number))"
+        if numbers.count > 4 { result = result + Text(link("\u{00a0}+\(numbers.count - 4)", sourceIds[4])) }
+        return result.textRenderer(EchoSpeakerRenderer())
     }
 
 }
@@ -325,23 +359,28 @@ private struct NoteChapters: View {
     var live = false
     var body: some View {
         // Each chapter is a tinted heading chip in its own tone, with a rail in that tone down the left of its bullets.
-        ForEach(Array(chapters.enumerated()), id: \.offset) { index, chapter in
-            VStack(alignment: .leading, spacing: AppSpace.s3) {
-                HStack(alignment: .center, spacing: AppSpace.s3) {
-                    Text(chapter.heading).font(AppFont.scaled(16)).foregroundStyle(InstantStyle.tone(index))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(InstantStyle.toneTint(index), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                    Text(offset(chapter.startedAt)).font(AppFont.scaled(10)).monospacedDigit().foregroundStyle(InstantStyle.muted)
-                }
-                VStack(alignment: .leading, spacing: AppSpace.s3) {
-                    ForEach(Array(chapter.bulletItems.enumerated()), id: \.offset) { _, item in NoteBullet(item: item, depth: 0, citations: citations, size: 15) }
-                }.padding(.leading, AppSpace.s4).padding(.vertical, 2)
-                    .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1).fill(InstantStyle.tone(index)).frame(width: 2) }
-                    .padding(.leading, AppSpace.s3)
+        // The heading and every bullet are separate rows of the reader's lazy stack; each bullet draws its piece of the rail.
+        ForEach(noteRows(chapters, in: live ? "live" : "chapter")) { row in
+            let index = row.position, chapter = row.item
+            HStack(alignment: .center, spacing: AppSpace.s3) {
+                Text(chapter.heading).font(AppFont.scaled(16)).foregroundStyle(InstantStyle.tone(index))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(InstantStyle.toneTint(index), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Text(offset(chapter.startedAt)).font(AppFont.scaled(10)).monospacedDigit().foregroundStyle(InstantStyle.muted)
             }.accessibilityIdentifier("echo.note.chapter.\(index)")
+            let bullets = chapter.bulletItems
+            ForEach(noteRows(bullets, in: row.id)) { bullet in
+                let position = bullet.position
+                NoteBullet(item: bullet.item, depth: 0, citations: citations, size: 15)
+                    .padding(.leading, AppSpace.s4).padding(.top, position == 0 ? 2 : 0).padding(.bottom, position == bullets.count - 1 ? 2 : 0)
+                    // Below the first bullet the rail reaches up through the gap, overlapping the piece above by a point.
+                    .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1).fill(InstantStyle.tone(index)).frame(width: 2).padding(.top, position == 0 ? 0 : -(AppSpace.s3 + 1)) }
+                    .padding(.leading, AppSpace.s3)
+                    .noteRowGap()
+            }
         }
         if live {
             HStack(spacing: AppSpace.s2) {
@@ -356,6 +395,15 @@ private struct NoteChapters: View {
         let seconds = max(0, Int((ListeningSegment.parse(value) ?? start).timeIntervalSince(start)))
         return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
+}
+/// Rows flattened into the reader's lazy stack need ids unique across the whole stack, not just their ForEach.
+private struct NoteRow<Item>: Identifiable { let id: String; let position: Int; let item: Item }
+private func noteRows<Item>(_ items: [Item], in group: String) -> [NoteRow<Item>] {
+    items.enumerated().map { NoteRow(id: "\(group).\($0.offset)", position: $0.offset, item: $0.element) }
+}
+private extension View {
+    /// Rows inside a chapter or section sit s3 apart, closer than the reader's s6 between blocks.
+    func noteRowGap() -> some View { padding(.top, AppSpace.s3 - AppSpace.s6) }
 }
 /// A comparison table: a header row, then one row per item. Wider tables scroll sideways; an empty cell is a dash.
 private struct NoteTableView: View {
@@ -408,6 +456,12 @@ private struct NoteBullet: View {
                 citations.text(item.text, lead: item.lead, sourceIds: item.sourceIds).font(AppFont.scaled(size)).lineSpacing(size * 0.6)
             }.padding(.leading, CGFloat(depth) * 22)
             ForEach(Array(item.subitems.enumerated()), id: \.offset) { _, child in NoteBullet(item: child, depth: depth + 1, citations: citations, size: size) }
+            // A Note's widgets only show content: nothing in them sends a message (contracts/echo-notes.md, Widgets).
+            if let card = item.widgetCard {
+                GeneratedUIWidget(card: card, scope: "note", enabled: false, send: { _ in })
+                    .padding(.top, AppSpace.s1)
+                    .accessibilityIdentifier("echo.note.widget")
+            }
         }
     }
 }
@@ -417,25 +471,20 @@ private func speakerName(_ source: EchoNoteSource, in note: EchoNote) -> String 
     let speakers = (note.sources ?? []).filter { $0.recordingId == source.recordingId }.compactMap(\.speaker).reduce(into: [String]()) { result, speaker in if !result.contains(speaker) { result.append(speaker) } }
     return "Speaker \((speakers.firstIndex(of: source.speaker ?? "") ?? 0) + 1)"
 }
-/// Date eyebrow, title and the time span: the order of the mockup's Rewind notes.
+/// Date eyebrow, title and the time span: the order of the mockup's Rewind notes. The span line also names who recorded
+/// someone else's Family Rewind, as its list row does (RewindReading.span).
 private struct NoteHeading: View {
     let title: String
     let startedAt: String
     let endedAt: String?
+    let author: MessageAuthor?
     var body: some View {
-        let start = ListeningSegment.parse(startedAt), end = endedAt.flatMap(ListeningSegment.parse)
+        let start = ListeningSegment.parse(startedAt)
         VStack(alignment: .leading, spacing: AppSpace.s1) {
             if let start { SectionEyebrow(text: start.formatted(.dateTime.weekday(.wide).month(.wide).day())).padding(.bottom, 2) }
             Text(title).font(AppFont.h1).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            Text(span(start, end)).font(AppFont.body).foregroundStyle(InstantStyle.muted)
+            Text(RewindReading.span(startedAt, endedAt, author: author)).font(AppFont.body).foregroundStyle(InstantStyle.muted)
         }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-    private func span(_ start: Date?, _ end: Date?) -> String {
-        guard let start else { return noteDate(startedAt) }
-        let first = start.formatted(date: .omitted, time: .shortened)
-        guard let end else { return first }
-        return Calendar.current.isDate(start, inSameDayAs: end) ? "\(first) – \(end.formatted(date: .omitted, time: .shortened))"
-            : "\(first) – \(end.formatted(date: .abbreviated, time: .shortened))"
     }
 }
 private func noteDate(_ value: String) -> String { ListeningSegment.parse(value)?.formatted(date: .abbreviated, time: .standard) ?? value }

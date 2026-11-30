@@ -1,0 +1,113 @@
+[
+  {
+    "name": "chart minimum",
+    "input": {
+      "height": "220px",
+      "min-height": "480px"
+    },
+    "expected": {
+      "height": "480px",
+      "min-height": "480px"
+    }
+  },
+  {
+    "name": "control maximum",
+    "input": {
+      "height": "240px",
+      "max-height": "180px"
+    },
+    "expected": {
+      "height": "180px",
+      "max-height": "180px"
+    }
+  },
+  {
+    "name": "minimum wins",
+    "input": {
+      "width": "60",
+      "min-width": "100px",
+      "max-width": "80px"
+    },
+    "expected": {
+      "width": "100px",
+      "min-width": "100px",
+      "max-width": "80px"
+    }
+  },
+  {
+    "name": "fractional lengths",
+    "input": {
+      "height": "12.5px",
+      "min-height": "20.25"
+    },
+    "expected": {
+      "height": "20.25px",
+      "min-height": "20.25"
+    }
+  },
+  {
+    "name": "authored values unchanged",
+    "input": {
+      "height": "640px",
+      "min-height": "480px",
+      "width": "80%",
+      "padding": "4px",
+      "line-height": 1.5
+    },
+    "expected": {
+      "height": "640px",
+      "min-height": "480px",
+      "width": "80%",
+      "padding": "4px",
+      "line-height": 1.5
+    }
+  },
+  {
+    "name": "relative constraints untouched",
+    "input": {
+      "height": "auto",
+      "min-height": "80px",
+      "width": "100%",
+      "max-width": "400px"
+    },
+    "expected": {
+      "height": "auto",
+      "min-height": "80px",
+      "width": "100%",
+      "max-width": "400px"
+    }
+  },
+  {
+    "name": "relative maximum untouched",
+    "input": {
+      "height": "480px",
+      "max-height": "50%"
+    },
+    "expected": {
+      "height": "480px",
+      "max-height": "50%"
+    }
+  },
+  {
+    "name": "numeric legacy dimensions",
+    "input": {
+      "height": 50,
+      "min-height": 80
+    },
+    "expected": {
+      "height": "80px",
+      "min-height": 80
+    }
+  },
+  {
+    "name": "zero size retained",
+    "input": {
+      "height": "0px",
+      "max-height": "0px"
+    },
+    "expected": {
+      "height": "0px",
+      "max-height": "0px"
+    }
+  }
+]

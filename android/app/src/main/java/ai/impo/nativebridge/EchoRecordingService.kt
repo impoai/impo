@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import ai.impo.client.EchoSessionEndReason
 import ai.impo.client.endEchoSession
@@ -45,6 +46,9 @@ class EchoRecordingService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Rewind", NotificationManager.IMPORTANCE_LOW)
                 .apply { description = "Controls for the Rewind you started"; setSound(null, null) })
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(END_CHANNEL, "Rewind stopped", NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = "When a Rewind stops at the length you chose"; setShowBadge(false) })
     }
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -118,7 +122,8 @@ class EchoRecordingService : Service() {
                 if (NativeBridge.account() !== commandAccount || owner !== commandAccount) { checkAccount(); return@withLock }
                 val previous = capture; stopCapture(); previous?.join(); capture = null
                 if (NativeBridge.account() !== commandAccount) { checkAccount(); return@withLock }
-                NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(status = "paused", level = 0f, speech = false, message = null)
+                NativeBridge.mutableMeter.value = EchoMeter()
+                NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(status = "paused", message = null)
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(true))
             } }
             ACTION_STOP -> scope.launch { transition.withLock {
@@ -158,7 +163,9 @@ class EchoRecordingService : Service() {
             audio = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(maxOf(minimum * 2, 16000 * 2)).build()
+                // Four seconds: this loop also seals each segment, encoding up to 30 s of it to
+                // AAC (well under a second), and the sample clock must not lose what arrives meanwhile.
+                .setBufferSizeInBytes(maxOf(minimum * 2, 16000 * 2 * 4)).build()
             check(audio.state == AudioRecord.STATE_INITIALIZED) { "Microphone initialization failed" }
             recorder = audio
             vad = SileroVad(this)
@@ -221,7 +228,8 @@ class EchoRecordingService : Service() {
                         currentCoroutineContext().ensureActive()
                         if (NativeBridge.account() !== account || owner !== account) throw CancellationException("Recording account changed")
                         waitingForMicrophone = silenced
-                        NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(level = 0f, speech = false,
+                        NativeBridge.mutableMeter.value = EchoMeter()
+                        NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(
                             message = if (silenced) "Microphone temporarily unavailable. Rewind will continue automatically." else null)
                         if (silenced) {
                             location?.stop()
@@ -242,14 +250,15 @@ class EchoRecordingService : Service() {
                 segmenter.consume(frame.copyOf(), probability).forEach(journal::accept)
                 if (++levelFrame % 4 == 0 && NativeBridge.account() === account) {
                     val rms = sqrt(frame.sumOf { val value = it.toDouble() / 32768; value * value } / frame.size).toFloat()
-                    NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(level = (rms * 5).coerceIn(0f, 1f), speech = segmenter.isSpeaking)
+                    NativeBridge.mutableMeter.value = EchoMeter((rms * 5).coerceIn(0f, 1f), segmenter.isSpeaking)
                 }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (failure: Exception) {
             waitingForMicrophone = false
             if (currentCoroutineContext().isActive && NativeBridge.account() === account) {
-                NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(status = "paused", level = 0f, speech = false,
+                NativeBridge.mutableMeter.value = EchoMeter()
+                NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(status = "paused",
                     message = failure.message?.take(150) ?: "Audio interrupted. Tap Resume to continue.")
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(true))
             }
@@ -278,8 +287,11 @@ class EchoRecordingService : Service() {
         deadline.clear()
         if (NativeBridge.account() !== account) { checkAccount(); return }
         if (account != null && hadSession) endSession(account, reason)
-        NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(status = "stopped", level = 0f, speech = false,
-            stopAt = null, message = if (timedOut) "Rewind stopped after ${NativeBridge.lengthLabel(sessionLength?.seconds ?: 0L)}." else null)
+        NativeBridge.mutableMeter.value = EchoMeter()
+        val length = NativeBridge.lengthLabel(sessionLength?.seconds ?: 0L)
+        NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(status = "stopped",
+            stopAt = null, message = if (timedOut) "Rewind stopped after $length." else null)
+        if (timedOut && hadSession) announceEnd("Rewind saved", "It stopped after the $length you chose.")
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
     // Session lifecycle on the server (contracts/echo-sessions.md). The start is recorded durably and sent now;
@@ -294,6 +306,7 @@ class EchoRecordingService : Service() {
     private fun endSession(account: NativeAccount, reason: EchoSessionEndReason) {
         NativeBridge.pendingSessionEnds(this, account.accountId).record(sessionId, Instant.now(), reason)
         NativeBridge.flushSessionEnds(this, account)
+        EchoUploadWorker.enqueue(this, account.accountId)
     }
     private fun requestTimedStop(account: NativeAccount) {
         scope.launch { transition.withLock {
@@ -312,6 +325,20 @@ class EchoRecordingService : Service() {
                 delay(minOf(remaining, 30_000))
             }
         }
+    }
+    /**
+     * A Rewind that stopped without the person's tap says so (contracts/echo-sessions.md, End alert). The foreground
+     * notification goes away with the service, so this one stays; the system decides how it shows while Impo is open.
+     */
+    private fun announceEnd(title: String, body: String) {
+        val manager = NotificationManagerCompat.from(this)
+        if (!manager.areNotificationsEnabled()) return
+        val open = packageManager.getLaunchIntentForPackage(packageName)
+        val content = open?.let { PendingIntent.getActivity(this, 3, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+        val alert = NotificationCompat.Builder(this, END_CHANNEL).setSmallIcon(ai.impo.R.drawable.rewind_mark)
+            .setContentTitle(title).setContentText(body).setContentIntent(content).setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS).build()
+        try { manager.notify(END_NOTIFICATION_ID, alert) } catch (_: SecurityException) { /* permission withdrawn meanwhile */ }
     }
     private fun hasMicrophonePermission() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -339,7 +366,8 @@ class EchoRecordingService : Service() {
     override fun onDestroy() {
         if (activeService?.get() === this) activeService = null
         if (owner != null && owner === NativeBridge.account() && NativeBridge.recording.value.isRecording) {
-            NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(status = "paused", level = 0f, speech = false,
+            NativeBridge.mutableMeter.value = EchoMeter()
+            NativeBridge.mutableRecording.value = NativeBridge.recording.value.copy(status = "paused",
                 message = "Rewind paused when the app closed. Tap Resume to continue.")
         }
         stopCapture(); scope.cancel(); super.onDestroy()
@@ -355,6 +383,8 @@ class EchoRecordingService : Service() {
         const val EXTRA_LENGTH_SECONDS = "sessionLengthSeconds"
         private const val CHANNEL = "echo_recording"
         private const val NOTIFICATION_ID = 2401
+        private const val END_CHANNEL = "echo_stopped"
+        private const val END_NOTIFICATION_ID = 2402
         @Volatile private var activeService: java.lang.ref.WeakReference<EchoRecordingService>? = null
         internal suspend fun finishForDeletion(accountId: String) = withContext(Dispatchers.Main.immediate) {
             val service = activeService?.get() ?: return@withContext

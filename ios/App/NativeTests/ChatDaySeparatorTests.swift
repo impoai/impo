@@ -1,6 +1,7 @@
 import Foundation
 import InstantClient
 import XCTest
+import ConversationUI
 @testable import Instant
 
 final class ChatDaySeparatorTests: XCTestCase {

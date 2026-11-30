@@ -1,5 +1,4 @@
 {
-  "originHash" : "665fe7e7e8ed7c29e741b2966059870f1e5d43e9d09b58d58c640355df7001c1",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -20,12 +19,29 @@
       }
     },
     {
+      "identity" : "charts",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ChartsOrg/Charts.git",
+      "state" : {
+        "revision" : "dd9c72e3d7e751e769971092a6bd72d39198ae63",
+        "version" : "5.1.0"
+      }
+    },
+    {
       "identity" : "clerk-ios",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/clerk/clerk-ios",
       "state" : {
         "revision" : "4ca130b977cfa03dd08de7b314bb379cc59978d7",
         "version" : "1.5.6"
+      }
+    },
+    {
+      "identity" : "conversation-ui",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ReByteAI/conversation-ui.git",
+      "state" : {
+        "revision" : "1d8bd957c4ee039105111b26fbb9983afa915a05"
       }
     },
     {
@@ -137,21 +153,20 @@
       }
     },
     {
-      "identity" : "onnxruntime-swift-package-manager",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/microsoft/onnxruntime-swift-package-manager",
-      "state" : {
-        "revision" : "b7fb7f7dea8a2469e6335d95a61b8f36d0dc83b2",
-        "version" : "1.24.2"
-      }
-    },
-    {
       "identity" : "phonenumberkit",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PhoneNumberKit/PhoneNumberKit",
       "state" : {
         "revision" : "faf1703e6fc71c699e911ff0e306c58ad7c756c0",
         "version" : "5.0.11"
+      }
+    },
+    {
+      "identity" : "photo-life",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/impoai/photo-life.git",
+      "state" : {
+        "revision" : "9e9e6938627148d399a904f2891ba55a963462be"
       }
     },
     {
@@ -189,7 +204,15 @@
         "revision" : "82699f4bdf2f075793cfa0d392eb27c59b41a3fe",
         "version" : "0.29.0"
       }
+    },
+    {
+      "identity" : "voice-input",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/nomoat/voice-input",
+      "state" : {
+        "revision" : "1d68815b08a1037d5da62ff23ccf406cc2cde137"
+      }
     }
   ],
-  "version" : 3
+  "version" : 2
 }

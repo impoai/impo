@@ -1,7 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import Instant
-@testable import ImpoMarkdown
+@testable import ResponseText
 
 @MainActor final class AppearanceTests: XCTestCase {
     func testApplicationBundleAllowsSystemAppearance() {

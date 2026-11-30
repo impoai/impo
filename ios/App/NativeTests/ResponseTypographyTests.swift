@@ -1,7 +1,7 @@
 import XCTest
 import UIKit
 @testable import Instant
-@testable import ImpoMarkdown
+@testable import ResponseText
 
 @MainActor final class ResponseTypographyTests: XCTestCase {
     private func render(_ source: String, size: CGFloat = 17) -> NSAttributedString {

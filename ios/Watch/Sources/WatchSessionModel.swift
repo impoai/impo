@@ -1,12 +1,13 @@
 import AVFoundation
 import Foundation
 import Observation
+import UserNotifications
 import WatchConnectivity
 import WatchKit
 import WidgetKit
 
 @MainActor @Observable
-final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDelegate {
+final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDelegate, UNUserNotificationCenterDelegate {
     /// One recorder per process: the scene, the deep link handler and the Siri intent all drive the same session.
     static let shared = WatchSessionModel()
     private(set) var active: WatchRecording?
@@ -32,28 +33,57 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
     private(set) var sendingEnergyLogs = false
     private(set) var energyLogStatus: String?
     private var recorder: AVAudioRecorder?
+    /// Microphone levels for the Rewind screen's waveform, oldest first, as `EchoWaveform` draws them.
+    /// Sampled only while that screen is lit; read only by the waveform view.
+    private(set) var levels = [UInt8](repeating: 0, count: 32)
+    private var meterTask: Task<Void, Never>?
     private var store: WatchRecordingStore?
     private var questionStore: WatchQuestionStore?
     private var ticker: Task<Void, Never>?
-    private var interruption: NSObjectProtocol?
+    private var audioObservers: [NSObjectProtocol] = []
+    /// Pauses and resumes the active Rewind when the system takes audio (WatchRewindInterruption.swift).
+    @ObservationIgnored private var recovery: WatchRewindRecovery?
+    /// Non-nil while the active Rewind is paused: the microphone is not recording.
+    private(set) var pause: WatchRewindInterruptionPolicy.Pause?
+    private(set) var resuming = false
     /// The part being recorded now: its number and when its file began.
     private var partSequence = 0
     private var partStartedAt: Date?
     static let partSeconds: TimeInterval = 30
     /// The account's plan as the iPhone last reported it (contracts/subscriptions.md); Rewinds over an hour need Pro.
     var isPro: Bool { WCSession.default.receivedApplicationContext["planPro"] as? Bool ?? false }
+    /// False while the account has not agreed to AI processing on iPhone (contracts/client-protocol.md, AI data consent);
+    /// unknown counts as allowed, and the server still refuses the uploads.
+    var aiAllowed: Bool { WCSession.default.receivedApplicationContext["aiConsent"] as? Bool ?? true }
+    static let aiOffMessage = "AI is off. Open Impo on your iPhone and allow AI processing to use Rewind and Ask Impo."
     static let freeMaxLength: TimeInterval = 3600
     /// The watch's own credential for the API; nil until the iPhone handed one over.
-    private(set) var credential: WatchCredential? = WatchCredentialStore.load()
+    private var uploadEpoch = UUID()
+    private(set) var credential: WatchCredential? = WatchCredentialStore.load() {
+        didSet { if oldValue != credential { uploadEpoch = UUID() } }
+    }
     private var uploader: WatchUploader?
+    private var draining: Task<Void, Never>?
     private(set) var uploadState: WatchUploader.Outcome = .idle
-    private var credentialRequested = false
+    private var credentialRequest: UUID?
     private var owner: String? {
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--watch-question-fixture") { return "watch-question-test" }
         #endif
         if phoneOwnerRevision >= 0 { return phoneOwner }
         return WatchQuestionAccount.owner(WCSession.default.receivedApplicationContext["echoOwner"] as? String)
+    }
+
+    private var rewindAccount: WatchRewindAccount {
+        let context = WCSession.default.receivedApplicationContext
+        var currentOwner = owner
+        // Read the latest delivered context even before its MainActor refresh callback runs.
+        if let value = context["echoOwner"] as? String,
+           (context["watchOwnerRevision"] as? Double ?? 0) >= phoneOwnerRevision {
+            currentOwner = WatchQuestionAccount.owner(value)
+        }
+        return WatchRewindAccount(hasPhoneContext: phoneOwnerRevision >= 0 || context["echoOwner"] != nil,
+            phoneOwner: currentOwner, credentialOwner: credential?.owner)
     }
 
     override init() {
@@ -87,6 +117,7 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
         } catch { message = "Couldn't read a saved Rewind. It remains on this watch." }
         WatchComplicationState.write(recording: nil); WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationState.kind)
         if WCSession.isSupported() { WCSession.default.delegate = self; WCSession.default.activate() }
+        UNUserNotificationCenter.current().delegate = self
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--recording-smoke") {
             Task { [weak self] in
@@ -101,17 +132,62 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
             }
         }
         #endif
-        interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] note in
-            guard (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue else { return }
-            Task { @MainActor [weak self] in guard let self else { return }
-                if self.questionRecording != nil {
-                    self.finishQuestion()
-                } else { self.stop(); self.message = "Rewind was interrupted. It is saved." } }
+        recovery = WatchRewindRecovery(effects: .init(
+            pauseCapture: { [weak self] reason in self?.pauseCapture(reason) },
+            resume: { [weak self] in self?.resumeCapture() ?? false },
+            endAtPlannedEnd: { [weak self] in self?.endAtPlannedEnd() },
+            changed: { [weak self] in self?.recoveryChanged() },
+            pastPlannedEnd: { [weak self] in self?.active.map { Date() >= $0.plannedEndAt } ?? false },
+            log: { [weak self] event, fields in
+                // Metadata only: the event, the policy phase, an attempt number and the session ID.
+                var fields = fields
+                if let id = self?.active?.id { fields["sessionId"] = id }
+                ListeningDiagnostics.shared.record(event, fields)
+            }))
+        observeAudioSession()
+    }
+
+    /// watchOS 27 models an interruption as a system deactivation and a later resumption recommendation;
+    /// earlier releases post began/ended. A deactivation the app asked for (Stop, a finished question) is ignored.
+    /// The observers run on the main queue and act at once, without another hop, so a notice always applies
+    /// to the Rewind that is active when it arrives, never to one started after a Stop.
+    private func observeAudioSession() {
+        if #available(watchOS 27.0, *) {
+            audioObservers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: nil, queue: .main) { [weak self] notification in
+                guard let context = notification.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext,
+                      context.source == .system else { return }
+                MainActor.assumeIsolated { self?.audioInterrupted() }
+            })
+            audioObservers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.resumptionRecommendationNotification, object: nil, queue: .main) { [weak self] notification in
+                guard let context = notification.userInfo?[AVAudioSession.resumptionContextKey] as? AVAudioSession.ResumptionContext else { return }
+                let shouldResume = context.recommendation == .shouldResume
+                MainActor.assumeIsolated { self?.recovery?.handle(.interruptionEnded(shouldResume: shouldResume)) }
+            })
+        } else {
+            audioObservers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] notification in
+                let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                let options = AVAudioSession.InterruptionOptions(rawValue: notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                MainActor.assumeIsolated {
+                    if type == AVAudioSession.InterruptionType.began.rawValue { self?.audioInterrupted() }
+                    else if type == AVAudioSession.InterruptionType.ended.rawValue {
+                        self?.recovery?.handle(.interruptionEnded(shouldResume: options.contains(.shouldResume)))
+                    }
+                }
+            })
         }
+        audioObservers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recovery?.handle(.mediaServicesReset) }
+        })
+    }
+
+    private func audioInterrupted() {
+        // Ask Impo keeps its own rule: an interrupted clip is finished and kept.
+        if questionRecording != nil { finishQuestion() } else { recovery?.handle(.interruptionBegan) }
     }
 
     func start(length: TimeInterval) {
         guard active == nil, questionRecording == nil, !questionStarting, !busy, [3600, 7200, 10800, 28800].contains(length), let store else { return }
+        guard aiAllowed else { message = Self.aiOffMessage; return }
         guard isPro || length <= Self.freeMaxLength else { message = "Rewinds longer than 1 hour are part of Impo Pro. Subscribe in Impo on your iPhone."; return }
         busy = true; message = nil
         Task {
@@ -125,12 +201,15 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
                 try audio.setCategory(.record, mode: .default)
                 try audio.setActive(true)
                 let start = Date()
-                let recording = WatchRecording(startedAt: start, plannedEndAt: start.addingTimeInterval(length), timeZone: TimeZone.current.identifier, owner: credential?.owner ?? owner)
+                let recording = WatchRecording(startedAt: start, plannedEndAt: start.addingTimeInterval(length), timeZone: TimeZone.current.identifier, owner: rewindAccount.recordingOwner)
                 try store.save(recording)
                 active = recording; partSequence = 0
                 try beginPart()
+                recovery?.handle(.started)
                 RewindEnergyMonitor.shared.setPhase("recording", sessionID: recording.id)
                 WKInterfaceDevice.current().play(.start)
+                // The end of a Rewind is told by a local alert when the wrist is down (stopOnItsOwn).
+                Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
                 WatchComplicationState.write(recording: recording); WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationState.kind)
                 ticker?.cancel()
                 self.ticker = Task { [weak self = self] in
@@ -148,12 +227,19 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
     /// A new file for the next part of the active recording.
     private func beginPart() throws {
         guard let recording = active, let store else { return }
-        partSequence += 1
-        let next = try AVAudioRecorder(url: store.audio(recording.id, part: partSequence), settings: [AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 24000])
-        next.delegate = self
-        guard next.prepareToRecord(), next.record() else { throw CocoaError(.fileWriteUnknown) }
-        recorder = next; partStartedAt = Date()
+        let sequence = partSequence + 1, url = store.audio(recording.id, part: sequence)
+        do {
+            let next = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 24000])
+            next.delegate = self
+            next.isMeteringEnabled = meterTask != nil
+            guard next.prepareToRecord(), next.record() else { throw CocoaError(.fileWriteUnknown) }
+            partSequence = sequence; recorder = next; partStartedAt = Date()
+        } catch {
+            // A part that never started leaves neither a file nor a gap in the numbering; a later attempt reuses it.
+            try? store.removeAudio(recording.id, part: sequence)
+            throw error
+        }
     }
 
     /// Closes the part being written and records it; the audio stays on the watch until the server has it.
@@ -167,24 +253,155 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
             RewindEnergyMonitor.shared.count("partsSaved")
         } else { try? store.removeAudio(recording.id, part: partSequence); partSequence -= 1 }
         do { try store.save(recording); active = try store.recording(recording.id) }
-        catch { message = "Rewind stopped because watch storage is unavailable."; stop() }
+        catch { stopOnItsOwn("Rewind stopped because watch storage is unavailable.") }
     }
 
     private func checkpoint() {
-        guard let recording = active, let startedAt = partStartedAt else { return }
-        if Date() >= recording.plannedEndAt { stop(); return }
+        guard let recording = active else { return }
+        // A paused Rewind keeps its planned end.
+        if Date() >= recording.plannedEndAt { endAtPlannedEnd(); return }
+        // While paused nothing records, so there is no part to rotate.
+        guard pause == nil, let startedAt = partStartedAt else { return }
+        // Without an interruption notice the system may still have stopped the recorder: say so and keep what
+        // is saved, rather than show a Rewind that records nothing or quietly start another part.
+        guard let recorder, recorder.isRecording else { recovery?.handle(.recorderStopped); return }
         if Date().timeIntervalSince(startedAt) >= Self.partSeconds {
             finishPart()
-            do { try beginPart() } catch { message = "Rewind stopped. Check watch storage."; stop(); return }
+            guard active != nil else { return }
+            // The next part may fail because the system took audio without a notice: pause, keep what is saved.
+            do { try beginPart() } catch { recovery?.handle(.recorderStopped); return }
             drain()
         }
     }
 
-    func stop() {
-        guard active != nil, let store else { return }
+    private func endAtPlannedEnd() {
+        guard let recording = active else { return }
+        let hours = Int((recording.plannedEndAt.timeIntervalSince(recording.startedAt) / 3600).rounded())
+        let length = hours == 1 ? "1 hour" : "\(hours) hours"
+        stopOnItsOwn("Rewind stopped after \(length). It is saved.", alert: ("Rewind saved", "It stopped after the \(length) you chose."))
+    }
+
+    /// The system took audio, or the recorder stopped: close the part being written (kept only when it is
+    /// readable and not empty) and say that nothing is recording. The session stays open and keeps its ID.
+    private func pauseCapture(_ reason: WatchRewindPauseReason) {
         finishPart()
-        guard var recording = active else { return }
+        guard let recording = active else { return }
+        levels = [UInt8](repeating: 0, count: 32)
+        RewindEnergyMonitor.shared.setPhase("paused", sessionID: recording.id)
+        // The complication shows Paused and only opens the app: no countdown, and no offer to start another Rewind.
+        WatchComplicationState.write(recording: recording, paused: true); WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationState.kind)
+        drain()
+        guard WKApplication.shared().applicationState != .active else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Rewind paused"
+        content.body = "Audio was interrupted. Saved audio is kept. Open Impo to resume or stop."
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.pausedAlert, content: content, trigger: nil))
+    }
+
+    private static let pausedAlert = "impo.rewind.paused"
+
+    /// Starts audio again and records the next part of the same session. False leaves the Rewind paused.
+    private func resumeCapture() -> Bool {
+        guard let recording = active else { return false }
+        guard recorder == nil else { return true }
+        // Never record more of one account's Rewind after the iPhone moved to another account.
+        guard rewindAccount.mayContinue(recordingOwnedBy: recording.owner) else { endPausedRewindForAccountChange(); return false }
+        let audio = AVAudioSession.sharedInstance()
+        var activated = false
+        do {
+            try audio.setCategory(.record, mode: .default)
+            try audio.setActive(true); activated = true
+            try beginPart()
+            guard recorder != nil else { throw CocoaError(.fileWriteUnknown) }
+        } catch {
+            lastFailure = "\((error as NSError).domain):\((error as NSError).code) \(error.localizedDescription)"
+            ListeningDiagnostics.shared.error("watch.rewind.resume_error", error, ["sessionId": recording.id])
+            if activated { try? audio.setActive(false) }
+            return false
+        }
+        RewindEnergyMonitor.shared.setPhase("recording", sessionID: recording.id)
+        WatchComplicationState.write(recording: active); WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationState.kind)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.pausedAlert])
+        WKInterfaceDevice.current().play(.start)
+        return true
+    }
+
+    private func recoveryChanged() {
+        pause = recovery?.pause
+        if case .resuming = recovery?.policy.phase { resuming = true } else { resuming = false }
+        if pause != nil, message != nil { message = nil }
+    }
+
+    /// A paused Rewind whose account is no longer the iPhone's ends; its audio stays with its own account.
+    private func endPausedRewindIfAccountChanged() {
+        guard let active, pause != nil, !rewindAccount.mayContinue(recordingOwnedBy: active.owner) else { return }
+        endPausedRewindForAccountChange()
+    }
+
+    private func endPausedRewindForAccountChange() {
+        ListeningDiagnostics.shared.record("watch.rewind.account_changed", ["sessionId": active?.id ?? "none"])
+        stopOnItsOwn("Rewind stopped because the account on your iPhone changed. Saved audio is kept.")
+    }
+
+    /// The person tapped Resume on a paused Rewind.
+    func resume() { recovery?.handle(.userResume) }
+
+    /// The app came to the front: the fallback for a resumption notice that never arrived.
+    func sceneBecameActive() {
+        guard let active else { return }
+        if Date() >= active.plannedEndAt { endAtPlannedEnd(); return }
+        recovery?.handle(.appBecameActive)
+    }
+
+    /// Turns the waveform's level sampling on while the Rewind screen is lit, and off otherwise.
+    /// Four columns a second: enough to show that sound arrives, and a quarter of the iPhone meter's redraws.
+    func meter(_ visible: Bool) {
+        meterTask?.cancel(); meterTask = nil
+        levels = [UInt8](repeating: 0, count: 32)
+        recorder?.isMeteringEnabled = visible
+        guard visible else { return }
+        meterTask = Task { [weak self] in
+            var smoothed = 0.0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, !Task.isCancelled else { return }
+                guard let recorder = self.recorder, recorder.isMeteringEnabled else { continue }
+                recorder.updateMeters()
+                let level = min(1, max(0, (Double(recorder.averagePower(forChannel: 0)) + 60) / 54))
+                smoothed += (level - smoothed) * (level > smoothed ? 0.85 : 0.5)
+                self.levels.removeFirst(); self.levels.append(UInt8((smoothed * 255).rounded()))
+            }
+        }
+    }
+
+    /**
+     * A Rewind that stopped without the person's tap: its planned end, an interruption, a storage or recorder failure
+     * (contracts/echo-sessions.md, End alert). The app shows the message; when the app is not in front, the wrist is
+     * usually down, so a local alert says so with the system's tap. A failed save keeps its own message.
+     */
+    private func stopOnItsOwn(_ notice: String, alert: (title: String, body: String)? = nil) {
+        guard active != nil else { return }
+        let saved = stop()
+        if saved { message = notice }
+        guard WKApplication.shared().applicationState != .active else { return }
+        let content = UNMutableNotificationContent()
+        content.title = saved ? alert?.title ?? "Rewind stopped" : "Rewind stopped"
+        content.body = saved ? alert?.body ?? notice : message ?? notice
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "impo.rewind.stopped", content: content, trigger: nil))
+    }
+
+    /// Returns whether the Rewind was saved.
+    @discardableResult func stop() -> Bool {
+        guard active != nil, let store else { return false }
+        // No pending resume may reopen this Rewind once it ends.
+        recovery?.handle(.stopped)
+        finishPart()
+        guard var recording = active else { return false }
         active = nil; ticker?.cancel(); ticker = nil
+        pause = nil; resuming = false
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.pausedAlert])
         RewindEnergyMonitor.shared.setPhase("idle")
         try? AVAudioSession.sharedInstance().setActive(false)
         WatchComplicationState.write(recording: nil); WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationState.kind)
@@ -193,7 +410,9 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
             else { recording.endedAt = recording.parts.last!.endedAt; recording.complete = true; try store.save(recording) }
             WKInterfaceDevice.current().play(.stop)
             refresh()
-        } catch { message = "Couldn't finish saving. Your audio remains on this watch." }
+            finishUploadBeforeSuspension()
+            return true
+        } catch { message = "Couldn't finish saving. Your audio remains on this watch."; return false }
     }
 
     func refresh() {
@@ -209,14 +428,32 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
     }
 
     /// One pass of the uploader; what stopped it is shown to the user. Runs again on the next change, scene activation or background refresh.
+    /// At the planned end the wrist is usually down: without audio the app is suspended at once, so the
+    /// last part and the end call would wait for the server's grace period. They finish under an expiring activity.
+    private func finishUploadBeforeSuspension() {
+        guard let draining else { return }
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Send the end of this Rewind") { expired in
+            guard !expired else { return }
+            let done = DispatchSemaphore(value: 0)
+            Task { await draining.value; done.signal() }
+            _ = done.wait(timeout: .now() + 30)
+        }
+    }
+
     func drain(force: Bool = false) {
         guard let uploader, let store else { return }
-        Task { [weak self] in
+        draining = Task { [weak self] in
             guard let self else { return }
-            let outcome = await uploader.drain(credential: self.credential, force: force) { true }
+            let credential = self.credential, epoch = self.uploadEpoch
+            let outcome = await uploader.drain(credential: credential, force: force) { self.uploadIsCurrent(credential, epoch: epoch) }
+            guard !Task.isCancelled else { return }
+            guard self.uploadIsCurrent(credential, epoch: epoch) else {
+                if self.uploadEpoch != epoch || self.credential != credential { self.drain(force: true) }
+                return
+            }
             self.saved = (try? store.recordings().filter(\.complete)) ?? []
             if outcome != .idle { self.uploadState = outcome }
-            if outcome == .credentialRejected { WatchCredentialStore.clear(); self.credential = nil; self.credentialRequested = false; self.requestCredentialIfNeeded() }
+            if outcome == .credentialRejected { WatchCredentialStore.clear(); self.credential = nil; self.credentialRequest = nil; self.requestCredentialIfNeeded() }
             if outcome == .progressed, self.saved.contains(where: { $0.pendingParts > 0 || !$0.closed }) { self.drain() }
             self.scheduleBackgroundRefreshIfNeeded()
         }
@@ -225,10 +462,21 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
     /// A background refresh: one uploader pass within the time the system allows, then the next refresh if parts remain.
     func drainInBackground() async {
         guard let uploader else { return }
-        let outcome = await uploader.drain(credential: credential) { true }
+        let credential = self.credential, epoch = uploadEpoch
+        let outcome = await uploader.drain(credential: credential) { self.uploadIsCurrent(credential, epoch: epoch) }
+        guard !Task.isCancelled else { return }
+        guard uploadIsCurrent(credential, epoch: epoch) else {
+            if uploadEpoch != epoch || self.credential != credential { drain(force: true) }
+            return
+        }
         if outcome != .idle { uploadState = outcome }
         saved = (try? store?.recordings().filter(\.complete)) ?? []
         scheduleBackgroundRefreshIfNeeded()
+    }
+
+    private func uploadIsCurrent(_ credential: WatchCredential?, epoch: UUID) -> Bool {
+        guard epoch == uploadEpoch, self.credential == credential else { return false }
+        return credential == nil ? !rewindAccount.hasPhoneContext : rewindAccount.credentialIsCurrent
     }
 
     /// Parts left after the app goes to the background are sent at the next refresh the system grants.
@@ -239,33 +487,46 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
 
     /// The iPhone mints the watch's credential; it is asked for once per need and the reply is kept in the keychain.
     func requestCredentialIfNeeded() {
-        guard credential == nil, !credentialRequested, WCSession.default.activationState == .activated, WCSession.default.isReachable else { return }
-        credentialRequested = true
+        guard rewindAccount.needsCredential, credentialRequest == nil, WCSession.default.activationState == .activated, WCSession.default.isReachable else { return }
+        let requestID = UUID(); credentialRequest = requestID
         WCSession.default.sendMessage(["watchCredentialRequest": true], replyHandler: { @Sendable reply in
             let received = WatchCredential(message: reply)
-            Task { @MainActor in self.receiveCredential(received) }
-        }, errorHandler: { @Sendable _ in Task { @MainActor in self.credentialRequested = false } })
+            Task { @MainActor in
+                guard self.credentialRequest == requestID else { return }
+                self.credentialRequest = nil; self.receiveCredential(received)
+            }
+        }, errorHandler: { @Sendable _ in Task { @MainActor in
+            if self.credentialRequest == requestID { self.credentialRequest = nil }
+        } })
     }
 
     private func receiveCredential(_ received: WatchCredential?) {
-        credentialRequested = false
-        guard let received, received != credential else { return }
-        do { try WatchCredentialStore.save(received); credential = received; self.message = nil; drain(force: true) }
+        guard let received, rewindAccount.acceptsCredential(owner: received.owner) else { return }
+        credentialRequest = nil
+        guard received != credential else { return }
+        do { try WatchCredentialStore.save(received); credential = received; self.message = nil; endPausedRewindIfAccountChanged(); drain(force: true) }
         catch { self.message = "Couldn't keep the account connection. Open Impo on your iPhone to retry." }
     }
 
     var uploadStatus: String? {
-        if credential == nil { return "Open Impo on your iPhone to connect your account." }
+        if !rewindAccount.credentialIsCurrent { return "Open Impo on your iPhone to connect your account. Your Rewinds remain saved on this watch." }
         switch uploadState {
         case .waitingForConnection: return "Waiting for a connection. Rewinds are saved on this watch."
         case .credentialRejected: return "Reconnecting your account…"
+        case .ownerUnknown: return "Some saved Rewinds have no verified account. Their audio remains on this watch."
+        case .recoveryRequired: return "Some saved Rewinds need recovery. Their audio remains on this watch."
         default: return nil
         }
     }
 
     /// Every entry point requests capture; Siri may open us before the scene becomes active.
     func openQuestion() {
+        guard aiAllowed else { message = Self.aiOffMessage; return }
         showingQuestion = true
+        guard active == nil else {
+            questionStartRequested = false
+            return
+        }
         questionStartRequested = true
         startQuestionIfRequested()
     }
@@ -275,20 +536,24 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
         guard !questionStarting, questionRecording == nil else { questionStartRequested = false; return }
         guard !busy else { return }
         questionStartRequested = false
+        guard active == nil else {
+            return
+        }
         questionStarting = true; questionError = nil
         Task {
             defer { questionStarting = false }
             let allowed = await AVAudioApplication.requestRecordPermission()
             guard allowed else { questionError = "Allow microphone access in Settings to send voice messages."; return }
             guard showingQuestion else { return }
+            guard active == nil else {
+                return
+            }
             do {
                 guard let questionStore else { throw CocoaError(.fileWriteUnknown) }
                 let values = try questionStore.directory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
                 guard (values.volumeAvailableCapacity ?? 0) > 4 * 1024 * 1024 else {
                     questionError = "Watch storage is full. Free some space and try again."; return
                 }
-                // Save an active Rewind before giving this short recording the microphone.
-                if active != nil { stop() }
                 let audio = AVAudioSession.sharedInstance()
                 try audio.setCategory(.record, mode: .default)
                 try audio.setActive(true)
@@ -373,7 +638,11 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
         if let value = context["echoOwner"] as? String {
             let revision = context["watchOwnerRevision"] as? Double ?? 0
             if revision >= phoneOwnerRevision {
-                phoneOwner = WatchQuestionAccount.owner(value); phoneOwnerRevision = revision
+                let nextOwner = WatchQuestionAccount.owner(value)
+                if nextOwner != phoneOwner || phoneOwnerRevision < 0 { uploadEpoch = UUID(); credentialRequest = nil }
+                phoneOwner = nextOwner; phoneOwnerRevision = revision
+                requestCredentialIfNeeded()
+                endPausedRewindIfAccountChanged()
             }
         }
         if let status = WatchQuestionStatus(metadata: context) { applyQuestionStatus(status) }
@@ -496,7 +765,8 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
         Task { @MainActor in
             // A delayed callback from a stopped Rewind must not stop its replacement voice clip.
             if self.questionRecorder?.url == url { self.finishQuestion() }
-            else if self.recorder?.url == url { self.stop(); if !flag { self.message = "Rewind stopped. Saved audio is kept." } }
+            // The app stops its own parts after clearing `recorder`, so the current recorder finishing is unexpected.
+            else if self.recorder?.url == url { self.recovery?.handle(.recorderStopped) }
             // A part the app rotated out: nothing to do, the next part is already recording.
         }
     }
@@ -504,8 +774,12 @@ final class WatchSessionModel: NSObject, WCSessionDelegate, AVAudioRecorderDeleg
         let url = recorder.url
         Task { @MainActor in
             if self.questionRecorder?.url == url { self.finishQuestion(); self.questionError = "Voice message stopped. Check watch storage." }
-            else if self.recorder?.url == url { self.stop(); self.message = "Rewind stopped. Check watch storage." }
+            else if self.recorder?.url == url { self.stopOnItsOwn("Rewind stopped. Check watch storage.") }
         }
+    }
+    /// The end alert is posted only while the app is not active; with the wrist down the app can still be in front.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
     }
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) { Task { @MainActor in self.refresh() } }
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) { Task { @MainActor in self.refresh() } }

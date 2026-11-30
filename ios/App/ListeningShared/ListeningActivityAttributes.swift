@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 import ActivityKit
 import Foundation
 
@@ -13,3 +14,4 @@ struct ListeningActivityAttributes: ActivityAttributes {
     let startedAt: Date
     let isPreview: Bool
 }
+#endif

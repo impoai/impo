@@ -17,11 +17,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -58,14 +59,14 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
 @Composable fun EchoNoteScreen(vm: AppViewModel, state: AppState, id: String, go: (String) -> Unit, back: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val context = androidx.compose.ui.platform.LocalContext.current
-    var sourceId by remember(id, state.account?.requestScope) { mutableStateOf<String?>(null) }
-    LaunchedEffect(id, state.account?.requestScope, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            vm.openEchoSession(id)
-            while (true) { kotlinx.coroutines.delay(30_000); if (vm.state.value.selectedEchoSession?.isProcessing != false) vm.openEchoSession(id) }
-        }
-    }
-    DisposableEffect(id) { onDispose { vm.closeEchoSession(id) } }
+    val scope = rememberCoroutineScope()
+    var sharing by remember(id) { mutableStateOf(false) }
+    var shareError by remember(id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(shareError) { if (shareError != null) { kotlinx.coroutines.delay(3_000); shareError = null } }
+    var sourceId by remember(id, state.account?.contextScope) { mutableStateOf<String?>(null) }
+    // Load once; `rewind` notices (contracts/sync.md) read it again while it is processed.
+    LaunchedEffect(id, state.account?.contextScope) { vm.openEchoSession(id) }
+    DisposableEffect(id) { vm.retainEchoSession(id); onDispose { vm.closeEchoSession(id) } }
     val session = state.selectedEchoSession?.takeIf { it.id == id }
     val note = state.selectedEchoNote?.takeIf { it.id == session?.noteId }
     val document = note?.document ?: session?.live?.let { EchoNoteDocument(session.title ?: "Rewind", emptyList(), chapters = it.chapters, sections = emptyList()) }
@@ -75,44 +76,57 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
     val sources = note?.sources ?: session?.live?.transcription.orEmpty()
     Column(Modifier.fillMaxSize()) {
         PageHeader("Rewinds", back = back, actions = {
-            IconButton(onClick = { vm.openEchoSession(id) }) { Icon(ImpoIcons.RefreshCw, "Refresh note") }
-            note?.document?.let { doc -> IconButton(onClick = {
-                context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, doc.plainText)
-                }, "Share note"))
-            }) { Icon(ImpoIcons.Share, "Share note") } }
+            GlassCircleButton(ImpoIcons.RefreshCw, "Refresh note", { vm.openEchoSession(id) })
+            note?.document?.let {
+                // A public link to this Note, through the system share sheet (contracts/shares.md). There is no Copy
+                // button: the Note's text is selectable.
+                GlassCircleButton(ImpoIcons.Share, "Share", {
+                    if (!sharing) {
+                        sharing = true
+                        scope.launch {
+                            try { val link = vm.shareRewind(note.id); shareLink(context, link.url, link.title) }
+                            catch (error: kotlinx.coroutines.CancellationException) { throw error }
+                            catch (_: Exception) { shareError = "Couldn't share this Rewind" }
+                            finally { sharing = false }
+                        }
+                    }
+                }, Modifier.testTag("echo.note.share"), enabled = !sharing)
+            }
         })
+        ErrorNotice(shareError)
         BusyLine(session == null && "echoNote" in state.busy)
         ErrorNotice(state.errors["echoNote"], { vm.openEchoSession(id) })
-        LazyColumn(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().align(Alignment.CenterHorizontally).testTag("echo.note-reader"), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        LazyColumn(Modifier.frostedScrollEdges().weight(1f).widthIn(max = 680.dp).fillMaxWidth().align(Alignment.CenterHorizontally).testTag("echo.note-reader"),
+            contentPadding = PaddingValues(start = RewindInset, end = RewindInset, top = 18.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(RewindGap)) {
             if (session != null) {
                 item { EchoPeople(vm, state, session) }
-                item { SelectionContainer { Text(note?.title ?: session.title ?: "Rewind", style = MaterialTheme.typography.headlineMedium) } }
-                item { Text(if (note != null) "${noteTime(note.startedAt)} – ${noteTime(note.endedAt)}" else noteTime(session.startedAt), color = Muted, style = MaterialTheme.typography.labelMedium) }
-                if (note == null) item { Text(rewindStatus(session), color = Muted, style = MaterialTheme.typography.bodyMedium) }
+                item { NoteHeading(note?.title ?: session.title ?: "Rewind", note?.startedAt ?: session.startedAt, note?.endedAt, session.author) }
+                if (note == null && rewindCompletionMessages(session).isEmpty()) item { StatusLine(rewindStatus(session), attention = session.status == "failed") }
                 if (document != null && citations != null) {
+                    item { EchoSpeakerQuestions(vm, state, session) }
+                    // The Note's text is selectable (long press, then Copy), one block at a time.
                     if (document.overview.isNotEmpty()) item {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { document.overview.forEach { paragraph -> CitedText(paragraph.text, null, paragraph.sourceIds, citations, MaterialTheme.typography.bodyLarge, select) } }
+                        SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { document.overview.forEach { paragraph -> CitedText(paragraph.text, null, paragraph.sourceIds, citations, NoteBody, select) } } }
                     }
                     if (document.highlights.isNotEmpty()) item {
-                        Surface(color = Sage, shape = MaterialTheme.shapes.medium) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { document.highlights.forEach { Bullet(it, 0, citations, select) } }
-                        }
+                        SelectionContainer { Column(Modifier.fillMaxWidth().background(Sage, RoundedCornerShape(14.dp)).padding(16.dp).testTag("echo.note.highlights"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            document.highlights.forEach { Bullet(it, 0, citations, select) }
+                        } }
                     }
-                    itemsIndexed(document.chapters) { index, chapter ->
+                    itemsIndexed(document.chapters, key = { index, chapter -> "chapter:$index:${chapter.startedAt}" }) { index, chapter ->
                         val tone = chapterTone(index)
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Surface(color = tone.copy(alpha = if (isDark()) .16f else .12f), shape = MaterialTheme.shapes.small, modifier = Modifier.weight(1f, fill = false)) {
-                                    Text(chapter.heading, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = tone, style = MaterialTheme.typography.titleMedium)
-                                }
-                                Text(elapsedTime(session.startedAt, chapter.startedAt), color = Muted, style = MaterialTheme.typography.labelMedium)
+                        SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(chapter.heading, Modifier.weight(1f, fill = false).background(tone.copy(alpha = if (isDark()) .16f else .12f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp).semantics { heading() }, color = tone, fontSize = 16.sp, lineHeight = 21.sp)
+                                Spacer(Modifier.width(12.dp))
+                                Text(elapsedTime(session.startedAt, chapter.startedAt), color = Muted, fontSize = 10.sp, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
                             }
-                            Row(Modifier.padding(start = 10.dp).height(IntrinsicSize.Min)) {
-                                Box(Modifier.width(2.dp).fillMaxHeight().background(tone, RoundedCornerShape(1.dp)))
-                                Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chapter.bullets.forEach { Bullet(it, 0, citations, select) } }
+                            Row(Modifier.padding(start = 12.dp).height(IntrinsicSize.Min)) {
+                                Box(Modifier.width(2.dp).fillMaxHeight().background(tone))
+                                Column(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { chapter.bullets.forEach { Bullet(it, 0, citations, select, ChapterBody) } }
                             }
-                        }
+                        } }
                     }
                     if (note == null && session.status == "recording") item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -120,35 +134,27 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
                             Text(if (document.chapters.isEmpty()) "Listening. The first notes appear after a couple of minutes of conversation." else "Still listening. New notes are added as the conversation goes on.", color = Muted, style = MaterialTheme.typography.labelMedium)
                         }
                     }
-                    itemsIndexed(document.sections) { index, section ->
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(section.heading, style = MaterialTheme.typography.titleLarge)
+                    itemsIndexed(document.sections, key = { index, section -> "section:$index:${section.heading}" }) { index, section ->
+                        SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(section.heading, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
                             section.bullets.forEach { Bullet(it, 0, citations, select) }
                             section.table?.let { NoteTable(it, citations, select, Modifier.testTag("echo.note.table.$index")) }
-                        }
+                        } }
                     }
                     note?.let { item { Text("From your Rewinds · Updated ${shortDate(it.updatedAt)}", color = Muted, style = MaterialTheme.typography.labelMedium) } }
                 }
                 item {
-                    HorizontalDivider(color = Border)
-                    Row(Modifier.fillMaxWidth().clickable { go("echo-transcript/$id") }.padding(vertical = 20.dp).testTag("echo.open-transcript"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(ImpoIcons.FileText, null)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Transcript", style = MaterialTheme.typography.titleMedium)
-                            Text("Read the full conversation", color = Muted, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Icon(ImpoIcons.ChevronRight, null, Modifier.size(18.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HorizontalDivider(color = Border)
+                        EchoTranscriptionStatus(vm, state, session)
+                        StudyRow("Transcript", "Read the full conversation", ImpoIcons.FileText, Modifier.testTag("echo.open-transcript"), onClick = { go("echo-transcript/$id") })
                     }
-                    EchoTranscriptionStatus(vm, state, session)
                 }
                 if (note != null) {
                     item { ErrorNotice(state.errors["echoQuestions"], { vm.refreshEchoQuestions(id) }) }
-                    if (state.echoQuestions.isNotEmpty()) item { Text("Conversations", color = Muted, style = MaterialTheme.typography.labelMedium) }
+                    if (state.echoQuestions.isNotEmpty()) item { Eyebrow("Conversations") }
                     items(state.echoQuestions, key = { it.taskId }) { question ->
-                        Row(Modifier.fillMaxWidth().clickable { go("task/${question.taskId}") }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(ImpoIcons.MessageCircle, null, Modifier.size(18.dp)); Text(question.title, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
-                            Icon(ImpoIcons.ChevronRight, null, Modifier.size(16.dp))
-                        }
+                        StudyRow(question.title, icon = ImpoIcons.MessageCircle, onClick = { go("task/${question.taskId}") })
                     }
                 }
             }
@@ -157,24 +163,23 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
     }
     val source = sources.firstOrNull { it.id == sourceId }
     if (source != null && citations != null) {
-        ModalBottomSheet(onDismissRequest = { sourceId = null }, modifier = Modifier.testTag("echo.note-source")) {
-            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Marker(citations.number(source.id)); Text(speakerName(source, session), style = MaterialTheme.typography.titleSmall)
+        ModalBottomSheet(onDismissRequest = { sourceId = null }, containerColor = Paper, contentColor = Ink, modifier = Modifier.testTag("echo.note-source")) {
+            Column(Modifier.fillMaxWidth().padding(start = RewindInset, end = RewindInset, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CitationBadge(citations.number(source.id), 26.dp)
+                    SpeakerBadge(speakerName(source, session))
+                    Text("${if (source.timePrecision == "utterance") "Around" else "Rewind"} · ${session?.let { elapsedTime(it.startedAt, source.startedAt) } ?: noteTime(source.startedAt)}", color = Muted, style = MaterialTheme.typography.labelMedium)
                 }
-                Text("${if (source.timePrecision == "utterance") "Around" else "Rewind"} · ${session?.let { elapsedTime(it.startedAt, source.startedAt) } ?: noteTime(source.startedAt)}", color = Muted, style = MaterialTheme.typography.labelMedium)
-                SelectionContainer { Text(source.text, style = MaterialTheme.typography.bodyLarge) }
-                TextButton(onClick = { sourceId = null; go("echo/${source.recordingId}") }) { Text("Open original Rewind") }
+                SelectionContainer { Text(source.text, style = NoteBody, color = Ink) }
+                PrimaryCapsule("Open original Rewind", { sourceId = null; go("echo/${source.recordingId}") })
             }
         }
     }
 }
 
-/** Five chapter tones shared with iOS and Web; a chapter's tone is its index modulo five. */
-private val lightTones = listOf(Color(0xFF1E7A4C), Color(0xFFB23A8A), Color(0xFFB9601A), Color(0xFF1F63B8), Color(0xFF6A47B8))
-private val darkTones = listOf(Color(0xFF7CD3A4), Color(0xFFF08AD0), Color(0xFFF2A867), Color(0xFF7FB4F5), Color(0xFFB59CF0))
 @Composable private fun isDark() = MaterialTheme.colorScheme.background.luminance() < 0.5f
-@Composable private fun chapterTone(index: Int): Color = (if (isDark()) darkTones else lightTones)[index % lightTones.size]
+/** A chapter's tone is its index modulo five ([impoTone]). */
+@Composable private fun chapterTone(index: Int): Color = impoTone(index)
 
 /** A comparison table: a header row, then one row per item. Wider tables scroll sideways; an empty cell is a dash. */
 @Composable private fun NoteTable(table: EchoNoteTable, citations: Citations, select: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -202,31 +207,34 @@ private val darkTones = listOf(Color(0xFF7CD3A4), Color(0xFFF08AD0), Color(0xFFF
     }
 }
 
-@Composable private fun Marker(number: Int) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge) {
-        Text("$number", Modifier.padding(horizontal = 7.dp, vertical = 1.dp), style = MaterialTheme.typography.labelSmall)
-    }
-}
-
 /** A bullet with its bold lead, its text, inline citation markers, and one level of sub-bullets. */
-@Composable private fun Bullet(item: EchoNoteItem, depth: Int, citations: Citations, select: (String) -> Unit) {
-    Row(Modifier.padding(start = (depth * 18).dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (depth == 0) "•" else "◦", color = Muted, style = MaterialTheme.typography.bodyLarge)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            CitedText(item.text, item.lead, item.sourceIds, citations, MaterialTheme.typography.bodyLarge, select)
-            item.children.forEach { Bullet(it, depth + 1, citations, select) }
+@Composable private fun Bullet(item: EchoNoteItem, depth: Int, citations: Citations, select: (String) -> Unit, style: androidx.compose.ui.text.TextStyle = NoteBody) {
+    Row(Modifier.padding(start = (depth * 22).dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (depth == 0) "•" else "◦", color = if (depth == 0) Ink else Muted, style = style)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CitedText(item.text, item.lead, item.sourceIds, citations, style, select)
+            val widget = remember(item.widget) { GeneratedUI.from(item.widget) }
+            if (widget != null) GeneratedWidget(widget, enabled = false, send = {})
+            item.children.forEach { Bullet(it, depth + 1, citations, select, style) }
         }
     }
 }
 
-private fun citationGlyph(number: Int) = if (number in 1..20) (0x2460 + number - 1).toChar().toString() else "($number)"
+/** A citation number inside a drawn ring; font glyphs such as ⑱ vary in size and stop at ⑳. */
+@Composable internal fun CitationBadge(number: Int, size: androidx.compose.ui.unit.Dp = 16.dp, modifier: Modifier = Modifier) {
+    Box(modifier.heightIn(min = size).widthIn(min = size).border(1.dp, Forest, RoundedCornerShape(50)).padding(horizontal = size / 5), contentAlignment = Alignment.Center) {
+        Text("$number", fontSize = (size.value * .62f).sp, lineHeight = (size.value * .62f).sp, fontWeight = FontWeight.SemiBold, color = Forest, maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+    }
+}
 private const val MARKERS_SHOWN = 4
 
 /** Text followed by small inline citation markers; each marker is its own tappable node that opens that source. */
 @Composable private fun CitedText(text: String, lead: String?, sourceIds: List<String>, citations: Citations, style: androidx.compose.ui.text.TextStyle, select: (String) -> Unit) {
     val shown = sourceIds.take(MARKERS_SHOWN)
     val hidden = sourceIds.drop(MARKERS_SHOWN)
-    val labels = shown.map { citationGlyph(citations.number(it)) } + (if (hidden.isNotEmpty()) listOf("+${hidden.size}") else emptyList())
+    val numbers = shown.map { citations.number(it) }
+    val labels = numbers.map { "$it" } + (if (hidden.isNotEmpty()) listOf("+${hidden.size}") else emptyList())
     val targets = shown + (if (hidden.isNotEmpty()) listOf(hidden.first()) else emptyList())
     val speakerBackground = Sage
     val annotated = buildAnnotatedString {
@@ -244,15 +252,31 @@ private const val MARKERS_SHOWN = 4
     }
     val inline = labels.indices.associate { index ->
         val label = labels[index]
-        "marker$index" to InlineTextContent(Placeholder((10 + 7 * label.length).sp, 16.sp, PlaceholderVerticalAlign.TextCenter)) {
+        "marker$index" to InlineTextContent(Placeholder((10 + 7 * label.length).sp, 18.sp, PlaceholderVerticalAlign.TextCenter)) {
             val description = "Source ${citations.number(targets[index])}"
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge,
-                modifier = Modifier.clickable { select(targets[index]) }.semantics { contentDescription = description }) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1) }
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).clickable { select(targets[index]) }.semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+                if (index < numbers.size) CitationBadge(numbers[index])
+                else Text(label, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = Forest, maxLines = 1)
             }
         }
     }
-    Text(annotated, inlineContent = inline, style = style)
+    Text(annotated, inlineContent = inline, style = style, color = Ink)
+}
+
+/** Note reading type: 16sp body and 15sp chapter bullets, both at the study's 1.65 line height. */
+private val NoteBody = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, lineHeight = 26.sp)
+private val ChapterBody = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, lineHeight = 25.sp)
+
+/** Date eyebrow, title and the time span: the order of the study's Rewind notes. The span also names who recorded someone else's Family Rewind. */
+@Composable private fun NoteHeading(title: String, startedAt: String, endedAt: String?, author: MessageAuthor?) {
+    val zone = java.time.ZoneId.systemDefault()
+    val start = runCatching { java.time.Instant.parse(startedAt).atZone(zone) }.getOrNull()
+    val span = rewindHeaderLine(rewindSpan(startedAt, endedAt) ?: noteTime(startedAt), author)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (start != null) Eyebrow(start.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d")))
+        SelectionContainer { Text(title, style = MaterialTheme.typography.headlineLarge, color = Ink, modifier = Modifier.semantics { heading() }) }
+        Text(span, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp), color = Muted)
+    }
 }
 
 private fun noteTime(value: String): String = runCatching {

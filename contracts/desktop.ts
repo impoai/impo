@@ -85,12 +85,31 @@ export interface DesktopRewindState {
   /** What is going on, for the page ("Recording · ends at 15:30", "Uploading the last part…"). */
   activity: string;
   error?: string;
+  /** Current-account delivery survives capture stop. Legacy counts never imply ownership. */
+  recovery?: { pendingSessions: number; pendingParts: number; blockedSessions: number; legacySessions: number; message?: string };
 }
 /** The lengths the start control offers, in hours (the same as the iPhone's). */
 export const desktopRewindHours = [1, 2, 3, 8] as const;
 /** In-app update progress. Only a downloaded, signature-checked update is "ready". */
 export interface DesktopUpdate { status: 'unavailable' | 'idle' | 'checking' | 'downloading' | 'ready' | 'installing' | 'error'; version?: string }
 export type DesktopMicrophoneStatus = 'not-determined' | 'granted' | 'denied' | 'restricted' | 'unknown';
+/** Every Impo process's working set summed, the largest one, and the Mac's free and total memory. */
+export interface DesktopDebugMetrics { appBytes: number; processes: number; largestBytes: number; largestType: string; systemFreeBytes: number; systemTotalBytes: number }
+export interface DesktopAttention {
+  visible: boolean;
+  active: boolean;
+}
+
+export interface DesktopNotice {
+  eventId: string;
+  sessionId: string;
+  ownerId: string;
+  category: 'chat' | 'tasks' | 'scheduledTasks';
+  targetId: string;
+  title: string;
+  body: string;
+  failed: boolean;
+}
 export interface DesktopBridge {
   connect(input: { account: string; token: string }): Promise<void>;
   disconnect(account: string): Promise<void>;
@@ -102,6 +121,8 @@ export interface DesktopBridge {
   /** Explicit recovery after changing macOS permissions; never grants access or enables tools. */
   refreshPermissions?(): Promise<DesktopState>;
   appInfo?(): Promise<{ version: string; build?: number }>;
+  /** Debug mode's memory readout (contracts/internal/debug.md), in bytes. */
+  debugMetrics?(): Promise<DesktopDebugMetrics>;
   /** The only draggable file is the helper bundled with this running app. */
   startComputerUseDrag?(): void;
   revealComputerUse?(): Promise<void>;
@@ -111,15 +132,31 @@ export interface DesktopBridge {
   openMicrophoneSettings?(): Promise<void>;
   /** Native Settings actions open the renderer's existing overlay without reloading it. */
   onOpenSettings?(listener: () => void): () => void;
+  /** The Dock badge: Today's unread count, 0 clears it (contracts/read-state.md, App badge). */
+  setBadge?(count: number): Promise<void>;
   /** Open a user-selected HTTPS link in the system browser. */
   openExternal(url: string): Promise<void>;
   stop(): Promise<void>;
   update(): Promise<DesktopUpdate>;
+  /** Every update state change, the same moment the menu-bar icon and its menu change. */
+  onUpdate(listener: (update: DesktopUpdate) => void): () => void;
   installUpdate(): Promise<void>;
-  /** Rewind on this Mac: start a session of `hours`, stop the running one, or read the recorder. */
+  /**
+   * Rewind on this Mac: start a session of `hours`, stop the running one, or read the recorder.
+   * Rewind records only in Personal (contracts/family-everyday.md, One app, one owner at a time):
+   * the page offers it only there, and a running recording blocks the space switch.
+   */
   rewindStart(input: { hours: number }): Promise<DesktopRewindState>;
   rewindStop(): Promise<DesktopRewindState>;
   rewindState(): Promise<DesktopRewindState>;
+  rewindRetryUploads?(): Promise<DesktopRewindState>;
+  /** Reveals a main-owned preservation folder; the renderer supplies no filesystem path. */
+  rewindRevealSavedAudio?(): Promise<void>;
+  attention?(): Promise<DesktopAttention>;
+  onAttention?(listener: (attention: DesktopAttention) => void): () => void;
+  showNotice?(notice: DesktopNotice): Promise<void>;
+  clearNotice?(sessionId: string): Promise<void>;
+  onOpenNotice?(listener: (notice: DesktopNotice) => void): () => void;
 }
 export function desktopCapture(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid desktop capture');

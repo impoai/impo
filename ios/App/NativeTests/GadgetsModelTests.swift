@@ -11,8 +11,9 @@ import XCTest
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [GadgetsModelProtocol.self]
         let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
+        addTeardownBlock { session.invalidateAndCancel() }
         let app = AppModel(defaults: defaults, session: session)
+        addTeardownBlock { await app.drain() }
         app.useLiveBackend = true; app.backendURL = "http://127.0.0.1:\(port)"
         let gadgets = GadgetsModel()
         await gadgets.refresh(using: app)
@@ -93,8 +94,9 @@ import XCTest
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [GadgetsModelProtocol.self]
         let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
+        addTeardownBlock { session.invalidateAndCancel() }
         let app = AppModel(defaults: defaults, session: session)
+        addTeardownBlock { await app.drain() }
         app.useLiveBackend = true; app.backendURL = "http://127.0.0.1:39231"
         let gadgets = GadgetsModel()
         await gadgets.refresh(using: app)

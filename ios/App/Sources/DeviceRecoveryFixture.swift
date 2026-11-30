@@ -12,8 +12,7 @@ struct DeviceRecoveryFixture: View {
     init() {
         let defaults = UserDefaults(suiteName: "DeviceRecoveryFixture")!
         defaults.removePersistentDomain(forName: "DeviceRecoveryFixture")
-        defaults.set(true, forKey: "instant.device.healthEnabled")
-        defaults.set(true, forKey: "instant.healthPermissionReviewed.v1")
+        defaults.set(true, forKey: "instant.device.calendarEnabled")
         ConversationStore(scope: "http://127.0.0.1:39964|instant-dev-alice").reset()
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [DeviceRecoveryFixtureProtocol.self]
@@ -28,7 +27,7 @@ struct DeviceRecoveryFixture: View {
             Text("Main Chat").font(AppFont.h2).padding(.horizontal, AppSpace.s4)
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpace.s4) {
-                    Text("Read my Health data for yesterday.").font(AppFont.body)
+                    Text("What was on my calendar yesterday?").font(AppFont.body)
                     ForEach(app.messages.filter { $0.role == "assistant" }) { message in
                         VStack(alignment: .leading, spacing: AppSpace.s2) {
                             if !message.text.isEmpty {
@@ -85,8 +84,8 @@ private final class DeviceRecoveryFixtureProtocol: URLProtocol, @unchecked Senda
         }
         if path.hasSuffix("/cancel") { Self.state.status = "cancelled" }
         if Self.state.status == "running", let started = Self.state.started, Date().timeIntervalSince(started) > 1 { Self.state.status = "completed" }
-        var record: [String: Any] = ["id": "fixture-health", "conversationId": "fixture-main", "messageId": "fixture-original", "deviceId": wrongDevice ? "other-phone" : "fixture-phone",
-            "toolName": "impo_get_health_summary", "title": "Read your Health data", "detail": "Your iPhone is needed to finish yesterday's Health request.",
+        var record: [String: Any] = ["id": "fixture-calendar", "conversationId": "fixture-main", "messageId": "fixture-original", "deviceId": wrongDevice ? "other-phone" : "fixture-phone",
+            "toolName": "impo_list_calendar_events", "title": "Read your calendar", "detail": "Your iPhone is needed to finish yesterday's calendar request.",
             "status": Self.state.status, "createdAt": "2026-10-16T10:00:00Z", "expiresAt": "2026-10-23T10:00:00Z"]
         if Self.state.continuationAttempts > 0 { record["submissionId"] = "fixture-submission" }
         let result: [String: Any]
@@ -97,22 +96,22 @@ private final class DeviceRecoveryFixtureProtocol: URLProtocol, @unchecked Senda
         case "/api/v1/device-recoveries":
             if unavailable { status = 503; result = ["error": ["code": "unavailable", "message": "Try again later", "retryable": true]] }
             else { result = ["recoveries": ["pending", "running"].contains(Self.state.status) ? [record] : []] }
-        case "/api/v1/device-recoveries/fixture-health/continue":
+        case "/api/v1/device-recoveries/fixture-calendar/continue":
             if uncertain && Self.state.continuationAttempts == 1 {
                 status = 503; result = ["error": ["code": "unavailable", "message": "Continue wasn't confirmed. Try again.", "retryable": true]]
             } else { status = 202; result = ["recovery": record, "messageId": "fixture-message", "submissionId": "fixture-submission"] }
-        case "/api/v1/device-recoveries/fixture-health/cancel": result = ["recovery": record]
+        case "/api/v1/device-recoveries/fixture-calendar/cancel": result = ["recovery": record]
         case "/api/v1/conversation" where ProcessInfo.processInfo.arguments.contains("--fixture-offline"):
             status = 400; result = ["error": ["code": "unavailable", "message": "Synthetic outage", "retryable": false]]
         case "/api/v1/conversation":
             // The request appears under the reply whose device read timed out.
             var messages: [[String: Any]] = [["id": "fixture-original", "role": "assistant", "sequence": 1,
-                "text": "I couldn't read your Health data in time.", "status": "completed", "createdAt": "2026-10-16T10:00:00Z"]]
+                "text": "I couldn't read your calendar in time.", "status": "completed", "createdAt": "2026-10-16T10:00:00Z"]]
             if ProcessInfo.processInfo.arguments.contains("--fixture-stopped-reply") {
                 messages.append(["id": "fixture-stopped", "role": "assistant", "sequence": messages.count + 1, "text": "", "status": "cancelled", "createdAt": "2026-10-16T10:00:30Z"])
             }
             if Self.state.started != nil { messages.append(["id": "fixture-reply", "role": "assistant",
-                "text": "Your Health request continued. This is a synthetic preview.", "status": "completed", "createdAt": "2026-10-16T10:01:00Z", "sequence": messages.count + 1]) }
+                "text": "Your calendar request continued. This is a synthetic preview.", "status": "completed", "createdAt": "2026-10-16T10:01:00Z", "sequence": messages.count + 1]) }
             result = ["conversationId": "fixture-main", "messages": messages, "activeSubmissions": [], "hasMore": false, "nextAfterSequence": messages.count]
         default: result = [:]
         }

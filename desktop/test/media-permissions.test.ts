@@ -18,8 +18,15 @@ test('owned application microphone requests and checks accept the Electron audio
   assert.equal(allowed({ mainFrameURL: `${origin}/app/conversations/task`, requestingURL: `${origin}/app/conversations/task` }), true);
 });
 
-test('camera, combined audio/video, unknown media and absent media details stay denied', () => {
-  for (const mediaTypes of [undefined, [], ['video'], ['audio', 'video'], ['video', 'audio'], ['unknown'], ['audio', 'unknown']]) {
+test('the owned application camera is allowed on its own, for the composer photo', () => {
+  assert.equal(allowed({ mediaTypes: ['video'] }), true);
+  assert.equal(allowed({ mediaTypes: ['video'], owned: false }), false);
+  assert.equal(allowed({ mediaTypes: ['video'], isMainFrame: false }), false);
+  assert.equal(allowed({ mediaTypes: ['video'], mainFrameURL: 'https://foreign.example/app/' }), false);
+});
+
+test('combined audio/video, unknown media and absent media details stay denied', () => {
+  for (const mediaTypes of [undefined, [], ['audio', 'video'], ['video', 'audio'], ['unknown'], ['audio', 'unknown']]) {
     assert.equal(allowed({ mediaTypes }), false, JSON.stringify(mediaTypes));
   }
   for (const permission of ['display-capture', 'speaker-selection', 'mediaKeySystem', 'geolocation', 'notifications', 'unknown']) {

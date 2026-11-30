@@ -4,12 +4,15 @@ export class ApiError extends Error {
   /** The server's error code (`subscription_required`, `session_unknown`), "" when the body carried none. */
   constructor(readonly status: number, message: string, readonly code = '') { super(message); }
 }
+export const ownerPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export class DesktopApi {
   constructor(readonly origin: string, private readonly token: () => string, private readonly fetcher: typeof fetch = fetch) {}
-  async request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  /** `owner` is a Family's ownerId, sent as `Impo-Owner` (contracts/family.md); absent acts in Personal. */
+  async request<T>(path: string, body?: unknown, signal?: AbortSignal, owner?: string): Promise<T> {
     if (!/^\/[a-z0-9/-]+(?:\?status=pending)?$/i.test(path)) throw new Error('Invalid API path');
+    if (owner !== undefined && !ownerPattern.test(owner)) throw new Error('Invalid owner');
     const response = await this.fetcher(`${this.origin}/api/v1${path}`, {
-      method: body === undefined ? 'GET' : 'POST', headers: { Authorization: `Bearer ${this.token()}`, 'Content-Type': 'application/json' },
+      method: body === undefined ? 'GET' : 'POST', headers: { Authorization: `Bearer ${this.token()}`, 'Content-Type': 'application/json', ...(owner ? { 'Impo-Owner': owner } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', credentials: 'omit',
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
     });
@@ -21,12 +24,13 @@ export class DesktopApi {
     }
     return await response.json() as T;
   }
-  async uploadScreen(bytes: Buffer, signal: AbortSignal) {
+  /** `owner` is the invocation's owner, so the file belongs to the context whose turn asked for it. */
+  async uploadScreen(bytes: Buffer, signal: AbortSignal, owner?: string) {
     if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('Screenshot exceeds upload limit');
     const id = randomUUID(), name = `desktop-${id}.png`;
     const ticket = await this.request<{ status: string; url?: string; headers?: Record<string, string> }>('/attachments/prepare', {
       id, name, mediaType: 'image/png', sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
-    }, signal);
+    }, signal, owner);
     if (ticket.status === 'upload') {
       const url = new URL(ticket.url || '');
       const local = new URL(this.origin).protocol === 'http:' && url.origin === this.origin;
@@ -36,7 +40,7 @@ export class DesktopApi {
       const response = await this.fetcher(url, { method: 'PUT', headers, body: new Uint8Array(bytes), signal, redirect: 'error', credentials: 'omit' });
       if (!response.ok) throw new Error('Screenshot upload failed');
     } else if (!['ready', 'uploaded'].includes(ticket.status)) throw new Error('Invalid upload ticket');
-    if (ticket.status !== 'ready') await this.request(`/attachments/${id}/complete`, {}, signal);
+    if (ticket.status !== 'ready') await this.request(`/attachments/${id}/complete`, {}, signal, owner);
     return { attachmentId: id, path: `/workspace/attachments/${id}/${name}`, mediaType: 'image/png' };
   }
 }

@@ -1,0 +1,1837 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "a reply read mid-run completes from a later read after its stream breaks",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "sequence": 1,
+              "text": "Hello",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "u1",
+                "status": "completed",
+                "text": "Hello"
+              },
+              {
+                "id": "a1",
+                "status": "streaming",
+                "text": ""
+              }
+            ],
+            "active": [
+              "s1"
+            ],
+            "working": true
+          }
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-broken"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "u1",
+                "status": "completed",
+                "text": "Hello"
+              },
+              {
+                "id": "a1",
+                "status": "streaming",
+                "text": ""
+              }
+            ],
+            "connection": "reconnecting"
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r2"
+        },
+        {
+          "event": "pageRead",
+          "read": "r2",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Hi there",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "u1",
+                "status": "completed",
+                "text": "Hello"
+              },
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Hi there"
+              }
+            ],
+            "active": [],
+            "working": false,
+            "connection": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an open stream keeps its text when a page that started earlier arrives",
+      "steps": [
+        {
+          "event": "accepted",
+          "submissionId": "s1",
+          "messageId": "u1",
+          "text": "Hello",
+          "createdAt": "2026-10-25T19:36:27.626Z",
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            },
+            {
+              "type": "refresh",
+              "reason": "accepted"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Hi th",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "sequence": 1,
+              "text": "Hello",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Hi",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": []
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "u1",
+                "status": "completed",
+                "text": "Hello"
+              },
+              {
+                "id": "a1",
+                "status": "streaming",
+                "text": "Hi th"
+              }
+            ],
+            "active": [
+              "s1"
+            ],
+            "working": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "an open stream keeps its message against a page that started after its last update",
+      "steps": [
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Hi th",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 7,
+              "text": "Hi",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": []
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "streaming",
+                "text": "Hi th"
+              }
+            ],
+            "syncAfter": {
+              "latest": 7,
+              "value": 6
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a stream that finishes during a read wins over the read's older copy",
+      "steps": [
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Hi",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:29.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Hi there",
+            "parts": [],
+            "status": "completed",
+            "finished": true
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "finished",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-finished"
+            }
+          ]
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Hi",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": []
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Hi there"
+              }
+            ],
+            "active": [],
+            "working": false
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r2"
+        },
+        {
+          "event": "pageRead",
+          "read": "r2",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Hi there!",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Hi there!"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a page requested before a send cannot end the send's run",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "accepted",
+          "submissionId": "s1",
+          "messageId": "u1",
+          "text": "Hello",
+          "createdAt": "2026-10-25T19:36:27.626Z",
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            },
+            {
+              "type": "refresh",
+              "reason": "accepted"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "u1",
+                "status": "completed",
+                "text": "Hello"
+              }
+            ],
+            "active": [
+              "s1"
+            ],
+            "working": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "a followed run shows Thinking until its stream finishes",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "followed",
+          "submissionId": "s2",
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s2"
+            },
+            {
+              "type": "refresh",
+              "reason": "followed"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s2"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "expect": {
+            "active": [
+              "s2"
+            ],
+            "working": true
+          }
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s2",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a2",
+            "text": "Read your steps",
+            "parts": [],
+            "status": "completed",
+            "finished": true
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s2",
+          "outcome": "finished",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-finished"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a2",
+                "status": "completed",
+                "text": "Read your steps"
+              }
+            ],
+            "active": [],
+            "working": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "a finished snapshot with an error is a failed reply",
+      "steps": [
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "",
+            "parts": [],
+            "status": "running",
+            "finished": true,
+            "error": "boom"
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "finished",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-finished"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "failed",
+                "text": ""
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a closed stream leaves its reply reconnecting until the next read",
+      "steps": [
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Hi",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "aborted",
+          "effects": []
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "reconnecting",
+                "text": "Hi"
+              }
+            ],
+            "connection": null
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 1,
+              "text": "Hi there",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "streaming",
+                "text": "Hi there"
+              }
+            ],
+            "active": [
+              "s1"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "five broken streams stop subscribing until the person reconnects",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-broken"
+            }
+          ]
+        },
+        {
+          "event": "readStarted",
+          "read": "b1"
+        },
+        {
+          "event": "pageRead",
+          "read": "b1",
+          "messages": [],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-broken"
+            }
+          ]
+        },
+        {
+          "event": "readStarted",
+          "read": "b2"
+        },
+        {
+          "event": "pageRead",
+          "read": "b2",
+          "messages": [],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-broken"
+            }
+          ]
+        },
+        {
+          "event": "readStarted",
+          "read": "b3"
+        },
+        {
+          "event": "pageRead",
+          "read": "b3",
+          "messages": [],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-broken"
+            }
+          ]
+        },
+        {
+          "event": "readStarted",
+          "read": "b4"
+        },
+        {
+          "event": "pageRead",
+          "read": "b4",
+          "messages": [],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-broken"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "connection": "offline"
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r2"
+        },
+        {
+          "event": "pageRead",
+          "read": "r2",
+          "messages": [],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": []
+        },
+        {
+          "expect": {
+            "active": [
+              "s1"
+            ],
+            "working": true,
+            "connection": "offline"
+          }
+        },
+        {
+          "event": "reconnect",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "reconnect"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "connection": "reconnecting"
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r3"
+        },
+        {
+          "event": "pageRead",
+          "read": "r3",
+          "messages": [],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "connection": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "three failed reads in a row go offline and a page clears it",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "readFailed",
+          "read": "r1"
+        },
+        {
+          "expect": {
+            "connection": "reconnecting"
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r2"
+        },
+        {
+          "event": "readFailed",
+          "read": "r2"
+        },
+        {
+          "event": "readStarted",
+          "read": "r3"
+        },
+        {
+          "event": "readFailed",
+          "read": "r3"
+        },
+        {
+          "expect": {
+            "connection": "offline"
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r4"
+        },
+        {
+          "event": "pageRead",
+          "read": "r4",
+          "messages": [],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "expect": {
+            "connection": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "the cache adds only messages that are not shown",
+      "steps": [
+        {
+          "event": "restored",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "sequence": 1,
+              "text": "Old",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Old reply",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ]
+        },
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "u2",
+              "role": "user",
+              "sequence": 3,
+              "text": "New",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "event": "restored",
+          "messages": [
+            {
+              "id": "u2",
+              "role": "user",
+              "sequence": 3,
+              "text": "Cached copy",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "u1",
+                "status": "completed",
+                "text": "Old"
+              },
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Old reply"
+              },
+              {
+                "id": "u2",
+                "status": "completed",
+                "text": "New"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "the forward cursor goes back to the oldest unfinished reply",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "sequence": 10,
+              "text": "A",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 11,
+              "text": "",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "u2",
+              "role": "user",
+              "sequence": 12,
+              "text": "B",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "a2",
+              "role": "assistant",
+              "sequence": 13,
+              "text": "Done",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "expect": {
+            "syncAfter": {
+              "latest": 13,
+              "value": 10
+            }
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r2"
+        },
+        {
+          "event": "pageRead",
+          "read": "r2",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 11,
+              "text": "Late",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "expect": {
+            "syncAfter": {
+              "latest": 13,
+              "value": 13
+            },
+            "messages": [
+              {
+                "id": "u1",
+                "status": "completed",
+                "text": "A"
+              },
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Late"
+              },
+              {
+                "id": "u2",
+                "status": "completed",
+                "text": "B"
+              },
+              {
+                "id": "a2",
+                "status": "completed",
+                "text": "Done"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a completed reply without content yet stays behind the forward cursor",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "sequence": 4,
+              "text": "A",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 5,
+              "text": "",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z",
+              "parts": [
+                {
+                  "type": "text",
+                  "text": " "
+                }
+              ]
+            },
+            {
+              "id": "u2",
+              "role": "user",
+              "sequence": 6,
+              "text": "B",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "a2",
+              "role": "assistant",
+              "sequence": 7,
+              "text": "",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z",
+              "parts": [
+                {
+                  "type": "dynamic-tool",
+                  "toolCallId": "t",
+                  "toolName": "x",
+                  "state": "output-available"
+                }
+              ]
+            }
+          ],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "expect": {
+            "syncAfter": {
+              "latest": 7,
+              "value": 4
+            }
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r2"
+        },
+        {
+          "event": "pageRead",
+          "read": "r2",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 5,
+              "text": "Here",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [],
+          "effects": []
+        },
+        {
+          "expect": {
+            "syncAfter": {
+              "latest": 7,
+              "value": 7
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a stream keeps the gadget and call parts that only history carries",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 1,
+              "text": "",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z",
+              "parts": [
+                {
+                  "type": "data-impo-gadget",
+                  "data": {
+                    "origin": "spoken"
+                  }
+                }
+              ]
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Woof",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "streaming",
+                "text": "Woof"
+              }
+            ],
+            "parts": {
+              "a1": [
+                "data-impo-gadget"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "older pages merge below without touching a running reply",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "u5",
+              "role": "user",
+              "sequence": 5,
+              "text": "Now",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "a5",
+              "role": "assistant",
+              "sequence": 6,
+              "text": "",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u5",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a5",
+            "text": "Work",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "o1"
+        },
+        {
+          "event": "olderRead",
+          "read": "o1",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "sequence": 1,
+              "text": "Earlier",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            },
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Earlier reply",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "u1",
+                "status": "completed",
+                "text": "Earlier"
+              },
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Earlier reply"
+              },
+              {
+                "id": "u5",
+                "status": "completed",
+                "text": "Now"
+              },
+              {
+                "id": "a5",
+                "status": "streaming",
+                "text": "Work"
+              }
+            ],
+            "active": [
+              "s1"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "live reply clears a failed history read without resending or finishing the run",
+      "steps": [
+        {
+          "event": "followed",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "First",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "readFailed",
+          "read": "r1"
+        },
+        {
+          "expect": {
+            "connection": "reconnecting"
+          }
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "First second",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "connection": null,
+            "active": [
+              "s1"
+            ],
+            "working": true,
+            "messages": [
+              {
+                "id": "a1",
+                "text": "First second",
+                "status": "streaming"
+              }
+            ]
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-broken"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "connection": "reconnecting"
+          }
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "First second final",
+            "parts": [],
+            "status": "completed",
+            "finished": true
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "finished"
+        },
+        {
+          "expect": {
+            "connection": null,
+            "active": [],
+            "working": false,
+            "messages": [
+              {
+                "id": "a1",
+                "text": "First second final",
+                "status": "completed"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "live reply clears the offline read warning without resetting broken stream limits",
+      "steps": [
+        {
+          "event": "followed",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "First",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "readFailed",
+          "read": "r0"
+        },
+        {
+          "event": "readFailed",
+          "read": "r1"
+        },
+        {
+          "event": "readFailed",
+          "read": "r2"
+        },
+        {
+          "expect": {
+            "connection": "offline"
+          }
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Still arriving",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "connection": null
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Still arriving",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Still arriving",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Still arriving",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Still arriving",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "expect": {
+            "connection": "offline"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a healthy reply does not hide another broken reply",
+      "steps": [
+        {
+          "event": "followed",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "First",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "followed",
+          "submissionId": "s2"
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s2"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s2",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a2",
+            "text": "First",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s2",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a2",
+            "text": "Second reply alive",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "connection": "reconnecting"
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s2",
+          "now": "2026-10-28T12:00:00Z",
+          "snapshot": {
+            "messageId": "a2",
+            "text": "Second reply finished",
+            "parts": [],
+            "status": "completed",
+            "finished": true
+          }
+        },
+        {
+          "expect": {
+            "connection": "offline",
+            "active": [
+              "s1"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

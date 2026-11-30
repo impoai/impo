@@ -1,13 +1,17 @@
 import Foundation
 
 public struct BrowserCard: Codable, Equatable, Sendable, Identifiable {
+    /// The agent asked for a login to this Vault host; the card shows a sign-in form (contracts/personal-browser.md).
+    public struct SignIn: Codable, Equatable, Sendable { public let website: String }
     public let browserId: String
     public let title: String
+    public var signIn: SignIn?
     public var id: String { browserId }
     public init?(_ value: JSONValue?) {
         guard value?["kind"]?.string == "browser", let id = value?["browserId"]?.string,
               UUID(uuidString: id) != nil, let title = value?["title"]?.string else { return nil }
         self.browserId = id; self.title = title
+        if let website = value?["signIn"]?["website"]?.string, !website.isEmpty { signIn = SignIn(website: website) }
     }
     public static func from(_ part: JSONValue) -> BrowserCard? {
         guard part["type"]?.string == "dynamic-tool", part["toolName"]?.string == "impo_browser",
@@ -16,7 +20,10 @@ public struct BrowserCard: Codable, Equatable, Sendable, Identifiable {
     }
     public static func unique(_ cards: [BrowserCard]) -> [BrowserCard] {
         cards.reduce(into: []) { result, card in
-            if let index = result.firstIndex(where: { $0.id == card.id }) { result[index] = card }
+            // A later observe in the same reply keeps the sign-in request it follows.
+            if let index = result.firstIndex(where: { $0.id == card.id }) {
+                var latest = card; latest.signIn = card.signIn ?? result[index].signIn; result[index] = latest
+            }
             else { result.append(card) }
         }
     }

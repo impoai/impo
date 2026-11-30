@@ -411,3 +411,125 @@ test("stream chunks preserve an unknown history timestamp and one first-observed
     }
   }
 });
+
+test("admin usage from the read that follows a finished stream replaces the streamed reply", async () => {
+  const usage = {
+    model: "gpt-5.6-luna",
+    inputTokens: 1200,
+    cachedInputTokens: 0,
+    outputTokens: 40,
+    reasoningTokens: 0,
+    credits: 1,
+    costUsd: 0.01,
+  };
+  let finished = false;
+  let completed!: () => void;
+  const done = new Promise<void>((resolve) => {
+    completed = resolve;
+  });
+  const api = new ImpoClient(
+    "a",
+    async () => "token",
+    async (path) => {
+      if (String(path).endsWith("/stream"))
+        return new Response(
+          [
+            ...chunks.slice(0, -2),
+            {
+              type: "data-instant-submission",
+              data: {
+                schemaVersion: 1,
+                submissionId: "run",
+                status: "completed",
+              },
+            },
+            ...chunks.slice(-2),
+          ]
+            .map(frame)
+            .join(""),
+          { headers: { "Content-Type": "text/event-stream" } },
+        );
+      return Response.json({
+        conversationId: "c",
+        messages: !finished
+          ? []
+          : [
+              {
+                id: "assistant-1",
+                sequence: 1,
+                role: "assistant",
+                text: "Hello 你好 👋",
+                status: "completed",
+                createdAt: "now",
+                usage,
+              },
+            ],
+        activeSubmissions: [],
+        hasMore: false,
+        nextAfterSequence: finished ? 1 : 0,
+      });
+    },
+  );
+  const controller = new ConversationController(
+    api,
+    "/conversation",
+    (state) => {
+      if (
+        state.messages.find((m) => m.id === "assistant-1")?.status ===
+        "completed"
+      )
+        completed();
+    },
+  );
+  try {
+    await controller.refresh();
+    controller.resumeSubmission("run");
+    await done;
+    assert.equal(controller.state.messages[0].usage, undefined);
+    finished = true;
+    // Let the read that resuming started settle first.
+    await new Promise((r) => setTimeout(r, 20));
+    await controller.refresh();
+    assert.deepEqual(controller.state.messages[0].usage, usage);
+  } finally {
+    controller.close();
+    api.close();
+  }
+});
+
+test("a reply the server reported as streaming completes from a later read without a live stream", async () => {
+  let finished = false;
+  const api = new ImpoClient(
+    "a",
+    async () => "token",
+    async () =>
+      Response.json({
+        conversationId: "c",
+        messages: [
+          {
+            id: "assistant-1",
+            sequence: 1,
+            role: "assistant",
+            text: finished ? "Hello" : "",
+            status: finished ? "completed" : "streaming",
+            createdAt: "now",
+          },
+        ],
+        activeSubmissions: [],
+        hasMore: false,
+        nextAfterSequence: 1,
+      }),
+  );
+  const controller = new ConversationController(api, "/conversation", () => {});
+  try {
+    await controller.refresh();
+    assert.equal(controller.state.messages[0].status, "streaming");
+    finished = true;
+    await controller.refresh();
+    assert.equal(controller.state.messages[0].status, "completed");
+    assert.equal(controller.state.messages[0].text, "Hello");
+  } finally {
+    controller.close();
+    api.close();
+  }
+});

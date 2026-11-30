@@ -6,16 +6,17 @@ export function PersonalAgentAvatar({
   profile,
   size = "md",
 }: {
-  profile?: Profile;
-  size?: "sm" | "md";
+  profile?: Pick<Profile, "assistantName" | "avatarIndex">;
+  size?: "sm" | "md" | 32 | 40;
 }) {
-  const image = avatarURL(profile?.avatarIndex);
+  const image = avatarURL(profile?.avatarIndex ?? 3);
   return (
     <Avatar
       src={image}
-      name={profile?.assistantName?.trim() || undefined}
-      alt={`${personalAgentName(profile)} avatar`}
+      name={personalAgentName()}
+      alt={`${personalAgentName()} avatar`}
       size={size}
+      shape="rounded"
       tooltip={false}
       className="personal-agent-avatar"
     />

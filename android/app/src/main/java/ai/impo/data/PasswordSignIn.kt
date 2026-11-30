@@ -25,7 +25,10 @@ internal interface PasswordSignInService {
 internal class ClerkPasswordSignInService(private val prepare: suspend () -> Unit) : PasswordSignInService {
     override suspend fun start(email: String, password: String?): SignIn {
         prepare()
-        return if (password == null) Clerk.auth.signIn { this.email = email }.valueOrThrow()
+        return if (password == null) Clerk.auth.signIn { this.email = email }.let {
+            if (it is ClerkResult.Failure && it.error?.errors?.firstOrNull()?.code == "form_identifier_not_found") throw EmailNotRegistered()
+            it.valueOrThrow()
+        }
         else Clerk.auth.signInWithPassword { identifier = email; this.password = password }.valueOrThrow()
     }
     override suspend fun sendCode(attempt: SignIn, factor: Factor, secondFactor: Boolean): SignIn = when (factor.strategy) {
@@ -53,6 +56,9 @@ internal class ClerkPasswordSignInService(private val prepare: suspend () -> Uni
         check(session.id == sessionId && Clerk.session?.id == sessionId && Clerk.user?.id == session.user?.id) { "Your session changed. Please sign in again." }
     }
 }
+
+/** No Clerk account uses this email; an invited person signs up instead. */
+internal class EmailNotRegistered : Exception()
 
 private fun <T : Any> ClerkResult<T, ClerkErrorResponse>.valueOrThrow(): T = when (this) {
     is ClerkResult.Success -> value
@@ -102,6 +108,17 @@ internal class PasswordSignInFlow(private val service: PasswordSignInService) {
         secondFactor = false
         mutable.update { it.copy(factors = listOf(factor)) }
         prepare(factor)
+    }
+    /** Sends an email code to the account that uses [email]; false when no account does (sign up instead). */
+    suspend fun startEmailCode(email: String): Boolean {
+        if (state.value.busy) return true
+        signIn = null
+        mutable.value = PasswordSignInState(step = PasswordStep.Code, busy = true)
+        return try { advance(service.start(email.trim(), null)); true }
+        catch (missing: EmailNotRegistered) { false }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { mutable.update { it.copy(error = failure.message ?: "Couldn't send the code. Please try again.") }; true }
+        finally { mutable.update { it.copy(busy = false) } }
     }
     suspend fun selectFactor(factor: Factor) = perform { prepare(factor) }
     suspend fun resend() = perform {

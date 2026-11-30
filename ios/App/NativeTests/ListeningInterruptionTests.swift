@@ -13,11 +13,9 @@ final class ListeningInterruptionTests: XCTestCase {
     private var blockNextStart = false
     private var failNextStart = false
     private var failuresRemaining = 0
-    private var locations = ControlledEchoLocationReader()
 
     override func setUp() async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        locations = ControlledEchoLocationReader()
         captures = []; foreground = true; blockNextStart = false; failNextStart = false; failuresRemaining = 0
         for key in ["impo.echo.sessionLength.interruption-test", "impo.echo.pendingEnds.interruption-test"] { UserDefaults.standard.removeObject(forKey: key) }
         makeModel()
@@ -30,7 +28,7 @@ final class ListeningInterruptionTests: XCTestCase {
             self.blockNextStart = false; self.failNextStart = false
             self.captures.append(capture)
             return capture
-        }, requestPermission: { true }, isAppActive: { [unowned self] in self.foreground }, locationReader: locations, observeAudio: observeAudio, observeNetwork: false, resumeRetryDelays: retryDelays)
+        }, requestPermission: { true }, isAppActive: { [unowned self] in self.foreground }, observeAudio: observeAudio, observeNetwork: false, resumeRetryDelays: retryDelays)
         model.configure(scope: "interruption-test", client: client())
     }
 
@@ -40,26 +38,6 @@ final class ListeningInterruptionTests: XCTestCase {
         try await eventually { !self.model.isFinishing }
         model = nil
         try? FileManager.default.removeItem(at: root)
-    }
-
-    func testLocationFollowsCapturePermissionToggleInterruptionAndAccountChange() async throws {
-        model.locationEnabled = false
-        try await begin()
-        XCTAssertEqual(locations.requests, [])
-        XCTAssertTrue(model.isRecording, "Audio works without location")
-        model.locationEnabled = true
-        XCTAssertEqual(locations.requests, [true])
-        let stopped = locations.stops
-        model.audioInterrupted()
-        XCTAssertGreaterThan(locations.stops, stopped)
-        foreground = false
-        model.audioInterruptionEnded(shouldResume: true)
-        try await eventually { self.model.isRecording }
-        XCTAssertEqual(locations.requests, [true, false], "Background resume never asks for new permission")
-        let stoppedAgain = locations.stops
-        model.configure(scope: "another-location-user", client: client())
-        XCTAssertGreaterThan(locations.stops, stoppedAgain)
-        XCTAssertFalse(model.isRecording)
     }
 
     func testLegacySystemNotificationAdapterPausesAndResumes() async throws {
@@ -460,14 +438,4 @@ private final class ControlledCapture: ListeningCaptureSession, @unchecked Senda
         pending?.resume()
     }
     func emit(_ event: ListeningCapture.Update) { update(event) }
-}
-
-@MainActor private final class ControlledEchoLocationReader: EchoLocationReading {
-    var history = EchoLocationHistory()
-    var status = "Location unavailable. Rewind can still record."
-    var requests: [Bool] = []
-    var stops = 0
-    func prepare() { history = EchoLocationHistory() }
-    func start(requestPermission: Bool) { requests.append(requestPermission) }
-    func stop() { stops += 1; history.pause() }
 }

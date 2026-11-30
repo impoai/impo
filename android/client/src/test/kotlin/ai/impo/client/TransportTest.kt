@@ -115,15 +115,36 @@ class TransportTest {
     }
     @Test fun safeReadsRecoverAClosedReusedConnectionWithoutChangingAuthorization() = runBlocking {
         val client = client()
-        server.enqueue(MockResponse().setBody("{\"connectors\":[]}"))
-        assertTrue(client.connectors().isEmpty()) // Establish the keep-alive connection.
+        server.enqueue(MockResponse().setBody("{\"connectors\":[],\"expired\":0}"))
+        assertTrue(client.connectors().connectors.isEmpty()) // Establish the keep-alive connection.
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
-        server.enqueue(MockResponse().setBody("{\"connectors\":[{\"toolkit\":\"gmail\",\"name\":\"Gmail\",\"status\":\"connected\"}]}"))
-        assertEquals("connected", client.connectors().single().status)
+        server.enqueue(MockResponse().setBody("{\"connectors\":[{\"toolkit\":\"gmail\",\"name\":\"Gmail\",\"status\":\"connected\"}],\"expired\":0}"))
+        assertEquals("connected", client.connectors().connectors.single().status)
         val requests = (1..3).map { server.takeRequest() }
-        assertTrue(requests.all { it.method == "GET" && it.path == "/api/v1/connectors" })
+        assertTrue(requests.all { it.method == "GET" && it.path == "/api/v1/connectors?include=custom_mcp" })
         assertTrue(requests.all { it.getHeader("Authorization") == "Bearer token-a" })
         assertTrue(requests[1].sequenceNumber > 0)
+    }
+    @Test fun readPositionsAndPresenceRecoverAClosedReusedConnection() = runBlocking {
+        val client = client()
+        server.enqueue(MockResponse().setBody("{\"connectors\":[],\"expired\":0}"))
+        assertTrue(client.connectors().connectors.isEmpty())
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setBody("{\"sessionId\":\"c\",\"lastReadSeq\":6,\"appBadge\":0}"))
+        assertEquals(SessionReadAnswer("c", 6, 0), client.markSessionRead("c", 6))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setBody("{}"))
+        client.reportPresence("d", Presence(true, "c"))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setBody("{\"today\":{\"lastReadAt\":\"2026-10-21T08:00:00.000Z\",\"lastReadBriefId\":\"b\",\"hasUnread\":false,\"unreadCount\":0},\"appBadge\":0}"))
+        assertEquals("b", client.markTodayRead("b").today.lastReadBriefId)
+        val requests = (1..7).map { server.takeRequest() }.drop(1)
+        assertTrue(requests.all { it.method == "PUT" && it.getHeader("Authorization") == "Bearer token-a" })
+        assertEquals(listOf("/api/v1/read-state/sessions/c", "/api/v1/read-state/sessions/c", "/api/v1/presence/d", "/api/v1/presence/d",
+            "/api/v1/read-state/today", "/api/v1/read-state/today"), requests.map { it.path })
+        val bodies = requests.map { it.body.readUtf8() }
+        assertEquals("{\"seq\":6}", bodies[0])
+        assertEquals("each report is sent again unchanged", listOf(bodies[0], bodies[2], bodies[4]), listOf(bodies[1], bodies[3], bodies[5]))
     }
     @Test fun oauthConnectIsNeverTransparentlyRetriedAfterALostResponse() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
@@ -145,19 +166,19 @@ class TransportTest {
                     .setHeader("x-vercel-ai-ui-message-stream", "v1")
                     .setBody("data: {\"type\":\"start\",\"messageId\":\"assistant\"}\n\ndata: {\"type\":\"finish\"}\n\ndata: [DONE]\n\n")
                 request.path!!.endsWith("/refresh") -> MockResponse().setBody("{\"status\":\"connected\"}")
-                else -> MockResponse().setBody("{\"connectors\":[]}")
+                else -> MockResponse().setBody("{\"connectors\":[],\"expired\":0}")
             }
         }
         repeat(10) {
-            assertTrue(client.connectors().isEmpty())
+            assertTrue(client.connectors().connectors.isEmpty())
             assertEquals("connected", client.refreshConnector("gmail").status)
         }
         (1..8).map { async(Dispatchers.Default) {
-            assertTrue(client.connectors().isEmpty())
+            assertTrue(client.connectors().connectors.isEmpty())
             assertEquals("connected", client.refreshConnector("gmail").status)
         } }.awaitAll()
         assertTrue(client.streamSubmission("run").toList().last().done)
-        assertTrue(client.connectors().isEmpty())
+        assertTrue(client.connectors().connectors.isEmpty())
         assertEquals("Completing a body or stream must not cancel a successful call", 0, cancelled.get())
         val requests = (1..38).map { server.takeRequest() }
         assertTrue("The regression must exercise actual keep-alive connection reuse", requests.any { it.sequenceNumber > 0 })
@@ -177,14 +198,39 @@ class TransportTest {
         server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "7").setBody("proxy unavailable"))
         try { client().conversation(); fail("Expected unavailable") } catch (error: ApiException) { assertEquals(503, error.statusCode); assertEquals("7", error.retryAfter); assertTrue(error.retryable) }
     }
-    @Test fun explicitNullLocationAndLabelsAreNotOmitted() = runBlocking {
-        server.enqueue(MockResponse().setBody("""{"settings":{"timeZone":"UTC","locale":"en","displayName":"","slots":[]}}"""))
-        client().updateBriefSettings(BriefSettings("UTC", "en"))
-        assertEquals(JsonNull, ProtocolJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["location"])
+    @Test fun todaySettingsCarryNoRegionNameOrCity() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"settings":{"enabled":true}}"""))
+        client().updateBriefSettings(BriefSettings())
+        val body = ProtocolJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        // Region, the name and the city belong to the account profile; slots no longer exist.
+        assertFalse("timeZone" in body || "locale" in body || "location" in body || "displayName" in body || "slots" in body)
     }
     @Test fun insecurePublicUrlsAndCredentialUrlsAreRejected() {
         for (url in listOf("http://api.example.com", "https://user:secret@example.com", "https://example.com?token=secret")) {
             try { ImpoClient(url, StaticTokenProvider("token"), true); fail("Expected URL rejection") } catch (_: IllegalArgumentException) {}
         }
+    }
+    @Test fun localHttpIsAllowedOnlyWhenEnabledAndOnlyToLocalHosts() {
+        val local = listOf("http://127.0.0.1:3071", "http://localhost:3001", "http://10.0.2.2:3001", "http://[::1]:3071", "http://192.168.1.20:3071", "http://172.20.0.5", "http://10.1.2.3")
+        for (url in local) {
+            assertTrue(url, apiBaseUrlAllowed(url, allowLocalHttp = true))
+            assertFalse(url, apiBaseUrlAllowed(url, allowLocalHttp = false))
+        }
+        for (url in listOf("http://api.example.com", "http://172.32.0.1", "https://user:secret@api.impo.ai", "https://api.impo.ai?x=1", "not a url", ""))
+            assertFalse(url, apiBaseUrlAllowed(url, allowLocalHttp = true))
+        assertTrue(apiBaseUrlAllowed("https://api.impo.ai", allowLocalHttp = false))
+        // The check is the constructor's: an accepted URL never throws there, a refused one always does.
+        for (url in local + listOf("http://api.example.com", "https://api.impo.ai")) for (allow in listOf(true, false))
+            assertEquals("$url $allow", apiBaseUrlAllowed(url, allow), runCatching { ImpoClient(url, StaticTokenProvider("token"), allow) }.isSuccess)
+    }
+    @Test fun signedUploadsToALocalObjectStoreFollowTheSameRule() = runBlocking {
+        // A local stack's object store (MinIO on http://127.0.0.1) signs its upload URLs with a query string.
+        val ticket = UploadTicket("upload", server.url("/bucket/batch.opus?X-Amz-Signature=abc").toString())
+        server.enqueue(MockResponse().setResponseCode(200))
+        ImpoClient("https://api.example.com", StaticTokenProvider("token"), allowInsecureLocalhost = true).uploadAudio(ticket, byteArrayOf(1, 2))
+        assertEquals("PUT", server.takeRequest().method)
+        try { ImpoClient("https://api.example.com", StaticTokenProvider("token")).uploadAudio(ticket, byteArrayOf(1)); fail("Expected cleartext upload rejection") }
+        catch (_: IllegalArgumentException) {}
+        assertEquals(1, server.requestCount)
     }
 }

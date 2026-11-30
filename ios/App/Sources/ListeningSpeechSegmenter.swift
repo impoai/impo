@@ -8,7 +8,7 @@ struct ListeningSpeechSegmenter {
         var startFrames = 5 // 160 ms at 512 samples / 16 kHz
         var endSilence = 12_800 // 800 ms
         var tail = 8_000 // included in endSilence, not an additional wait
-        var maximum = 16_000 * 300
+        var maximum = 16_000 * 30 // live notes are written per minute of audio: a part never holds speech back longer than this
         var overlap = 8_000
     }
     enum Event {

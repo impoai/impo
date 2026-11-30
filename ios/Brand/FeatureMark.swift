@@ -1,5 +1,5 @@
 import SwiftUI
-#if os(watchOS)
+#if canImport(UIKit)
 import UIKit
 import WidgetKit
 #endif
@@ -10,10 +10,11 @@ enum ImpoFeature: String {
 
     var image: Image { Image(rawValue).renderingMode(.original) }
 
-    #if os(watchOS)
+    #if canImport(UIKit)
     @MainActor private static var rewindBitmaps: [Int: CGImage] = [:]
 
-    /// WidgetKit archives the bitmap's pixel dimensions, even when a SwiftUI frame is smaller.
+    /// WidgetKit archives the bitmap's pixel dimensions, even when a SwiftUI frame is smaller, and
+    /// draws a gray placeholder for the full 1254 px artwork in a Live Activity or watch complication.
     @MainActor func image(size: CGFloat, scale: CGFloat) -> Image {
         guard self == .rewind else { return image }
         let pixels = max(1, Int(ceil(size * scale)))
@@ -55,8 +56,8 @@ struct FeatureMark: View {
     }
 
     @ViewBuilder private var artwork: some View {
-        #if os(watchOS)
-        if #available(watchOS 11.0, *) {
+        #if canImport(UIKit)
+        if #available(iOS 18.0, watchOS 11.0, *) {
             feature.image(size: size, scale: displayScale).resizable()
                 .widgetAccentedRenderingMode(.fullColor)
         } else {

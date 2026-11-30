@@ -1,0 +1,425 @@
+{
+  "summary": "Native diagram, form, table, tabs, dialog, media, image gallery and bound list actions.",
+  "dataModel": {
+    "trip": {
+      "city": "Tokyo",
+      "interests": [
+        "food"
+      ],
+      "date": "2026-11-10",
+      "days": 3,
+      "transport": true,
+      "notes": ""
+    },
+    "places": [
+      {
+        "name": "Kyoto"
+      },
+      {
+        "name": "Osaka"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Column",
+      "children": [
+        "heading",
+        "diagram",
+        "card",
+        "divider",
+        "form",
+        "choices",
+        "date",
+        "days",
+        "include",
+        "go",
+        "list",
+        "tabs",
+        "modal",
+        "rich",
+        "photo",
+        "gallery",
+        "video",
+        "audio",
+        "link",
+        "chart"
+      ]
+    },
+    {
+      "id": "heading",
+      "component": "Text",
+      "text": "Native component catalog",
+      "variant": "h2"
+    },
+    {
+      "id": "diagram",
+      "component": "Row",
+      "children": [
+        "phone",
+        "arrow",
+        "speaker"
+      ],
+      "justify": "spaceAround",
+      "align": "center"
+    },
+    {
+      "id": "phone",
+      "component": "Icon",
+      "name": "phone"
+    },
+    {
+      "id": "arrow",
+      "component": "Icon",
+      "name": "arrowForward"
+    },
+    {
+      "id": "speaker",
+      "component": "Icon",
+      "name": "volumeUp"
+    },
+    {
+      "id": "card",
+      "component": "Card",
+      "child": "cardText"
+    },
+    {
+      "id": "cardText",
+      "component": "Text",
+      "text": "Phone → Bluetooth → headphones. Each item is a native component."
+    },
+    {
+      "id": "divider",
+      "component": "Divider"
+    },
+    {
+      "id": "form",
+      "component": "TextField",
+      "label": "City",
+      "value": {
+        "path": "/trip/city"
+      },
+      "validationRegexp": ".{2,40}"
+    },
+    {
+      "id": "choices",
+      "component": "ChoicePicker",
+      "label": "Interests",
+      "variant": "multipleSelection",
+      "displayStyle": "chips",
+      "filterable": true,
+      "options": [
+        {
+          "label": "Museums",
+          "value": "museums"
+        },
+        {
+          "label": "Food",
+          "value": "food"
+        },
+        {
+          "label": "Walking",
+          "value": "walking"
+        }
+      ],
+      "value": {
+        "path": "/trip/interests"
+      }
+    },
+    {
+      "id": "date",
+      "component": "DateTimeInput",
+      "label": "Travel date",
+      "enableDate": true,
+      "enableTime": false,
+      "value": {
+        "path": "/trip/date"
+      },
+      "min": "2026-01-01",
+      "max": "2027-12-31"
+    },
+    {
+      "id": "days",
+      "component": "Slider",
+      "label": "Days",
+      "min": 1,
+      "max": 14,
+      "value": {
+        "path": "/trip/days"
+      }
+    },
+    {
+      "id": "include",
+      "component": "CheckBox",
+      "label": "Include transport",
+      "value": {
+        "path": "/trip/transport"
+      }
+    },
+    {
+      "id": "go",
+      "component": "Button",
+      "child": "goLabel",
+      "action": {
+        "event": {
+          "name": "Plan this trip",
+          "context": {
+            "city": {
+              "path": "/trip/city"
+            },
+            "interests": {
+              "path": "/trip/interests"
+            },
+            "date": {
+              "path": "/trip/date"
+            },
+            "days": {
+              "path": "/trip/days"
+            },
+            "transport": {
+              "path": "/trip/transport"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "goLabel",
+      "component": "Text",
+      "text": "Plan this trip"
+    },
+    {
+      "id": "list",
+      "component": "List",
+      "children": {
+        "path": "/places",
+        "componentId": "place"
+      }
+    },
+    {
+      "id": "place",
+      "component": "Row",
+      "children": [
+        "placeText",
+        "placeGo"
+      ]
+    },
+    {
+      "id": "placeText",
+      "component": "Text",
+      "text": {
+        "path": "name"
+      },
+      "weight": 1
+    },
+    {
+      "id": "placeGo",
+      "component": "Button",
+      "child": "placeGoText",
+      "action": {
+        "event": {
+          "name": "Choose this place",
+          "context": {
+            "name": {
+              "path": "name"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "placeGoText",
+      "component": "Text",
+      "text": "Choose"
+    },
+    {
+      "id": "tabs",
+      "component": "Tabs",
+      "tabs": [
+        {
+          "title": "Overview",
+          "child": "overview"
+        },
+        {
+          "title": "Compare",
+          "child": "comparison"
+        }
+      ]
+    },
+    {
+      "id": "overview",
+      "component": "Text",
+      "text": {
+        "call": "formatString",
+        "args": {
+          "value": "Planning ${/trip/days} days in ${/trip/city}."
+        },
+        "returnType": "string"
+      }
+    },
+    {
+      "id": "comparison",
+      "component": "Table",
+      "columns": [
+        "Option",
+        "Duration",
+        "Price"
+      ],
+      "rows": [
+        [
+          "Train",
+          "35 minutes",
+          "$12"
+        ],
+        [
+          "Bus",
+          "55 minutes",
+          "$6"
+        ],
+        [
+          "Taxi",
+          "25 minutes",
+          "$38"
+        ]
+      ]
+    },
+    {
+      "id": "modal",
+      "component": "Modal",
+      "trigger": "more",
+      "content": "details"
+    },
+    {
+      "id": "more",
+      "component": "Text",
+      "text": "Open details"
+    },
+    {
+      "id": "details",
+      "component": "Column",
+      "children": [
+        "detailsText",
+        "detailsInput"
+      ]
+    },
+    {
+      "id": "detailsText",
+      "component": "Text",
+      "text": "This dialog contains native text and an editable field."
+    },
+    {
+      "id": "detailsInput",
+      "component": "TextField",
+      "label": "Notes",
+      "variant": "longText",
+      "value": {
+        "path": "/trip/notes"
+      }
+    },
+    {
+      "id": "rich",
+      "component": "RichText",
+      "text": "<p><strong>Native rich text</strong> supports <em>formatting</em>, lists and <a href=\"https://impo.ai\">links</a>.</p>",
+      "linksEnable": true
+    },
+    {
+      "id": "photo",
+      "component": "Image",
+      "url": "https://impo.ai/assets/apple-touch-icon.png",
+      "description": "Impo",
+      "variant": "avatar",
+      "fit": "contain"
+    },
+    {
+      "id": "gallery",
+      "component": "Carousel",
+      "content": [
+        "https://impo.ai/assets/apple-touch-icon.png",
+        "https://impo.ai/assets/apple-touch-icon.png"
+      ],
+      "autoplay": false,
+      "draggable": true
+    },
+    {
+      "id": "video",
+      "component": "Video",
+      "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+    },
+    {
+      "id": "audio",
+      "component": "AudioPlayer",
+      "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-audio/t-rex-roar.mp3",
+      "description": "Audio example"
+    },
+    {
+      "id": "link",
+      "component": "Button",
+      "child": "linkLabel",
+      "variant": "borderless",
+      "action": {
+        "functionCall": {
+          "call": "openUrl",
+          "args": {
+            "url": "https://impo.ai"
+          },
+          "returnType": "void"
+        }
+      }
+    },
+    {
+      "id": "linkLabel",
+      "component": "Text",
+      "text": "Open Impo website"
+    },
+    {
+      "id": "chart",
+      "component": "Chart",
+      "chartType": "bar",
+      "data": {
+        "xAxis": [
+          "Mon",
+          "Tue",
+          "Wed",
+          "Thu"
+        ],
+        "series": [
+          {
+            "name": "This week",
+            "data": [
+              {
+                "value": 4
+              },
+              {
+                "value": 8
+              },
+              {
+                "value": -3
+              },
+              {
+                "value": 12
+              }
+            ]
+          },
+          {
+            "name": "Last week",
+            "data": [
+              {
+                "value": 2
+              },
+              {
+                "value": 5
+              },
+              {
+                "value": 1
+              },
+              {
+                "value": 9
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

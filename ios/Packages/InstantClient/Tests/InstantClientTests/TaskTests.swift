@@ -23,6 +23,13 @@ final class TaskTests: XCTestCase {
         XCTAssertEqual(receipt, TaskReceipt(taskId: "11111111-1111-4111-8111-111111111111", conversationId: "conv", messageId: "msg", submissionId: "sub"))
     }
 
+    func testTodayFirstMessageCarriesItsSource() async throws {
+        let (client, session) = fixture("today")
+        defer { session.invalidateAndCancel() }
+        _ = try await client.createTask(clientMessageId: "stable-id", text: "Edited draft",
+            feedSource: FeedTaskSource(briefId: "brief", cardId: "item"))
+    }
+
     func testConversationUsesTaskPathAndPagingQuery() async throws {
         let (client, session) = fixture("conversation")
         defer { session.invalidateAndCancel() }
@@ -30,6 +37,61 @@ final class TaskTests: XCTestCase {
         XCTAssertEqual(page.title, "Plan my meals")
         XCTAssertEqual(page.messages.map(\.role), ["user", "assistant"])
         XCTAssertEqual(page.activeSubmissions.first?.submissionId, "sub")
+        XCTAssertNil(page.branch, "Only a branch carries branch")
+    }
+
+    func testBranchPostsRequestIDAndReturnsTask() async throws {
+        let (client, session) = fixture("branch")
+        defer { session.invalidateAndCancel() }
+        let taskId = try await client.branchMessage(messageID: "reply-1", clientRequestID: "tap-1")
+        XCTAssertEqual(taskId, "11111111-1111-4111-8111-111111111111")
+    }
+
+    func testSharePostsEmptyBodyAndDecodesLink() async throws {
+        let (client, session) = fixture("share")
+        defer { session.invalidateAndCancel() }
+        let share = try await client.shareReply(messageID: "reply-1")
+        XCTAssertEqual(share, Share(id: "AbCdEfGhIjKlMnOpQrSt_-", url: "https://impo.ai/app/s/AbCdEfGhIjKlMnOpQrSt_-", kind: "reply", title: "DMD vs PDMD", createdAt: "2026-11-01T17:00:00.000Z"))
+    }
+
+    func testRewindAndPostSharesPostEmptyBodies() async throws {
+        let (rewind, rewindSession) = fixture("share-rewind")
+        defer { rewindSession.invalidateAndCancel() }
+        let rewound = try await rewind.shareRewind(noteID: "session-1")
+        XCTAssertEqual(rewound.kind, "rewind")
+        let (post, postSession) = fixture("share-post")
+        defer { postSession.invalidateAndCancel() }
+        let posted = try await post.sharePost(briefID: "brief-1")
+        XCTAssertEqual(posted.kind, "post")
+    }
+
+    func testSharesListAndStop() async throws {
+        let (list, listSession) = fixture("shares")
+        defer { listSession.invalidateAndCancel() }
+        let shares = try await list.shares()
+        XCTAssertEqual(shares.map(\.kind), ["post", "reply"])
+        XCTAssertEqual(shares.first?.title, "Plan the trip")
+        let (stop, stopSession) = fixture("stop")
+        defer { stopSession.invalidateAndCancel() }
+        try await stop.stopSharing(id: "AbCdEfGhIjKlMnOpQrSt_-")
+    }
+
+    func testBranchConversationDecodesHeader() async throws {
+        let (client, session) = fixture("branched")
+        defer { session.invalidateAndCancel() }
+        let page = try await client.taskConversation("11111111-1111-4111-8111-111111111111", afterSequence: 0, limit: 50)
+        XCTAssertTrue(page.messages.isEmpty)
+        XCTAssertEqual(page.branch, ConversationBranch(sourceMessageId: "reply-1", status: "ready", summary: "You planned Kyoto.", excerpt: "Here is a plan"))
+        XCTAssertEqual(page.branch?.body, .text("You planned Kyoto."))
+    }
+
+    func testBranchBodyFollowsStatus() throws {
+        func decode(_ json: String) throws -> ConversationBranch { try JSONDecoder().decode(ConversationBranch.self, from: Data(json.utf8)) }
+        XCTAssertEqual(try decode(#"{"sourceMessageId":"m","status":"summarizing","summary":null,"excerpt":"Start"}"#).body, .summarizing)
+        XCTAssertEqual(try decode(#"{"sourceMessageId":"m","status":"failed","summary":null,"excerpt":"Start"}"#).body, .text("Start"))
+        XCTAssertEqual(try decode(#"{"sourceMessageId":"m","status":"failed","excerpt":""}"#).body, .none)
+        XCTAssertEqual(try decode(#"{}"#).body, .summarizing, "Missing fields decode with defaults")
+        XCTAssertEqual(try decode(#"{"status":"ready","summary":"  ","excerpt":"Start"}"#).body, .text("Start"), "A blank summary falls back to the excerpt")
     }
 
     func testFollowUpPostsToTaskMessages() async throws {
@@ -77,6 +139,13 @@ private final class TaskFixtureProtocol: URLProtocol, @unchecked Sendable {
                 XCTAssertEqual((sent["clientContext"] as? [String: String])?["timeZone"], "Asia/Shanghai")
                 status = 202
                 body = ["taskId": Self.taskId, "conversationId": "conv", "messageId": "msg", "submissionId": "sub"]
+            case "today":
+                XCTAssertEqual(request.url?.path, "/api/v1/tasks")
+                let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(requestData())) as? [String: Any])
+                XCTAssertEqual(sent["clientMessageId"] as? String, "stable-id")
+                XCTAssertEqual(sent["feedSource"] as? [String: String], ["briefId": "brief", "cardId": "item"])
+                status = 202
+                body = ["taskId": Self.taskId, "conversationId": "conv", "messageId": "msg", "submissionId": "sub"]
             case "conversation":
                 XCTAssertEqual(request.httpMethod, "GET")
                 XCTAssertEqual(request.url?.path, "/api/v1/tasks/\(Self.taskId)/conversation")
@@ -87,6 +156,43 @@ private final class TaskFixtureProtocol: URLProtocol, @unchecked Sendable {
                             ["id": "m1", "role": "user", "sequence": 3, "text": "Plan my meals", "status": "completed", "createdAt": "2026-09-27T08:00:00Z"],
                             ["id": "m2", "role": "assistant", "sequence": 4, "text": "", "status": "streaming", "createdAt": "2026-09-27T08:00:00Z"],
                         ]]
+            case "branch":
+                XCTAssertEqual(request.httpMethod, "POST")
+                XCTAssertEqual(request.url?.path, "/api/v1/conversation/messages/reply-1/branch")
+                let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(requestData())) as? [String: String])
+                XCTAssertEqual(sent, ["clientRequestId": "tap-1"])
+                body = ["taskId": Self.taskId]
+            case "share":
+                XCTAssertEqual(request.httpMethod, "POST")
+                XCTAssertEqual(request.url?.path, "/api/v1/messages/reply-1/share")
+                let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(requestData())) as? [String: Any])
+                XCTAssertTrue(sent.isEmpty)
+                body = ["share": ["id": "AbCdEfGhIjKlMnOpQrSt_-", "url": "https://impo.ai/app/s/AbCdEfGhIjKlMnOpQrSt_-", "kind": "reply", "title": "DMD vs PDMD", "createdAt": "2026-11-01T17:00:00.000Z"]]
+            case "share-rewind", "share-post":
+                XCTAssertEqual(request.httpMethod, "POST")
+                XCTAssertEqual(request.url?.path, scenario == "share-rewind" ? "/api/v1/echo/notes/session-1/share" : "/api/v1/today/briefs/brief-1/share")
+                let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(requestData())) as? [String: Any])
+                XCTAssertTrue(sent.isEmpty)
+                body = ["share": ["id": "AbCdEfGhIjKlMnOpQrSt_-", "url": "https://impo.ai/app/s/AbCdEfGhIjKlMnOpQrSt_-", "kind": scenario == "share-rewind" ? "rewind" : "post", "title": "T", "createdAt": "2026-11-01T17:00:00.000Z"]]
+            case "shares":
+                XCTAssertEqual(request.httpMethod, "GET")
+                XCTAssertEqual(request.url?.path, "/api/v1/shares")
+                body = ["shares": [
+                    ["id": "BbCdEfGhIjKlMnOpQrSt_-", "url": "https://impo.ai/app/s/BbCdEfGhIjKlMnOpQrSt_-", "kind": "post", "title": "Plan the trip", "createdAt": "2026-11-01T18:00:00.000Z"],
+                    ["id": "AbCdEfGhIjKlMnOpQrSt_-", "url": "https://impo.ai/app/s/AbCdEfGhIjKlMnOpQrSt_-", "kind": "reply", "title": "DMD vs PDMD", "createdAt": "2026-11-01T17:00:00.000Z"],
+                ]]
+            case "stop":
+                XCTAssertEqual(request.httpMethod, "DELETE")
+                XCTAssertEqual(request.url?.path, "/api/v1/shares/AbCdEfGhIjKlMnOpQrSt_-")
+                XCTAssertNil(try requestData())
+                let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: "HTTP/1.1", headerFields: [:])!
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocolDidFinishLoading(self)
+                return
+            case "branched":
+                body = ["taskId": Self.taskId, "title": "Branch · Kyoto", "conversationId": "conv", "hasMore": false, "nextAfterSequence": 0,
+                        "activeSubmissions": [], "messages": [], "scheduleId": NSNull(),
+                        "branch": ["sourceMessageId": "reply-1", "status": "ready", "summary": "You planned Kyoto.", "excerpt": "Here is a plan"]]
             default:
                 XCTAssertEqual(request.httpMethod, "POST")
                 XCTAssertEqual(request.url?.path, "/api/v1/tasks/\(Self.taskId)/messages")

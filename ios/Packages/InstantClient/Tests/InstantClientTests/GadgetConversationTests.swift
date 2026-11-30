@@ -7,6 +7,7 @@ final class GadgetConversationTests: XCTestCase {
         let gadget = try JSONDecoder().decode(Gadget.self, from: Data(#"{"pairingId":"p","nodeId":"","name":"Desk","online":false}"#.utf8))
         XCTAssertNil(gadget.conversation)
         XCTAssertNil(gadget.capabilities)
+        XCTAssertNil(gadget.commands)
         XCTAssertEqual(gadget.connectionLabel, "Awaiting connection")
         XCTAssertFalse(gadget.isOfficial)
         XCTAssertNil(gadget.product)
@@ -38,6 +39,13 @@ final class GadgetConversationTests: XCTestCase {
             XCTAssertFalse(gadget.isSetUp, json)
             XCTAssertEqual(gadget.originLabel, "Custom · Not set up", json)
         }
+    }
+
+    func testCommandsKeepTheServersPrototypeAsGiven() throws {
+        let gadget = try JSONDecoder().decode(Gadget.self, from: Data(#"{"pairingId":"p","nodeId":"desk","name":"Desk","online":true,"commands":[{"name":"head.move","description":"Turns the head.","prototype":"head.move(\n  yaw?: number -120…120\n) → {yaw: number}"},{"name":"speaker.stop","description":"","prototype":"speaker.stop() → {}"}]}"#.utf8))
+        XCTAssertEqual(gadget.commands?.map(\.name), ["head.move", "speaker.stop"])
+        XCTAssertEqual(gadget.commands?.first?.prototype, "head.move(\n  yaw?: number -120…120\n) → {yaw: number}")
+        XCTAssertEqual(gadget.commands?.last?.description, "")
     }
 
     func testOfflineGadgetKeepsItsConversationAndDeviceContext() throws {

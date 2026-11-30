@@ -1,12 +1,14 @@
 import {
+  createContext,
   isValidElement,
   memo,
+  useContext,
   useEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
@@ -38,6 +40,11 @@ import {
 } from "./api/types";
 import { safeHTTPS } from "./api/client";
 import { normalizeMath } from "./markdown";
+import { isReplyLink, markdownURL, remarkReplyParts } from "./reply-parts";
+import { deliveredImages, isDeliveredImage } from "./delivered-images";
+import { DeliveredImageGallery } from "./DeliveredImageGallery";
+import { Widget, WidgetContext, type WidgetHost } from "./Widget";
+import { FamilyReplyCard } from "./FamilyReplyCards";
 
 function CodeBlock({ children }: { children?: ReactNode }) {
   const code = isValidElement<{ children?: string; className?: string }>(
@@ -47,6 +54,8 @@ function CodeBlock({ children }: { children?: ReactNode }) {
     : undefined;
   const text = typeof code?.children === "string" ? code.children : "";
   const language = code?.className?.match(/language-([^\s]+)/)?.[1];
+  // A widget the server compiled from the answer (contracts/reply-parts.md, Widgets).
+  if (language === "impo-widget") return <Widget json={text.trim()} />;
   return (
     <VStack className="code-block" gap={0}>
       <HStack className="code-heading" hAlign="between" vAlign="center" gap={3}>
@@ -60,8 +69,66 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
+/** Sends a reply link's label; absent where reply links are inactive. */
+const ReplyLinkAction = createContext<((label: string) => void) | undefined>(
+  undefined,
+);
+
+function ReplyChips({ labels }: { labels: string[] }) {
+  const send = useContext(ReplyLinkAction);
+  if (!send) return null;
+  return (
+    <HStack className="reply-chips" gap={2} wrap="wrap">
+      {labels.map((label, index) => (
+        <Button
+          key={index}
+          label={label}
+          variant="secondary"
+          size="sm"
+          isDisabled={!send}
+          onClick={() => send?.(label)}
+        />
+      ))}
+    </HStack>
+  );
+}
+
+function ReplyLink({
+  label,
+  children,
+}: {
+  label: string;
+  children?: ReactNode;
+}) {
+  const send = useContext(ReplyLinkAction);
+  return send ? (
+    <button type="button" className="reply-link" onClick={() => send(label)}>
+      {children}
+    </button>
+  ) : (
+    <>{children}</>
+  );
+}
+
+const chipLabels = (value: unknown) =>
+  typeof value === "string" ? (JSON.parse(value) as string[]) : undefined;
+
+/** A trail or Family photo link alone on its line, marked by remarkReplyParts; undefined for any other node. */
+const familyCard = (properties: Record<string, unknown> | undefined) => {
+  const address = properties?.dataFamilyLink, label = properties?.dataFamilyLabel;
+  return typeof address === "string" && typeof label === "string"
+    ? <FamilyReplyCard address={address} label={label} />
+    : undefined;
+};
+
 const markdownComponents: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  // contracts/reply-parts.md, Trail links and Family photo links: the card in the line's place.
+  p: ({ node, ...props }) => familyCard(node?.properties) ?? <p {...props} />,
+  li: ({ node, ...props }) => {
+    const card = familyCard(node?.properties);
+    return card ? <li className="family-card-item">{card}</li> : <li {...props} />;
+  },
   table: ({ children }) => (
     <VStack
       className="table-scroll"
@@ -72,27 +139,77 @@ const markdownComponents: Components = {
       <table>{children}</table>
     </VStack>
   ),
-  a: ({ href, children }) =>
-    safeHTTPS(href) ? (
+  // remarkReplyParts marks copy blocks, reply links and the trailing chip list.
+  blockquote: ({ node, children }) => {
+    const text = node?.properties.dataCopyText;
+    return typeof text === "string" ? (
+      <blockquote className="copy-block">
+        {children}
+        <CopyText text={text} label="Copy" compact />
+      </blockquote>
+    ) : (
+      <blockquote>{children}</blockquote>
+    );
+  },
+  ul: ({ node, ...props }) => {
+    const labels = chipLabels(node?.properties.dataReplyChips);
+    return labels ? <ReplyChips labels={labels} /> : <ul {...props} />;
+  },
+  ol: ({ node, ...props }) => {
+    const labels = chipLabels(node?.properties.dataReplyChips);
+    return labels ? <ReplyChips labels={labels} /> : <ol {...props} />;
+  },
+  a: ({ node, href, children }) => {
+    const label = node?.properties.dataReplyLabel;
+    if (isReplyLink(href) && typeof label === "string")
+      return <ReplyLink label={label}>{children}</ReplyLink>;
+    return safeHTTPS(href) ? (
       <a href={safeHTTPS(href)} target="_blank" rel="noopener noreferrer">
         {children}
       </a>
     ) : (
       <>{children}</>
-    ),
+    );
+  },
   img: ({ alt }) => <em>{alt || "Image"}</em>,
 };
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+const remarkPlugins = [remarkGfm, remarkMath];
+const replyRemarkPlugins = [remarkGfm, remarkMath, remarkReplyParts];
+const rehypePlugins: Options["rehypePlugins"] = [
+  [rehypeKatex, { strict: false, trust: false }],
+];
+
+/**
+ * Renders Markdown. `reply` turns on an assistant reply's parts
+ * (contracts/reply-parts.md); `onReplyLink` makes its reply links live;
+ * `widgets` lets the reply's widgets submit.
+ */
+export const Markdown = memo(function Markdown({
+  text,
+  reply = false,
+  onReplyLink,
+  widgets,
+}: {
+  text: string;
+  reply?: boolean;
+  onReplyLink?: (label: string) => void;
+  widgets?: WidgetHost;
+}) {
   return (
     <VStack className="markdown" gap={0}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[[rehypeKatex, { strict: false, trust: false }]]}
-        components={markdownComponents}
-      >
-        {normalizeMath(text)}
-      </ReactMarkdown>
+      <ReplyLinkAction.Provider value={onReplyLink}>
+        <WidgetContext.Provider value={widgets}>
+          <ReactMarkdown
+            remarkPlugins={reply ? replyRemarkPlugins : remarkPlugins}
+            rehypePlugins={rehypePlugins}
+            urlTransform={markdownURL}
+            components={markdownComponents}
+          >
+            {normalizeMath(text)}
+          </ReactMarkdown>
+        </WidgetContext.Provider>
+      </ReplyLinkAction.Provider>
     </VStack>
   );
 });
@@ -188,7 +305,9 @@ function FileLink({ file }: { file: DeliveredFile }) {
       <VStack gap={1}>
         <h3>{file.name}</h3>
         <small>
-          {[file.mediaType, fileSize(file.sizeBytes)].filter(Boolean).join(" · ")}
+          {[file.mediaType, fileSize(file.sizeBytes)]
+            .filter(Boolean)
+            .join(" · ")}
         </small>
       </VStack>
       <HStack gap={2} wrap="wrap">
@@ -344,9 +463,11 @@ function Products({
     </>
   );
 }
-export function MessageParts({ message }: { message: Message }) {
+export function MessageParts({ message, alignEnd = false }: { message: Pick<Message, "id" | "parts">; alignEnd?: boolean }) {
+  const images = deliveredImages(message);
   return (
-    <VStack className="message-parts" gap={3}>
+    <VStack className="message-parts" gap={3} hAlign={alignEnd ? "end" : undefined}>
+      <DeliveredImageGallery files={images} />
       {message.parts?.map((part, index) => {
         const data = record(part.data);
         if (
@@ -355,8 +476,12 @@ export function MessageParts({ message }: { message: Message }) {
           typeof data.fileId === "string" &&
           typeof data.name === "string"
         )
-          return (
-            <FileLink key={index} file={data as unknown as DeliveredFile} />
+          return typeof data.mediaType === "string" &&
+            isDeliveredImage(data as unknown as DeliveredFile) ? null : (
+            <FileLink
+              key={`file:${data.fileId}`}
+              file={data as unknown as DeliveredFile}
+            />
           );
         if (
           part.type === "data-impo-products" &&
@@ -365,7 +490,7 @@ export function MessageParts({ message }: { message: Message }) {
         )
           return (
             <Products
-              key={index}
+              key={`products:${data.selectionId}`}
               messageId={message.id}
               selection={data as unknown as ProductSelection}
             />

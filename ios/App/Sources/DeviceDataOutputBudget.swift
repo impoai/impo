@@ -2,7 +2,7 @@ import Foundation
 import InstantClient
 
 /// Keep a device result inside the result route's body limit, with room for its
-/// command envelope. Health data never comes through here as rows: it is a CSV attachment. Measure encoded UTF-8 bytes, not Swift characters or counts.
+/// command envelope. Measure encoded UTF-8 bytes, not Swift characters or counts.
 /// Trimming follows the contract's fixed order so a reader knows what was dropped.
 enum DeviceDataOutputBudget {
     enum Failure: Error { case tooLarge }
@@ -35,7 +35,6 @@ enum DeviceDataOutputBudget {
             if try !fits(fields) { fields = try dropFromEnd(fields, key: "reminders", countKey: "returned_count", fits: fits) }
         }
         if try !fits(fields), fields["contacts"] != nil { fields = try dropFromEnd(fields, key: "contacts", countKey: "returned_count", fits: fits) }
-        // Health results carry files and a small summary, never rows, so nothing of theirs is trimmed.
         if try fits(fields) { return .object(fields) }
         throw Failure.tooLarge
     }

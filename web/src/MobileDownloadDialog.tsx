@@ -6,17 +6,17 @@ import { Button, Dialog, DialogBody, DialogHeader, HStack, VStack } from "./ui";
 const downloads = [
   {
     platform: "iPhone",
-    distribution: "Available through TestFlight",
-    url: "https://testflight.apple.com/join/Wgkx6k3V",
-    image: "/app/assets/download-ios-testflight.svg",
-    action: "Open TestFlight",
+    distribution: "Available on the App Store",
+    url: "https://apps.apple.com/app/id6816377222",
+    image: "/app/assets/download-ios-app-store.svg",
+    action: "Open App Store",
   },
   {
     platform: "Android",
-    distribution: "Download directly from Impo",
-    url: "https://impo.ai/android.apk",
-    image: "/app/assets/download-android.svg",
-    action: "Download APK",
+    distribution: "Available on Google Play",
+    url: "https://play.google.com/store/apps/details?id=ai.impo.android",
+    image: "/app/assets/download-android-google-play.svg",
+    action: "Open Google Play",
   },
 ] as const;
 

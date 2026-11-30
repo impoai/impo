@@ -3,6 +3,21 @@ import Foundation
 /// Wraps Foundation callback values for a single explicit hop to their owning actor.
 struct UncheckedSendable<T>: @unchecked Sendable { let value: T }
 
+/// Phone ownership is authoritative even while its matching credential is in transit.
+/// With no newer explicit context, a previously paired credential still permits offline use.
+struct WatchRewindAccount: Equatable, Sendable {
+    let hasPhoneContext: Bool
+    let phoneOwner: String?
+    let credentialOwner: String?
+
+    var recordingOwner: String? { hasPhoneContext ? phoneOwner : credentialOwner }
+    var credentialIsCurrent: Bool { credentialOwner != nil && credentialOwner == recordingOwner }
+    var needsCredential: Bool { !credentialIsCurrent && (!hasPhoneContext || phoneOwner != nil) }
+    func acceptsCredential(owner: String) -> Bool { !hasPhoneContext || owner == phoneOwner }
+    /// A paused Rewind may record again only for the account it started with.
+    func mayContinue(recordingOwnedBy owner: String?) -> Bool { owner == recordingOwner }
+}
+
 /// One Rewind recorded on the watch (contracts/echo-sessions.md, Recording on Apple Watch): a session of
 /// 30-second AAC parts that the watch registers, uploads and ends on its own. Nothing here crosses to the phone.
 struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
@@ -22,7 +37,7 @@ struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
     let startedAt: Date
     let plannedEndAt: Date
     let timeZone: String
-    /// The account the recording belongs to, bound when the watch first holds a credential; never changes afterwards.
+    /// The verified account at capture start; unknown historical ownership is retained, never guessed later.
     var owner: String?
     var endedAt: Date?
     /// The microphone is done: no more parts will be added.
@@ -128,23 +143,44 @@ struct WatchRewindCountdown: Equatable, Sendable {
     }
 }
 
-/// What the watch-face complication reads: the active Rewind's timer bounds.
+/// What the watch-face complication reads: the active Rewind's timer bounds, and whether it is paused.
 /// Written by the watch app and read by its widget through `group.ai.impo.watch`.
 /// Both watch targets must retain the matching App Groups entitlement and provisioning profile.
+/// State written before pausing existed has no `paused` key and reads as recording.
 enum WatchComplicationState {
     static let group = "group.ai.impo.watch"
     static let kind = "ai.impo.echo.start"
     private static let key = "rewind.countdown"
 
-    static func countdown(at now: Date = .now, defaults: UserDefaults? = UserDefaults(suiteName: group)) -> WatchRewindCountdown? {
+    enum Display: Equatable, Sendable {
+        case idle
+        case recording(WatchRewindCountdown)
+        /// A Rewind is on but not recording: the complication opens the app instead of offering a new one.
+        case paused(WatchRewindCountdown)
+
+        var countdown: WatchRewindCountdown? {
+            switch self {
+            case .idle: nil
+            case .recording(let countdown), .paused(let countdown): countdown
+            }
+        }
+    }
+
+    static func display(at now: Date = .now, defaults: UserDefaults? = UserDefaults(suiteName: group)) -> Display {
         guard let values = defaults?.dictionary(forKey: key),
               let start = values["startedAt"] as? Double, let end = values["plannedEndAt"] as? Double,
               let countdown = WatchRewindCountdown(startedAt: Date(timeIntervalSince1970: start), plannedEndAt: Date(timeIntervalSince1970: end)),
-              countdown.startedAt <= now, now < countdown.plannedEndAt else { return nil }
-        return countdown
+              countdown.startedAt <= now, now < countdown.plannedEndAt else { return .idle }
+        return values["paused"] as? Bool == true ? .paused(countdown) : .recording(countdown)
     }
 
-    static func write(recording: WatchRecording?, defaults: UserDefaults? = UserDefaults(suiteName: group)) {
+    /// The countdown of a Rewind that is recording now; nil while idle or paused.
+    static func countdown(at now: Date = .now, defaults: UserDefaults? = UserDefaults(suiteName: group)) -> WatchRewindCountdown? {
+        if case .recording(let countdown) = display(at: now, defaults: defaults) { return countdown }
+        return nil
+    }
+
+    static func write(recording: WatchRecording?, paused: Bool = false, defaults: UserDefaults? = UserDefaults(suiteName: group)) {
         guard let defaults else { return }
         defaults.removeObject(forKey: "rewind.startedAt")
         guard let recording, !recording.complete, recording.endedAt == nil,
@@ -152,8 +188,10 @@ enum WatchComplicationState {
             defaults.removeObject(forKey: key)
             return
         }
-        // Publish both bounds together so another process cannot read a mixed session.
-        defaults.set(["startedAt": countdown.startedAt.timeIntervalSince1970,
-                      "plannedEndAt": countdown.plannedEndAt.timeIntervalSince1970], forKey: key)
+        // Publish the bounds and the pause together so another process cannot read a mixed session.
+        var values: [String: Any] = ["startedAt": countdown.startedAt.timeIntervalSince1970,
+                                     "plannedEndAt": countdown.plannedEndAt.timeIntervalSince1970]
+        if paused { values["paused"] = true }
+        defaults.set(values, forKey: key)
     }
 }

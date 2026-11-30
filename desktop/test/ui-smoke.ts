@@ -231,7 +231,7 @@ async function main() {
     window.setMinimumSize(originalMinimum[0]!, originalMinimum[1]!);
     window.setSize(originalSize[0]!, originalSize[1]!);
     await window.webContents.executeJavaScript('Array.from(document.querySelectorAll(".task-row")).find(row => row.textContent.includes("research notes.")).click()');
-    await waitForPage('!!document.querySelector(".astryx-chat-composer")');
+    await waitForPage('!!document.querySelector(".message-composer")');
     await waitForPage('document.body.innerText.includes("LongUnbrokenWord")');
     await checkComposer(window, waitForPage);
     await window.webContents.executeJavaScript(`document.querySelector('a[href="/app/gadgets"]').click()`);
@@ -293,6 +293,13 @@ async function main() {
     await clickTestId('browser-done');
     await waitForPage('!!document.querySelector(\'[data-testid="browser-take"]\')');
     assert.equal((await browserFixture()).controlMode, 'agent', 'Done returns control to the agent');
+    await clickTestId('browser-done');
+    await waitForPage('!document.querySelector(\'[data-testid="browser-viewer"]\')');
+    assert.deepEqual(await window.webContents.executeJavaScript('Array.from(document.querySelectorAll(\'nav[aria-label="Main navigation"] .nav-group:first-child a, nav[aria-label="Main navigation"] .nav-group:first-child button\')).map(n => n.getAttribute("aria-label") || n.textContent.trim())'),
+      ['Main Chat', 'Gadgets', 'Rewind', 'Moments', 'Browser']);
+    await clickTestId('sidebar-browser');
+    await waitForPage('!!document.querySelector(\'dialog[open] [data-testid="browser-viewer"]\')');
+    await writeFile(join(directoryOut, 'browser-sidebar.png'), (await window.webContents.capturePage()).toPNG());
     await clickTestId('browser-done');
     await waitForPage('!document.querySelector(\'[data-testid="browser-viewer"]\')');
     await browserFixture('human');

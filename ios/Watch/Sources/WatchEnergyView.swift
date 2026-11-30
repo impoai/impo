@@ -14,7 +14,7 @@ struct WatchEnergyView: View {
                     .disabled(session.sendingEnergyLogs).accessibilityIdentifier("watch.energy.send")
                 if let status = session.energyLogStatus { Text(status).font(.caption) }
             }
-        }.navigationTitle("Energy diagnostics").task { refresh() }
+        }.containerBackground(for: .navigation) { WatchFrostedBackground() }.navigationTitle("Energy diagnostics").task { refresh() }
     }
     private func refresh() {
         RewindEnergyMonitor.shared.sample(reason: "debug_refresh")

@@ -1,10 +1,14 @@
+import { recordedBy } from "./family";
+import { useDebugMode } from "./debug-mode";
+import { rewindUsageText } from "../../contracts/rewind-usage";
 import { useEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { AudioLines, BookOpen, FileText } from "lucide-react";
+import { AudioLines, BookOpen, FileText, Share } from "lucide-react";
+import { ShareDialog } from "./ShareDialog";
 import {
   VStack,
   HStack,
@@ -22,19 +26,25 @@ import { ApiError } from "./api/client";
 import { RecordingDetail } from "./Library";
 import type { Recording } from "./api/types";
 import { CopyText } from "./content";
+import { Widget } from "./Widget";
 import {
   EchoPeople,
   EchoPersonPage,
+  EchoSpeakerQuestions,
   EchoTranscript,
+  RewindCompletionNotices,
   NoteConversations,
   NoteQuestion,
-  sessionProcessing,
   sessionStatusLabel,
+  transcriptSpeaker,
   transcriptOffset,
   useEchoSession,
   type EchoSession,
   type EchoSpeakerLabel,
 } from "./EchoNoteSession";
+
+import { rewindCompletion, rewindVisible } from "./rewind-completion";
+import { recordingDuration, transcriptParagraphs, transcriptPlainText } from "./rewind-reading";
 
 export interface NoteParagraph {
   text: string;
@@ -46,6 +56,7 @@ export interface NoteItem {
   text: string;
   sourceIds: string[];
   children?: NoteItem[];
+  widget?: unknown;
 }
 /** One table cell: short text with its citations; empty text is an empty cell. */
 export interface NoteTableCell {
@@ -191,19 +202,19 @@ export function speakerSegments(text: string, names: string[]) {
 /** The Rewind library as iOS shows it: every session, newest first, with its summary or status. */
 export function EchoNoteList({ open }: { open: (id: string) => void }) {
   const { api } = useSession();
+  const debug = useDebugMode();
   const query = useInfiniteQuery({
-    queryKey: ["echo-notes"],
+    queryKey: ["echo-notes", debug],
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
       api.get<{ sessions: EchoSession[]; nextCursor: string | null }>(
-        `/listening/sessions${pageParam ? `?cursor=${encodeURIComponent(pageParam)}` : ""}`,
+        `/listening/sessions?${new URLSearchParams({ ...(pageParam ? { cursor: pageParam } : {}), ...(debug ? { usage: "true" } : {}) })}`,
         signal,
       ),
     getNextPageParam: (page, _pages, cursor) =>
       page.nextCursor && page.nextCursor !== cursor
         ? page.nextCursor
         : undefined,
-    refetchInterval: 30000,
     retry: false,
   });
   const nextPage = useRef<HTMLDivElement>(null);
@@ -241,7 +252,7 @@ export function EchoNoteList({ open }: { open: (id: string) => void }) {
   const sessions =
     query.data?.pages
       .flatMap((page) => page.sessions)
-      .filter((session) => session.status !== "empty") ?? [];
+      .filter(rewindVisible) ?? [];
   // Consecutive Rewinds of one calendar day share an eyebrow, as on iOS; order is unchanged.
   const days: { label: string; sessions: EchoSession[] }[] = [];
   for (const session of sessions) {
@@ -260,7 +271,7 @@ export function EchoNoteList({ open }: { open: (id: string) => void }) {
         <Empty
           icon={AudioLines}
           title="A place for your conversations."
-          body="Start a Rewind on your phone, your Apple Watch or this Mac. When it ends, find the summary, key points and full transcription here."
+          body="Start a Rewind. When it ends, find the summary, key points and full transcription here."
         />
       ) : (
         days.map((day) => (
@@ -273,10 +284,16 @@ export function EchoNoteList({ open }: { open: (id: string) => void }) {
                 title={session.title ?? "Rewind"}
                 detail={
                   <>
-                    {clockTime(session.startedAt)}
+                    {[
+                      clockTime(session.startedAt),
+                      recordingDuration(session.startedAt, session.endedAt),
+                      // contracts/family.md, Authorship: who recorded it, when someone else did.
+                      recordedBy(session.author),
+                    ].filter(Boolean).join(" · ")}
                     <span className="rewind-row-summary">
-                      {session.summary ?? sessionStatusLabel(session.status)}
+                      {rewindCompletion(session).messages[0] ?? session.summary ?? sessionStatusLabel(session.status)}
                     </span>
+                    {debug && <span className="rewind-row-summary">{rewindUsageText(session.transcriptionUsage)}</span>}
                   </>
                 }
                 onClick={() => open(session.id)}
@@ -394,15 +411,13 @@ const speakerLabel = (source: NoteSource, sources: NoteSource[]) =>
 export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
   const { api } = useSession();
   const cache = useQueryClient();
+  const [sharing, setSharing] = useState(false);
   const session = useEchoSession(id);
-  const processing =
-    !!session.data && sessionProcessing(session.data.session.status);
   const query = useQuery({
     queryKey: ["echo-note", id],
     queryFn: ({ signal }) =>
       api.get<{ note: EchoNote }>(`/echo/notes/${id}`, signal),
-    // A note is rewritten in place after a change; re-read with the session while it is processing.
-    refetchInterval: processing ? 10000 : 30000,
+    // A note is rewritten in place after a change; a `rewind` notice re-reads it (contracts/sync.md).
     retry: (count, error) =>
       !(error instanceof ApiError && error.status === 404) && count < 2,
   });
@@ -454,7 +469,9 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
             aria-expanded={open?.sourceId === sourceId && open.key === key}
             onClick={() => toggle(sourceId, key)}
           >
-            {numbers.get(sourceId) ?? "?"}
+            <span className="note-cite-ring">
+              {numbers.get(sourceId) ?? "?"}
+            </span>
           </button>
         ))}
         {rest.length > 0 && (
@@ -493,7 +510,9 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
     return (
       <VStack gap={3} className="surface note-source">
         <HStack gap={3} wrap="wrap" vAlign="center">
-          <small className="note-source-number">{numbers.get(source.id)}</small>
+          <small className="note-cite-ring note-source-number">
+            {numbers.get(source.id)}
+          </small>
           <mark className="speaker-badge">{speakerLabel(source, sources)}</mark>
           <small className="timestamp">
             {source.timePrecision === "utterance" ? "Around · " : "Rewind · "}
@@ -554,6 +573,7 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
             {spoken(item.text)}
             {cites(item.sourceIds, key)}
             {sourcePanel(key)}
+            {item.widget ? <Widget json={JSON.stringify(item.widget)} readOnly /> : null}
             {item.children?.length ? list(item.children, key, depth + 1) : null}
           </li>
         );
@@ -681,7 +701,12 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
   if (view === "transcript" && current)
     return (
       <>
-        <TopBar title="Transcript" onBack={() => setView("note")} />
+        <TopBar title="Transcript" onBack={() => setView("note")} trailing={
+          (current.transcription ?? current.live?.transcription)?.length ? <CopyText compact text={transcriptPlainText(
+            transcriptParagraphs(current.transcription ?? current.live?.transcription ?? [], current.speakers?.status === "done"),
+            source => transcriptSpeaker(source, current.speakers?.status === "done"),
+          )} /> : undefined
+        } />
         <VStack className="page rewind-reader" gap={6}>
           <VStack gap={2} className="page-heading">
             <h2 className="page-title">{title}</h2>
@@ -704,9 +729,30 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
         title="Rewinds"
         onBack={back}
         trailing={
-          document ? <CopyText text={notePlainText(document)} compact /> : <></>
+          // A public link to the Note (contracts/shares.md). There is no Copy button: the Note's text is selectable.
+          document ? (
+            <Button
+              className="reply-action"
+              label="Share"
+              tooltip="Share"
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              icon={<Share />}
+              onClick={() => setSharing(true)}
+            />
+          ) : (
+            <></>
+          )
         }
       />
+      {sharing && document && (
+        <ShareDialog
+          source={{ path: `/echo/notes/${encodeURIComponent(id)}/share`, noun: "Rewind" }}
+          text={notePlainText(document)}
+          onClose={() => setSharing(false)}
+        />
+      )}
       <VStack className="page rewind-reader" gap={6}>
         {query.isPending && session.isPending ? (
           <Loading label="Loading Rewind…" />
@@ -719,10 +765,18 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
               {startedAt && <Eyebrow>{rewindDay(startedAt)}</Eyebrow>}
               <h2 className="page-title">{title}</h2>
               {startedAt && (
-                <p className="lede">{timeSpan(startedAt, endedAt)}</p>
+                <p className="lede">
+                  {timeSpan(startedAt, endedAt)}
+                  {recordedBy(current?.author) &&
+                    ` · ${recordedBy(current?.author)}`}
+                </p>
               )}
             </VStack>
-            {!note && current && (
+            {document && current && (
+              <EchoSpeakerQuestions session={current} changed={changed} />
+            )}
+            {current && <RewindCompletionNotices session={current} />}
+            {!note && current && !rewindCompletion(current).messages.length && (
               <p
                 className={`status${current.status === "failed" ? " attention" : ""}`}
                 role="status"

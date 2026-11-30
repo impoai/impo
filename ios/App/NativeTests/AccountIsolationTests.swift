@@ -19,7 +19,6 @@ final class AccountIsolationTests: XCTestCase {
         defaults.set(Data([1, 2, 3]), forKey: "instant.avatarPhoto")
         defaults.set(["gmail"], forKey: "instant.connections")
         defaults.set(true, forKey: "instant.device.calendarEnabled")
-        defaults.set(true, forKey: "instant.device.healthEnabled")
         defaults.set(Data(#"{"http://127.0.0.1:3001|clerk":{"clientID":"c1","text":"private note"}}"#.utf8), forKey: "instant.pendingLiveInputs")
         defaults.set("install-1", forKey: "instant.installationID")
         defaults.set("http://127.0.0.1:3001", forKey: "instant.backend")
@@ -42,14 +41,13 @@ final class AccountIsolationTests: XCTestCase {
         model.adoptAccount("clerk:user_B")
 
         XCTAssertFalse(model.isOnboarded)
-        XCTAssertEqual(model.assistantName, "Momo")
+        XCTAssertEqual(model.assistantName, "Impo")
         XCTAssertEqual(model.displayName, "")
         XCTAssertEqual(model.avatarIndex, 3)
         XCTAssertTrue(model.connectedServices.isEmpty)
         XCTAssertFalse(model.calendarEnabled)
-        XCTAssertFalse(model.healthEnabled)
         for key in ["instant.onboarded", "instant.name", "instant.displayName", "instant.avatar", "instant.avatarPhoto",
-                    "instant.connections", "instant.device.calendarEnabled", "instant.device.healthEnabled", "instant.pendingLiveInputs"] {
+                    "instant.connections", "instant.device.calendarEnabled", "instant.pendingLiveInputs"] {
             XCTAssertNil(defaults.object(forKey: key), key)
         }
         // Device identity, server choice and already account-scoped Rewind settings stay.
@@ -61,7 +59,7 @@ final class AccountIsolationTests: XCTestCase {
         // A fresh launch sees B's (empty) state, not A's.
         let reopened = AppModel(defaults: defaults)
         XCTAssertFalse(reopened.isOnboarded)
-        XCTAssertEqual(reopened.assistantName, "Momo")
+        XCTAssertEqual(reopened.assistantName, "Impo")
     }
 
     func testSameAccountKeepsItsLocalState() throws {

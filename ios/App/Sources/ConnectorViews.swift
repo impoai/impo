@@ -8,6 +8,7 @@ struct ConnectorsSection: View {
     @Environment(AppModel.self) private var model
     @State private var selected: ConnectorSummary?
     @State private var browsing = false
+    @State private var addingCustom = false
 
     var body: some View {
         let connectors = model.connectors
@@ -28,6 +29,11 @@ struct ConnectorsSection: View {
             } else {
                 Text("Connect an account and ask Impo to work in it for you.")
                     .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+                if connectors.catalogUnavailable { Text("The app catalog is temporarily unavailable. Your custom connections are still available.").font(AppFont.meta) }
+                if connectors.customAvailable {
+                    Button("Add custom connector") { addingCustom = true }
+                        .buttonStyle(PrimaryButtonStyle()).frame(minHeight: 44)
+                }
                 if !connectors.active.isEmpty {
                     ConnectorList(items: connectors.active) { selected = $0 }
                 }
@@ -50,6 +56,7 @@ struct ConnectorsSection: View {
         }
         .sheet(item: $selected) { ConnectorDetailSheet(toolkit: $0.toolkit) }
         .sheet(isPresented: $browsing) { ConnectorDirectorySheet() }
+        .sheet(isPresented: $addingCustom) { CustomConnectorSheet() }
     }
 }
 
@@ -57,7 +64,8 @@ private struct ConnectorList: View {
     let items: [ConnectorSummary]
     let open: (ConnectorSummary) -> Void
     var body: some View {
-        VStack(spacing: 0) {
+        // Lazy: All apps lists hundreds of connectors, each with a logo.
+        LazyVStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if index > 0 { Divider().overlay(InstantStyle.border.opacity(0.6)).padding(.leading, 60) }
                 ConnectorRow(connector: item) { open(item) }
@@ -94,11 +102,19 @@ private struct ConnectorRow: View {
 struct ConnectorLogo: View {
     let connector: ConnectorSummary
     let size: CGFloat
+    @State private var image: UIImage?
     var body: some View {
         let url = connector.logoURL.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
-        AsyncImage(url: url) { phase in
-            if let image = phase.image { image.resizable().scaledToFit().padding(size * 0.14) }
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFit().padding(size * 0.14) }
             else { Text(connector.name.prefix(1).uppercased()).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(InstantStyle.forest) }
+        }
+        .task(id: url) {
+            image = nil
+            guard let url, let (data, _) = try? await URLSession.shared.data(from: url), !Task.isCancelled else { return }
+            // Decoded at about three pixels per point: a logo file can be far larger than its 34-point tile.
+            guard let decoded = try? await DeliveredImageDecoder.load(data, maximumPixels: Int(size * 3)), !Task.isCancelled else { return }
+            image = decoded
         }
         .frame(width: size, height: size)
         .background(InstantStyle.paperElevated, in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
@@ -148,6 +164,12 @@ struct ConnectorDetailSheet: View {
     let toolkit: String
 
     var body: some View {
+        if let connector = model.connectors.connector(toolkit), connector.isCustom {
+            CustomConnectorSheet(initial: connector)
+        } else { legacyBody }
+    }
+
+    @ViewBuilder private var legacyBody: some View {
         @Bindable var connectors = model.connectors
         let connector = connectors.connector(toolkit)
         let name = connector?.name ?? toolkit
@@ -224,5 +246,105 @@ private struct ConnectorAuthorizationSheet: UIViewControllerRepresentable {
         let onDismiss: () -> Void
         init(onDismiss: @escaping () -> Void) { self.onDismiss = onDismiss }
         func safariViewControllerDidFinish(_ controller: SFSafariViewController) { onDismiss() }
+    }
+}
+
+/// Form values are memory-only. Saved secrets are never returned by the API.
+private struct CustomConnectorSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var id: String
+    @State private var name: String
+    @State private var url = ""
+    @State private var authType: String
+    @State private var bearer = ""
+    @State private var headers = [HeaderInput()]
+    @State private var localError: String?
+    @State private var confirmingDelete = false
+    private struct HeaderInput: Identifiable { let id = UUID(); var name = ""; var value = "" }
+    init(initial: ConnectorSummary? = nil) {
+        _id = State(initialValue: initial?.customID ?? UUID().uuidString.lowercased())
+        _name = State(initialValue: initial?.name ?? "")
+        _authType = State(initialValue: initial?.authType ?? "none")
+    }
+    private var current: ConnectorSummary? { model.connectors.connectors.first { $0.customID == id } }
+    private var toolkit: String { "mcp_" + id.replacingOccurrences(of: "-", with: "") }
+    var body: some View {
+        @Bindable var connectors = model.connectors
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Impo connects to this remote MCP server to use its tools when you ask. Credentials stay on the Impo server.").font(AppFont.bodySmall)
+                    TextField("Name", text: $name)
+                    TextField(current?.url ?? "https://example.com/mcp", text: $url)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        .accessibilityLabel(current == nil ? "HTTPS MCP endpoint URL" : "Replacement endpoint URL")
+                    if current != nil { Text("Leave the endpoint blank to keep it. A new endpoint requires new credentials.").font(AppFont.meta) }
+                    Picker("Authentication", selection: $authType) {
+                        Text("No authentication").tag("none")
+                        Text("Bearer token").tag("bearer")
+                        Text("Custom headers").tag("headers")
+                        Text("OAuth").tag("oauth")
+                    }
+                    if authType == "bearer" {
+                        SecureField(current == nil ? "Bearer token" : "Replacement bearer token (optional)", text: $bearer)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                    if authType == "headers" {
+                        if let names = current?.headerNames, !names.isEmpty { Text("Configured: " + names.joined(separator: ", ") + ". Leave blank to keep them, or replace the full set.").font(AppFont.meta) }
+                        ForEach($headers) { $header in
+                            TextField("Header name", text: $header.name).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            SecureField("Header value", text: $header.value).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            if headers.count > 1 { Button("Remove header", role: .destructive) { headers.removeAll { $0.id == header.id } } }
+                        }
+                        Button("Add header") { headers.append(HeaderInput()) }.disabled(headers.count >= 16)
+                    }
+                    if authType == "oauth" { Text("Sign in through the provider, then return here. The server verifies authorization.").font(AppFont.meta) }
+                }.disabled(connectors.isBusy)
+                if let current {
+                    Section("Connection") {
+                        Text("\(current.status.rawValue) · \(current.toolCount ?? 0) tools")
+                        if let tested = current.testedAt { Text("Last tested: \(tested)").font(AppFont.meta) }
+                        if current.pendingEdit == true { Text("Changes are not active until the connection test succeeds.").font(AppFont.meta) }
+                        if let error = current.error { Text(error).foregroundStyle(.red) }
+                        Button("Test saved connection") { connectors.testCustom(current) }.disabled(connectors.isBusy)
+                        Button("Delete connection", role: .destructive) { confirmingDelete = true }.disabled(connectors.isBusy)
+                    }
+                }
+                Section {
+                    if let error = localError ?? (connectors.errorToolkit == toolkit ? connectors.error : nil) { Text(error).foregroundStyle(.red) }
+                    Button(authType == "oauth" ? "Sign in and save" : "Test and save") { save() }
+                        .disabled(connectors.isBusy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (current == nil && url.isEmpty))
+                    if connectors.isBusy { ProgressView("Working…") }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(current == nil ? "Add custom connector" : "Manage connector")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(connectors.isBusy) } }
+        }
+        .interactiveDismissDisabled(connectors.isBusy)
+        .onChange(of: authType) { _, _ in bearer = ""; headers = [HeaderInput()] }
+        .onDisappear { bearer = ""; url = ""; headers = [HeaderInput()] }
+        .onChange(of: model.connectors.accountScope) { _, _ in bearer = ""; url = ""; headers = [HeaderInput()]; dismiss() }
+        .confirmationDialog("Delete this connection?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let current { connectors.deleteCustom(current) { dismiss() } } }
+        } message: { Text("Your agent will lose access. Revoke API keys or grants at the provider if needed.") }
+        .sheet(item: $connectors.authorization, onDismiss: { connectors.refreshStatus(toolkit) }) { authorization in
+            ConnectorAuthorizationSheet(url: authorization.url).ignoresSafeArea().swipeToDismiss()
+        }
+    }
+    private func save() {
+        let entries = headers.filter { !$0.name.isEmpty || !$0.value.isEmpty }
+        let names = entries.map { $0.name.trimmingCharacters(in: .whitespaces) }
+        guard entries.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespaces).isEmpty && !$0.value.isEmpty }), Set(names.map { $0.lowercased() }).count == names.count else {
+            localError = "Each header needs a unique name and a value."; return
+        }
+        localError = nil
+        let draft = CustomConnectorDraft(name: name, url: url.isEmpty ? nil : url, authType: authType,
+            bearer: authType == "bearer" && !bearer.isEmpty ? bearer : nil,
+            headers: authType == "headers" && !entries.isEmpty ? Dictionary(uniqueKeysWithValues: zip(names, entries.map(\.value))) : nil)
+        model.connectors.saveCustom(id: id, draft: draft, revision: current?.revision)
+        bearer = ""; url = ""; headers = [HeaderInput()]
     }
 }

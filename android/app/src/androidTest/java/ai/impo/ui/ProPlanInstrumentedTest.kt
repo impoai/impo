@@ -37,7 +37,6 @@ import org.junit.runner.RunWith
         for (mode in listOf(Appearance.Light, Appearance.Dark)) {
             compose.runOnIdle { appearance.value = mode }
             compose.onNodeWithText("Power model").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("A gadget when they launch").assertExists()
             capture("subscriptions-${mode.value}-benefits.png")
             compose.onNodeWithTag("plan.subscribe").performScrollTo().assertTextContains("€19.99", substring = true).performClick()
             compose.onNodeWithTag("plan.restore").performScrollTo().performClick()
@@ -67,28 +66,5 @@ import org.junit.runner.RunWith
         compose.runOnIdle { billing.value = ProBillingState(offer = ProOffer("$19.99"), pending = true, message = "Waiting for approval.") }
         compose.onNodeWithTag("plan.subscribe").assertDoesNotExist()
         compose.onNodeWithTag("plan.manage").performScrollTo().assertIsDisplayed()
-    }
-    @Test fun gadgetOfferIncludesFreeHardwareAndSubscriberProgress() {
-        val profile = mutableStateOf(UserSettings())
-        val appearance = mutableStateOf(Appearance.Light)
-        var subscribe = false
-        compose.setContent { ImpoTheme(appearance.value) {
-            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Paper, contentColor = Ink) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp)) {
-                    GadgetsIntroduction(profile.value, { subscribe = true }, {})
-                }
-            }
-        } }
-        for (mode in listOf(Appearance.Light, Appearance.Dark)) {
-            compose.runOnIdle { appearance.value = mode }
-            compose.onNodeWithText("A proactive agent, always around you.").assertExists()
-            capture("subscriptions-gadgets-${mode.value}-hero.png")
-        }
-        compose.onNodeWithTag("gadgets.offer").performScrollTo().performClick()
-        assertTrue(subscribe)
-        capture("subscriptions-gadgets-offer.png")
-        compose.runOnIdle { profile.value = UserSettings(planPro = true, planSince = "2026-08-01T00:00:00Z") }
-        compose.onNodeWithTag("gadgets.offer").assertDoesNotExist()
-        compose.onNodeWithTag("gadgets.offer.progress").performScrollTo().assertIsDisplayed()
     }
 }

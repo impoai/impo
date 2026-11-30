@@ -6,13 +6,14 @@ import UIKit
 struct TodayCaptureDocument: View {
     let date: String
     let briefs: [TodayBrief]
+    var pictures: [String: UIImage] = [:]
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s6) {
-            HStack { Text("Impo").font(AppFont.h1); Spacer(); Text("Today · \(date)").font(AppFont.ui) }
+            HStack { Text(ProductName.current).font(AppFont.h1); Spacer(); Text("\(FeatureNames.moments) · \(date)").font(AppFont.ui) }
             ForEach(briefs) { brief in
                 VStack(alignment: .leading, spacing: AppSpace.s3) {
-                    ImpoLabel(brief.label, icon: TodayPresentation.symbol(brief.kind)).font(AppFont.scaled(18, weight: .medium))
-                    TodayBriefBody(brief: brief, exporting: true)
+                    ImpoLabel(brief.label, icon: TodayPresentation.symbol(brief)).font(AppFont.scaled(18, weight: .medium))
+                    TodayBriefBody(brief: brief, exporting: true, pictures: pictures)
                 }
             }
             Text("A little perspective, throughout your day. · Impo").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
@@ -23,9 +24,9 @@ struct TodayCaptureDocument: View {
 }
 
 @MainActor enum TodayCaptureRenderer {
-    static func export(date: String, briefs: [TodayBrief]) throws -> URL {
+    static func export(date: String, briefs: [TodayBrief], pictures: [String: UIImage] = [:]) throws -> URL {
         guard !briefs.isEmpty, briefs.allSatisfy({ $0.content != nil }) else { throw TodayError.empty }
-        let renderer = ImageRenderer(content: TodayCaptureDocument(date: date, briefs: briefs))
+        let renderer = ImageRenderer(content: TodayCaptureDocument(date: date, briefs: briefs, pictures: pictures))
         renderer.proposedSize = ProposedViewSize(width: 430, height: nil)
         renderer.isOpaque = true
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("TodayCaptures", isDirectory: true)
@@ -39,7 +40,7 @@ struct TodayCaptureDocument: View {
         var size = CGSize.zero
         renderer.render { renderedSize, _ in size = renderedSize }
         guard size.width > 0, size.height > 0, size.height.isFinite else { throw TodayError.exportFailed }
-        let stem = "Impo-Today-\(date)-\(UUID().uuidString)"
+        let stem = "Impo-Moments-\(date)-\(UUID().uuidString)"
         if size.height <= 16_000 {
             // Cap peak bitmap allocation while keeping normal briefs at 2x resolution.
             renderer.scale = min(2, sqrt(20_000_000 / (size.width * size.height)))
@@ -73,10 +74,12 @@ struct TodayCaptureDocument: View {
 
 struct TodayCaptureView: View {
     @Environment(TodayModel.self) private var today
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     let initialDate: String
     @State private var date = ""
     @State private var editions: [TodayBrief] = []
+    @State private var pictures: [String: UIImage] = [:]
     @State private var url: URL?
     @State private var error: String?
     @State private var busy = true
@@ -87,7 +90,7 @@ struct TodayCaptureView: View {
                 VStack(spacing: AppSpace.s4) {
                     if busy { ProgressView("Preparing the full day…").padding(AppSpace.s10) }
                     if let error { Text(error).padding(AppSpace.s5) }
-                    ForEach(editions) { brief in TodayBriefBody(brief: brief, exporting: true) }
+                    ForEach(editions) { brief in TodayBriefBody(brief: brief, exporting: true, pictures: pictures) }
                 }.padding(AppSpace.s5)
             }.background(InstantStyle.paper)
                 .toolbar {
@@ -98,22 +101,33 @@ struct TodayCaptureView: View {
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
-                    Text("All completed briefs for \(date.isEmpty ? initialDate : date) · Full-page \(url?.pathExtension.uppercased() ?? "capture")")
+                    Text("All posts in Moments for \(date.isEmpty ? initialDate : date) · Full-page \(url?.pathExtension.uppercased() ?? "capture")")
                         .font(AppFont.meta).padding(AppSpace.s3).frame(maxWidth: .infinity).background(InstantStyle.paper)
                 }
         }.onAppear { date = initialDate }
             .task(id: date) {
                 guard !date.isEmpty else { return }
-                let selected = date; busy = true; url = nil; error = nil; editions = []
+                let selected = date; busy = true; url = nil; error = nil; editions = []; pictures = [:]
                 do {
                     let rows = try await today.captureDay(selected)
+                    let loaded = await capturedPictures(rows)
                     try Task.checkCancellation()
                     guard selected == date else { return }
-                    let file = try TodayCaptureRenderer.export(date: selected, briefs: rows)
-                    editions = rows; url = file
+                    let file = try TodayCaptureRenderer.export(date: selected, briefs: rows, pictures: loaded)
+                    editions = rows; pictures = loaded; url = file
                 } catch is CancellationError { return }
                 catch { self.error = error.localizedDescription }
                 busy = false
             }
+    }
+    private func capturedPictures(_ briefs: [TodayBrief]) async -> [String: UIImage] {
+        var pictures: [String: UIImage] = [:]
+        for media in briefs.flatMap({ $0.content?.cards.flatMap(\.media) ?? [] }) where pictures[media.fileId] == nil {
+            guard !Task.isCancelled,
+                  let url = try? await app.downloadMedia(media),
+                  let image = try? await DeliveredImageDecoder.load(url, maximumPixels: 1200) else { continue }
+            pictures[media.fileId] = image
+        }
+        return pictures
     }
 }

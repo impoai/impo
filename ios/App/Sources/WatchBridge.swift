@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 import Foundation
 import InstantClient
 import Observation
@@ -29,20 +30,20 @@ final class WatchBridge: NSObject {
     }
     func authenticationRestored() {
         authReady = true
-        if let model { listening?.configure(scope: model.listeningScope, client: model.listeningClient()) }
+        if let model, let listening { model.configurePersonalRewind(listening) }
         phoneBecameActive()
         Task { await offerCredential() }
     }
 
     /// Mints the watch's credential once per account on this iPhone and hands it over durably; the watch may also ask for one.
     private func offerCredential(force: Bool = false) async {
-        guard authReady, let model, let owner = model.listeningScope, let client = model.listeningClient(), let api = model.apiEndpointString(),
+        guard authReady, let model, let owner = model.accountScope, let client = model.accountClient(), let api = model.apiEndpointString(),
               WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isWatchAppInstalled else { return }
         let key = "impo.watchCredential.issued." + owner
         guard force || !UserDefaults.standard.bool(forKey: key) else { return }
         do {
             let credential = try await client.createDeviceCredential(device: "watch")
-            guard model.listeningScope == owner else { return }
+            guard model.accountScope == owner else { return }
             let message: [String: Any] = ["watchCredential": credential.token, "echoOwner": owner, "watchAPI": api]
             WCSession.default.transferUserInfo(message)
             UserDefaults.standard.set(true, forKey: key)
@@ -51,10 +52,10 @@ final class WatchBridge: NSObject {
 
     /// The watch asked (it has none, or the one it had was rejected): a fresh credential in the reply.
     private func replyWithCredential(_ reply: WatchQuestionReply) async {
-        guard authReady, let model, let owner = model.listeningScope, let client = model.listeningClient(), let api = model.apiEndpointString() else { reply.send(["watchAuthReady": false]); return }
+        guard authReady, let model, let owner = model.accountScope, let client = model.accountClient(), let api = model.apiEndpointString() else { reply.send(["watchAuthReady": false]); return }
         do {
             let credential = try await client.createDeviceCredential(device: "watch")
-            guard model.listeningScope == owner else { reply.send(["watchAuthReady": false]); return }
+            guard model.accountScope == owner else { reply.send(["watchAuthReady": false]); return }
             UserDefaults.standard.set(true, forKey: "impo.watchCredential.issued." + owner)
             reply.send(["watchCredential": credential.token, "echoOwner": owner, "watchAPI": api, "watchAuthReady": true])
         } catch { ListeningDiagnostics.shared.error("watch.credential_failed", error); reply.send(["watchAuthReady": false]) }
@@ -63,12 +64,13 @@ final class WatchBridge: NSObject {
     private func phoneContext() -> [String: Any] {
         let debugMode = model?.debugMode ?? false
         guard authReady else { return ["watchAuthReady": false, "watchDebugMode": debugMode] }
-        let owner = model?.listeningScope ?? ""
+        let owner = model?.accountScope ?? ""
         let previous = WCSession.default.applicationContext
         let revision = previous["echoOwner"] as? String == owner
             ? (previous["watchOwnerRevision"] as? Double ?? Date().timeIntervalSince1970)
             : max(Date().timeIntervalSince1970, (previous["watchOwnerRevision"] as? Double ?? 0) + 0.001)
-        var context: [String: Any] = ["echoOwner": owner, "watchOwnerRevision": revision, "watchAuthReady": true, "planPro": model?.isPro ?? false, "watchDebugMode": debugMode]
+        var context: [String: Any] = ["echoOwner": owner, "watchOwnerRevision": revision, "watchAuthReady": true, "planPro": model?.isPro ?? false, "watchDebugMode": debugMode,
+                                      "aiConsent": model?.aiConsent != false]
         if let latest = try? questionStore?.records(owner: owner).first,
            let status = try? questionStore?.status(id: latest.id, owner: owner) {
             context.merge(status.metadata) { _, new in new }
@@ -86,7 +88,13 @@ final class WatchBridge: NSObject {
             WCSession.default.sendMessage(status.metadata, replyHandler: nil, errorHandler: { @Sendable _ in })
         }
     }
+    /// Whether Main Chat offers the watch app: paired, activated, Impo not installed on the watch.
+    private func refreshWatchState() {
+        let session = WCSession.default
+        model?.watchAppMissing = WCSession.isSupported() && session.activationState == .activated && session.isPaired && !session.isWatchAppInstalled
+    }
     func phoneBecameActive() {
+        refreshWatchState()
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
         publishQuestionStatus()
         if let latest = WatchQuestion(metadata: WCSession.default.receivedApplicationContext) {
@@ -97,10 +105,10 @@ final class WatchBridge: NSObject {
     func retryQuestions() { Task { await drainQuestions() } }
 
     private func drainQuestions() async {
-        guard authReady, let model, let owner = model.listeningScope, let client = model.listeningClient() else { return }
+        guard authReady, let model, let owner = model.accountScope, let client = model.accountClient() else { return }
         do {
             try await questions?.drain(owner: owner, client: client,
-                isCurrent: { model.listeningScope == owner },
+                isCurrent: { model.accountScope == owner },
                 registerDevice: { try await model.registerWatchQuestionDevice(owner: owner, client: client) },
                 acknowledge: acknowledgeQuestion,
                 didSend: { model.watchQuestionWasSent(owner: owner) }, progress: { publishQuestionStatus($0) })
@@ -146,6 +154,8 @@ extension WatchBridge: WCSessionDelegate {
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
     nonisolated func sessionDidDeactivate(_ session: WCSession) { session.activate() }
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) { Task { @MainActor in self.phoneBecameActive() } }
+    /// Pairing or installing Impo on the watch changes what Main Chat offers.
+    nonisolated func sessionWatchStateDidChange(_ session: WCSession) { Task { @MainActor in self.refreshWatchState() } }
     nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
         guard let metadata = file.metadata else { return }
         if metadata["rewindEnergyLog"] as? Bool == true {
@@ -212,3 +222,16 @@ private final class WatchQuestionReply: @unchecked Sendable {
     init(_ callback: @escaping ([String: Any]) -> Void) { self.callback = callback }
     func send(_ value: [String: Any]) { callback(value) }
 }
+#else
+import Observation
+
+@MainActor @Observable final class WatchBridge {
+    func attach(_ listening: ListeningModel, model: AppModel) {}
+    func authenticationRestored() {}
+    func phoneBecameActive() {}
+    func retryQuestions() {}
+    #if DEBUG
+    static func scheduleNotificationTest() async {}
+    #endif
+}
+#endif

@@ -6,6 +6,8 @@ import ai.impo.ui.plainResponseText
 import ai.impo.ui.protectResponseMath
 import ai.impo.ui.responseBlocks
 import ai.impo.ui.isSafeResponseLink
+import ai.impo.ui.isReplyLink
+import ai.impo.ui.trailingReplyLinks
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -80,4 +82,42 @@ class RichResponseTest {
         assertEquals("IMPOMATHTOKEN0END ${'$'}x${'$'}", value.restore(value.text))
     }
 
+    @Test fun trailingListOfReplyLinksBecomesChipsInOrder() {
+        val marked = trailingReplyLinks("Text\n- [Add \\*stars\\* **bold**](<ai.impo://reply>)\n")!!
+        assertEquals(listOf("Add *stars* bold"), marked.labels)
+        val bullets = trailingReplyLinks("Here is a draft.\n\n- [Make it more formal](ai.impo://reply)\n\n- [Shorter, *please*](ai.impo://reply)\n")!!
+        assertEquals("Here is a draft.", bullets.body)
+        assertEquals(listOf("Make it more formal", "Shorter, please"), bullets.labels)
+        val ordered = trailingReplyLinks("Pick one:\n1. [Yes](ai.impo://reply)\n2. [No](AI.IMPO://reply)")!!
+        assertEquals("Pick one:", ordered.body)
+        assertEquals(listOf("Yes", "No"), ordered.labels)
+        assertEquals("", trailingReplyLinks("- [Only](ai.impo://reply)")!!.body)
+    }
+
+    @Test fun mixedListsMidReplyListsAndCodeAreNotChips() {
+        assertNull(trailingReplyLinks("- Plain item\n- [Yes](ai.impo://reply)"))
+        assertNull(trailingReplyLinks("- [Yes](ai.impo://reply) and more\n"))
+        assertNull(trailingReplyLinks("- [Yes](ai.impo://reply)\n\nThen a closing line."))
+        assertNull(trailingReplyLinks("- [Open](https://impo.ai)\n- [Yes](ai.impo://reply)"))
+        assertNull(trailingReplyLinks("- [Yes](ai.impo://reply)\n  continuation\n- [No](ai.impo://reply)"))
+        assertNull(trailingReplyLinks("```\n- [Yes](ai.impo://reply)"))
+        assertNotNull(trailingReplyLinks("```\ncode\n```\n- [Yes](ai.impo://reply)"))
+        assertTrue(isReplyLink("ai.impo://reply")); assertFalse(isReplyLink("ai.impo://other")); assertFalse(isReplyLink("https://impo.ai/reply"))
+    }
+
+    @Test fun topLevelBlockquotesAreCopyBlocksWithReadableText() {
+        val source = "Send this:\n\n> Hi **Sam**,\n> see [the doc](https://impo.ai/doc).\n>\n> > A nested quote.\n>\n> Thanks\n\nAnd this:\n\n> Second\nlazy line\n\n- An item\n\n  > Inside the item"
+        val quotes = responseBlocks(source).filter { it.kind == ResponseBlockKind.QUOTE }
+        assertEquals(2, quotes.size)
+        assertEquals("Hi Sam,\nsee the doc.\n\nA nested quote.\n\nThanks", quotes[0].copy)
+        assertEquals("Second\nlazy line", quotes[1].copy)
+        assertFalse(quotes[0].copy.contains(">"))
+        assertTrue(responseBlocks("> One\n\n> Two").count { it.kind == ResponseBlockKind.QUOTE } == 2)
+        assertEquals(listOf(ResponseBlockKind.QUOTE, ResponseBlockKind.MARKDOWN), responseBlocks("> Quote\n- list after").map { it.kind })
+    }
+
+    @Test fun wholeReplyCopyKeepsReplyLinkLabelsAndDropsUrls() {
+        val plain = plainResponseText("Try [Make it formal](ai.impo://reply).\n\n- [Yes](ai.impo://reply)")
+        assertEquals("Try Make it formal.\n\n• Yes", plain)
+    }
 }

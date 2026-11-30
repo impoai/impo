@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import ai.impo.client.KeptSpaces
 import ai.impo.client.ProtocolJson
 import ai.impo.client.ProfileUpdate
 import kotlinx.coroutines.flow.Flow
@@ -19,15 +20,36 @@ import java.security.MessageDigest
 
 private val Context.settingsDataStore by preferencesDataStore("impo_settings")
 @Serializable data class UserSettings(
-    val displayName: String = "", val assistantName: String = "Momo", val avatar: Int = 3,
+    val displayName: String = "", val avatar: Int = 3,
     val mode: String = "Balanced",
     /** Pro unlocks Power and Rewinds over an hour (contracts/subscriptions.md); the server decides, this mirrors its last answer. */
     val planPro: Boolean = false, val planExpiresAt: String? = null, val planWillRenew: Boolean = true,
     val planStore: String? = null, val planSince: String? = null, val planEnvironment: String? = null,
     val onboarded: Boolean = false, val wifiOnly: Boolean = false, val recordingLocation: Boolean = false,
     val calendarEnabled: Boolean = false, val healthEnabled: Boolean = false, val contactsEnabled: Boolean = false,
-)
-@Serializable data class ProfileCache(val settings: UserSettings = UserSettings(), val pending: ProfileUpdate? = null, val pendingDisplayName: String? = null)
+    /** Language and region mirror the account (contracts/client-protocol.md); the server's answer wins. */
+    val languages: List<String> = emptyList(), val locale: String? = null, val localeAuto: Boolean = true,
+    val timeZone: String? = null, val timeZoneAuto: Boolean = true,
+    /** Profile links and whether the account answered the links prompt (contracts/client-protocol.md); the server's answer wins, null is unknown. */
+    val links: ai.impo.client.ProfileLinks = ai.impo.client.ProfileLinks(), val linksPrompted: Boolean? = null,
+    val customInstructions: String? = null,
+    /** The city the agent uses for local context, on the account (contracts/client-protocol.md, PATCH /profile). */
+    val location: ai.impo.client.BriefLocation? = null,
+    /** Whether the account agreed to the AI data disclosure (contracts/client-protocol.md, AI data consent); null is unknown. */
+    val aiConsent: Boolean? = null,
+    /** Whether the person agreed to Photo Recap's on-device analysis (contracts/client-protocol.md, Photo Recap consent); null is unknown. */
+    val photoConsent: Boolean? = null,
+    /** The server lets this account see Family (contracts/family.md, Feature gate). */
+    val family: Boolean = false,
+    /** The server hands out the on-device photo models (contracts/photo-intelligence.md, Turning search on). */
+    val photoModels: Boolean = false,
+    val model: String? = null,
+    val familyChat: Boolean? = null,
+    val speechInput: String? = null,
+) {
+    val assistantName: String get() = ai.impo.client.MainChatMentions.name
+}
+@Serializable data class ProfileCache(val settings: UserSettings = UserSettings(), val pending: ProfileUpdate? = null)
 @Serializable data class PendingAccountDeletion(val accountId: String, val baseUrl: String, val development: Boolean, val challenge: ai.impo.client.AccountDeletionChallenge)
 @Serializable data class SavedAccountDeletion(val accountId: String, val baseUrl: String, val development: Boolean, val receipt: ai.impo.client.AccountDeletionReceipt, val localCleanupPending: Boolean = true)
 interface ProfilePreferences {
@@ -57,7 +79,7 @@ class SettingsStore(private val context: Context) : ProfilePreferences {
         it[deletionKey] = ProtocolJson.encodeToString(value)
         it.remove(pendingDeletionKey)
         it[deletedKey] = it[deletedKey].orEmpty() + value.accountId
-        it.remove(key(value.accountId)); it.remove(legacyKey(value.accountId))
+        it.remove(key(value.accountId)); it.remove(legacyKey(value.accountId)); it.remove(contextKey(value.accountId)); it.remove(keptKey(value.accountId))
     } }
     private fun key(account: String) = stringPreferencesKey("account_profile_${accountScope(account)}")
     private fun legacyKey(account: String) = stringPreferencesKey("profile_${accountScope(account)}")
@@ -75,6 +97,36 @@ class SettingsStore(private val context: Context) : ProfilePreferences {
         return requireNotNull(saved)
     }
     suspend fun save(account: String, value: UserSettings) { update(account) { it.copy(settings = value) } }
+    private fun contextKey(account: String) = stringPreferencesKey("active_context_${accountScope(account)}")
+    /** The context this account chose last on this device (contracts/family.md); null is Personal. */
+    suspend fun activeContext(account: String): ActiveContext? = context.settingsDataStore.data.first()[contextKey(account)]
+        ?.let { runCatching { ProtocolJson.decodeFromString<ActiveContext>(it) }.getOrNull() }
+    suspend fun saveActiveContext(account: String, value: ActiveContext?) { context.settingsDataStore.edit {
+        if (value == null) it.remove(contextKey(account)) else it[contextKey(account)] = ProtocolJson.encodeToString(value)
+    } }
+    private fun keptKey(account: String) = stringPreferencesKey("kept_spaces_${accountScope(account)}")
+    /** What this device last saw of each space of the account (contracts/family-everyday.md, The switch's look). */
+    suspend fun keptSpaces(account: String): KeptSpaces = context.settingsDataStore.data.first()[keptKey(account)]
+        ?.let { runCatching { ProtocolJson.decodeFromString<KeptSpaces>(it) }.getOrNull() } ?: KeptSpaces()
+    /** Saves the looks, or with null drops them (sign-out, deletion). */
+    suspend fun saveKeptSpaces(account: String, value: KeptSpaces?) { context.settingsDataStore.edit {
+        if (value == null) it.remove(keptKey(account)) else it[keptKey(account)] = ProtocolJson.encodeToString(value)
+    } }
+    private fun strandedKey(account: String) = stringPreferencesKey("stranded_families_${accountScope(account)}")
+    /** Families whose unsynced items wait on this phone for an explicit Retry or Delete. */
+    suspend fun strandedFamilies(account: String): List<StrandedFamily> = context.settingsDataStore.data.first()[strandedKey(account)]
+        ?.let { runCatching { ProtocolJson.decodeFromString<List<StrandedFamily>>(it) }.getOrNull() }.orEmpty()
+    suspend fun updateStrandedFamilies(account: String, change: (List<StrandedFamily>) -> List<StrandedFamily>): List<StrandedFamily> {
+        var saved = emptyList<StrandedFamily>()
+        context.settingsDataStore.edit { values ->
+            val current = values[strandedKey(account)]?.let { runCatching { ProtocolJson.decodeFromString<List<StrandedFamily>>(it) }.getOrNull() }.orEmpty()
+            saved = change(current)
+            if (saved.isEmpty()) values.remove(strandedKey(account)) else values[strandedKey(account)] = ProtocolJson.encodeToString(saved)
+        }
+        return saved
+    }
     suspend fun developmentEndpoint(): String? = context.settingsDataStore.data.first()[stringPreferencesKey("development_endpoint")]
+    suspend fun developmentUser(): String? = context.settingsDataStore.data.first()[stringPreferencesKey("development_user")]
+    suspend fun setDevelopmentUser(value: String) { context.settingsDataStore.edit { it[stringPreferencesKey("development_user")] = value } }
     suspend fun setDevelopmentEndpoint(value: String?) { context.settingsDataStore.edit { if (value == null) it.remove(stringPreferencesKey("development_endpoint")) else it[stringPreferencesKey("development_endpoint")] = value } }
 }

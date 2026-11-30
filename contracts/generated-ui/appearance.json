@@ -1,0 +1,235 @@
+{
+  "tokens": {
+    "text": {
+      "type": "color",
+      "light": "#21382F",
+      "dark": "#ECF0E8"
+    },
+    "muted": {
+      "type": "color",
+      "light": "#606B63",
+      "dark": "#ADB9AF"
+    },
+    "surface": {
+      "type": "color",
+      "light": "#FCFBF8",
+      "dark": "#272E2A"
+    },
+    "fill": {
+      "type": "color",
+      "light": "#E8ECE5",
+      "dark": "#303B34"
+    },
+    "border": {
+      "type": "color",
+      "light": "#263E301C",
+      "dark": "#E1EBDD1F"
+    },
+    "strongBorder": {
+      "type": "color",
+      "light": "#526A574D",
+      "dark": "#D5E3D14D"
+    },
+    "primary": {
+      "type": "color",
+      "light": "#264D3D",
+      "dark": "#C3D8C6"
+    },
+    "onPrimary": {
+      "type": "color",
+      "light": "#F9FBF6",
+      "dark": "#20382C"
+    },
+    "link": {
+      "type": "color",
+      "light": "#2C6A4F",
+      "dark": "#9FD3B4"
+    },
+    "clear": {
+      "type": "color",
+      "light": "#00000000",
+      "dark": "#00000000"
+    },
+    "white": {
+      "type": "color",
+      "light": "#FFFFFF",
+      "dark": "#FFFFFF"
+    },
+    "overlay": {
+      "type": "color",
+      "light": "#00000066",
+      "dark": "#00000099"
+    },
+    "chart1": {
+      "type": "color",
+      "light": "#0171E3",
+      "dark": "#0171E3"
+    },
+    "chart2": {
+      "type": "color",
+      "light": "#EB6E00",
+      "dark": "#EB6E00"
+    },
+    "chart3": {
+      "type": "color",
+      "light": "#6B1EFD",
+      "dark": "#6B1EFD"
+    },
+    "chart4": {
+      "type": "color",
+      "light": "#0B991F",
+      "dark": "#0B991F"
+    },
+    "chart5": {
+      "type": "color",
+      "light": "#F351C0",
+      "dark": "#F351C0"
+    },
+    "chart6": {
+      "type": "color",
+      "light": "#0171A4",
+      "dark": "#0171A4"
+    },
+    "chart7": {
+      "type": "color",
+      "light": "#F5394F",
+      "dark": "#F5394F"
+    },
+    "chart8": {
+      "type": "color",
+      "light": "#08A3A3",
+      "dark": "#08A3A3"
+    }
+  },
+  "styles": {
+    "Text": {
+      "color": "text"
+    },
+    "RichText": {
+      "color": "text"
+    },
+    "Icon": {
+      "color": "text"
+    },
+    "Column": {
+      "background-color": "clear"
+    },
+    "Row": {
+      "background-color": "clear"
+    },
+    "List": {
+      "background-color": "clear"
+    },
+    "Card": {
+      "background-color": "surface",
+      "border-color": "border"
+    },
+    "Divider": {
+      "background-color": "border"
+    },
+    "Button": {
+      "background-color": "primary",
+      "border-color": "clear"
+    },
+    "TextField": {
+      "color": "text",
+      "placeholder-color": "muted",
+      "background-color": "fill",
+      "border-color": "border"
+    },
+    "CheckBox": {
+      "color": "text",
+      "text-color": "text",
+      "text-color-disabled": "muted",
+      "checkbox-background-color-selected": "primary",
+      "checkbox-border-color-selected": "primary",
+      "checkbox-background-color": "clear",
+      "checkbox-border-color": "strongBorder",
+      "checkbox-background-color-disabled": "fill",
+      "checkbox-border-color-disabled": "border",
+      "checkbox-checkmark-color": "onPrimary"
+    },
+    "ChoicePicker": {
+      "color": "text",
+      "text-color": "text",
+      "checkbox-background-color-selected": "primary",
+      "checkbox-border-color-selected": "primary",
+      "checkbox-background-color": "clear",
+      "checkbox-border-color": "strongBorder",
+      "chip-background-color-selected": "primary",
+      "chip-text-color-selected": "onPrimary",
+      "chip-background-color": "fill",
+      "chip-border-color": "border",
+      "chip-text-color": "text",
+      "filter-background-color": "fill",
+      "filter-border-color": "border",
+      "filter-text-color": "text",
+      "filter-hint-color": "muted",
+      "checkbox-checkmark-color": "onPrimary"
+    },
+    "Tabs": {
+      "tab-font-color": "text",
+      "tab-font-color-selected": "link",
+      "indicator-color": "link"
+    },
+    "Slider": {
+      "color": "text",
+      "minimum-track-color": "primary",
+      "maximum-track-color": "fill",
+      "thumb-outer-color": "surface",
+      "thumb-inner-color": "primary"
+    },
+    "DateTimeInput": {
+      "color": "text",
+      "selected-text-color": "link",
+      "unselected-text-color": "text",
+      "selected-color": "text",
+      "unselected-color": "muted",
+      "selected-background-color": "fill",
+      "background-color": "surface",
+      "divider-color": "border",
+      "popup-mask-color": "overlay"
+    },
+    "Table": {
+      "header-bg-color": "fill",
+      "header-font-color": "text",
+      "body-bg-color-even": "surface",
+      "body-bg-color-odd": "fill",
+      "body-font-color": "text",
+      "border-color": "border"
+    },
+    "Carousel": {
+      "indicator-active-dot-color": "text",
+      "indicator-inactive-dot-color": "muted",
+      "image-placeholder-color": "fill"
+    },
+    "AudioPlayer": {
+      "play-bg-color": "primary",
+      "pause-bg-color": "surface",
+      "ring-color": "primary",
+      "play-icon-color": "onPrimary",
+      "pause-icon-color": "primary",
+      "loading-color": "primary",
+      "error-bg-color": "fill"
+    },
+    "Modal": {
+      "overlay-color": "overlay"
+    },
+    "Image": {
+      "border-color": "border"
+    },
+    "Video": {},
+    "Chart": {
+      "color": "text",
+      "chart-grid-color": "strongBorder",
+      "chart-series-1-color": "chart1",
+      "chart-series-2-color": "chart2",
+      "chart-series-3-color": "chart3",
+      "chart-series-4-color": "chart4",
+      "chart-series-5-color": "chart5",
+      "chart-series-6-color": "chart6",
+      "chart-series-7-color": "chart7",
+      "chart-series-8-color": "chart8"
+    }
+  }
+}

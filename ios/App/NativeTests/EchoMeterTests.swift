@@ -29,7 +29,7 @@ final class EchoMeterTests: XCTestCase {
             if meter.consume(frame, foreground: false) != nil { backgroundCount += 1 }
             if foreground.consume(frame, foreground: true) != nil { foregroundCount += 1 }
         }
-        XCTAssertEqual(backgroundCount, 2, "About 30 seconds between background snapshots")
+        XCTAssertEqual(backgroundCount, 12, "About 5 seconds between background snapshots")
         XCTAssertEqual(foregroundCount, 640, "96 ms columns; never an update per PCM sample")
         XCTAssertNotNil(meter.consume([Float](repeating: 0, count: 512), foreground: true))
     }
@@ -38,10 +38,10 @@ final class EchoMeterTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1000)
         var cadence = EchoActivityMeterCadence()
         XCTAssertTrue(cadence.shouldPublish(at: now))
-        for offset in [0.1, 1, 5, 14.999] { XCTAssertFalse(cadence.shouldPublish(at: now.addingTimeInterval(offset))) }
-        XCTAssertTrue(cadence.shouldPublish(at: now.addingTimeInterval(15)))
-        XCTAssertFalse(cadence.shouldPublish(at: now.addingTimeInterval(44.999), lowPower: true))
-        XCTAssertTrue(cadence.shouldPublish(at: now.addingTimeInterval(45), lowPower: true))
+        for offset in [0.1, 1, 4.999] { XCTAssertFalse(cadence.shouldPublish(at: now.addingTimeInterval(offset))) }
+        XCTAssertTrue(cadence.shouldPublish(at: now.addingTimeInterval(5)))
+        XCTAssertFalse(cadence.shouldPublish(at: now.addingTimeInterval(19.999), lowPower: true))
+        XCTAssertTrue(cadence.shouldPublish(at: now.addingTimeInterval(20), lowPower: true))
         let state = ListeningActivityAttributes.ContentState(isRecording: true, checkedAt: now, timerStartedAt: now,
                                                                waveform: [UInt8](repeating: 255, count: 32), isSpeaking: true)
         let data = try JSONEncoder().encode(state)

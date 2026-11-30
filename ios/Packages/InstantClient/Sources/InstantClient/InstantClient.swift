@@ -48,9 +48,10 @@ public struct InstantAuthorizationError: Error, Sendable, CustomStringConvertibl
 }
 
 public struct RegisteredDevice: Decodable, Sendable { public let deviceId: String }
-public struct MessageReceipt: Decodable, Equatable, Sendable {
+public struct MessageReceipt: Codable, Equatable, Sendable {
     public let messageId: String
     public let submissionId: String
+    public init(messageId: String, submissionId: String) { self.messageId = messageId; self.submissionId = submissionId }
 }
 /// A voice message accepted after server transcription: the receipt plus the text it became.
 public struct VoiceMessageReceipt: Decodable, Equatable, Sendable {
@@ -58,6 +59,73 @@ public struct VoiceMessageReceipt: Decodable, Equatable, Sendable {
     public let submissionId: String
     public let text: String
 }
+/// A member message saved in the Family chat (contracts/family-main-chat.md). It starts no reply; `text` is what was
+/// saved, also the transcript of a voice message and the first text when a retry repeats the command.
+public struct FamilyChatReceipt: Decodable, Equatable, Sendable {
+    public let messageId: String
+    public let sequence: Int
+    public let text: String
+}
+/// A gadget a message names (contracts/family-main-chat.md): "personal" for one of the sender's own gadgets,
+/// "family" for one of the open Family's.
+public struct GadgetMentionTarget: Codable, Equatable, Hashable, Sendable {
+    public let pairingId: String
+    public let scope: String
+    public init(pairingId: String, scope: String) { self.pairingId = pairingId; self.scope = scope }
+    var json: JSONValue { .object(["pairingId": .string(pairingId), "scope": .string(scope)]) }
+}
+/// Mentions in Main Chat, as contracts/main-chat-mentions.ts defines them for the server and Web.
+public enum MainChatMentions {
+    public static let agentName = "impo"
+
+    private static let agentPattern = try! NSRegularExpression(
+        pattern: "(?:^|[^\\p{L}\\p{N}_@]|\\p{Script=Han})@(?:impo|eno)(?![\\p{Script=Latin}\\p{N}_@-])", options: [.caseInsensitive])
+
+    /// The words name the agent, @impo or @ENO in any case and not inside a longer name or an address. Quoted lines
+    /// ("> " in front, a reply's quote) do not count, as on the server.
+    public static func mentionsAgent(_ text: String) -> Bool {
+        let body = text.components(separatedBy: "\n").filter { !$0.hasPrefix(">") }.joined(separator: "\n")
+        return agentPattern.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)) != nil
+    }
+
+    /// What follows the "@" the draft ends with, for the mention choices; nil when the draft does not end in a mention
+    /// being typed (an "@" after a letter or digit is an address).
+    public static func query(in text: String) -> String? {
+        guard let at = text.lastIndex(of: "@") else { return nil }
+        let query = text[text.index(after: at)...]
+        guard query.count <= 30, !query.contains(where: { $0.isWhitespace || $0 == "@" }) else { return nil }
+        if at > text.startIndex {
+            let before = text[text.index(before: at)]
+            if (before.isLetter || before.isNumber || before == "_") && !before.unicodeScalars.contains(where: { $0.properties.isIdeographic }) { return nil }
+        }
+        return String(query)
+    }
+
+    /// The draft with the mention being typed replaced by `@name` and a space.
+    public static func completing(_ text: String, with name: String) -> String {
+        guard query(in: text) != nil, let at = text.lastIndex(of: "@") else { return text }
+        return String(text[..<at]) + "@" + name + " "
+    }
+
+    public static func appendingAgent(to text: String, name: String) -> String {
+        let last = text.components(separatedBy: "\n").last ?? ""
+        if mentionsAgent(text) {
+            let trailing = query(in: last)?.lowercased()
+            return !last.hasPrefix(">") && (trailing == "impo" || trailing == "eno") ? text + " " : text
+        }
+        let mention = "@\(name) "
+        if last.hasPrefix(">") { return text + "\n" + mention }
+        if query(in: text) == "" {
+            let completed = completing(text, with: name)
+            if mentionsAgent(completed) { return completed }
+        }
+        let separator = text.isEmpty || text.last?.isWhitespace == true ? "" : " "
+        return text + separator + mention
+    }
+}
+/// Which Main Chat route a message takes (contracts/family-main-chat.md). `agent` is Main Chat's own route; in a Family
+/// in the preview, `members` saves it for the members only and `familyAgent` asks the agent.
+public enum MainChatRoute: String, Codable, Sendable { case agent, members, familyAgent }
 public struct Submission: Decodable, Sendable {
     public let submissionId: String
     public let messageId: String
@@ -67,29 +135,46 @@ public struct Submission: Decodable, Sendable {
 }
 public struct ConversationMessage: Decodable, Sendable {
     public let id: String
+    public let clientMessageId: String?
     public let role: String
     public let sequence: Int
     public let text: String
     public let status: String
+    public let replyError: String?
     public let createdAt: String?
     /// Files delivered with an assistant reply, from its `data-instant-file` parts.
     public let files: [DeliveredFile]
     public let actions: [ClientAction]
     public let browserViews: [BrowserCard]
-    public let generatedUI: [GeneratedUI]
     public let products: [ProductSelection]
+    /// What the reply's Turn used; present only when the read asked for it (Debug mode).
+    public let usage: MessageUsage?
+    /// Where a gadget conversation message came from, from its `data-impo-gadget` part (contracts/gadget-conversation.md).
+    public let gadget: GadgetOrigin?
+    /// A finished Call in Main Chat, from a user message's `data-impo-call` part (contracts/client-protocol.md, Call).
+    public let call: CallRecord?
+    /// Who typed this user message in a shared gadget's conversation (contracts/gadget-sharing.md).
+    public let author: MessageAuthor?
+    /// Any part other than an empty text part, including parts this client does not show
+    /// (contracts/message-store.md: a completed reply without content is recovered again).
+    public let hasPartContent: Bool
 
-    private enum CodingKeys: String, CodingKey { case id, role, sequence, text, status, createdAt, parts }
+    private enum CodingKeys: String, CodingKey { case id, clientMessageId, role, sequence, text, status, replyError, createdAt, parts, usage, author }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         role = try container.decode(String.self, forKey: .role)
+        clientMessageId = role == "user" ? try container.decodeIfPresent(String.self, forKey: .clientMessageId) : nil
         sequence = try container.decode(Int.self, forKey: .sequence)
         text = try container.decode(String.self, forKey: .text)
         status = try container.decode(String.self, forKey: .status)
+        replyError = try container.decodeIfPresent(String.self, forKey: .replyError)
         createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt)
+        usage = try? container.decodeIfPresent(MessageUsage.self, forKey: .usage)
+        author = role == "user" ? (try? container.decodeIfPresent(MessageAuthor.self, forKey: .author)) : nil
         let parts = try container.decodeIfPresent([JSONValue].self, forKey: .parts) ?? []
+        hasPartContent = parts.contains { $0["type"]?.string != "text" || !($0["text"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         var files: [DeliveredFile] = []
         for part in parts where part["type"]?.string == "data-instant-file" {
             if let file = DeliveredFile(part["data"]), !files.contains(where: { $0.fileId == file.fileId }) { files.append(file) }
@@ -99,9 +184,32 @@ public struct ConversationMessage: Decodable, Sendable {
         self.actions = role == "assistant" ? parts.compactMap(ClientAction.from).filter { seen.insert($0.id).inserted } : []
         seen = []
         self.browserViews = role == "assistant" ? BrowserCard.unique(parts.compactMap(BrowserCard.from)) : []
-        self.generatedUI = role == "assistant" ? parts.compactMap(GeneratedUI.from) : []
         self.products = role == "assistant" ? parts.compactMap(ProductSelection.from).filter { seen.insert($0.id).inserted } : []
+        let messageRole = role
+        self.gadget = parts.lazy.filter { $0["type"]?.string == "data-impo-gadget" }.compactMap { GadgetOrigin($0["data"], role: messageRole) }.first
+        self.call = role == "user" ? parts.lazy.filter { $0["type"]?.string == "data-impo-call" }.compactMap { CallRecord($0["data"]) }.first : nil
     }
+}
+/// A reply's Turn usage on the Rebyte API (contracts/message-actions.md).
+public struct MessageUsage: Codable, Sendable, Equatable {
+    public let model: String?
+    public let inputTokens: Int
+    public let cachedInputTokens: Int
+    public let outputTokens: Int
+    public let reasoningTokens: Int
+    public let credits: Int?
+    public let costUsd: Double?
+
+    public init(model: String?, inputTokens: Int, cachedInputTokens: Int, outputTokens: Int, reasoningTokens: Int, credits: Int?, costUsd: Double?) {
+        self.model = model; self.inputTokens = inputTokens; self.cachedInputTokens = cachedInputTokens
+        self.outputTokens = outputTokens; self.reasoningTokens = reasoningTokens; self.credits = credits; self.costUsd = costUsd
+    }
+}
+/// A short-lived link to a reply's speech; `url` is relative to the API origin.
+public struct MessageSpeech: Decodable, Sendable {
+    public let url: String
+    public let mimeType: String
+    public let expiresAt: String
 }
 public struct ActiveSubmission: Decodable, Sendable {
     public let submissionId: String
@@ -157,9 +265,25 @@ public struct TaskSummary: Decodable, Equatable, Sendable, Identifiable {
     public let updatedAt: String?
     public let lastRunStartedAt: String?
     public let lastRunCompletedAt: String?
+    /// The Trigger whose run created this conversation; nil for an ordinary conversation and on older servers.
+    public let scheduleId: String?
+    /// Who started the Task in a Family (contracts/family.md, Authorship); absent in Personal.
+    public let author: MessageAuthor?
     public var id: String { taskId }
+
+    private enum CodingKeys: String, CodingKey { case taskId, conversationId, title, status, createdAt, updatedAt, lastRunStartedAt, lastRunCompletedAt, scheduleId, author }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        taskId = try c.decode(String.self, forKey: .taskId); conversationId = try c.decode(String.self, forKey: .conversationId)
+        title = try c.decode(String.self, forKey: .title); status = try c.decode(String.self, forKey: .status)
+        createdAt = try c.decode(String.self, forKey: .createdAt); updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
+        lastRunStartedAt = try c.decodeIfPresent(String.self, forKey: .lastRunStartedAt)
+        lastRunCompletedAt = try c.decodeIfPresent(String.self, forKey: .lastRunCompletedAt)
+        scheduleId = try c.decodeIfPresent(String.self, forKey: .scheduleId)
+        author = try? c.decodeIfPresent(MessageAuthor.self, forKey: .author)
+    }
 }
-public struct TaskReceipt: Decodable, Equatable, Sendable {
+public struct TaskReceipt: Codable, Equatable, Sendable {
     public let taskId: String
     public let conversationId: String
     public let messageId: String
@@ -178,8 +302,12 @@ public struct TaskConversationPage: Decodable, Sendable {
     public let nextAfterSequence: Int
     /// The first sequence on the page; read older messages below it.
     public let nextBeforeSequence: Int
+    /// Set when the conversation is a branch of a Main Chat reply (contracts/branches.md).
+    public let branch: ConversationBranch?
+    /// The reader's role while the conversation's gadget has members (contracts/gadget-sharing.md).
+    public let access: ConversationAccess?
 
-    private enum CodingKeys: String, CodingKey { case taskId, title, conversationId, messages, activeSubmissions, hasMore, nextAfterSequence, nextBeforeSequence }
+    private enum CodingKeys: String, CodingKey { case taskId, title, conversationId, messages, activeSubmissions, hasMore, nextAfterSequence, nextBeforeSequence, branch, access }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -202,8 +330,62 @@ public struct TaskConversationPage: Decodable, Sendable {
         hasMore = try container.decode(Bool.self, forKey: .hasMore)
         nextAfterSequence = try container.decode(Int.self, forKey: .nextAfterSequence)
         nextBeforeSequence = try container.decodeIfPresent(Int.self, forKey: .nextBeforeSequence) ?? decoded.first?.sequence ?? nextAfterSequence + 1
+        branch = try? container.decodeIfPresent(ConversationBranch.self, forKey: .branch)
+        access = try? container.decodeIfPresent(ConversationAccess.self, forKey: .access)
     }
 }
+
+/// Where a branch started and what it is about (contracts/branches.md). Missing fields decode to defaults.
+public struct ConversationBranch: Decodable, Hashable, Sendable {
+    public let sourceMessageId: String
+    /// `summarizing`, `ready` or `failed`.
+    public let status: String
+    public let summary: String?
+    public let excerpt: String
+
+    public init(sourceMessageId: String, status: String, summary: String?, excerpt: String) {
+        self.sourceMessageId = sourceMessageId; self.status = status; self.summary = summary; self.excerpt = excerpt
+    }
+
+    private enum CodingKeys: String, CodingKey { case sourceMessageId, status, summary, excerpt }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        sourceMessageId = (try? container.decodeIfPresent(String.self, forKey: .sourceMessageId)) ?? ""
+        status = (try? container.decodeIfPresent(String.self, forKey: .status)) ?? "summarizing"
+        summary = (try? container.decodeIfPresent(String.self, forKey: .summary))?.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        excerpt = (try? container.decodeIfPresent(String.self, forKey: .excerpt)) ?? ""
+    }
+
+    /// What the header shows under "Branched from Main Chat".
+    public enum Body: Hashable, Sendable { case summarizing, text(String), none }
+
+    public var body: Body {
+        if let summary { return .text(summary) }
+        switch status {
+        case "summarizing": return .summarizing
+        default: return excerpt.isEmpty ? .none : .text(excerpt)
+        }
+    }
+}
+
+public struct BranchReceipt: Decodable, Equatable, Sendable {
+    public let taskId: String
+}
+/// A public link to one reply, Rewind Note or Today post (contracts/shares.md).
+public struct Share: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let url: String
+    /// "reply", "rewind" or "post".
+    public let kind: String
+    public let title: String
+    public let createdAt: String
+    public init(id: String, url: String, kind: String, title: String, createdAt: String) {
+        self.id = id; self.url = url; self.kind = kind; self.title = title; self.createdAt = createdAt
+    }
+}
+struct ShareResponse: Decodable, Sendable { let share: Share }
+struct SharesResponse: Decodable, Sendable { let shares: [Share] }
 public struct PendingInvocation: Decodable, Sendable {
     public let invocationId: String
     public let toolCallId: String
@@ -211,6 +393,8 @@ public struct PendingInvocation: Decodable, Sendable {
     public let expiresAt: String
     public let toolName: String
     public let input: JSONValue
+    /// The owner whose turn asked (contracts/family.md, Device tools); files for the result upload there. Nil from an older server.
+    public let ownerId: String?
 }
 public struct ToolClaim: Decodable, Equatable, Sendable {
     public let executionId: String
@@ -256,7 +440,47 @@ public struct MessageFeedbackResponse: Decodable, Sendable { public let feedback
 public struct InstantClient: Sendable {
     private let baseURL: URL
     private let tokenProvider: any InstantTokenProvider
-    private let session: URLSession
+    let session: URLSession
+    /// The active context's owner, sent as `Impo-Owner` (contracts/family.md); nil acts in Personal, as before.
+    public let ownerID: String?
+
+    /// The same client acting in another owner's context; nil is Personal.
+    public func owner(_ id: String?) -> InstantClient {
+        InstantClient(baseURL: baseURL, tokenProvider: tokenProvider, session: session, ownerID: id)
+    }
+
+    /// Starts a new conversation from a finished Main Chat reply (contracts/branches.md). A retried tap reuses its request ID.
+    public func branchMessage(messageID: String, clientRequestID: String) async throws -> String {
+        let receipt: BranchReceipt = try await send("POST", ["conversation", "messages", messageID, "branch"], body: .object([
+            "clientRequestId": .string(clientRequestID)
+        ]))
+        return receipt.taskId
+    }
+
+    /// Makes the reply's public link, or returns the one it already has (contracts/shares.md).
+    public func shareReply(messageID: String) async throws -> Share {
+        let response: ShareResponse = try await send("POST", ["messages", messageID, "share"], body: .object([:]))
+        return response.share
+    }
+    /// Makes the Rewind Note's public link, or returns the one it already has. A Note's id is its session's id.
+    public func shareRewind(noteID: String) async throws -> Share {
+        let response: ShareResponse = try await send("POST", ["echo", "notes", noteID, "share"], body: .object([:]))
+        return response.share
+    }
+    /// Makes the Today post's public link, or returns the one it already has.
+    public func sharePost(briefID: String) async throws -> Share {
+        let response: ShareResponse = try await send("POST", ["today", "briefs", briefID, "share"], body: .object([:]))
+        return response.share
+    }
+    /// The account's public links, newest first.
+    public func shares() async throws -> [Share] {
+        let response: SharesResponse = try await send("GET", ["shares"])
+        return response.shares
+    }
+    /// Stops one link: it answers 404 from then on.
+    public func stopSharing(id: String) async throws {
+        try await sendWithoutContent("DELETE", ["shares", id])
+    }
 
     public func messageFeedback(messageID: String) async throws -> MessageFeedbackResponse {
         try await send("GET", ["messages", messageID, "feedback"])
@@ -267,21 +491,35 @@ public struct InstantClient: Sendable {
         ]))
     }
 
+    /// Opens a speech link for a finished reply. The player fetches the
+    /// resolved URL with a plain GET, without the Authorization header.
+    public func messageSpeech(messageID: String) async throws -> (speech: MessageSpeech, url: URL) {
+        let speech: MessageSpeech = try await send("POST", ["messages", messageID, "speech"])
+        guard let url = URL(string: speech.url, relativeTo: baseURL)?.absoluteURL,
+              url.scheme == baseURL.scheme, url.host == baseURL.host else { throw InstantClientError.invalidResponse }
+        return (speech, url)
+    }
+
     public func shoppingProducts(messageId: String, selectionId: String, productId: String? = nil) async throws -> ShoppingProducts {
         var query = [URLQueryItem(name: "selectionId", value: selectionId)]
         if let productId { query.append(URLQueryItem(name: "productId", value: productId)) }
         return try await send("GET", ["messages", messageId, "products"], query: query)
     }
 
-    public init(baseURL: URL, tokenProvider: any InstantTokenProvider, session: URLSession = .shared) {
+    public init(baseURL: URL, tokenProvider: any InstantTokenProvider, session: URLSession = .shared, ownerID: String? = nil) {
         self.baseURL = baseURL
         self.tokenProvider = tokenProvider
         self.session = session
+        self.ownerID = ownerID
     }
 
-    public init(baseURL: URL, bearerToken: String, session: URLSession = .shared) {
-        self.init(baseURL: baseURL, tokenProvider: StaticInstantToken(bearerToken), session: session)
+    public init(baseURL: URL, bearerToken: String, session: URLSession = .shared, ownerID: String? = nil) {
+        self.init(baseURL: baseURL, tokenProvider: StaticInstantToken(bearerToken), session: session, ownerID: ownerID)
     }
+
+    /// The current bearer token without the `Bearer ` prefix, for a credential sent outside an HTTP header,
+    /// such as the voice/v1 start message.
+    public func bearerToken() async throws -> String { try await tokenProvider.token() }
 
     public func registerDevice(installationId: String, tools: [String] = ["instant_test_echo"]) async throws -> RegisteredDevice {
         try await send("POST", ["devices", "register"], body: .object([
@@ -289,7 +527,8 @@ public struct InstantClient: Sendable {
         ]))
     }
 
-    public func sendMessage(clientMessageId: String, text: String, scenario: String? = nil, deviceId: String? = nil, clientContext: MessageClientContext? = nil, attachmentIds: [String] = [], steer: Bool = false) async throws -> MessageReceipt {
+    public func sendMessage(clientMessageId: String, text: String, scenario: String? = nil, deviceId: String? = nil, clientContext: MessageClientContext? = nil, attachmentIds: [String] = [], steer: Bool = false,
+                            gadgetTarget: GadgetMentionTarget? = nil, route: MainChatRoute = .agent) async throws -> MessageReceipt {
         var body: [String: JSONValue] = ["clientMessageId": .string(clientMessageId), "text": .string(text)]
         if !attachmentIds.isEmpty { body["attachmentIds"] = .array(attachmentIds.map(JSONValue.string)) }
         if let scenario { body["scenario"] = .string(scenario) }
@@ -298,19 +537,38 @@ public struct InstantClient: Sendable {
         if let clientContext {
             body["clientContext"] = clientContext.json
         }
-        return try await send("POST", ["conversation", "messages"], body: .object(body))
+        if let gadgetTarget { body["gadgetTarget"] = gadgetTarget.json }
+        return try await send("POST", route == .familyAgent ? ["family", "main-chat", "agent"] : ["conversation", "messages"], body: .object(body))
+    }
+
+    /// A member message in a Family in the preview (contracts/family-main-chat.md): saved for the members, no reply.
+    /// Retrying the same `clientMessageId` returns the first receipt.
+    public func sendFamilyMessage(clientMessageId: String, text: String, attachmentIds: [String] = []) async throws -> FamilyChatReceipt {
+        var body: [String: JSONValue] = ["clientMessageId": .string(clientMessageId), "text": .string(text)]
+        if !attachmentIds.isEmpty { body["attachmentIds"] = .array(attachmentIds.map(JSONValue.string)) }
+        return try await send("POST", ["family", "main-chat", "messages"], body: .object(body))
+    }
+
+    /// A spoken member message: the server transcribes the clip and saves the words for the members. A retry with
+    /// the same `clientMessageId` and clip returns the saved words without transcribing again.
+    public func sendFamilyVoiceMessage(clientMessageId: String, audio: Data, mimeType: String, attachmentIds: [String] = []) async throws -> FamilyChatReceipt {
+        var body: [String: JSONValue] = ["clientMessageId": .string(clientMessageId), "audio": .string(audio.base64EncodedString()), "mimeType": .string(mimeType)]
+        if !attachmentIds.isEmpty { body["attachmentIds"] = .array(attachmentIds.map(JSONValue.string)) }
+        return try await send("POST", ["family", "main-chat", "voice-messages"], body: .object(body))
     }
 
     /// Upload a hold-to-talk clip; the server transcribes it, accepts the text as this message and
     /// starts the reply. Retrying the same `clientMessageId` returns the original text.
-    public func sendVoiceMessage(clientMessageId: String, audio: Data, mimeType: String, deviceId: String? = nil, clientContext: MessageClientContext? = nil, steer: Bool = false) async throws -> VoiceMessageReceipt {
+    public func sendVoiceMessage(clientMessageId: String, audio: Data, mimeType: String, deviceId: String? = nil, clientContext: MessageClientContext? = nil, attachmentIds: [String] = [], steer: Bool = false,
+                                 route: MainChatRoute = .agent) async throws -> VoiceMessageReceipt {
         var body: [String: JSONValue] = ["clientMessageId": .string(clientMessageId), "audio": .string(audio.base64EncodedString()), "mimeType": .string(mimeType)]
+        if !attachmentIds.isEmpty { body["attachmentIds"] = .array(attachmentIds.map(JSONValue.string)) }
         if steer { body["steer"] = .bool(true) }
         if let deviceId { body["deviceId"] = .string(deviceId) }
         if let clientContext {
             body["clientContext"] = clientContext.json
         }
-        return try await send("POST", ["conversation", "voice-messages"], body: .object(body))
+        return try await send("POST", route == .familyAgent ? ["family", "main-chat", "agent", "voice-messages"] : ["conversation", "voice-messages"], body: .object(body))
     }
 
     /// Transcribe a clip without sending it anywhere.
@@ -325,19 +583,19 @@ public struct InstantClient: Sendable {
     }
 
     /// Messages after a sequence, oldest first: the incremental sync.
-    public func conversation(afterSequence: Int = 0, limit: Int = 100) async throws -> ConversationPage {
+    public func conversation(afterSequence: Int = 0, limit: Int = 100, usage: Bool = false) async throws -> ConversationPage {
         try await send("GET", ["conversation"], query: [
             URLQueryItem(name: "afterSequence", value: String(afterSequence)),
             URLQueryItem(name: "limit", value: String(limit)),
-        ])
+        ] + Self.usageQuery(usage))
     }
 
     /// The newest messages below a sequence; `nil` reads the end of the conversation.
-    public func conversation(beforeSequence: Int?, limit: Int = 50) async throws -> ConversationPage {
+    public func conversation(beforeSequence: Int?, limit: Int = 10, usage: Bool = false) async throws -> ConversationPage {
         try await send("GET", ["conversation"], query: [
             URLQueryItem(name: "beforeSequence", value: beforeSequence.map(String.init) ?? "9007199254740991"),
             URLQueryItem(name: "limit", value: String(limit)),
-        ])
+        ] + Self.usageQuery(usage))
     }
 
     public func listeningSegments(from: Date, to: Date) async throws -> [ListeningSegment] {
@@ -413,14 +671,22 @@ public struct InstantClient: Sendable {
         return try JSONDecoder().decode(ListeningUploadTicket.self, from: data)
     }
 
-    public func prepareAttachment(id: String, name: String, mediaType: String, sizeBytes: Int, sha256: String) async throws -> AttachmentUploadTicket {
-        try await send("POST", ["attachments", "prepare"], body: .object([
+    /// `purpose: "familyPhoto"` stages a Family photo: nobody else sees it until an album publishes it (contracts/attachments.md).
+    public func prepareAttachment(id: String, name: String, mediaType: String, sizeBytes: Int, sha256: String, purpose: String? = nil) async throws -> AttachmentUploadTicket {
+        var body: [String: JSONValue] = [
             "id": .string(id), "name": .string(name), "mediaType": .string(mediaType), "sizeBytes": .number(Double(sizeBytes)), "sha256": .string(sha256),
-        ]))
+        ]
+        if let purpose { body["purpose"] = .string(purpose) }
+        return try await send("POST", ["attachments", "prepare"], body: .object(body))
     }
 
-    public func completeAttachment(_ id: String) async throws -> UploadedAttachment {
-        try await send("POST", ["attachments", id, "complete"], body: .object([:]))
+    /// Completes an upload. An image names its finished `purpose: "preview"` upload (contracts/attachments.md, Images).
+    public func completeAttachment(_ id: String, preview: (id: String, width: Int, height: Int)? = nil) async throws -> UploadedAttachment {
+        var body: [String: JSONValue] = [:]
+        if let preview {
+            body["preview"] = .object(["id": .string(preview.id), "width": .number(Double(preview.width)), "height": .number(Double(preview.height))])
+        }
+        return try await send("POST", ["attachments", id, "complete"], body: .object(body))
     }
 
     public func completeListeningUpload(_ batchId: String) async throws -> ListeningBatchReceipt {
@@ -460,29 +726,21 @@ public struct InstantClient: Sendable {
     public func todaySettings() async throws -> TodaySettingsResponse {
         try await send("GET", ["today", "settings"])
     }
-    public func configureToday(timeZone: String, locale: String, displayName: String, slots: [TodaySlot]? = nil, location: TodayLocation? = nil, clearLocation: Bool = false, contentPreferences: TodayContentPreferences? = nil) async throws -> TodaySettingsResponse {
-        var body: [String: JSONValue] = ["timeZone": .string(timeZone), "locale": .string(locale), "displayName": .string(displayName), "briefClientVersion": .number(3)]
-        if let preferences = contentPreferences {
-            body["contentPreferences"] = .object(["categories": .object(preferences.categories.mapValues { .bool($0) }), "occasionCalendar": .string(preferences.occasionCalendar)])
-        }
-        if let slots {
-            body["slots"] = .array(slots.map { .object(["id": .string($0.id), "label": .string($0.label), "hour": .number(Double($0.hour)), "enabled": .bool($0.enabled)]) })
-        }
-        if clearLocation { body["location"] = .null }
-        else if let location {
-            var fields: [String: JSONValue] = ["city": .string(location.city), "country": .string(location.country), "capturedAt": .string(location.capturedAt)]
-            if let source = location.source { fields["source"] = .string(source.rawValue) }
-            body["location"] = .object(fields)
-        }
+    /// Whether the Scheduling check adds to Today: the Feed's one switch. The user's name and city belong to the profile (`updateProfile`).
+    public func configureToday(enabled: Bool? = nil) async throws -> TodaySettingsResponse {
+        var body: [String: JSONValue] = ["briefClientVersion": .number(3)]
+        if let enabled { body["enabled"] = .bool(enabled) }
         return try await send("PUT", ["today", "settings"], body: .object(body))
     }
+    /// The card shape this client renders: 5 adds `media` (contracts/moments.md, Card version 5).
+    public static let todayCardVersion = "5"
     public func todayBriefs(cursor: String? = nil, date: String? = nil) async throws -> TodayPage {
-        var query = [URLQueryItem(name: "limit", value: "10"), URLQueryItem(name: "cardVersion", value: "3")]
+        var query = [URLQueryItem(name: "limit", value: "10"), URLQueryItem(name: "cardVersion", value: Self.todayCardVersion)]
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         if let date { query.append(URLQueryItem(name: "date", value: date)) }
         return try await send("GET", ["today", "briefs"], query: query)
     }
-    public func todayBrief(_ id: String) async throws -> TodayBrief { try await send("GET", ["today", "briefs", id], query: [URLQueryItem(name: "cardVersion", value: "3")]) }
+    public func todayBrief(_ id: String) async throws -> TodayBrief { try await send("GET", ["today", "briefs", id], query: [URLQueryItem(name: "cardVersion", value: Self.todayCardVersion)]) }
     public func todaySource(briefID: String, recordID: String) async throws -> TodaySource { try await send("GET", ["today", "briefs", briefID, "sources", recordID]) }
     public func deleteTodayBrief(_ id: String) async throws {
         struct Response: Decodable { let status: String }
@@ -490,6 +748,17 @@ public struct InstantClient: Sendable {
     }
     public func todayCardAction(briefID: String, cardID: String) async throws -> TodayActionResponse {
         try await send("POST", ["today", "briefs", briefID, "cards", cardID, "action"], body: .object([:]))
+    }
+    /// Discuss: a read-only `task_draft` that quotes the card (contracts/brief.md, Discuss and Star).
+    public func todayCardDiscuss(briefID: String, cardID: String) async throws -> TodayActionResponse {
+        try await send("POST", ["today", "briefs", briefID, "cards", cardID, "discuss"], body: .object([:]))
+    }
+    /// Sets the card's star; returns the saved value.
+    public func starTodayCard(briefID: String, cardID: String, starred: Bool) async throws -> Bool {
+        struct Response: Decodable { let starred: Bool }
+        let response: Response = try await send("POST", ["today", "briefs", briefID, "cards", cardID, "feedback"],
+            body: .object(["action": .string(starred ? "star" : "unstar")]))
+        return response.starred
     }
     public func completeTodayItem(briefID: String, cardID: String, completed: Bool, revision: Int) async throws -> TodayItemState {
         try await send("PATCH", ["today", "briefs", briefID, "cards", cardID, "state"],
@@ -505,6 +774,8 @@ public struct InstantClient: Sendable {
     }
 
     public func memorySummary() async throws -> MemorySummary { try await send("GET", ["memories", "summary"]) }
+    /// The open space's weekly usage; a Family's when this client carries its `Impo-Owner`.
+    public func usage() async throws -> SpaceUsage { try await send("GET", ["usage"]) }
     public func memories(category: String? = nil, cursor: String? = nil, limit: Int = 30) async throws -> MemoryPage {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let category { query.append(URLQueryItem(name: "category", value: category)) }
@@ -517,25 +788,26 @@ public struct InstantClient: Sendable {
     }
 
     /// Retrying with the same clientMessageId returns the same task instead of creating another.
-    public func createTask(clientMessageId: String, text: String, clientContext: MessageClientContext? = nil, attachmentIds: [String] = [], echoNoteId: String? = nil) async throws -> TaskReceipt {
+    public func createTask(clientMessageId: String, text: String, clientContext: MessageClientContext? = nil, attachmentIds: [String] = [], echoNoteId: String? = nil, feedSource: FeedTaskSource? = nil) async throws -> TaskReceipt {
         var body = messageBody(clientMessageId: clientMessageId, text: text, clientContext: clientContext, attachmentIds: attachmentIds)
         if let echoNoteId { body["echoNoteId"] = .string(echoNoteId) }
+        if let feedSource { body["feedSource"] = .object(["briefId": .string(feedSource.briefId), "cardId": .string(feedSource.cardId)]) }
         return try await send("POST", ["tasks"], body: .object(body))
     }
 
-    public func taskConversation(_ taskId: String, afterSequence: Int = 0, limit: Int = 100) async throws -> TaskConversationPage {
+    public func taskConversation(_ taskId: String, afterSequence: Int = 0, limit: Int = 100, usage: Bool = false) async throws -> TaskConversationPage {
         try await send("GET", ["tasks", taskId, "conversation"], query: [
             URLQueryItem(name: "afterSequence", value: String(afterSequence)),
             URLQueryItem(name: "limit", value: String(limit)),
-        ])
+        ] + Self.usageQuery(usage))
     }
 
     /// The newest messages of a task below a sequence; `nil` reads the end of the conversation.
-    public func taskConversation(_ taskId: String, beforeSequence: Int?, limit: Int = 50) async throws -> TaskConversationPage {
+    public func taskConversation(_ taskId: String, beforeSequence: Int?, limit: Int = 10, usage: Bool = false) async throws -> TaskConversationPage {
         try await send("GET", ["tasks", taskId, "conversation"], query: [
             URLQueryItem(name: "beforeSequence", value: beforeSequence.map(String.init) ?? "9007199254740991"),
             URLQueryItem(name: "limit", value: String(limit)),
-        ])
+        ] + Self.usageQuery(usage))
     }
 
     public func sendTaskMessage(_ taskId: String, clientMessageId: String, text: String, clientContext: MessageClientContext? = nil, attachmentIds: [String] = [], steer: Bool = false) async throws -> MessageReceipt {
@@ -557,26 +829,78 @@ public struct InstantClient: Sendable {
         try await send("GET", ["profile"])
     }
 
-    /// Partial update; omitted fields are unchanged. `onboarded` can only become true.
-    public func updateProfile(assistantName: String? = nil, avatarIndex: Int? = nil, onboarded: Bool? = nil, mode: String? = nil) async throws -> AccountProfile {
-        var body: [String: JSONValue] = [:]
+    /// Partial update; omitted fields are unchanged. `onboarded` can only become true. `links` replaces the whole set and starts profile research.
+    /// `displayName` (at most 100 characters) travels with the links, because research reads it; `location` sets the city and `clearLocation` removes it.
+    /// `aiConsent` true agrees to the AI data disclosure and false withdraws it (contracts/client-protocol.md, AI data consent).
+    /// `photoConsent` true records that the person allowed Photo Recap (contracts/client-protocol.md, Photo Recap consent).
+    public func updateProfile(aiConsent: Bool? = nil, photoConsent: Bool? = nil, assistantName: String? = nil, avatarIndex: Int? = nil, onboarded: Bool? = nil, mode: String? = nil, model: String? = nil, clearModel: Bool = false, region: LanguageRegionUpdate? = nil, links: ProfileLinks? = nil, linksPrompted: Bool? = nil, customInstructions: String? = nil,
+                              displayName: String? = nil, location: TodayLocation? = nil, clearLocation: Bool = false, speechInput: String? = nil) async throws -> AccountProfile {
+        var body = region?.json ?? [:]
+        if let aiConsent { body["aiConsent"] = .bool(aiConsent) }
+        if let photoConsent { body["photoConsent"] = .bool(photoConsent) }
+        if let displayName { body["displayName"] = .string(String(displayName.prefix(100))) }
+        if clearLocation { body["location"] = .null }
+        else if let location { body["location"] = location.json }
         if let mode { body["mode"] = .string(mode) }
+        if clearModel { body["model"] = .null }
+        else if let model { body["model"] = .string(model) }
         if let assistantName { body["assistantName"] = .string(assistantName) }
         if let avatarIndex { body["avatarIndex"] = .number(Double(avatarIndex)) }
         if let onboarded { body["onboarded"] = .bool(onboarded) }
+        if let links { body["links"] = links.json }
+        if let linksPrompted { body["linksPrompted"] = .bool(linksPrompted) }
+        if let customInstructions { body["customInstructions"] = .string(customInstructions) }
+        if let speechInput { body["speechInput"] = .string(speechInput) }
         return try await send("PATCH", ["profile"], body: .object(body))
+    }
+
+    /// Debug mode asks each read for every reply's Rebyte usage (contracts/message-actions.md).
+    private static func usageQuery(_ usage: Bool) -> [URLQueryItem] { usage ? [URLQueryItem(name: "usage", value: "true")] : [] }
+
+    /// Power shortlist and full Debug catalog. Choices are saved through updateProfile.
+    public func models() async throws -> ModelCatalog {
+        try await send("GET", ["models"])
+    }
+
+    /// What Impo found from the account's links (contracts/client-protocol.md, Profile links and research).
+    public func profileResearch() async throws -> ProfileResearch {
+        try await send("GET", ["profile", "research"])
+    }
+
+    /// Looks the user up again with the links they have now; 409 `profile_links_required` without any link.
+    public func requestProfileResearch() async throws -> ProfileResearch {
+        try await send("POST", ["profile", "research"])
     }
 
     /// Proves an App Store purchase to the server (contracts/subscriptions.md): the StoreKit 2
     /// transaction's `jwsRepresentation`. The server verifies it and answers with the account's plan.
+    /// Subscriptions belong to the person (contracts/family.md): never sent with a Family's `Impo-Owner`.
     public func submitAppleTransaction(_ signedTransaction: String) async throws -> AccountPlan {
-        let response: PlanResponse = try await send("POST", ["subscription", "apple"], body: .object(["signedTransaction": .string(signedTransaction)]))
+        let response: PlanResponse = try await owner(nil).send("POST", ["subscription", "apple"], body: .object(["signedTransaction": .string(signedTransaction)]))
         return response.plan
     }
 
-    public func connectors() async throws -> [ConnectorSummary] {
-        let list: ConnectorList = try await send("GET", ["connectors"])
-        return list.connectors
+    public func connectors() async throws -> ConnectorList {
+        do { return try await send("GET", ["connectors"], query: [URLQueryItem(name: "include", value: "custom_mcp")]) }
+        catch let error as InstantAPIError where error.statusCode == 400 && error.code == "invalid_request" {
+            // Older APIs reject all shelf queries. Their legacy response keeps custom UI unavailable.
+            return try await send("GET", ["connectors"])
+        }
+    }
+
+    public func customConnector(_ id: String) async throws -> ConnectorSummary {
+        try await send("GET", ["connectors", "custom", id])
+    }
+    public func saveCustomConnector(_ id: String, draft: CustomConnectorDraft, requestID: String, revision: Int?) async throws -> ConnectorSummary {
+        try await send("PUT", ["connectors", "custom", id], body: draft.body(requestID: requestID, revision: revision))
+    }
+    public func controlCustomConnector(_ id: String, authorize: Bool, revision: Int) async throws -> CustomConnectorControl {
+        try await send("POST", ["connectors", "custom", id, authorize ? "authorize" : "test"], body: .object(["expectedRevision": .number(Double(revision))]))
+    }
+    public func deleteCustomConnector(_ id: String, revision: Int) async throws {
+        struct Receipt: Decodable { let deleted: Bool }
+        let receipt: Receipt = try await send("DELETE", ["connectors", "custom", id], body: .object(["expectedRevision": .number(Double(revision))]))
+        guard receipt.deleted else { throw URLError(.badServerResponse) }
     }
 
     public func connectorStatus(_ toolkit: String) async throws -> ConnectorStatus {
@@ -627,6 +951,9 @@ public struct InstantClient: Sendable {
                 do {
                     var request = try await makeRequest("GET", ["submissions", submissionId, "stream"])
                     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                    // The server sends idle keepalives every 15–20 s. The ordinary 15 s
+                    // request timeout can expire first while the agent is still working.
+                    request.timeoutInterval = 60
                     let (bytes, response) = try await retryingAuthorization(for: request) { request in
                         let (bytes, response) = try await session.bytes(for: request)
                         if (response as? HTTPURLResponse)?.statusCode == 401 {
@@ -679,7 +1006,17 @@ public struct InstantClient: Sendable {
         let (data, response) = try await authorizedData(for: request)
         guard let http = response as? HTTPURLResponse else { throw InstantClientError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else { throw decodeError(data: data, statusCode: http.statusCode) }
-        return try JSONDecoder().decode(Response.self, from: data)
+        let value = try JSONDecoder().decode(Response.self, from: data)
+        if let version = DataVersion.parse(http) { DataVersion.reading?.record(version) }
+        return value
+    }
+
+    /// A request whose success has no body (`204 No Content`).
+    func sendWithoutContent(_ method: String, _ path: [String]) async throws {
+        let request = try await makeRequest(method, path, query: [])
+        let (data, response) = try await authorizedData(for: request)
+        guard let http = response as? HTTPURLResponse else { throw InstantClientError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else { throw decodeError(data: data, statusCode: http.statusCode) }
     }
 
     /// Used by HTTP, SSE and native file uploads. A 401 is rejected before the
@@ -705,7 +1042,7 @@ public struct InstantClient: Sendable {
         }
     }
 
-    private func authorizedData(for request: URLRequest) async throws -> (Data, URLResponse) {
+    func authorizedData(for request: URLRequest) async throws -> (Data, URLResponse) {
         try await retryingAuthorization(for: request) { request in
             let (data, response) = try await session.data(for: request)
             if (response as? HTTPURLResponse)?.statusCode == 401 {
@@ -718,21 +1055,58 @@ public struct InstantClient: Sendable {
     /// Downloads a delivered file once into `directory/<fileId>/<name>` and returns its local URL.
     /// The caller owns the directory and clears it when the account changes.
     public func downloadFile(_ file: DeliveredFile, into directory: URL, validateAccount: @Sendable () async throws -> Void = {}) async throws -> URL {
-        guard file.fileId.range(of: "^[A-Za-z0-9_-]{1,256}$", options: .regularExpression) != nil else { throw InstantClientError.invalidIdentifier }
         guard (0...104_857_600).contains(file.sizeBytes) else { throw InstantClientError.invalidResponse }
+        return try await download(fileId: file.fileId, name: file.localName, sizeBytes: file.sizeBytes, into: directory, validateAccount: validateAccount)
+    }
+
+    /// Downloads a card's picture the way `downloadFile` downloads a delivered file, into the same directory. Its size
+    /// is not in the card, so the copy must be complete, not empty, at most 100 MB, and as long as the response's
+    /// `Content-Length` when the body is not re-encoded.
+    public func downloadMedia(_ media: TodayMedia, into directory: URL, validateAccount: @Sendable () async throws -> Void = {}) async throws -> URL {
+        try await download(fileId: media.fileId, name: media.fileName, sizeBytes: media.sizeBytes, into: directory, validateAccount: validateAccount)
+    }
+
+    /// Downloads an uploaded image's preview into the same directory as its original. Its size is not in the part,
+    /// so the copy must be complete, not empty, and as long as the response's `Content-Length`.
+    public func downloadPreview(_ preview: AttachmentPreview, into directory: URL, validateAccount: @Sendable () async throws -> Void = {}) async throws -> URL {
+        try await download(fileId: preview.fileId, name: AttachmentPreview.localName, sizeBytes: nil, into: directory, validateAccount: validateAccount)
+    }
+
+    /// Where the downloads above keep `fileId` in `directory`.
+    public static func downloadLocation(in directory: URL, fileId: String, name: String) -> URL {
+        directory.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(name)
+    }
+
+    /// Keeps bytes this device already holds, such as an upload it just finished, as the downloaded copy of `fileId`,
+    /// so showing that file never downloads it.
+    public static func keepDownload(_ data: Data, fileId: String, name: String, in directory: URL) throws {
+        guard fileId.range(of: "^[A-Za-z0-9_-]{1,256}$", options: .regularExpression) != nil else { throw InstantClientError.invalidIdentifier }
+        guard !data.isEmpty, !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { throw InstantClientError.invalidResponse }
+        let destination = downloadLocation(in: directory, fileId: fileId, name: name)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: destination, options: .atomic)
+    }
+
+    private func download(fileId: String, name: String, sizeBytes: Int?, into directory: URL, validateAccount: @Sendable () async throws -> Void) async throws -> URL {
+        guard fileId.range(of: "^[A-Za-z0-9_-]{1,256}$", options: .regularExpression) != nil else { throw InstantClientError.invalidIdentifier }
         try Task.checkCancellation()
         try await validateAccount()
-        let folder = directory.appendingPathComponent(file.fileId, isDirectory: true)
-        let destination = folder.appendingPathComponent(file.localName)
+        let destination = Self.downloadLocation(in: directory, fileId: fileId, name: name)
+        let folder = destination.deletingLastPathComponent()
+        func complete(_ bytes: Int?, expected: Int?) -> Bool {
+            guard let bytes else { return false }
+            if let expected { return bytes == expected }
+            return (1...104_857_600).contains(bytes)
+        }
         if FileManager.default.fileExists(atPath: destination.path) {
             let bytes = try FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber
-            if bytes?.intValue == file.sizeBytes { return destination }
+            if complete(bytes?.intValue, expected: sizeBytes) { return destination }
             try FileManager.default.removeItem(at: destination)
         }
-        var request = try await makeRequest("GET", ["files", file.fileId])
+        var request = try await makeRequest("GET", ["files", fileId])
         request.timeoutInterval = 120
         request.setValue(nil, forHTTPHeaderField: "Content-Type")
-        let downloaded = try await retryingAuthorization(for: request) { request in
+        let (downloaded, announced) = try await retryingAuthorization(for: request) { request in
             let (location, response) = try await session.download(for: request)
             guard let http = response as? HTTPURLResponse else { throw InstantClientError.invalidResponse }
             guard (200..<300).contains(http.statusCode) else {
@@ -743,13 +1117,16 @@ public struct InstantClient: Sendable {
             // The system deletes its temporary file when this closure returns.
             let staged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.moveItem(at: location, to: staged)
-            return staged
+            let plain = http.value(forHTTPHeaderField: "Content-Encoding").map { $0.isEmpty || $0.lowercased() == "identity" } ?? true
+            let length: Int? = plain && http.expectedContentLength >= 0 ? Int(http.expectedContentLength) : nil
+            return (staged, length)
         }
         do {
             try Task.checkCancellation()
             try await validateAccount()
             let bytes = try FileManager.default.attributesOfItem(atPath: downloaded.path)[.size] as? NSNumber
-            guard bytes?.intValue == file.sizeBytes else { throw InstantClientError.invalidResponse }
+            guard complete(bytes?.intValue, expected: sizeBytes ?? announced),
+                  sizeBytes != nil || complete(bytes?.intValue, expected: nil) else { throw InstantClientError.invalidResponse }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: destination.path) { try? FileManager.default.removeItem(at: downloaded); return destination }
             try FileManager.default.moveItem(at: downloaded, to: destination)
@@ -760,7 +1137,7 @@ public struct InstantClient: Sendable {
         return destination
     }
 
-    private func makeRequest(_ method: String, _ path: [String], query: [URLQueryItem] = []) async throws -> URLRequest {
+    func makeRequest(_ method: String, _ path: [String], query: [URLQueryItem] = []) async throws -> URLRequest {
         let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         guard path.allSatisfy({ !$0.isEmpty && $0.unicodeScalars.allSatisfy(safe.contains) }) else {
             throw InstantClientError.invalidIdentifier
@@ -772,14 +1149,16 @@ public struct InstantClient: Sendable {
         guard let requestURL = components.url else { throw InstantClientError.invalidResponse }
         var request = URLRequest(url: requestURL)
         request.httpMethod = method
-        request.timeoutInterval = 15
+        request.timeoutInterval = path.prefix(2) == ["connectors", "custom"] ? 160 : 15
         let token = try await tokenProvider.token()
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "Impo-Group-Chat")
+        if let ownerID { request.setValue(ownerID, forHTTPHeaderField: "Impo-Owner") }
         return request
     }
 
-    private func decodeError(data: Data, statusCode: Int) -> any Error {
+    func decodeError(data: Data, statusCode: Int) -> any Error {
         struct Envelope: Decodable {
             struct Detail: Decodable { let code: String; let message: String; let retryable: Bool }
             let error: Detail
@@ -788,6 +1167,15 @@ public struct InstantClient: Sendable {
         guard let body = try? JSONDecoder().decode(Envelope.self, from: data) else {
             return InstantClientError.unexpectedHTTPStatus(statusCode)
         }
+        // The account withdrew or never agreed to AI processing on another device: the app shows the disclosure again.
+        if body.error.code == "ai_consent_required" { NotificationCenter.default.post(name: .instantAIConsentRequired, object: nil) }
+        // The active Family is gone for this person (left, removed, dissolved): the app returns to Personal.
+        if statusCode == 403, body.error.code == "owner_unavailable" { NotificationCenter.default.post(name: .instantOwnerUnavailable, object: ownerID) }
         return InstantAPIError(statusCode: statusCode, code: body.error.code, message: body.error.message, retryable: body.error.retryable, requestId: body.requestId)
     }
+}
+
+public extension Notification.Name {
+    /// A request was refused with `ai_consent_required` (contracts/client-protocol.md, AI data consent).
+    static let instantAIConsentRequired = Notification.Name("ai.impo.aiConsentRequired")
 }

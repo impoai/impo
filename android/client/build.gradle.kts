@@ -10,4 +10,8 @@ dependencies {
 }
 tasks.test {
     inputs.property("localFixtureUrl", providers.environmentVariable("IMPO_ANDROID_FIXTURE_URL").orElse(""))
+    // The shared Message Store cases (contracts/message-store.md) are read at test time.
+    inputs.file(rootProject.file("../contracts/fixtures/message-store.json"))
+    inputs.file(rootProject.file("../contracts/outgoing-delivery.v1.json"))
+    inputs.file(rootProject.file("../contracts/fixtures/generated-ui-dimensions.json"))
     testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }

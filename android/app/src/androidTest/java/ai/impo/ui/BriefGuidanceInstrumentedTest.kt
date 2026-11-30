@@ -33,11 +33,11 @@ import org.junit.runner.RunWith
             compose.onNodeWithTag("chat.input").assertTextEquals("Help me choose the smallest useful next step for my project.")
             compose.onNodeWithTag("nav.brief").performClick()
             compose.onNodeWithTag("brief.settings").performClick()
-            compose.onNodeWithTag("briefSettings.category.feature").performScrollTo().performClick()
+            compose.onNodeWithTag("briefSettings.category.suggestion").performScrollTo().performClick()
             compose.onNodeWithTag("briefSettings.save").performScrollTo().performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("brief.settings").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("brief.settings").performClick()
-            compose.onNodeWithTag("briefSettings.category.feature").performScrollTo().assertIsOff()
+            compose.onNodeWithTag("briefSettings.category.suggestion").performScrollTo().assertIsOff()
         }
     }
 }

@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { Token } from "@astryxdesign/core/Token";
 import type { DesktopBridge, DesktopState } from "../../contracts/desktop";
-import { ImpoMark } from "./ImpoMark";
 import { Button, ErrorNotice, HStack, VStack } from "./ui";
 
 export function permissionAllowed(value?: string) {
@@ -23,15 +22,20 @@ const steps = [
 
 /** A demonstration is separate from real, native permission state. */
 function PermissionIllustration({ title, replay }: { title: string; replay: number }) {
+  const iconClip = useId();
   return <VStack as="figure" gap={2} className="computer-permission-figure" key={`${title}-${replay}`}>
     <svg className="computer-permission-demo" viewBox="0 0 440 180" aria-hidden="true" focusable="false">
+      <defs>
+        <clipPath id={`${iconClip}-destination`}><rect x="154" y="105" width="24" height="24" rx="5.3688" /></clipPath>
+        <clipPath id={`${iconClip}-drag`}><rect x="30" y="91" width="38" height="38" rx="8.5006" /></clipPath>
+      </defs>
       <rect className="permission-demo-window" x="132" y="12" width="296" height="156" rx="12" />
       <circle className="permission-demo-dot" cx="148" cy="28" r="3" /><circle className="permission-demo-dot" cx="160" cy="28" r="3" /><circle className="permission-demo-dot" cx="172" cy="28" r="3" />
       <text className="permission-demo-subtitle" x="148" y="55">Privacy &amp; Security</text>
       <text className="permission-demo-title" x="148" y="77">{title}</text>
       <rect className="permission-demo-row" x="146" y="93" width="268" height="48" rx="8" />
       <g className="permission-demo-destination">
-        <svg x="160" y="102" width="14" height="30" className="permission-demo-mark"><ImpoMark /></svg>
+        <image href="/app/assets/avatar-impo.png" x="154" y="105" width="24" height="24" clipPath={`url(#${iconClip}-destination)`} />
         <text className="permission-demo-label" x="186" y="122">Impo Computer Use</text>
       </g>
       <rect className="permission-demo-toggle" x="366" y="108" width="34" height="20" rx="10" />
@@ -40,7 +44,7 @@ function PermissionIllustration({ title, replay }: { title: string; replay: numb
       <path className="permission-demo-path" d="M78 113 C100 113 109 117 125 117" />
       <g className="permission-demo-drag">
         <rect className="permission-demo-app" x="20" y="80" width="58" height="66" rx="14" />
-        <svg x="40" y="90" width="18" height="46" className="permission-demo-mark"><ImpoMark /></svg>
+        <image href="/app/assets/avatar-impo.png" x="30" y="91" width="38" height="38" clipPath={`url(#${iconClip}-drag)`} />
         <path className="permission-demo-pointer" d="M65 125v23l6-6 6 10 5-3-6-10 9-1z" />
       </g>
     </svg>
@@ -119,7 +123,7 @@ export function ComputerPermissionGuide({ bridge, helper, screen, accessibility,
         : <p className="muted">Find {helper.name} and turn it on. If it is missing, drag the app below into the list. You can also use the + button to add it from Finder.</p>}
       <HStack gap={3} wrap="wrap" vAlign="center">
         {bridge.startComputerUseDrag && <Button label={`Drag ${helper.name}`} className="computer-guide-drag-source" draggable={!busy}
-          isDisabled={busy} icon={<ImpoMark />} onPointerDown={() => { dragged.current = false; }} onDragStart={event => {
+          isDisabled={busy} icon={<img src="/app/assets/avatar-impo.png" alt="" draggable={false} style={{ width: 24, height: 24, borderRadius: "22.37%" }} />} onPointerDown={() => { dragged.current = false; }} onDragStart={event => {
             event.preventDefault();
             if (busy) return;
             dragged.current = true;

@@ -92,7 +92,6 @@ final class AudioRecorder: NSObject {
 
     private override init() { super.init() }
 
-    // MARK: routes
 
     /// Starts a recording into `directory` (made if needed, emptied of earlier parts); `microphone`
     /// false records the system stream alone. Throws when neither source could start.
@@ -184,7 +183,6 @@ final class AudioRecorder: NSObject {
         }
     }
 
-    // MARK: the system stream
 
     private func startSystem() throws {
         guard #available(macOS 13.0, *) else {
@@ -249,7 +247,6 @@ final class AudioRecorder: NSObject {
         }
     }
 
-    // MARK: the microphone
 
     private func startMicrophone() throws {
         guard Permissions.microphoneState() == .granted else {
@@ -295,7 +292,6 @@ final class AudioRecorder: NSObject {
         systemConverter = nil
     }
 
-    // MARK: the mix
 
     private func receiveMicrophone(_ buffer: AVAudioPCMBuffer) {
         guard running, let converter = microphoneConverter else { return }
@@ -350,7 +346,6 @@ final class AudioRecorder: NSObject {
         write(mixed)
     }
 
-    // MARK: the parts
 
     private func write(_ samples: [Float]) {
         var offset = 0
@@ -431,7 +426,6 @@ final class AudioRecorder: NSObject {
         microphoneState = "off"
     }
 
-    // MARK: buffers
 
     /// The tap's buffer belongs to the engine; the mix works on a copy of it.
     private static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {

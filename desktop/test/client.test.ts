@@ -123,6 +123,26 @@ test('escaped output cannot exceed the API body limit or trigger repeated execut
   assert.equal(f.state.executions, 1);
 });
 
+test('a Family invocation reaches the tool with its owner; a Personal or malformed one has none', async t => {
+  const f = await fixture(t), family = randomUUID(), seen: (string | undefined)[] = [];
+  const run = async (ownerId: unknown) => {
+    f.state.pending = true; (f.invocation as any).ownerId = ownerId; f.invocation.invocationId = randomUUID();
+    await f.build(async (_n, _i, context) => { seen.push(context.ownerId); f.state.pending = false; return {}; }).tick(new AbortController().signal);
+  };
+  await run(family.toUpperCase()); await run(undefined); await run('not-an-owner');
+  assert.deepEqual(seen, [family, undefined, undefined]);
+});
+test('a screenshot upload is sent in the invocation owner', async () => {
+  const owners: (string | null)[] = [], owner = randomUUID();
+  const api = new DesktopApi('http://127.0.0.1', () => 'synthetic-token', async (url, options) => {
+    owners.push(new Headers(options?.headers).get('Impo-Owner'));
+    return new Response(JSON.stringify({ status: new URL(String(url)).pathname.endsWith('/prepare') ? 'uploaded' : 'ok' }), { status: 200 });
+  });
+  await api.uploadScreen(Buffer.from('png'), new AbortController().signal, owner);
+  await api.uploadScreen(Buffer.from('png'), new AbortController().signal);
+  assert.deepEqual(owners, [owner, owner, null, null]);
+});
+
 test('update feed uses the bundle build number', () => {
   assert.equal(bundleBuild('<key>CFBundleShortVersionString</key>\n<string>0.1.9</string>\n<key>CFBundleVersion</key>\n\t<string>9</string>'), 9);
   for (const plist of ['', '<key>CFBundleVersion</key><string>0</string>', '<key>CFBundleVersion</key><string>1.2</string>', '<key>CFBundleShortVersionString</key><string>9</string>'])

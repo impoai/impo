@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
                 for (mode in listOf(Appearance.Light, Appearance.Dark)) {
                     compose.runOnIdle { store.set(mode) }
                     compose.onNodeWithTag("chat.sidebar").performClick()
-                    awaitTag("sidebar.newTask")
+                    awaitTag("sidebar.conversations.new")
                     compose.waitForIdle()
                     saveAppearanceScreenshot("sidebar-${mode.value}.png")
                     compose.onNodeWithTag("sidebar.search").performTextInput("no-such-task-8fa2")
@@ -39,7 +39,7 @@ import org.junit.runner.RunWith
                     compose.onNodeWithTag("sidebar.close").performClick()
                     awaitTag("chat.sidebar")
                     compose.onNodeWithTag("sidebar.edge").performTouchInput { swipe(Offset(8f, height * .4f), Offset(900f, height * .4f), 500) }
-                    awaitTag("sidebar.newTask")
+                    awaitTag("sidebar.conversations.new")
                     compose.onNodeWithTag("sidebar.panel").performTouchInput { swipeLeft() }
                     awaitTag("chat.sidebar")
                 }
@@ -52,11 +52,11 @@ import org.junit.runner.RunWith
                 android.os.ParcelFileDescriptor.AutoCloseInputStream(
                     automation.executeShellCommand("input swipe 4 $middle $end $middle 500")
                 ).use { it.readBytes() }
-                awaitTag("sidebar.newTask")
+                awaitTag("sidebar.conversations.new")
                 automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                 awaitTag("chat.sidebar")
                 compose.onNodeWithTag("chat.sidebar").performClick()
-                compose.onNodeWithTag("sidebar.newTask").performClick()
+                compose.onNodeWithTag("sidebar.conversations.new").performClick()
                 awaitTag("tasks.prompt")
                 compose.onNodeWithTag("tasks.prompt").performTextInput("Plan a quiet afternoon")
                 compose.onNodeWithTag("tasks.create").performClick()

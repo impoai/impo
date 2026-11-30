@@ -18,6 +18,8 @@ import org.junit.runner.RunWith
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use { scenario ->
             compose.waitUntil(20_000) { compose.onAllNodesWithTag("settings.open").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("settings.open").performClick()
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.appearanceMode"))
+            compose.onNodeWithTag("settings.appearanceMode").performClick()
             compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.mode.power"))
             compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("settings.mode.power") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("settings.mode.power").performClick()

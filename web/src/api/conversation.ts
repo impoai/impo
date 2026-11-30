@@ -1,16 +1,26 @@
 import { ImpoClient } from "./client";
+import { debugMode } from "../debug-mode";
 import {
   MemoryConversationCache,
   PAGE_SIZE,
   openConversationCache,
   type ConversationCache,
 } from "./conversation-cache";
+import {
+  MessageStore,
+  type StoreEffect,
+  type StreamOutcome,
+} from "./message-store";
 import { consumeStream } from "./stream";
 import {
-  terminal,
   needsMessageHydration,
+  terminal,
+  type Branch,
   type Conversation,
+  type ConversationAccess,
+  type GroupMessageReceipt,
   type Message,
+  type Part,
   type Receipt,
 } from "./types";
 
@@ -27,9 +37,26 @@ export interface ConversationState {
    * explicit reload. A reload never resends anything.
    */
   connection?: "reconnecting" | "offline";
+  catchingUp?: boolean;
+  conversationId?: string;
   title?: string;
+  /** Set for a branch (contracts/branches.md); each read replaces it. */
+  branch?: Branch;
+  /** Set while the gadget this conversation stands for is shared (contracts/gadget-sharing.md); each read replaces it. */
+  access?: ConversationAccess;
 }
 const ignore = () => {};
+/** An unchanged branch keeps its object, so the page around the list does not redraw. */
+function sameBranch(a?: Branch, b?: Branch) {
+  return (
+    !b ||
+    (!!a &&
+      a.sourceMessageId === b.sourceMessageId &&
+      a.status === b.status &&
+      a.summary === b.summary &&
+      a.excerpt === b.excerpt)
+  );
+}
 /**
  * Owns paged history and subscriptions. Leaving never cancels durable runs.
  *
@@ -45,23 +72,35 @@ export class ConversationController {
     loading: true,
     hasOlder: false,
     loadingOlder: false,
+    catchingUp: true,
   };
+  private visits = 0;
   private controller = new AbortController();
+  /** Messages, runs and the merge rules (contracts/message-store.md). */
+  private store = new MessageStore();
   private streams = new Map<string, AbortController>();
-  private failures = new Map<string, number>();
   private timer?: ReturnType<typeof setTimeout>;
   private loading = false;
-  private revision = 0;
+  /** A refresh asked for while one runs; it runs again once that one ends. */
+  private again = false;
+  private reads = 0;
   private hydrated = false;
   private latestSequence = 0;
   private oldestSequence = 0;
-  private reconcileAfter?: number;
-  private streamRevision = 0;
   private emptyHistoryAttempts = 0;
-  private refreshFailures = 0;
+  private readFailures = 0;
   private attached = false;
+  private usageEnabled = false;
+  /** A terminal reply without provider usage is checked once per Debug visit. */
+  private usageReads = new Set<string>();
   /** The server said there is nothing older. Kept here as well as in the cache, which may be unavailable. */
   private reachedStart = false;
+  /**
+   * Runs of messages this view sent while it was attached (contracts/message-actions.md, Auto read).
+   * A detach forgets them: a reply already running when the view returns is not its own any more.
+   */
+  private own = new Set<string>();
+  private ownReplyFinished?: (reply: Message) => void;
   constructor(
     private api: ImpoClient,
     readonly historyPath: string,
@@ -76,10 +115,54 @@ export class ConversationController {
       if (this.attached) this.change(this.state);
     }
   }
-  /** A view starts observing; it receives the current state at once. */
-  attach(change: (state: ConversationState) => void) {
+  /** Shows what the store holds, plus any other state change. */
+  private show(patch: Partial<ConversationState> = {}) {
+    this.emit({
+      messages: this.store.messages,
+      active: this.store.active,
+      connection: this.store.connection,
+      ...patch,
+    });
+  }
+  /** Carries out what the store asks; a stream's own end passes its submission for backoff. */
+  private run(effects: StoreEffect[], submissionId?: string) {
+    // Reads and accepted commands may settle after detach. Only the visible
+    // observer owns subscriptions; reattachment refreshes and resumes them.
+    if (!this.attached) return;
+    for (const effect of effects) {
+      if (effect.type === "subscribe") this.subscribe(effect.submissionId);
+      else if (
+        effect.reason === "accepted" ||
+        effect.reason === "followed" ||
+        effect.reason === "reconnect"
+      )
+        void this.refresh();
+      else
+        this.schedule(
+          effect.reason === "stream-broken" && submissionId
+            ? Math.min(1500 * 2 ** this.store.brokenCount(submissionId), 30000)
+            : 1500,
+        );
+    }
+  }
+  private schedule(delay: number) {
+    if (this.controller.signal.aborted || !this.attached) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.refresh(), delay);
+  }
+  /**
+   * A view starts observing; it receives the current state at once. `ownReplyFinished` hears each
+   * reply to a message this view sends from now on whose live stream ends completed with text.
+   */
+  attach(
+    change: (state: ConversationState) => void,
+    ownReplyFinished?: (reply: Message) => void,
+  ) {
     this.change = change;
+    this.ownReplyFinished = ownReplyFinished;
+    this.own.clear();
     this.attached = true;
+    this.visits++;
     this.emptyHistoryAttempts = 0;
     // A returning view gets a fresh chance to load older pages automatically.
     if (this.state.olderError)
@@ -93,29 +176,14 @@ export class ConversationController {
   /** The view left. Streams and timers stop; state and cursors stay for the next view. */
   detach() {
     this.change = ignore;
+    this.ownReplyFinished = undefined;
+    this.own.clear();
     this.attached = false;
+    this.visits++;
+    this.state = { ...this.state, catchingUp: true };
     clearTimeout(this.timer);
     this.streams.forEach((stream) => stream.abort());
     this.streams.clear();
-  }
-  /** Merge a bounded page without discarding older pages or newer stream text. */
-  private merge(incoming: Message[], snapshot: Map<string, Message>) {
-    const byId = new Map(this.state.messages.map((m) => [m.id, m]));
-    for (const message of incoming) {
-      const current = byId.get(message.id);
-      const changedDuringRead = current && current !== snapshot.get(message.id);
-      const next =
-        current && (current.status === "streaming" || changedDuringRead)
-          ? { ...current, sequence: message.sequence }
-          : message;
-      byId.set(
-        message.id,
-        current && JSON.stringify(current) === JSON.stringify(next)
-          ? current
-          : next,
-      );
-    }
-    return [...byId.values()].sort((a, b) => a.sequence - b.sequence);
   }
   private async page(
     window?: { beforeSequence: number } | { afterSequence: number },
@@ -156,10 +224,12 @@ export class ConversationController {
     this.oldestSequence = cached[0].sequence;
     this.latestSequence = cached.at(-1)!.sequence;
     this.hydrated = true;
-    this.emit({
-      messages: this.merge(cached, new Map()),
+    this.store.restored(cached);
+    this.show({
       loading: false,
       title: this.state.title ?? (await this.cache.title()),
+      conversationId:
+        this.state.conversationId ?? (await this.cache.conversationId()),
     });
     this.emit({ hasOlder: await this.olderAvailable() });
   }
@@ -174,9 +244,12 @@ export class ConversationController {
     this.hydrated = false;
     this.latestSequence = 0;
     this.oldestSequence = 0;
-    this.reconcileAfter = undefined;
     this.reachedStart = false;
-    this.emit({ messages: [], hasOlder: false });
+    this.streams.forEach((stream) => stream.abort());
+    this.streams.clear();
+    this.store = new MessageStore();
+    this.usageReads.clear();
+    this.show({ hasOlder: false });
     return true;
   }
   async loadOlder() {
@@ -188,9 +261,13 @@ export class ConversationController {
     )
       return;
     this.emit({ loadingOlder: true, olderError: undefined });
-    const snapshot = new Map(this.state.messages.map((m) => [m.id, m]));
+    const read = `older-${++this.reads}`;
+    const store = this.store;
+    store.readStarted(read);
     try {
-      let older = await this.cache.before(this.oldestSequence, PAGE_SIZE);
+      const shownBefore = this.oldestSequence;
+      let older = await this.cache.before(shownBefore, PAGE_SIZE);
+      const fromCache = older.length > 0;
       if (
         older.length < PAGE_SIZE &&
         !this.reachedStart &&
@@ -204,39 +281,91 @@ export class ConversationController {
         if (!page.hasMore) await this.markReachedStart();
         older = [...page.messages, ...older];
       }
-      if (this.controller.signal.aborted) return;
+      if (this.controller.signal.aborted || store !== this.store) return;
       if (older.length)
         this.oldestSequence = Math.min(this.oldestSequence, older[0].sequence);
-      this.emit({ messages: this.merge(older, snapshot) });
+      store.olderRead(read, older);
+      this.show();
       this.emit({ hasOlder: await this.olderAvailable() });
+      if (fromCache) void this.refreshAuthors(shownBefore);
+      // Cached history may predate Debug mode. Hydrate its usage without rewriting the cache.
+      if (debugMode.enabled()) void this.refresh();
     } catch (error) {
-      if (!this.controller.signal.aborted)
+      if (!this.controller.signal.aborted) {
+        store.olderRead(read, []);
         this.emit({ olderError: error as Error });
+      }
     } finally {
       this.emit({ loadingOlder: false });
     }
   }
+  /**
+   * Reads an older page shown from the cache once from the server, so the authors on it are
+   * current (contracts/conversation-cache.md, Older messages). Only `author` changes in the
+   * cache; a failed read leaves the page as stored and is not retried.
+   */
+  private async refreshAuthors(beforeSequence: number) {
+    const read = `authors-${++this.reads}`;
+    const store = this.store;
+    store.readStarted(read);
+    let page: Conversation | undefined;
+    try {
+      page = await this.page({ beforeSequence });
+      if (this.controller.signal.aborted || store !== this.store) return;
+      // Another conversation now: the next refresh resets the cache (Opening a conversation, step 4).
+      if (page.conversationId !== (await this.cache.conversationId())) page = undefined;
+      else await this.cache.store(page.messages);
+    } catch {
+      page = undefined;
+    }
+    if (this.controller.signal.aborted || store !== this.store) return;
+    store.olderRead(read, page?.messages ?? []);
+    if (page) this.show();
+  }
   async refresh() {
-    if (this.loading || this.controller.signal.aborted) return;
+    if (this.controller.signal.aborted) return;
+    if (this.loading) {
+      this.again = true;
+      return;
+    }
     this.loading = true;
-    const revision = this.revision;
-    const streamRevision = this.streamRevision;
+    this.again = false;
+    const visit = this.visits;
+    let read: string | undefined;
     try {
       if (!this.hydrated) await this.restore();
       if (this.controller.signal.aborted) return;
-      let after = Math.min(
-        this.latestSequence,
-        this.reconcileAfter ?? this.latestSequence,
+      const usage = debugMode.enabled();
+      if (usage !== this.usageEnabled) this.usageReads.clear();
+      this.usageEnabled = usage;
+      // The newest stored page is read again: a message's author can change after it was sent (contracts/family.md).
+      const shown = this.hydrated
+        ? (await this.cache.latest(PAGE_SIZE))[0]?.sequence
+        : undefined;
+      if (this.controller.signal.aborted) return;
+      let after = this.store.syncAfter(
+        shown === undefined ? this.latestSequence : shown - 1,
       );
+      if (usage) {
+        for (const message of this.store.messages)
+          if (
+            message.role === "assistant" &&
+            terminal(message.status) &&
+            !message.usage &&
+            !this.usageReads.has(message.id)
+          )
+            after = Math.min(after, message.sequence - 1);
+      }
       let more = true;
       while (more) {
         const initial = !this.hydrated;
-        const snapshot = new Map(this.state.messages.map((m) => [m.id, m]));
+        read = `read-${++this.reads}`;
+        const store = this.store;
+        store.readStarted(read);
         const page = await this.page(
           initial ? undefined : { afterSequence: after },
         );
-        if (this.controller.signal.aborted || revision !== this.revision)
-          return;
+        if (this.controller.signal.aborted) return;
         if (await this.replaced(page)) {
           after = 0;
           continue;
@@ -244,47 +373,39 @@ export class ConversationController {
         await this.cache.store(page.messages);
         if (initial && !page.hasMore) await this.markReachedStart();
         if (page.title !== undefined) await this.cache.setTitle(page.title);
-        if (this.controller.signal.aborted || revision !== this.revision)
-          return;
-        const messages = this.merge(page.messages, snapshot);
+        if (this.controller.signal.aborted || store !== this.store) return;
+        if (usage && debugMode.enabled())
+          for (const message of page.messages)
+            if (terminal(message.status)) this.usageReads.add(message.id);
         for (const message of page.messages)
           this.latestSequence = Math.max(this.latestSequence, message.sequence);
         if (initial) this.oldestSequence = page.nextBeforeSequence;
         this.hydrated = true;
-        this.emit({
-          messages,
+        const effects = store.pageRead(
+          read,
+          page.messages,
+          page.activeSubmissions,
+        );
+        read = undefined;
+        this.show({
+          conversationId: page.conversationId,
           title: page.title ?? this.state.title,
+          branch: sameBranch(this.state.branch, page.branch)
+            ? this.state.branch
+            : (page.branch ?? this.state.branch),
+          // A read without `access` means the gadget has no members now.
+          access:
+            this.state.access?.role === page.access?.role
+              ? this.state.access
+              : page.access,
           loading: false,
           ...(initial ? { hasOlder: page.hasMore } : {}),
-          active: page.activeSubmissions
-            .filter((run) => !terminal(run.status))
-            .map((run) => run.submissionId),
-          // Live updates pause after repeated interruptions; the run continues on the server.
-          connection: page.activeSubmissions.some(
-            (run) =>
-              !terminal(run.status) &&
-              (this.failures.get(run.submissionId) || 0) >= 5,
-          )
-            ? "offline"
-            : undefined,
         });
-        for (const run of page.activeSubmissions)
-          if (!terminal(run.status) && !this.streams.has(run.submissionId))
-            this.subscribe(run.submissionId);
+        this.run(effects);
         // The first request is the newest page. Its hasMore points BACKWARD;
         // only later incremental reads may continue forward automatically.
         more = !initial && page.hasMore;
         after = page.nextAfterSequence;
-      }
-      // Revisit unfinished replies even when their sequence is below the sync
-      // cursor. A cursor alone cannot recover final text or parts after a gap.
-      if (streamRevision === this.streamRevision) {
-        const unfinished = this.state.messages.filter(
-          (m) => !terminal(m.status) || needsMessageHydration(m),
-        );
-        this.reconcileAfter = unfinished.length
-          ? Math.min(...unfinished.map((m) => m.sequence - 1))
-          : undefined;
       }
       const emptyHistory =
         this.state.messages.length > 0 &&
@@ -292,84 +413,92 @@ export class ConversationController {
       this.emptyHistoryAttempts = emptyHistory
         ? this.emptyHistoryAttempts + 1
         : 0;
-      this.refreshFailures = 0;
       this.emit({
         recoveringEmpty: emptyHistory && this.emptyHistoryAttempts < 5,
         ...(emptyHistory && this.emptyHistoryAttempts >= 5
           ? { connection: "offline" as const }
           : {}),
+        ...(this.attached && visit === this.visits ? { catchingUp: false } : {}),
       });
+      this.readFailures = 0;
     } catch {
       if (!this.controller.signal.aborted) {
-        // The timer keeps retrying; after a few misses, offer an explicit reload.
-        this.refreshFailures++;
-        this.emit({
-          loading: false,
-          recoveringEmpty: false,
-          connection: this.refreshFailures >= 3 ? "offline" : "reconnecting",
-        });
+        // A failed read is retried with backoff; after three misses, the store offers an explicit reload.
+        if (read) this.store.readFailed(read);
+        this.readFailures++;
+        this.show({ loading: false, recoveringEmpty: false });
       }
     } finally {
       this.loading = false;
+      // No timer polls: the change stream (contracts/sync.md) asks for each refresh. Only a refresh
+      // asked for meanwhile, a failed read's backoff and the empty-history retry are scheduled here.
       if (!this.controller.signal.aborted && this.attached) {
-        clearTimeout(this.timer);
-        this.timer = setTimeout(
-          () => void this.refresh(),
-          revision !== this.revision
-            ? 0
-            : this.state.recoveringEmpty
-              ? 2000
-              : this.state.active.length
-                ? 15000
-                : 60000,
-        );
+        if (this.again) this.schedule(0);
+        else if (this.state.recoveringEmpty) this.schedule(2000);
+        else if (this.readFailures && this.readFailures < 3)
+          this.schedule(1500 * 2 ** (this.readFailures - 1));
       }
     }
   }
+  /** The change stream named this conversation: an observed one refreshes, a detached one reads on attach. */
+  changed() {
+    if (this.attached && !this.controller.signal.aborted) void this.refresh();
+  }
+  admitted(receipt: Receipt) {
+    if (this.attached) this.own.add(receipt.submissionId);
+    const effects = this.store.followed(receipt.submissionId);
+    this.show({ loading: false });
+    this.run(effects);
+  }
   accepted(receipt: Receipt, text: string, createdAt: string) {
-    this.revision++;
-    if (!this.state.messages.some((m) => m.id === receipt.messageId))
-      this.emit({
-        messages: [
-          ...this.state.messages,
-          {
-            id: receipt.messageId,
-            role: "user",
-            text,
-            status: "completed",
-            createdAt,
-            sequence:
-              Math.max(0, ...this.state.messages.map((m) => m.sequence)) + 1,
-          },
-        ],
-      });
-    this.subscribe(receipt.submissionId);
-    void this.refresh();
+    // A receipt that arrives while the view is away is not read on its own when it returns.
+    if (this.attached) this.own.add(receipt.submissionId);
+    const effects = this.store.accepted({
+      submissionId: receipt.submissionId,
+      messageId: receipt.messageId,
+      text,
+      createdAt,
+    });
+    this.show();
+    this.run(effects);
+  }
+  acceptedGroupMessage(receipt: GroupMessageReceipt, createdAt: string, parts?: Part[]) {
+    this.store.restored([{
+      id: receipt.messageId,
+      sequence: receipt.sequence,
+      role: "user",
+      text: receipt.text,
+      createdAt,
+      status: "completed",
+      parts,
+    }]);
+    this.show();
+    this.changed();
   }
   /** A device continuation already has server-owned messages; recover them as-is. */
   resumeSubmission(submissionId: string) {
-    this.revision++;
-    this.subscribe(submissionId);
-    void this.refresh();
+    const effects = this.store.followed(submissionId);
+    this.show();
+    this.run(effects);
   }
   private subscribe(id: string) {
     if (
       this.streams.has(id) ||
       this.controller.signal.aborted ||
-      (this.failures.get(id) || 0) >= 5
+      this.store.brokenCount(id) >= 5
     )
       return;
     const stream = new AbortController();
+    const store = this.store;
     this.streams.set(id, stream);
-    this.emit({ active: [...new Set([...this.state.active, id])] });
+    store.streamOpened(id);
     const signal = AbortSignal.any([
       stream.signal,
       this.controller.signal,
       this.api.controller.signal,
     ]);
     void (async () => {
-      let assistantId: string | undefined;
-      let completed = false;
+      let outcome: StreamOutcome = "finished";
       try {
         const response = await this.api.response(
           `/submissions/${encodeURIComponent(id)}/stream`,
@@ -378,76 +507,37 @@ export class ConversationController {
         await consumeStream(
           response,
           (value) => {
-            if (!value.messageId || signal.aborted) return;
-            assistantId = value.messageId;
-            if (value.done && terminal(value.status)) completed = true;
-            const prior = this.state.messages.find(
-              (m) => m.id === value.messageId,
-            );
-            const message: Message = {
-              id: value.messageId,
-              role: "assistant",
-              text: value.text,
-              parts: value.parts,
-              status: value.finished
-                ? value.error
-                  ? "failed"
-                  : value.status
-                : "streaming",
-              createdAt: prior ? prior.createdAt : new Date().toISOString(),
-              sequence:
-                prior?.sequence ??
-                Math.max(0, ...this.state.messages.map((m) => m.sequence)) + 1,
-            };
-            this.streamRevision++;
-            this.reconcileAfter = Math.min(
-              this.reconcileAfter ?? message.sequence - 1,
-              message.sequence - 1,
-            );
-            this.emit({
-              messages: prior
-                ? this.state.messages.map((m) =>
-                    m.id === message.id ? message : m,
-                  )
-                : [...this.state.messages, message],
-            });
+            if (signal.aborted || store !== this.store) return;
+            store.streamUpdated(id, new Date().toISOString(), value);
+            this.show();
+            if (value.finished) this.finishedLive(id, value.messageId);
           },
           signal,
         );
-        this.failures.delete(id);
       } catch {
-        if (!signal.aborted) {
-          const failures = (this.failures.get(id) || 0) + 1;
-          this.failures.set(id, failures);
-          this.emit({ connection: failures >= 5 ? "offline" : "reconnecting" });
-        }
+        outcome = signal.aborted ? "aborted" : "broken";
       } finally {
-        this.streams.delete(id);
-        if (assistantId)
-          this.emit({
-            messages: this.state.messages.map((m) =>
-              m.id === assistantId && m.status === "streaming"
-                ? { ...m, status: "reconnecting" }
-                : m,
-            ),
-          });
-        if (completed)
-          this.emit({ active: this.state.active.filter((run) => run !== id) });
-        if (!this.controller.signal.aborted && this.attached) {
-          clearTimeout(this.timer);
-          this.timer = setTimeout(
-            () => void this.refresh(),
-            Math.min(1500 * 2 ** (this.failures.get(id) || 0), 30000),
-          );
+        if (this.streams.get(id) === stream) this.streams.delete(id);
+        if (store === this.store) {
+          const effects = store.streamEnded(id, outcome);
+          this.show();
+          this.run(effects, id);
         }
       }
     })();
   }
+  /** A live stream ended: its reply is the view's own when this view sent the message (Auto read). */
+  private finishedLive(submissionId: string, messageId: string) {
+    if (!this.attached || !this.own.delete(submissionId)) return;
+    const reply = this.store.messages.find((m) => m.id === messageId);
+    if (reply?.status === "completed" && reply.text.trim())
+      this.ownReplyFinished?.(reply);
+  }
   reconnect() {
     this.emptyHistoryAttempts = 0;
-    this.refreshFailures = 0;
-    this.failures.clear();
-    this.emit({ connection: "reconnecting" });
+    this.readFailures = 0;
+    this.store.reconnect();
+    this.show();
     return this.refresh();
   }
   async cancel() {
@@ -466,6 +556,12 @@ export class ConversationController {
 }
 
 const live = new WeakMap<ImpoClient, Map<string, ConversationController>>();
+/** The account's open conversation controllers, for the change stream. */
+export function openConversationControllers(
+  api: ImpoClient,
+): ConversationController[] {
+  return [...(live.get(api)?.values() ?? [])];
+}
 /**
  * The one controller for a conversation while its account is signed in. Views
  * attach and detach; the controller, its cursors and any reply still streaming
@@ -491,7 +587,7 @@ export function conversationController(
       api,
       historyPath,
       ignore,
-      openConversationCache(api.account, historyPath),
+      openConversationCache(api.scope, historyPath),
     );
     controllers.set(historyPath, controller);
   }

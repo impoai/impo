@@ -1,0 +1,1180 @@
+{
+  "contract": "agent-outgoing-delivery/v1",
+  "version": 1,
+  "description": "Portable normalized client delivery and projection cases. messageObserved binds identity but never proves durable-work admission.",
+  "lifecycleCases": [
+    {
+      "id": "SEND-C01-preparing-visible",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C02-start-before-network",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C03-failure-retained",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "network",
+          "retryable": true
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "failed",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": "network",
+        "canRetry": true
+      }
+    },
+    {
+      "id": "SEND-C04-retry-same-intent",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "network",
+          "retryable": true
+        },
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 2
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 2,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C05-duplicate-retry-ignored",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "network",
+          "retryable": true
+        },
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 2
+        },
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 3
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 2,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C06-receipt-before-history",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "receiptAccepted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "receiptKey": "admission-a",
+          "serverMessageId": "server-a"
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C07-history-before-receipt",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "messageObserved",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "messageId": "server-a",
+          "role": "user",
+          "messageClientId": "send-a",
+          "messageReceiptKey": "admission-a",
+          "text": "Hello"
+        },
+        {
+          "type": "receiptAccepted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "receiptKey": "admission-a",
+          "serverMessageId": "server-a"
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C08-persistence-does-not-prove-admission",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "messageObserved",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "messageId": "server-a",
+          "role": "user",
+          "messageClientId": "send-a",
+          "messageReceiptKey": "admission-a",
+          "text": "Hello"
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "admission_unconfirmed",
+          "retryable": true
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "failed",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": "server-a",
+        "failureCode": "admission_unconfirmed",
+        "canRetry": true
+      }
+    },
+    {
+      "id": "SEND-C09-late-failure-after-receipt",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "receiptAccepted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "receiptKey": "admission-a",
+          "serverMessageId": "server-a"
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "network",
+          "retryable": true
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C10-old-attempt-failure-ignored",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "network",
+          "retryable": true
+        },
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 2
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "late",
+          "retryable": true
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 2,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C11-foreign-identity-ignored",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "receiptAccepted",
+          "scope": "account-a/main",
+          "clientId": "send-other",
+          "attempt": 1,
+          "receiptKey": "other",
+          "serverMessageId": "other"
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-b/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "other",
+          "retryable": true
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C12-same-text-is-not-correlation",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "messageObserved",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "messageId": "server-other",
+          "role": "user",
+          "messageClientId": "send-other",
+          "messageReceiptKey": "other",
+          "text": "Hello"
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C13-assistant-is-not-user-echo",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "messageObserved",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "messageId": "assistant-a",
+          "role": "assistant",
+          "messageClientId": "send-a",
+          "messageReceiptKey": "admission-a",
+          "text": "Hello"
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C14-restore-unconfirmed",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "restored",
+          "scope": "account-a/main",
+          "clientId": "send-a"
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "failed",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": "unconfirmed",
+        "canRetry": true
+      }
+    },
+    {
+      "id": "SEND-C15-restore-accepted",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "restored",
+          "scope": "account-a/main",
+          "clientId": "send-a"
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C16-dismiss-and-ignore-late-failure",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "network",
+          "retryable": true
+        },
+        {
+          "type": "dismissed",
+          "scope": "account-a/main",
+          "clientId": "send-a"
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "network",
+          "retryable": true
+        }
+      ],
+      "expected": null
+    },
+    {
+      "id": "SEND-C17-permanent-failure-not-retried",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "invalid_request",
+          "retryable": false
+        },
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 2
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "failed",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": "invalid_request",
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C18-accepted-cannot-retry",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "receiptAccepted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "receiptKey": "admission-a",
+          "serverMessageId": "server-a"
+        },
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 2
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C19-older-attempt-success-is-definitive",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "attemptFailed",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "code": "network",
+          "retryable": true
+        },
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 2
+        },
+        {
+          "type": "receiptAccepted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "receiptKey": "admission-a",
+          "serverMessageId": "server-a"
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 2,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "canRetry": false
+      }
+    },
+    {
+      "id": "SEND-C20-legacy-receipt-mapping",
+      "initial": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "preparing",
+        "attempt": 0,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "events": [
+        {
+          "type": "attemptStarted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1
+        },
+        {
+          "type": "receiptAccepted",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "attempt": 1,
+          "receiptKey": "admission-a",
+          "serverMessageId": "server-a"
+        },
+        {
+          "type": "messageObserved",
+          "scope": "account-a/main",
+          "clientId": "send-a",
+          "messageId": "server-a",
+          "role": "user",
+          "text": "Hello"
+        }
+      ],
+      "expected": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "canRetry": false
+      }
+    }
+  ],
+  "projectionCases": [
+    {
+      "id": "SEND-P01-immediate-local",
+      "activeScope": "account-a/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "canonical": [],
+      "expected": {
+        "localVisible": true,
+        "matchedServerId": null,
+        "visibleUserRows": 1,
+        "attachedPhase": "sending"
+      }
+    },
+    {
+      "id": "SEND-P02-failed-local",
+      "activeScope": "account-a/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "failed",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": "network",
+        "retryable": true
+      },
+      "canonical": [],
+      "expected": {
+        "localVisible": true,
+        "matchedServerId": null,
+        "visibleUserRows": 1,
+        "attachedPhase": "failed"
+      }
+    },
+    {
+      "id": "SEND-P03-accepted-history-gap",
+      "activeScope": "account-a/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "retryable": false
+      },
+      "canonical": [],
+      "expected": {
+        "localVisible": true,
+        "matchedServerId": null,
+        "visibleUserRows": 1,
+        "attachedPhase": "accepted"
+      }
+    },
+    {
+      "id": "SEND-P04-echo-replaces-local",
+      "activeScope": "account-a/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "canonical": [
+        {
+          "id": "server-a",
+          "clientId": "send-a",
+          "scope": "account-a/main",
+          "role": "user",
+          "text": "Hello",
+          "receiptKey": "admission-a"
+        }
+      ],
+      "expected": {
+        "localVisible": false,
+        "matchedServerId": "server-a",
+        "visibleUserRows": 1,
+        "attachedPhase": "sending"
+      }
+    },
+    {
+      "id": "SEND-P05-failed-admission-on-canonical",
+      "activeScope": "account-a/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "failed",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": "server-a",
+        "failureCode": "admission_unconfirmed",
+        "retryable": true
+      },
+      "canonical": [
+        {
+          "id": "server-a",
+          "clientId": "send-a",
+          "scope": "account-a/main",
+          "role": "user",
+          "text": "Hello",
+          "receiptKey": "admission-a"
+        }
+      ],
+      "expected": {
+        "localVisible": false,
+        "matchedServerId": "server-a",
+        "visibleUserRows": 1,
+        "attachedPhase": "failed"
+      }
+    },
+    {
+      "id": "SEND-P06-two-identical-messages",
+      "activeScope": "account-a/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "canonical": [
+        {
+          "id": "server-old",
+          "clientId": "send-old",
+          "scope": "account-a/main",
+          "role": "user",
+          "text": "Hello",
+          "receiptKey": "admission-old"
+        }
+      ],
+      "expected": {
+        "localVisible": true,
+        "matchedServerId": null,
+        "visibleUserRows": 2,
+        "attachedPhase": "sending"
+      }
+    },
+    {
+      "id": "SEND-P07-receipt-replaces-legacy-row",
+      "activeScope": "account-a/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": "server-a",
+        "failureCode": null,
+        "retryable": false
+      },
+      "canonical": [
+        {
+          "id": "server-a",
+          "clientId": null,
+          "scope": "account-a/main",
+          "role": "user",
+          "text": "Hello",
+          "receiptKey": null
+        }
+      ],
+      "expected": {
+        "localVisible": false,
+        "matchedServerId": "server-a",
+        "visibleUserRows": 1,
+        "attachedPhase": "accepted"
+      }
+    },
+    {
+      "id": "SEND-P08-run-receipt-mapping",
+      "activeScope": "account-a/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "accepted",
+        "attempt": 1,
+        "receiptKey": "admission-a",
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "canonical": [
+        {
+          "id": "server-a",
+          "clientId": null,
+          "scope": "account-a/main",
+          "role": "user",
+          "text": "Hello",
+          "receiptKey": "admission-a"
+        }
+      ],
+      "expected": {
+        "localVisible": false,
+        "matchedServerId": "server-a",
+        "visibleUserRows": 1,
+        "attachedPhase": "accepted"
+      }
+    },
+    {
+      "id": "SEND-P09-another-scope-not-visible",
+      "activeScope": "account-b/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "failed",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": "network",
+        "retryable": true
+      },
+      "canonical": [
+        {
+          "id": "server-b",
+          "clientId": "send-b",
+          "scope": "account-b/main",
+          "role": "user",
+          "text": "Hello",
+          "receiptKey": "admission-b"
+        }
+      ],
+      "expected": {
+        "localVisible": false,
+        "matchedServerId": null,
+        "visibleUserRows": 1,
+        "attachedPhase": null
+      }
+    },
+    {
+      "id": "SEND-P10-assistant-not-correlation",
+      "activeScope": "account-a/main",
+      "outgoing": {
+        "scope": "account-a/main",
+        "clientId": "send-a",
+        "text": "Hello",
+        "phase": "sending",
+        "attempt": 1,
+        "receiptKey": null,
+        "serverMessageId": null,
+        "failureCode": null,
+        "retryable": false
+      },
+      "canonical": [
+        {
+          "id": "assistant-a",
+          "clientId": "send-a",
+          "scope": "account-a/main",
+          "role": "assistant",
+          "text": "Hello",
+          "receiptKey": "admission-a"
+        }
+      ],
+      "expected": {
+        "localVisible": true,
+        "matchedServerId": null,
+        "visibleUserRows": 1,
+        "attachedPhase": "sending"
+      }
+    }
+  ]
+}

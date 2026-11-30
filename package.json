@@ -11,6 +11,8 @@
     "desktop"
   ],
   "scripts": {
+    "generated-ui:sync": "node --import tsx scripts/client/sync-generated-ui.ts",
+    "generated-ui:check": "node --import tsx scripts/client/sync-generated-ui.ts --check",
     "icons:sync": "node scripts/client/sync-icons.mjs",
     "icons:check": "node scripts/client/sync-icons.mjs --check",
     "build:android": "npm run icons:check && node scripts/client/android-app.mjs build",
@@ -32,9 +34,9 @@
     "astryx": "npm --workspace @impo/web run astryx --",
     "format:web": "npm --workspace @impo/web run format",
     "setup:agenui": "node scripts/client/setup-agenui.mjs",
+    "setup:photo-intelligence": "node scripts/client/setup-photo-intelligence.mjs",
     "build:ios": "node scripts/client/ios-app.mjs build",
     "generate:ios": "node scripts/client/ios-app.mjs generate",
-    "test:watch": "node scripts/client/watch-app.mjs",
     "test:ios:app": "node scripts/client/ios-app.mjs test",
     "build:desktop": "npm --workspace @impo/desktop run build",
     "dev:desktop": "npm --workspace @impo/desktop start",
@@ -47,10 +49,10 @@
     "test:desktop:auth": "npm --workspace @impo/desktop run test:auth",
     "test:desktop:connections": "npm --workspace @impo/desktop run test:connections",
     "dev:developers": "npm --workspace @impo/web run dev:developers",
-    "typecheck:developers": "npm --workspace @impo/web run typecheck:developers",
-    "test:developers:examples": "python3 -m unittest discover -s web/developers/test -p \"*_test.py\""
+    "typecheck:developers": "npm --workspace @impo/web run typecheck:developers"
   },
   "devDependencies": {
+    "@sentry/cli": "3.8.2",
     "github-slugger": "2.0.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",

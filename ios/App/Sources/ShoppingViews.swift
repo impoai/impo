@@ -107,8 +107,10 @@ private struct ProductImage: View {
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
             request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
             guard let (data, response) = try? await Self.session.data(for: request), !Task.isCancelled,
-                  (response as? HTTPURLResponse)?.statusCode == 200, data.count < 8_000_000 else { return }
-            image = UIImage(data: data)
+                  (response as? HTTPURLResponse)?.statusCode == 200, data.count < 8_000_000,
+                  // About three pixels per point of a phone-wide detail image; the full photo can be thousands of pixels wide.
+                  let decoded = try? await DeliveredImageDecoder.load(data, maximumPixels: 1200), !Task.isCancelled else { return }
+            image = decoded
         }
     }
 }

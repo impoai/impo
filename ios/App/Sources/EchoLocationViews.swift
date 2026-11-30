@@ -34,27 +34,6 @@ extension EchoLocationContext {
     }
 }
 
-struct EchoLocationSettings: View {
-    @Environment(ListeningModel.self) private var listening
-    @Environment(\.openURL) private var openURL
-    var body: some View {
-        @Bindable var listening = listening
-        Toggle(isOn: $listening.locationEnabled) { Text("Add location to Rewind").font(AppFont.body) }
-            .tint(InstantStyle.forest).frame(minHeight: 44)
-            .accessibilityIdentifier("echo.location.enabled")
-        Text("Adds the city or area of each Rewind, including while your iPhone is locked. Stops when the Rewind stops. Coordinates are not sent to Impo.")
-            .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
-        if listening.locationEnabled, !listening.locationStatus.isEmpty {
-            Text(listening.locationStatus).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
-                .accessibilityIdentifier("echo.location.status")
-            Button {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-            } label: { ListRowLabel(icon: "map-pin", title: "Location permission settings", detail: nil, trailing: "arrow.up.right") }
-                .buttonStyle(RowPressStyle()).padding(.horizontal, -AppSpace.s3)
-        }
-    }
-}
-
 struct EchoLocationDetail: View {
     let location: EchoLocationContext?
     let edit: () -> Void

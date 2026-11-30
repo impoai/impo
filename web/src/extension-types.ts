@@ -4,4 +4,5 @@ import type { ComponentType } from "react";
 export interface WebExtensions {
   pages: { to: string; label: string; component: ComponentType }[];
   settingsRows: ComponentType[];
+  usageActions: ComponentType[];
 }

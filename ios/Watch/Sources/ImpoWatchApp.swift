@@ -19,3 +19,13 @@ struct ImpoWatchApp: App {
         .backgroundTask(.appRefresh) { _ in await session.drainInBackground() }
     }
 }
+
+/// The same dark frosted water on every watch screen. watchOS controls Always On dimming.
+struct WatchFrostedBackground: View {
+    var body: some View {
+        GeometryReader { geometry in
+            Image("FrostedBackgroundDark").resizable().scaledToFill()
+                .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+        }.ignoresSafeArea().accessibilityHidden(true)
+    }
+}

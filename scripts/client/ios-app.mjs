@@ -39,7 +39,7 @@ async function main() {
   if (['install', 'launch'].includes(action) && destinationKind !== '--device') { usage(); return; }
 
   const device = destinationKind === '--device';
-  const derivedData = join(root, 'ios/DerivedData', device ? `App-Device-${identifier}` : 'App-Simulator-Signed');
+  const derivedData = join(root, 'ios/DerivedData.noindex', device ? `App-Device-${identifier}` : 'App-Simulator-Signed');
   if (action === 'install') {
     const app = join(derivedData, 'Build/Products/Debug-iphoneos/Instant.app');
     await access(app).catch(() => { throw new Error('Build the device app first with: node scripts/client/ios-app.mjs build --device <UDID>'); });
@@ -64,8 +64,8 @@ async function main() {
     '-configuration', 'Debug', '-destination', destination, '-derivedDataPath', derivedData,
   ];
   if (device) args.push('-allowProvisioningUpdates', '-allowProvisioningDeviceRegistration');
-  // HealthKit requires the entitlement even on Simulator. Disabling signing
-  // produces a runnable app whose Health authorization always fails.
+  // Sign in with Apple and the App Group need the entitlements even on
+  // Simulator, so sign ad hoc instead of disabling signing.
   else args.push('CODE_SIGNING_ALLOWED=YES', 'CODE_SIGN_IDENTITY=-');
   if (action === 'test') {
     const testClass = process.env.IMPO_IOS_TEST_CLASS;
@@ -76,7 +76,7 @@ async function main() {
     args.push(
       '-parallel-testing-enabled', 'NO', '-collect-test-diagnostics', 'never',
       '-test-timeouts-enabled', 'YES', '-default-test-execution-time-allowance', '180',
-      '-resultBundlePath', join(root, 'ios/DerivedData', `App-UI-${Date.now()}.xcresult`), 'test',
+      '-resultBundlePath', join(root, 'ios/DerivedData.noindex', `App-Tests-${Date.now()}.xcresult`), 'test',
     );
   } else args.push('build');
   await run('xcodebuild', args);

@@ -12,34 +12,56 @@ public struct TaskSchedule: Codable, Equatable, Sendable {
     var json: JSONValue { .object(["frequency": .string(frequency), "timeZone": .string(timeZone), "runAt": runAt.map(JSONValue.string) ?? .null,
                                   "time": time.map(JSONValue.string) ?? .null, "weekdays": .array(weekdays.sorted().map { .number(Double($0)) })]) }
 }
+/// `run` starts a Task that carries out the goal; `notify` is a reminder whose push shows the title and goal.
+public enum ScheduledTaskAction: String, Codable, Equatable, Sendable { case run, notify }
 public struct ScheduledTaskInput: Equatable, Sendable {
     public var title: String
     public var goal: String
+    public var action: ScheduledTaskAction
     public var schedule: TaskSchedule
     public var enabled: Bool
-    public init(title: String, goal: String, schedule: TaskSchedule, enabled: Bool = true) {
-        self.title = title; self.goal = goal; self.schedule = schedule; self.enabled = enabled
+    public init(title: String, goal: String, action: ScheduledTaskAction = .run, schedule: TaskSchedule, enabled: Bool = true) {
+        self.title = title; self.goal = goal; self.action = action; self.schedule = schedule; self.enabled = enabled
     }
-    var fields: [String: JSONValue] { ["title": .string(title), "goal": .string(goal), "schedule": schedule.json, "enabled": .bool(enabled)] }
+    var fields: [String: JSONValue] {
+        ["title": .string(title), "goal": .string(goal), "action": .string(action.rawValue), "schedule": schedule.json, "enabled": .bool(enabled)]
+    }
 }
 public struct ScheduledTask: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public var title: String
     public var goal: String
+    public var action: ScheduledTaskAction
     public var schedule: TaskSchedule
     public var enabled: Bool
     public let revision: String
     public let nextRunAt: String?
     public let createdAt: String
     public let updatedAt: String
-    public var input: ScheduledTaskInput { .init(title: title, goal: goal, schedule: schedule, enabled: enabled) }
+    /// Who created the Trigger in a Family (contracts/family.md, Authorship); absent in Personal.
+    public var author: MessageAuthor? = nil
+    public var input: ScheduledTaskInput { .init(title: title, goal: goal, action: action, schedule: schedule, enabled: enabled) }
+    enum CodingKeys: String, CodingKey { case id, title, goal, action, schedule, enabled, revision, nextRunAt, createdAt, updatedAt, author }
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id); title = try values.decode(String.self, forKey: .title)
+        goal = try values.decode(String.self, forKey: .goal)
+        // A plan from a server before reminders carries no action; every such plan runs a Task.
+        action = try values.decodeIfPresent(ScheduledTaskAction.self, forKey: .action) ?? .run
+        schedule = try values.decode(TaskSchedule.self, forKey: .schedule); enabled = try values.decode(Bool.self, forKey: .enabled)
+        revision = try values.decode(String.self, forKey: .revision); nextRunAt = try values.decodeIfPresent(String.self, forKey: .nextRunAt)
+        createdAt = try values.decode(String.self, forKey: .createdAt); updatedAt = try values.decode(String.self, forKey: .updatedAt)
+        author = try? values.decodeIfPresent(MessageAuthor.self, forKey: .author)
+    }
 }
+/// `taskId` is null for an overlap skip and for a reminder, whose status is `notified`.
 public struct ScheduledTaskRun: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let taskId: String?
     public let scheduledAt: String
     public let createdAt: String
     public let status: String
+    public var notified: Bool { status == "notified" }
 }
 public struct ScheduledTaskRunPage: Codable, Sendable { public let runs: [ScheduledTaskRun]; public let nextCursor: String? }
 public extension InstantClient {

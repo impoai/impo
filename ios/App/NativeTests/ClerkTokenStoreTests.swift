@@ -1,252 +1,185 @@
 import Foundation
-import Network
 import XCTest
 import InstantClient
 @testable import Instant
 
 @MainActor
-final class ClerkTokenStoreTests: XCTestCase {
-    private let alice = ClerkTokenStore.Identity(userID: "alice", sessionID: "session-a")
-    private let bob = ClerkTokenStore.Identity(userID: "bob", sessionID: "session-b")
+final class ClerkTokenProviderTests: XCTestCase {
+    private let alice = ClerkTokenProvider.Identity(userID: "alice", sessionID: "session-a")
+    private let bob = ClerkTokenProvider.Identity(userID: "bob", sessionID: "session-b")
 
-    func testFeaturesShareCacheAndRefreshBeforeExpiry() async throws {
+    func testReturnsSDKTokenWhateverItsExpiryLooksLikeOnThisDevice() async throws {
+        // App Review 1.0 (175): a device clock ~50 s fast made every fresh 60 s token look expired.
         let fixture = TokenFixture(identity: alice)
-        let store = fixture.store()
-        let chat = ClerkTokenProvider(store: store)
-        let echo = ClerkTokenProvider(store: store, userID: alice.userID)
-        let first = try await chat.token()
-        let same = try await echo.token()
-        XCTAssertEqual(first, same)
-        XCTAssertEqual(fixture.fetches, 1)
-        fixture.now += 31
-        let fresh = try await echo.token()
-        XCTAssertNotEqual(first, fresh)
-        XCTAssertEqual(fixture.fetches, 2)
-        let chatFresh = try await chat.token()
-        XCTAssertEqual(fresh, chatFresh)
+        for exp in [-3600.0, 0, 5, 3600] {
+            fixture.exp = Date().timeIntervalSince1970 + exp
+            let token = try await fixture.provider().token()
+            XCTAssertEqual(try ClerkTokenProvider.Identity(jwt: token), alice)
+        }
     }
 
-    func testConcurrentFeaturesAnd401sShareOneRefresh() async throws {
+    func testRefreshAfterRejectionSkipsSDKCache() async throws {
         let fixture = TokenFixture(identity: alice)
-        let store = fixture.store()
-        let provider = ClerkTokenProvider(store: store)
+        let provider = fixture.provider()
         let old = try await provider.token()
-        fixture.block = true
-        let callers = (0..<20).map { _ in Task { try await provider.refreshToken(rejectedToken: old) } }
-        await fixture.waitUntilBlocked()
-        for _ in 0..<30 { await Task.yield() }
-        XCTAssertEqual(fixture.fetches, 2)
-        fixture.release()
-        var tokens: [String] = []
-        for caller in callers { tokens.append(try await caller.value) }
-        XCTAssertEqual(Set(tokens).count, 1)
-        XCTAssertNotEqual(tokens.first, old)
-        let late401 = try await provider.refreshToken(rejectedToken: old)
-        XCTAssertEqual(late401, tokens.first)
-        XCTAssertEqual(fixture.fetches, 2, "A late 401 must reuse the already refreshed credential")
+        _ = try await provider.refreshToken(rejectedToken: old)
+        XCTAssertEqual(fixture.skipCache, [false, true])
     }
 
-    func testLogoutDuringRefreshCannotReturnCredentialAndNewAccountIsIsolated() async throws {
+    func testAccountChangeDuringFetchIsNeverReturned() async throws {
         let fixture = TokenFixture(identity: alice)
-        let store = fixture.store()
-        let oldProvider = ClerkTokenProvider(store: store)
-        fixture.block = true
-        let pending = Task { try await oldProvider.token() }
-        await fixture.waitUntilBlocked()
-        fixture.identity = nil
-        XCTAssertNil(store.activeIdentity())
-        fixture.identity = bob
-        let newProvider = ClerkTokenProvider(store: store)
-        fixture.release()
-        do { _ = try await pending.value; XCTFail("Old account refresh must be discarded") } catch {}
-        do { _ = try await oldProvider.token(); XCTFail("Old client cannot adopt Bob's identity") } catch {}
-        let current = try ClerkTokenStore.Credential(jwt: await newProvider.token())
-        XCTAssertEqual(current.identity, bob)
+        let provider = fixture.provider()
+        fixture.onFetch = { fixture.identity = self.bob }
+        do { _ = try await provider.token(); XCTFail("A token fetched across an account change must be discarded") } catch {}
+        fixture.onFetch = nil
+        do { _ = try await provider.token(); XCTFail("Alice's provider cannot adopt Bob's session") } catch {}
+        let current = try await fixture.provider().token()
+        XCTAssertEqual(try ClerkTokenProvider.Identity(jwt: current), bob)
     }
 
     func testSameUserNewSessionInvalidatesOldProvider() async throws {
         let fixture = TokenFixture(identity: alice)
-        let store = fixture.store()
-        let old = ClerkTokenProvider(store: store)
+        let old = fixture.provider()
         _ = try await old.token()
         fixture.identity = .init(userID: alice.userID, sessionID: "replacement-session")
         do { _ = try await old.token(); XCTFail("Old session must not be silently replaced") } catch {}
-        let current = ClerkTokenProvider(store: store)
-        let token = try ClerkTokenStore.Credential(jwt: await current.token())
-        XCTAssertEqual(token.identity, fixture.identity)
     }
 
-    func testFailedRefreshCanRecoverWithoutCachingError() async throws {
+    func testTokenForAnotherAccountIsRejected() async throws {
         let fixture = TokenFixture(identity: alice)
-        fixture.fail = true
-        let provider = ClerkTokenProvider(store: fixture.store())
-        do { _ = try await provider.token(); XCTFail("Expected offline failure") } catch {}
-        fixture.fail = false
-        _ = try await provider.token()
-        XCTAssertEqual(fixture.fetches, 2)
+        fixture.issuedTo = bob
+        do { _ = try await fixture.provider().token(); XCTFail("Wrong account must be rejected") } catch {}
     }
 
-    func testCancelledWaiterDoesNotCancelSharedRefresh() async throws {
-        let fixture = TokenFixture(identity: alice)
-        let provider = ClerkTokenProvider(store: fixture.store())
-        fixture.block = true
-        let cancelled = Task { try await provider.token() }
-        await fixture.waitUntilBlocked()
-        let survivor = Task { try await provider.token() }
-        for _ in 0..<10 { await Task.yield() }
-        cancelled.cancel()
-        fixture.release()
-        do { _ = try await cancelled.value; XCTFail("Cancelled caller must not send a request") } catch is CancellationError {} catch { XCTFail("Unexpected cancellation error") }
-        _ = try await survivor.value
-        XCTAssertEqual(fixture.fetches, 1)
+    func testARefusalNamesItsCheckInTheLogWithoutIDs() async throws {
+        // iOS 273 admin check: "notSignedIn" alone could not say which check refused. The log names it, ids never.
+        let mine = ClerkTokenProvider.Identity(userID: "user_trace_private", sessionID: "sess_trace_private")
+        let fixture = TokenFixture(identity: mine)
+        fixture.issuedTo = .init(userID: mine.userID, sessionID: "sess_trace_other")
+        do { _ = try await fixture.provider().token(); XCTFail("A token for another session must be refused") } catch ClerkTokenError.notSignedIn {}
+        let log = try await ListeningDiagnostics.shared.read()
+        let row = try XCTUnwrap(log.split(separator: "\n").last { $0.contains("\"token.jwt\"") })
+        XCTAssertTrue(row.contains("\"jwtUserMatches\":\"true\""), String(row))
+        XCTAssertTrue(row.contains("\"jwtSessionMatches\":\"false\""), String(row))
+        XCTAssertFalse(log.contains("trace_private") || log.contains("trace_other"), "No account or session id reaches the log")
     }
 
-    func testExpiredAndWrongAccountCredentialsAreNeverReturned() async throws {
+    func testProviderForAnotherUserIDHasNoIdentity() async throws {
         let fixture = TokenFixture(identity: alice)
-        fixture.lifetime = -1
-        let provider = ClerkTokenProvider(store: fixture.store())
-        do { _ = try await provider.token(); XCTFail("Expired credential must be rejected") } catch {}
-        fixture.lifetime = 60
-        fixture.returnIdentity = bob
-        do { _ = try await provider.token(); XCTFail("Wrong account must be rejected") } catch {}
-        fixture.returnIdentity = nil
-        _ = try await provider.token()
+        do { _ = try await fixture.provider(userID: bob.userID).token(); XCTFail("Bob's recordings cannot use Alice's session") } catch {}
+        XCTAssertEqual(fixture.skipCache, [], "No token is requested for another account")
     }
 
-    func testDelayedUploadAfterNineMinutesUsesCurrentTokenAndPreservesPayload() async throws {
+    func testDelayedUploadUsesCurrentTokenForItsOwnerOnly() async throws {
         let fixture = TokenFixture(identity: alice)
-        let store = fixture.store()
-        let provider = ClerkTokenProvider(store: store)
-        let old = try await provider.token()
+        let old = try await fixture.provider().token()
         var request = URLRequest(url: URL(string: "https://test.invalid/api/v1/listening/batches")!)
         request.httpMethod = "POST"
         request.httpBody = Data("same immutable batch".utf8)
         request.allowsCellularAccess = false
         request.setValue("Bearer \(old)", forHTTPHeaderField: "Authorization")
-        fixture.now += 548
-        let fresh = try await ListeningBackgroundUpload.authorizeDelayedRequest(request, store: store)
+        let fresh = try await ListeningBackgroundUpload.authorizeDelayedRequest(request, provider: fixture.provider(identity:))
         XCTAssertNotEqual(fresh.value(forHTTPHeaderField: "Authorization"), request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(fresh.url, request.url)
         XCTAssertEqual(fresh.httpBody, request.httpBody)
         XCTAssertEqual(fresh.httpMethod, "POST")
         XCTAssertFalse(fresh.allowsCellularAccess)
         fixture.identity = bob
-        do { _ = try await ListeningBackgroundUpload.authorizeDelayedRequest(request, store: store); XCTFail("Cannot reauthorize another user's queued audio") } catch {}
+        do { _ = try await ListeningBackgroundUpload.authorizeDelayedRequest(request, provider: fixture.provider(identity:)); XCTFail("Cannot reauthorize another user's queued audio") } catch {}
     }
 
-    func testDiagnosticsContainNoTokensOrAccountIdentifiers() async throws {
-        let fixture = TokenFixture(identity: alice)
-        let provider = ClerkTokenProvider(store: fixture.store())
-        let old = try await provider.token()
-        let new = try await provider.refreshToken(rejectedToken: old)
-        let logs = fixture.logs.joined(separator: "\n")
-        XCTAssertTrue(logs.contains("auth.refresh_succeeded"))
-        for secret in [old, new, alice.userID, alice.sessionID] { XCTAssertFalse(logs.contains(secret)) }
+    // F12: a session that began while the person was in a Family names that organization; after a dissolve or leave,
+    // Clerk refuses every token request that names it.
+    func testSessionNamingAnOrganizationIsSetToNoneBeforeItsToken() async throws {
+        let clerk = OrganizationFixture(organizationID: "org_dissolved")
+        let token = try await clerk.token()
+        XCTAssertEqual(token, "jwt-without-organization")
+        XCTAssertEqual(clerk.events, ["clear session-a", "token"])
+    }
+
+    func testSessionWithoutOrganizationIsLeftAlone() async throws {
+        let clerk = OrganizationFixture(organizationID: nil)
+        _ = try await clerk.token()
+        XCTAssertEqual(clerk.events, ["token"])
+    }
+
+    func testConcurrentRequestsClearTheOrganizationOnce() async throws {
+        let clerk = OrganizationFixture(organizationID: "org_dissolved")
+        clerk.holdClear = true
+        let first = Task { try await clerk.token() }
+        let second = Task { try await clerk.token() }
+        while clerk.reads < 2 { await Task.yield() }
+        clerk.releaseClear()
+        let tokens = try await [first.value, second.value]
+        XCTAssertEqual(tokens, ["jwt-without-organization", "jwt-without-organization"])
+        XCTAssertEqual(clerk.events, ["clear session-a", "token", "token"])
+    }
+
+    func testFailedClearAsksForNoTokenAndTheNextRequestClearsAgain() async throws {
+        let clerk = OrganizationFixture(organizationID: "org_dissolved")
+        clerk.clearFails = true
+        do { _ = try await clerk.token(); XCTFail("A token request must not name the stale organization") } catch {}
+        XCTAssertEqual(clerk.events, ["clear session-a"])
+        clerk.clearFails = false
+        _ = try await clerk.token()
+        XCTAssertEqual(clerk.events, ["clear session-a", "clear session-a", "token"])
+    }
+}
+
+/// Clerk as the F12 experiment saw it: a token request that names a deleted organization answers 404, and setting the
+/// session to no organization makes the next one succeed.
+@MainActor
+private final class OrganizationFixture {
+    struct OrganizationNotFound: Error {}
+    struct ClearFailed: Error {}
+    var organizationID: String?
+    var events: [String] = []
+    var reads = 0
+    var holdClear = false
+    var clearFails = false
+    private var released = false
+    private var gate: CheckedContinuation<Void, Never>?
+    init(organizationID: String?) { self.organizationID = organizationID }
+
+    func releaseClear() { released = true; gate?.resume(); gate = nil }
+    func token() async throws -> String? {
+        try await ClerkTokenProvider.personalToken(
+            session: { self.reads += 1; return .init(id: "session-a", organizationID: self.organizationID) },
+            clearOrganization: { sessionID in
+                self.events.append("clear \(sessionID)")
+                if self.holdClear, !self.released { await withCheckedContinuation { self.gate = $0 } }
+                if self.clearFails { throw ClearFailed() }
+                self.organizationID = nil
+            },
+            token: {
+                self.events.append("token")
+                guard self.organizationID == nil else { throw OrganizationNotFound() }
+                return "jwt-without-organization"
+            })
     }
 }
 
 @MainActor
 private final class TokenFixture {
-    var identity: ClerkTokenStore.Identity?
-    var returnIdentity: ClerkTokenStore.Identity?
-    var now: TimeInterval = 1_800_000_000
-    var fetches = 0
-    var lifetime: TimeInterval = 60
-    var block = false
-    var fail = false
-    var logs: [String] = []
-    private var gate: CheckedContinuation<Void, Never>?
-    init(identity: ClerkTokenStore.Identity) { self.identity = identity }
-    func store() -> ClerkTokenStore {
-        ClerkTokenStore(currentIdentity: { self.identity }, now: { Date(timeIntervalSince1970: self.now) },
-                        log: { self.logs.append($0 + " " + $1.description) }, fetch: { identity in
-            self.fetches += 1
-            let serial = self.fetches
-            if self.block { await withCheckedContinuation { self.gate = $0 } }
-            if self.fail { throw URLError(.notConnectedToInternet) }
-            let owner = self.returnIdentity ?? identity
-            let data = try JSONSerialization.data(withJSONObject: ["sub":owner.userID, "sid":owner.sessionID, "exp":self.now + self.lifetime, "serial":serial])
-            let payload = data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-            return try ClerkTokenStore.Credential(jwt: "header.\(payload).signature")
-        })
-    }
-    func waitUntilBlocked() async {
-        for _ in 0..<1000 {
-            if gate != nil { return }
-            await Task.yield()
-        }
-        XCTFail("Refresh did not reach test gate")
-    }
-    func release() { block = false; let pending = gate; gate = nil; pending?.resume() }
-}
+    var identity: ClerkTokenProvider.Identity?
+    var issuedTo: ClerkTokenProvider.Identity?
+    var exp = Date().timeIntervalSince1970 + 60
+    var skipCache: [Bool] = []
+    var onFetch: (() -> Void)?
+    init(identity: ClerkTokenProvider.Identity) { self.identity = identity }
 
-/// Local HTTP peer for an actual system-owned file transfer (URLProtocol cannot
-/// intercept background sessions). Deliberately rejects the first credential.
-private final class AuthUploadServer: @unchecked Sendable {
-    private let listener: NWListener
-    private let queue = DispatchQueue(label: "auth-upload-test")
-    private let lock = NSLock()
-    private var serials: [Int] = []
-    private var bodies: [Data] = []
-    var tokenSerials: [Int] { lock.withLock { serials } }
-    var payloads: [Data] { lock.withLock { bodies } }
-    init() throws { listener = try NWListener(using: .tcp, on: .any) }
-    func start() async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            listener.stateUpdateHandler = { [self] state in
-                switch state {
-                case .ready:
-                    listener.stateUpdateHandler = nil
-                    continuation.resume(returning: URL(string: "http://127.0.0.1:\(listener.port!.rawValue)")!)
-                case .failed(let error):
-                    listener.stateUpdateHandler = nil
-                    continuation.resume(throwing: error)
-                default: break
-                }
-            }
-            listener.newConnectionHandler = { [self] connection in
-                connection.start(queue: queue)
-                read(connection, Data())
-            }
-            listener.start(queue: queue)
-        }
+    func provider(userID: String? = nil) -> ClerkTokenProvider {
+        ClerkTokenProvider(userID: userID, current: { self.identity }, fetch: { try self.fetch($0) })
     }
-    func stop() { listener.cancel() }
-    private func read(_ connection: NWConnection, _ previous: Data) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [self] chunk, _, complete, error in
-            var data = previous
-            if let chunk { data.append(chunk) }
-            guard data.count < 2_000_000 else { connection.cancel(); return }
-            if let split = data.range(of: Data("\r\n\r\n".utf8)) {
-                let head = String(decoding: data[..<split.lowerBound], as: UTF8.self)
-                let fields = head.components(separatedBy: "\r\n").dropFirst().reduce(into: [String:String]()) { result, line in
-                    let parts = line.split(separator: ":", maxSplits: 1)
-                    if parts.count == 2 { result[parts[0].lowercased()] = parts[1].trimmingCharacters(in: .whitespaces) }
-                }
-                let length = Int(fields["content-length"] ?? "0") ?? 0
-                if data.count - split.upperBound >= length {
-                    let body = Data(data[split.upperBound..<split.upperBound + length])
-                    respond(connection, fields: fields, body: body)
-                    return
-                }
-            }
-            if complete || error != nil { connection.cancel(); return }
-            read(connection, data)
-        }
+    func provider(identity: ClerkTokenProvider.Identity) -> ClerkTokenProvider {
+        ClerkTokenProvider(identity: identity, current: { self.identity }, fetch: { try self.fetch($0) })
     }
-    private func respond(_ connection: NWConnection, fields: [String:String], body: Data) {
-        let token = String((fields["authorization"] ?? "").dropFirst(7))
-        let parts = token.split(separator: ".")
-        var payload = parts.count == 3 ? String(parts[1]) : ""
-        payload = payload.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
-        let claims = Data(base64Encoded: payload).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String:Any] }
-        let ordinal = lock.withLock { serials.append(claims?["serial"] as? Int ?? -1); bodies.append(body); return bodies.count }
-        let input = (try? JSONSerialization.jsonObject(with: body)) as? [String:Any] ?? [:]
-        let response: [String:Any] = ordinal == 1 ? ["error":["code":"unauthorized","message":"Fixture rejection","retryable":false]] : ["batchId":input["batchId"] ?? "missing","streamId":input["streamId"] ?? "missing","sequence":input["sequence"] ?? 0,"status":"accepted"]
-        let json = try! JSONSerialization.data(withJSONObject: response)
-        var wire = Data("HTTP/1.1 \(ordinal == 1 ? "401 Unauthorized" : "202 Accepted")\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n".utf8)
-        wire.append(json)
-        connection.send(content: wire, completion: .contentProcessed { _ in connection.cancel() })
+    private func fetch(_ skip: Bool) throws -> String? {
+        skipCache.append(skip)
+        onFetch?()
+        guard let owner = issuedTo ?? identity else { return nil }
+        let data = try JSONSerialization.data(withJSONObject: ["sub":owner.userID, "sid":owner.sessionID, "exp":exp, "serial":skipCache.count])
+        let payload = data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return "header.\(payload).signature"
     }
 }

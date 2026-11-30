@@ -40,36 +40,43 @@ public struct EchoNoteChapter: Codable, Equatable, Sendable {
     public let endedAt: String
     public let items: [EchoNoteChapterItem]
     public init(heading: String, startedAt: String, endedAt: String, items: [EchoNoteChapterItem]) { self.heading = heading; self.startedAt = startedAt; self.endedAt = endedAt; self.items = items }
-    public var bulletItems: [EchoNoteItem] { items.map { EchoNoteItem(lead: $0.lead, text: $0.text, sourceIds: $0.sourceIds, children: $0.children) } }
+    public var bulletItems: [EchoNoteItem] { items.map { EchoNoteItem(lead: $0.lead, text: $0.text, sourceIds: $0.sourceIds, children: $0.children, widget: $0.widget) } }
 }
 public struct EchoNoteChapterItem: Codable, Equatable, Sendable {
     public var lead: String? = nil
     public let text: String
     public let sourceIds: [String]
     public var children: [EchoNoteItem]? = nil
+    /// A display-only widget drawn below the bullet (contracts/echo-notes.md, Widgets).
+    public var widget: JSONValue? = nil
     public let startedAt: String
     public let endedAt: String
-    public init(lead: String? = nil, text: String, sourceIds: [String], children: [EchoNoteItem]? = nil, startedAt: String, endedAt: String) {
-        self.lead = lead; self.text = text; self.sourceIds = sourceIds; self.children = children; self.startedAt = startedAt; self.endedAt = endedAt
+    public init(lead: String? = nil, text: String, sourceIds: [String], children: [EchoNoteItem]? = nil, widget: JSONValue? = nil, startedAt: String, endedAt: String) {
+        self.lead = lead; self.text = text; self.sourceIds = sourceIds; self.children = children; self.widget = widget; self.startedAt = startedAt; self.endedAt = endedAt
     }
 }
 public struct EchoNoteParagraph: Codable, Equatable, Sendable {
     public let text: String
     public let sourceIds: [String]
 }
-/// One bullet: an optional short bold lead, its text, and up to one level of sub-bullets.
+/// One bullet: an optional short bold lead, its text, up to one level of sub-bullets, and a widget below it.
 public struct EchoNoteItem: Codable, Equatable, Sendable {
     public var lead: String? = nil
     public let text: String
     public let sourceIds: [String]
     public var children: [EchoNoteItem]? = nil
-    public init(lead: String? = nil, text: String, sourceIds: [String], children: [EchoNoteItem]? = nil) {
-        self.lead = lead; self.text = text; self.sourceIds = sourceIds; self.children = children
+    /// Kept as JSON so a widget this build cannot read leaves the rest of the Note readable.
+    public var widget: JSONValue? = nil
+    public init(lead: String? = nil, text: String, sourceIds: [String], children: [EchoNoteItem]? = nil, widget: JSONValue? = nil) {
+        self.lead = lead; self.text = text; self.sourceIds = sourceIds; self.children = children; self.widget = widget
     }
     public var subitems: [EchoNoteItem] { children ?? [] }
+    /// The display-only widget drawn below the bullet, when it is one this build can draw.
+    public var widgetCard: GeneratedUI? { GeneratedUI(widget).flatMap { $0.isSupported ? $0 : nil } }
     static func bullets(_ items: [EchoNoteItem], depth: Int = 0) -> [String] {
         items.flatMap { item in
             ["\(String(repeating: "  ", count: depth))\(depth == 0 ? "•" : "–") \(item.lead.map { "\($0): " } ?? "")\(item.text)"] + bullets(item.subitems, depth: depth + 1)
+                + (item.widgetCard.map { ["\(String(repeating: "  ", count: depth + 1))[\($0.summary)]"] } ?? [])
         }
     }
 }

@@ -1,6 +1,7 @@
 package ai.impo.billing
 
 import ai.impo.client.AccountPlan
+import ai.impo.client.ApiException
 import ai.impo.client.GoogleBillingStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -22,6 +23,8 @@ class ProBillingSessionTest {
         var plan = AccountPlan("free")
         var available = true
         var failure = false
+        /** The server's refusal for a purchase another Impo account holds. */
+        var owned: String? = null
         var wait: CompletableDeferred<Unit>? = null
         val submitted = mutableListOf<String>()
         val applied = mutableListOf<AccountPlan>()
@@ -29,6 +32,7 @@ class ProBillingSessionTest {
         override suspend fun submit(token: String): AccountPlan {
             submitted += token; wait?.await()
             if (failure) throw IllegalStateException("Confirmation unavailable")
+            owned?.let { throw ApiException(409, "subscription_owned_elsewhere", it) }
             return AccountPlan("pro", store = "google")
         }
         override suspend fun apply(plan: AccountPlan) { applied += plan; this.plan = plan }
@@ -62,10 +66,19 @@ class ProBillingSessionTest {
         assertTrue(account.plan.isPro); assertEquals(listOf("same-token", "same-token"), account.submitted)
     }
     @Test fun anotherImpoAccountCannotClaimOrRepurchaseThePlaySubscription() = runTest {
-        val account = Account(); val store = Store().apply { rows = listOf(PlayPurchase("bob-token", "impo-bob", false)) }
+        val refusal = "Impo Pro on this Google Play account belongs to another Impo account (b•••@example.com). Sign in with that account to use it, or subscribe with a different Google Play account."
+        val account = Account().apply { owned = refusal }; val store = Store().apply { rows = listOf(PlayPurchase("bob-token", "impo-bob", false)) }
         val session = ProBillingSession(store, account) { true }
         session.purchase { fail("Play already holds this product") }
-        assertTrue(account.submitted.isEmpty()); assertFalse(account.plan.isPro); assertTrue(session.state.value.manageGoogle)
+        // Asked by the person, the server says which account holds it; nothing is granted or bought.
+        assertEquals(listOf("bob-token"), account.submitted); assertEquals(refusal, session.state.value.message)
+        assertFalse(account.plan.isPro); assertTrue(account.applied.none { it.isPro }); assertTrue(session.state.value.manageGoogle)
+    }
+    @Test fun openingTheOfferDoesNotAskAboutAnotherAccountsPurchase() = runTest {
+        val account = Account().apply { owned = "refused" }; val store = Store().apply { rows = listOf(PlayPurchase("bob-token", "impo-bob", false)) }
+        val session = ProBillingSession(store, account) { true }
+        session.open()
+        assertTrue(account.submitted.isEmpty()); assertNotEquals("refused", session.state.value.message); assertTrue(session.state.value.manageGoogle)
     }
     @Test fun changingAccountDuringVerificationCannotApplyTheResult() = runTest {
         val account = Account().apply { wait = CompletableDeferred() }; val store = Store()

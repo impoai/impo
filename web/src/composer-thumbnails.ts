@@ -1,0 +1,100 @@
+import { isDeliveredImage } from "./delivered-images";
+import { firstFitting, previewSize } from "./image-preview";
+
+export const composerThumbnailSide = 64;
+
+export function isComposerImage(file: { name: string; type: string }): boolean {
+  return isDeliveredImage({ name: file.name, mediaType: file.type });
+}
+
+export function composerThumbnailSize(width: number, height: number, pixelRatio: number) {
+  const target = Math.ceil(composerThumbnailSide * Math.min(Math.max(pixelRatio || 1, 1), 3));
+  const shorter = Math.max(1, Math.min(width, height));
+  const longer = Math.max(1, width, height);
+  const factor = Math.min(shorter > target ? target / shorter : 1, (target * 8) / longer, 1);
+  return { width: Math.max(1, Math.round(width * factor)), height: Math.max(1, Math.round(height * factor)) };
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+function serially<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+export function composerThumbnail(file: Blob, pixelRatio: number): Promise<Blob> {
+  return serially(() => draw(file, pixelRatio));
+}
+
+export interface PreparedPreview {
+  blob: Blob;
+  width: number;
+  height: number;
+}
+
+export function makePreview(file: Blob): Promise<PreparedPreview | undefined> {
+  return serially(() => drawPreview(file)).catch(() => undefined);
+}
+
+async function decoded(file: Blob): Promise<{ image: CanvasImageSource; width: number; height: number; close: () => void }> {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    return { image: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
+  } catch {
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return { image, width: image.naturalWidth || 300, height: image.naturalHeight || 150, close: () => URL.revokeObjectURL(url) };
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
+  }
+}
+
+async function drawPreview(file: Blob): Promise<PreparedPreview | undefined> {
+  const source = await decoded(file);
+  try {
+    const size = previewSize(source.width, source.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const context = canvas.getContext("2d");
+    if (!context) return undefined;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, size.width, size.height);
+    context.drawImage(source.image, 0, 0, size.width, size.height);
+    const blob = await firstFitting((quality) =>
+      new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob((result) => (result && result.type === "image/jpeg" ? resolve(result) : reject(new Error("This browser cannot draw a preview."))), "image/jpeg", quality),
+      ),
+    );
+    return blob && { blob, ...size };
+  } finally {
+    source.close();
+  }
+}
+
+async function draw(file: Blob, pixelRatio: number): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const size = composerThumbnailSize(image.naturalWidth || 300, image.naturalHeight || 150, pixelRatio);
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("This browser cannot draw a preview.");
+    context.drawImage(image, 0, 0, size.width, size.height);
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("This browser cannot draw a preview."))), "image/png"),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

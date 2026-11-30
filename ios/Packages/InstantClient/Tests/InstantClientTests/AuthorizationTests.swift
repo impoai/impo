@@ -12,6 +12,7 @@ final class AuthorizationTests: XCTestCase {
         XCTAssertEqual(requests.count, 2)
         XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer old", "Bearer fresh"])
         XCTAssertEqual(body(requests[0]), body(requests[1]))
+        XCTAssertEqual(requests.map(\.timeoutInterval), [15, 15], "Ordinary commands keep their short timeout")
         let refreshes = await f.provider.refreshes
         XCTAssertEqual(refreshes, ["old"])
     }
@@ -31,7 +32,14 @@ final class AuthorizationTests: XCTestCase {
         var count = 0
         for try await _ in f.client.stream(submissionId: "run") { count += 1 }
         XCTAssertGreaterThan(count, 0)
-        XCTAssertEqual(AuthProtocol.recorded(f.host).count, 2)
+        let requests = AuthProtocol.recorded(f.host)
+        XCTAssertEqual(requests.count, 2)
+        // The server checks every 5 s and sends a keepalive after 15 s of silence.
+        // Allow several such intervals, including on the request retried after a 401.
+        for request in requests {
+            XCTAssertGreaterThanOrEqual(request.timeoutInterval, 3 * (15 + 5))
+            XCTAssertLessThanOrEqual(request.timeoutInterval, 120, "A dead connection must still time out")
+        }
         let refreshes = await f.provider.refreshes
         XCTAssertEqual(refreshes, ["old"])
     }

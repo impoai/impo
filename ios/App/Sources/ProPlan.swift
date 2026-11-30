@@ -5,13 +5,13 @@ import InstantClient
 /// Why the paywall opened. It opens only when a Free user reaches for a Pro thing
 /// (contracts/subscriptions.md, Restraint): never at launch, onboarding or on a schedule.
 enum ProPaywallReason: String, Identifiable {
-    case power, rewind, gadget, plan
+    case power, rewind, plan
     var id: String { rawValue }
+    func displayedPlan(personal: AccountPlan?, space: AccountPlan?) -> AccountPlan? { self == .plan ? personal ?? space : space }
     var headline: String {
         switch self {
         case .power: "Power mode is part of Impo Pro"
         case .rewind: "Longer Rewinds are part of Impo Pro"
-        case .gadget: "Six months of Pro, a gadget on us"
         case .plan: "Impo Pro"
         }
     }
@@ -47,7 +47,8 @@ enum ProPaywallReason: String, Identifiable {
 
     /// Posts the signed transaction; only the server's answer changes the plan the app shows.
     func record(_ result: VerificationResult<StoreKit.Transaction>, model: AppModel) async {
-        guard let client = model.liveClient(), case .verified(let transaction) = result else { return }
+        // A purchase binds to the person, never to the active Family.
+        guard let client = model.accountClient(), case .verified(let transaction) = result else { return }
         do {
             let plan = try await client.submitAppleTransaction(result.jwsRepresentation)
             model.applyPlan(plan)
@@ -55,7 +56,8 @@ enum ProPaywallReason: String, Identifiable {
             await transaction.finish()
         } catch let error as InstantAPIError {
             ListeningDiagnostics.shared.error("subscription.sync_failed", error, ["code": error.code])
-            model.planError = error.code == "subscription_owned_elsewhere" ? "This subscription belongs to another Impo account." : "Couldn't confirm your purchase with Impo. It will be retried."
+            // The server names the account that holds this Apple ID's subscription, masked, and what to do (contracts/subscriptions.md).
+            model.planError = error.code == "subscription_owned_elsewhere" ? error.message : "Couldn't confirm your purchase with Impo. It will be retried."
         } catch {
             ListeningDiagnostics.shared.error("subscription.sync_failed", error)
             model.planError = "Couldn't confirm your purchase with Impo. It will be retried."
@@ -69,6 +71,8 @@ struct ProPaywallView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let reason: ProPaywallReason
+    var personalPlan: AccountPlan? = nil
+    private var displayedPlan: AccountPlan? { reason.displayedPlan(personal: personalPlan, space: model.plan) }
     @Environment(\.openURL) private var openURL
     @State private var manage = false
     @State private var status: String?
@@ -78,7 +82,7 @@ struct ProPaywallView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.isPro { proStatus } else { store }
+                if displayedPlan?.isPro == true { proStatus } else { store }
             }
             .navigationTitle("Impo Pro").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.accessibilityIdentifier("plan.close") } }
@@ -94,10 +98,10 @@ struct ProPaywallView: View {
             ImpoBrandMark(size: 26).frame(width: 44, height: 44)
                 .background(InstantStyle.accentMuted, in: RoundedRectangle(cornerRadius: AppRadii.md, style: .continuous))
             Text(reason.headline).font(AppFont.h2).foregroundStyle(InstantStyle.ink).fixedSize(horizontal: false, vertical: true)
-            benefit("sparkles", "Power model", "More capable reasoning for every reply, task and Brief.", highlighted: reason == .power)
+            benefit("sparkles", "Power model", "More capable reasoning for every reply, task and Moments post.", highlighted: reason == .power)
             benefit("rewind", "Rewinds up to 8 hours", "Keep a whole morning or a long meeting in one Rewind.", highlighted: reason == .rewind)
-            benefit("waypoints", "A gadget when they launch", "Keep Pro for six months and we send you one of the first Impo gadgets, free.", highlighted: reason == .gadget)
-            Text("Free keeps the Balanced model and 1-hour Rewinds. Your account's plan applies on every device.")
+            benefit("image", "Better images", "More detailed pictures when you ask Impo to draw or design something.", highlighted: false)
+            Text("Free includes images, the Balanced model and 1-hour Rewinds. Your account's plan applies on every device.")
                 .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -154,25 +158,37 @@ struct ProPaywallView: View {
         }
     }
 
+    private var planSummary: String {
+        guard let plan = displayedPlan, plan.isPro else { return "Free · Pro adds Power mode, better images and Rewinds up to 8 hours" }
+        guard let date = plan.expiresAt else { return "Impo Pro" }
+        return "Impo Pro · \(plan.willRenew == false ? "Ends" : "Renews") \(date.formatted(date: .abbreviated, time: .omitted))"
+    }
+
     private var proStatus: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpace.s5) {
                 benefits
                 VStack(alignment: .leading, spacing: AppSpace.s2) {
                     Text("You're on Impo Pro").font(AppFont.h3)
-                    Text(model.planSummary).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
-                    if model.plan?.environment == "Sandbox" { Text(model.plan?.store == "google" ? "Test purchase (Google Play)" : "Sandbox purchase (TestFlight)").font(AppFont.meta).foregroundStyle(InstantStyle.tertiary) }
+                    Text(planSummary).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+                    // The store environment is a tester detail: Debug mode only, never in front of App Review.
+                    if model.debugMode, displayedPlan?.environment == "Sandbox" { Text(displayedPlan?.store == "stripe" ? "Test purchase (Stripe)" : displayedPlan?.store == "google" ? "Test purchase (Google Play)" : "Sandbox purchase (TestFlight)").font(AppFont.meta).foregroundStyle(InstantStyle.tertiary) }
                 }.padding(.horizontal, AppSpace.s5)
-                if model.plan?.store == "google" {
+                if displayedPlan?.store == "google" {
                     Text("Managed through Google Play. Your plan also works on iPhone.")
                         .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted).padding(.horizontal, AppSpace.s5)
                 }
-                Button("Manage subscription") {
-                    if model.plan?.store == "google", let url = URL(string: "https://play.google.com/store/account/subscriptions?sku=ai.impo.pro.monthly&package=ai.impo.android") { openURL(url) }
-                    else { manage = true }
-                }
+                if displayedPlan?.store == "stripe" {
+                    Text("Subscribed on the web. Manage your subscription in Settings at impo.ai.")
+                        .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted).padding(.horizontal, AppSpace.s5)
+                } else {
+                    Button("Manage subscription") {
+                        if displayedPlan?.store == "google", let url = URL(string: "https://play.google.com/store/account/subscriptions?sku=ai.impo.pro.monthly&package=ai.impo.android") { openURL(url) }
+                        else { manage = true }
+                    }
                     .buttonStyle(SecondaryButtonStyle())
                     .padding(.horizontal, AppSpace.s5).accessibilityIdentifier("plan.manage")
+                }
             }.padding(.bottom, AppSpace.s6)
         }
     }

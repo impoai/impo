@@ -7,11 +7,10 @@ import { Text, Heading } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Outline } from "@astryxdesign/core/Outline";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { Token } from "@astryxdesign/core/Token";
 import { ListItem } from "@astryxdesign/core/List";
 import { Card } from "@astryxdesign/core/Card";
 import type { ComponentProps } from "react";
-import { APIError, type Connection, type RequestAPI } from "./api";
+import { APIError, type RequestAPI } from "./api";
 
 export function Page({
   eyebrow,
@@ -278,23 +277,6 @@ export function ConfirmButton({
       )}
       <ErrorMessage error={operation.error} />
     </VStack>
-  );
-}
-export function ConnectionStatus({ connection }: { connection: Connection }) {
-  const label =
-    connection.decision === "approved"
-      ? connection.credentialsIssuedAt
-        ? "Paired"
-        : "Authorized"
-      : connection.decision === "pending" &&
-          Date.parse(connection.expiresAt) < Date.now()
-        ? "Expired"
-        : connection.decision;
-  return (
-    <Token
-      label={label[0].toUpperCase() + label.slice(1)}
-      color={label === "Paired" ? "green" : "gray"}
-    />
   );
 }
 export const dateLabel = (date: string | null) =>

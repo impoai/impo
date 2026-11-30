@@ -121,7 +121,7 @@ class AppSmokeInstrumentedTest {
         waitApi { val rows = get("/conversation").getJSONArray("messages"); rows.getJSONObject(rows.length() - 1).getString("status") == "cancelled" }
 
         compose.onNodeWithTag("chat.sidebar").performClick()
-        compose.onNodeWithTag("sidebar.newTask").performClick()
+        compose.onNodeWithTag("sidebar.conversations.new").performClick()
         val taskTitle = "Plan a quiet Android weekend ${UUID.randomUUID().toString().take(8)}"
         compose.onNodeWithTag("tasks.prompt").performTextInput(taskTitle)
         compose.onNodeWithTag("tasks.create").performClick()
@@ -139,8 +139,12 @@ class AppSmokeInstrumentedTest {
         waitTag("nav.brief")
         compose.onNodeWithTag("nav.brief").performClick()
         waitTag("brief.list")
+        // Today opens with a page heading and brief cards, so earlier briefs can start below the fold.
+        compose.onNodeWithTag("brief.list").performScrollToNode(hasText("Make room for a good day"))
         compose.onNodeWithText("Make room for a good day").assertExists()
-        val brief = get("/today/briefs").getJSONArray("briefs").getJSONObject(0)
+        val briefs = get("/today/briefs").getJSONArray("briefs")
+        // Other tests in this class add newer feed posts without sources, so pick the brief shown above.
+        val brief = (0 until briefs.length()).map(briefs::getJSONObject).first { it.optJSONObject("content")?.optString("title") == "Make room for a good day" }
         val sourceId = brief.getJSONArray("sources").getJSONObject(0).getString("recordId")
         compose.onAllNodesWithTag("brief.source.$sourceId").onFirst().performScrollTo().performClick()
         compose.onNodeWithText("Original source").assertExists()
@@ -162,7 +166,7 @@ class AppSmokeInstrumentedTest {
         compose.onNodeWithTag("confirm.delete").performClick()
         waitApi { get("/memories/summary").getInt("total") == memoryCount - 1 }
         repeat(3) { compose.onNodeWithContentDescription("Back").performClick() }
-        compose.onNodeWithTag("nav.memories").performClick()
+        compose.openSidebarPage("memories")
         compose.onNodeWithContentDescription("Rewind settings").performClick()
         compose.onNodeWithText("Original recordings").performScrollTo().performClick()
         // Operate on this Brief's source even if a native capture test added a newer Rewind.
@@ -194,8 +198,6 @@ class AppSmokeInstrumentedTest {
         compose.onNodeWithTag("nav.brief").performClick()
         compose.onNodeWithTag("brief.settings").performClick()
         compose.onNodeWithTag("briefSettings.name").performTextReplacement("Android Brief Reader")
-        compose.onNodeWithTag("briefSettings.locale").performTextReplacement("en-GB")
-        compose.onNodeWithTag("briefSettings.zone").performScrollTo().performTextReplacement("Asia/Tokyo")
         compose.onNodeWithTag("briefSettings.city").performScrollTo().performTextReplacement("Tokyo")
         compose.onNodeWithTag("briefSettings.country").performScrollTo().performTextReplacement("Japan")
         hideKeyboard()
@@ -203,13 +205,11 @@ class AppSmokeInstrumentedTest {
         waitTag("brief.list")
         val settings = get("/today/settings").getJSONObject("settings")
         assertEquals("Android Brief Reader", settings.getString("displayName"))
-        assertEquals("en-GB", settings.getString("locale"))
-        assertEquals("Asia/Tokyo", settings.getString("timeZone"))
+        assertFalse(settings.has("locale") || settings.has("timeZone"))
         assertEquals("Tokyo", settings.getJSONObject("location").getString("city"))
         assertEquals("manual", settings.getJSONObject("location").getString("source"))
         compose.onNodeWithTag("brief.settings").performClick()
         compose.onNodeWithTag("briefSettings.name").assertTextContains("Android Brief Reader")
-        compose.onNodeWithTag("briefSettings.locale").assertTextContains("en-GB")
         compose.onNodeWithContentDescription("Back").performClick()
 
         compose.onNodeWithTag("nav.chat").performClick()
@@ -226,12 +226,33 @@ class AppSmokeInstrumentedTest {
         compose.onNodeWithText("Save").performClick()
         waitApi { get("/profile").optString("assistantName") == "Robin Android" && get("/profile").optString("displayName") == "Android Explorer" }
         assertEquals(1, get("/profile").getInt("avatarIndex"))
-        val afterProfile = get("/today/settings").getJSONObject("settings")
-        assertEquals("en-GB", afterProfile.getString("locale"))
-        assertEquals("Asia/Tokyo", afterProfile.getString("timeZone"))
-        assertEquals("Tokyo", afterProfile.getJSONObject("location").getString("city"))
+        assertEquals("Tokyo", get("/today/settings").getJSONObject("settings").getJSONObject("location").getString("city"))
         compose.onNodeWithContentDescription("Back").performClick()
         waitTag("nav.chat")
+        // Language and region live on the account profile; the first load already matched it to this device.
+        waitApi { get("/profile").getJSONArray("languages").length() >= 1 && get("/profile").optString("timeZone").isNotEmpty() }
+        compose.onNodeWithTag("settings.open").performClick()
+        compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.languageRegion"))
+        compose.onNodeWithTag("settings.languageRegion").performClick()
+        waitTag("languageRegion.list")
+        compose.onNodeWithTag("languageRegion.language.ja-JP").performClick()
+        waitApi { get("/profile").getJSONArray("languages").getString(0) == "ja-JP" }
+        compose.onNodeWithTag("languageRegion.list").performScrollToNode(hasTestTag("languageRegion.also.en-US"))
+        compose.onNodeWithTag("languageRegion.also.en-US").performClick()
+        waitApi { get("/profile").getJSONArray("languages").let { it.length() == 2 && it.getString(1) == "en-US" } }
+        compose.onNodeWithTag("languageRegion.list").performScrollToNode(hasTestTag("languageRegion.region.de-DE"))
+        compose.onNodeWithTag("languageRegion.region.de-DE").performClick()
+        waitApi { get("/profile").let { it.optString("locale") == "de-DE" && !it.getBoolean("localeAuto") } }
+        compose.onNodeWithTag("languageRegion.list").performScrollToNode(hasTestTag("languageRegion.zone.auto"))
+        compose.onNodeWithTag("languageRegion.zone.auto").performClick()
+        waitApi { !get("/profile").getBoolean("timeZoneAuto") }
+        compose.onNodeWithTag("languageRegion.list").performScrollToNode(hasTestTag("languageRegion.zone.choose"))
+        compose.onNodeWithTag("languageRegion.zone.choose").performClick()
+        compose.onNodeWithTag("languageRegion.zone.search").performTextInput("Tokyo")
+        compose.onNodeWithTag("languageRegion.zone.Asia/Tokyo").performClick()
+        waitApi { get("/profile").optString("timeZone") == "Asia/Tokyo" }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         scenario.recreate()
         waitTag("chat.input")
         compose.onNodeWithText("Robin Android").assertExists()
@@ -252,7 +273,20 @@ class AppSmokeInstrumentedTest {
         compose.onNodeWithTag("assistant.open").performClick()
         compose.onNodeWithTag("assistant.avatar.1").performScrollTo().assertIsSelected()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("nav.memories").performClick()
+        // Chosen values survive a fresh cache and the device sync that follows each load.
+        get("/profile").let { profile ->
+            assertEquals(listOf("ja-JP", "en-US"), (0 until profile.getJSONArray("languages").length()).map { profile.getJSONArray("languages").getString(it) })
+            assertEquals("de-DE", profile.getString("locale")); assertEquals("Asia/Tokyo", profile.getString("timeZone"))
+        }
+        compose.onNodeWithTag("settings.open").performClick()
+        compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.languageRegion"))
+        compose.onNodeWithTag("settings.languageRegion").performClick()
+        compose.onNodeWithTag("languageRegion.language.ja-JP").assertIsSelected()
+        compose.onNodeWithTag("languageRegion.list").performScrollToNode(hasTestTag("languageRegion.region.de-DE"))
+        compose.onNodeWithTag("languageRegion.region.de-DE").assertIsSelected()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.openSidebarPage("memories")
         compose.onNodeWithContentDescription("Rewind settings").performClick()
         compose.onNodeWithText("Original recordings").performScrollTo().performClick()
         val days = get("/listening/timeline?timeZone=UTC").getJSONArray("days")

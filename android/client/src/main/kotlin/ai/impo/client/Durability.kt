@@ -17,9 +17,9 @@ import kotlin.random.Random
     val accountId: String, val command: MessageCommand, val taskId: String? = null, val deviceId: String? = null,
 ) {
     init { require(accountId.isNotBlank()); require(taskId == null || deviceId == null) }
-    suspend fun send(client: ImpoClient): MessageReceipt {
+    suspend fun send(client: ImpoClient, route: MainChatRoute = MainChatRoute.Agent, target: GadgetMentionTarget? = null): MessageReceipt {
         if (client.currentAccountId() != accountId) throw AccountChangedException()
-        return if (taskId == null) client.sendMessage(command, deviceId) else client.sendTaskMessage(taskId, command)
+        return if (taskId == null) client.sendMessage(command, deviceId, route, target) else client.sendTaskMessage(taskId, command)
     }
 }
 

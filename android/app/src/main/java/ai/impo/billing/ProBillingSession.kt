@@ -15,7 +15,7 @@ internal const val PRO_PRODUCT = "ai.impo.pro.monthly"
 internal const val PRO_BASE_PLAN = "monthly"
 data class ProOffer(val price: String)
 data class ProBillingState(
-    val offer: ProOffer? = null, val busy: Boolean = false, val pending: Boolean = false,
+    val plan: AccountPlan? = null, val offer: ProOffer? = null, val busy: Boolean = false, val pending: Boolean = false,
     val manageGoogle: Boolean = false, val message: String? = null, val error: String? = null,
 )
 internal data class PlayPurchase(val token: String, val accountId: String?, val pending: Boolean, val suspended: Boolean = false)
@@ -79,7 +79,7 @@ internal class ProBillingSession(private val store: PlayStore, private val accou
     private suspend fun status(): GoogleBillingStatus {
         val value = account.status(); checkCurrent()
         serverAccountId = value.accountId
-        account.apply(value.plan); checkCurrent()
+        account.apply(value.plan); checkCurrent(); update { it.copy(plan = value.plan, error = null) }
         return value
     }
     private suspend fun reconcile(purchases: List<PlayPurchase>, explicit: Boolean): Boolean {
@@ -89,14 +89,14 @@ internal class ProBillingSession(private val store: PlayStore, private val accou
         for (purchase in purchases) {
             checkCurrent()
             if (purchase.accountId != null && purchase.accountId != serverAccountId) {
-                if (explicit) update { it.copy(message = "This Google Play subscription belongs to another Impo account. Sign in to that account to use it.") }
                 // A Play account with an existing subscription must not be charged again under another Impo login.
                 manage = true
+                if (explicit) { val text = ownerMessage(purchase.token); update { it.copy(message = text) } }
                 continue
             }
             if (purchase.pending) { pending = true; continue }
             val plan = account.submit(purchase.token); checkCurrent()
-            account.apply(plan); checkCurrent()
+            account.apply(plan); checkCurrent(); update { it.copy(plan = plan) }
             found = plan.isPro || found
             manage = purchase.suspended || !plan.isPro || manage
         }
@@ -111,14 +111,23 @@ internal class ProBillingSession(private val store: PlayStore, private val accou
         checkCurrent()
         if (!silent) update { it.copy(busy = true, error = null, message = null) }
         try { block() }
-        catch (timeout: kotlinx.coroutines.TimeoutCancellationException) { if (!silent) update { it.copy(error = "Google Play took too long to respond. Please try again.") } }
+        catch (timeout: kotlinx.coroutines.TimeoutCancellationException) { if (!silent || mutable.value.plan == null) update { it.copy(error = "Google Play took too long to respond. Please try again.") } }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
-            if (!silent) update { it.copy(error = when (error) {
-                is ai.impo.client.ApiException -> if (error.code == "subscription_owned_elsewhere") "This subscription belongs to another Impo account." else "Couldn't confirm your subscription with Impo. Please try Restore purchases."
+            if (!silent || mutable.value.plan == null) update { it.copy(error = when (error) {
+                // The server names the account that holds this Google Play subscription, masked, and what to do (contracts/subscriptions.md).
+                is ai.impo.client.ApiException -> if (error.code == "subscription_owned_elsewhere") error.message else "Couldn't confirm your subscription with Impo. Please try Restore purchases."
                 else -> error.message ?: "Google Play is unavailable. Please try again."
             }) }
         } finally { if (!silent) update { it.copy(busy = false) } }
+    }
+    /** Asked by the person: the server names the account that holds this purchase, masked, and what to do (contracts/subscriptions.md). */
+    private suspend fun ownerMessage(token: String): String {
+        val refused = try { account.submit(token); null }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { (error as? ai.impo.client.ApiException)?.takeIf { it.code == "subscription_owned_elsewhere" }?.message }
+        checkCurrent()
+        return refused ?: "Impo Pro on this Google Play account belongs to another Impo account. Sign in with the account that subscribed to use it, or subscribe with a different Google Play account."
     }
     private suspend fun checkCurrent() { currentCoroutineContext().ensureActive(); if (!isCurrent()) throw AccountChangedException() }
     private fun update(change: (ProBillingState) -> ProBillingState) { if (isCurrent()) mutable.value = change(mutable.value) }

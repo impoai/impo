@@ -55,7 +55,7 @@ struct NotificationPermissionView: View {
 }
 
 struct ManualCityView: View {
-    @Environment(TodayModel.self) private var today
+    @Environment(AppModel.self) private var model
     @Environment(ClientPermissions.self) private var permissions
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -68,8 +68,8 @@ struct ManualCityView: View {
             Form {
                 Section {
                     Text(permissions.cityPermission == .restricted
-                         ? "Location access is restricted on this iPhone. You can choose a city for your briefs instead."
-                         : "Without location access, choose the city you'd like Impo to use for your briefs.")
+                         ? "Location access is restricted on this iPhone. You can choose a city for Moments instead."
+                         : "Without location access, choose the city you'd like Impo to use for Moments.")
                         .foregroundStyle(.secondary)
                     TextField("City", text: $city).textContentType(.addressCity).accessibilityIdentifier("permissions.city-field")
                     TextField("Country or region", text: $country).textContentType(.countryName).accessibilityIdentifier("permissions.country-field")
@@ -88,15 +88,15 @@ struct ManualCityView: View {
                         Button("Save") { Task {
                             saving = true; error = nil
                             do {
-                                try await today.save(location: TodayLocation(city: city.trimmingCharacters(in: .whitespacesAndNewlines), country: country.trimmingCharacters(in: .whitespacesAndNewlines), capturedAt: ISO8601DateFormatter().string(from: Date()), source: .manual))
+                                try await model.updateLocation(TodayLocation(city: city.trimmingCharacters(in: .whitespacesAndNewlines), country: country.trimmingCharacters(in: .whitespacesAndNewlines), capturedAt: ISO8601DateFormatter().string(from: Date()), source: .manual), clear: false)
                                 ListeningDiagnostics.shared.record("permissions.city_synced", ["phase": "manual"])
                                 dismiss()
                             } catch { self.error = "Couldn't save your city. Check your connection and try again." }
                             saving = false
-                        } }.disabled(saving || !today.isLive || city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || city.count > 100 || country.count > 100)
+                        } }.disabled(saving || !model.isLive || city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || city.count > 100 || country.count > 100)
                             .accessibilityIdentifier("permissions.save-city")
                     }
                 }
-        }.onAppear { city = today.settings?.location?.city ?? ""; country = today.settings?.location?.country ?? "" }
+        }.onAppear { city = model.profileLocation?.city ?? ""; country = model.profileLocation?.country ?? "" }
     }
 }

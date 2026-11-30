@@ -8,13 +8,14 @@ struct ListeningDebugView: View {
     @State private var exportURL: URL?
     @State private var error: String?
     @State private var energySummary = ""
-    private var visible: String {
-        logs.split(separator:"\n").filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }.reversed().joined(separator:"\n\n")
+    private var visible: [String] {
+        logs.split(separator:"\n").filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }.reversed().map(String.init)
     }
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment:.leading,spacing:18) {
+                // One lazy row per event: 500 lines joined into one Text are laid out all at once.
+                LazyVStack(alignment:.leading,spacing:18) {
                     Text(listening.diagnosticSummary).font(AppFont.ui.monospaced()).textSelection(.enabled)
                         .accessibilityIdentifier("listening.debug-status")
                     Text(energySummary).font(AppFont.ui.monospaced()).textSelection(.enabled)
@@ -36,8 +37,12 @@ struct ListeningDebugView: View {
                     TextField("Filter by energy.sample, event or batch ID",text:$filter).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .padding(12).paperSurface(cornerRadius:12)
                     Text("Latest 500 events · newest first").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
-                    Text(visible.isEmpty ? "No matching events." : visible).font(AppFont.label.weight(.regular).monospaced())
-                        .textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).accessibilityIdentifier("listening.debug-logs")
+                    let lines = visible
+                    if lines.isEmpty { Text("No matching events.").font(AppFont.label.weight(.regular).monospaced()).accessibilityIdentifier("listening.debug-logs") }
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        Text(line).font(AppFont.label.weight(.regular).monospaced())
+                            .textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).accessibilityIdentifier("listening.debug-logs")
+                    }
                 }.padding(20)
             }.background(InstantStyle.paper).navigationTitle("Energy diagnostics").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement:.topBarTrailing) { Button("Done") { dismiss() } } }

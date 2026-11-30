@@ -16,7 +16,6 @@ struct ListeningIntroduction: View {
                 Text("Audio is saved on your iPhone while Rewind is on and syncs to Impo for transcription, then your agent prepares a summary. Open Rewinds to read the summary and full transcription.")
                     .font(AppFont.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
             }.padding(AppSpace.s5).frame(maxWidth: .infinity, alignment: .leading).paperSurface()
-            VStack(alignment: .leading, spacing: AppSpace.s2) { EchoLocationSettings() }
             EchoLengthPicker()
             Text("Before you start a Rewind of a conversation, let everyone know and get their permission.")
                 .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
@@ -80,58 +79,113 @@ struct EchoLengthDialog: ViewModifier {
 }
 extension View { func echoLengthDialog() -> some View { modifier(EchoLengthDialog()) } }
 
-struct ListeningStatusView: View {
+/// "Stop Rewind?" before any stop from the app; the widget, Live Activity and watch stop at once.
+struct EchoStopAlert: ViewModifier {
     @Environment(ListeningModel.self) private var listening
-    var openTranscripts: (() -> Void)?
+    var enabled: Bool
+    func body(content: Content) -> some View {
+        content.alert("Stop Rewind?", isPresented: Binding(
+            get: { enabled && listening.confirmingStop },
+            set: { if enabled { listening.confirmingStop = $0 } }
+        )) {
+            Button("Stop Rewind", role: .destructive) { listening.stop() }.accessibilityIdentifier("listening.stop.confirm")
+            Button("Keep going", role: .cancel) {}
+        } message: { Text("Impo finishes the notes from what it heard so far.") }
+    }
+}
+extension View { func echoStopAlert(enabled: Bool = true) -> some View { modifier(EchoStopAlert(enabled: enabled)) } }
+
+struct FloatingRewind: View {
+    @Environment(ListeningModel.self) private var listening
+    @Binding var position: CGPoint?
+    let openTranscripts: () -> Void
+    @GestureState private var drag: CGSize = .zero
+
     var body: some View {
         if listening.isListening {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    if let openTranscripts {
-                        Button(action: openTranscripts) { recordingLabel }
-                            .buttonStyle(.plain).accessibilityIdentifier("listening.open-transcripts")
-                            .accessibilityLabel(listening.isRecording ? "Rewind" : "Rewind paused")
-                            .accessibilityValue(listening.isRecording ? (listening.isSpeaking ? "Speech detected" : "Waiting for speech") : (listening.pauseReason ?? "Microphone paused"))
-                    } else { recordingLabel }
-                    if !listening.isRecording {
+            GeometryReader { geometry in
+                let size = geometry.size
+                let width = min(310, max(0, size.width - 16))
+                let origin = position ?? CGPoint(x: size.width - width - 8, y: 64)
+                let anchor = bounded(origin, in: size, width: width)
+                let current = moved(anchor, by: drag, in: size, width: width)
+                HStack(spacing: 4) {
+                    ImpoIcon("menu", size: 14)
+                        .frame(width: 44, height: 48)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(coordinateSpace: .named("rewindWindow"))
+                            .updating($drag) { value, delta, _ in delta = value.translation }
+                            .onEnded { position = moved(anchor, by: $0.translation, in: size, width: width) })
+                        .accessibilityHidden(true)
+                    Button(action: openTranscripts) { recordingLabel }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("listening.open-transcripts")
+                        .accessibilityLabel(title)
+                        .accessibilityHint("Opens live Rewind notes in Personal")
+                        .accessibilityValue(listening.pauseReason ?? listening.activityNotice ?? status)
+                    if !listening.isRecording && !starting {
                         Button(listening.isStarting ? "Resuming…" : "Resume") { listening.resume() }
                             .font(AppFont.scaled(13, weight: .medium)).frame(minHeight: 44)
                             .disabled(listening.isStarting).accessibilityIdentifier("listening.resume")
                     }
-                    Button { listening.stop() } label: {
-                        ImpoIcon("square", size: 18).frame(width: 44, height: 44)
-                            .background(Color(white: 0.96), in: Circle()).foregroundStyle(Color(red: 0x26 / 255, green: 0x4D / 255, blue: 0x3D / 255))
+                    Button { listening.confirmingStop = true } label: {
+                        ImpoIcon("square", size: 16).frame(width: 44, height: 44)
+                            .background(EchoWaveform.paper, in: Circle()).foregroundStyle(.black)
                     }.accessibilityLabel("Stop Rewind").accessibilityIdentifier("listening.stop")
-                }.padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 76).foregroundStyle(EchoWaveform.paper)
-                    .background(EchoWaveform.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                if let reason = listening.pauseReason {
-                    Text(reason).font(AppFont.meta).foregroundStyle(InstantStyle.muted).padding(.horizontal, 4)
                 }
-                if let note = listening.activityNotice {
-                    Text(note).font(AppFont.meta).foregroundStyle(InstantStyle.muted).padding(.horizontal, 4)
-                }
+                .padding(.trailing, 6)
+                .frame(width: width, height: Self.height)
+                .foregroundStyle(EchoWaveform.paper)
+                .background(EchoWaveform.surface, in: RoundedRectangle(cornerRadius: 16))
+                .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
+                .offset(x: current.x, y: current.y)
             }
+            .coordinateSpace(name: "rewindWindow")
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
     }
+
+    private static let height: CGFloat = 60
+    private var starting: Bool { listening.isStarting && listening.pausedAt == nil }
+    private var title: String { listening.isRecording || starting ? "Rewind" : "Rewind paused" }
+    private var status: String {
+        if starting { return "Starting…" }
+        if listening.isRecording { return listening.isSpeaking ? "Speech detected" : "Waiting for speech" }
+        return "Microphone paused"
+    }
+
     private var recordingLabel: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
             ImpoFeature.rewind.image.resizable().scaledToFit().padding(3)
-                .frame(width: 34, height: 34)
+                .frame(width: 28, height: 28)
                 .background(Color(red: 0xFA / 255, green: 0xF5 / 255, blue: 0xE9 / 255), in: Circle())
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(listening.isRecording ? "Rewind" : "Rewind paused")
-                    .font(AppFont.scaled(18, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(AppFont.scaled(14, weight: .medium)).lineLimit(1)
                 if listening.isRecording, let start = listening.startedAt {
-                    Text(start, style: .timer).font(AppFont.scaled(11)).monospacedDigit()
-                        .foregroundStyle(EchoWaveform.paper.opacity(0.78)).frame(width: 76, alignment: .leading)
+                    Text(start, style: .timer).monospacedDigit()
                 } else {
-                    Text("Microphone paused").font(AppFont.label).foregroundStyle(EchoWaveform.paper.opacity(0.78))
+                    Text(listening.pauseReason ?? listening.activityNotice ?? status).lineLimit(1)
                 }
-            }.layoutPriority(1)
-            EchoMeterView(meter: listening.meter, isRecording: listening.isRecording, isSpeaking: listening.isSpeaking)
-                .frame(maxWidth: 140).frame(height: 54).frame(maxWidth: .infinity)
-        }.frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
+            }
+            .font(AppFont.scaled(11))
+            .layoutPriority(1)
+            if listening.isRecording {
+                EchoMeterView(meter: listening.meter, isRecording: true, isSpeaking: listening.isSpeaking)
+                    .frame(maxWidth: 70).frame(height: 28)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func bounded(_ point: CGPoint, in size: CGSize, width: CGFloat) -> CGPoint {
+        CGPoint(x: min(max(point.x, 8), max(8, size.width - width - 8)),
+                y: min(max(point.y, 8), max(8, size.height - Self.height - 8)))
+    }
+
+    private func moved(_ point: CGPoint, by delta: CGSize, in size: CGSize, width: CGFloat) -> CGPoint {
+        bounded(CGPoint(x: point.x + delta.width, y: point.y + delta.height), in: size, width: width)
     }
 }
 

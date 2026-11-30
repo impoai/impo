@@ -9,11 +9,16 @@ final class ListeningVADTests: XCTestCase {
         let root = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let vad = ListeningVAD()
-        for (name, samples) in [
+        let hum: [Float] = (0..<(16_000 * 4)).map { (index: Int) -> Float in
+            let phase: Double = 2 * Double.pi * 80 * Double(index) / 16_000
+            return Float(0.1 * sin(phase))
+        }
+        let inputs: [(String, [Float])] = [
             ("silence", [Float](repeating: 0, count: 16_000 * 4)),
-            ("hum", (0..<(16_000 * 4)).map { Float(0.1 * sin(2 * .pi * 80 * Double($0) / 16_000)) }),
+            ("hum", hum),
             ("noise", noise(count: 16_000 * 4)),
-        ] {
+        ]
+        for (name, samples) in inputs {
             let url = root.appendingPathComponent(name + ".wav")
             try write(samples, to: url)
             let result = try await vad.analyze(url: url)
@@ -96,9 +101,10 @@ final class ListeningVADTests: XCTestCase {
         configuration.protocolClasses = [VADHTTPProtocol.self]
         VADHTTPProtocol.requests.reset()
         let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
+        addTeardownBlock { session.invalidateAndCancel() }
         let model = ListeningModel(storageRoot: root, observeNetwork: false)
         model.configure(scope: "vad-silence", client: .init(baseURL: URL(string: "https://vad.invalid")!, bearerToken: "test", session: session))
+        addTeardownBlock { await model.drain() }
         await model.sync()
         XCTAssertTrue(try store.recordings().isEmpty)
         XCTAssertTrue(model.pending.isEmpty)
@@ -117,9 +123,10 @@ final class ListeningVADTests: XCTestCase {
         configuration.protocolClasses = [VADHTTPProtocol.self]
         VADHTTPProtocol.requests.reset()
         let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
+        addTeardownBlock { session.invalidateAndCancel() }
         let model = ListeningModel(storageRoot: root, observeNetwork: false)
         model.configure(scope: "vad-invalid", client: .init(baseURL: URL(string: "https://vad.invalid")!, bearerToken: "test", session: session))
+        addTeardownBlock { await model.drain() }
         await model.sync()
         XCTAssertNotNil(model.uploadError)
         XCTAssertEqual(try store.recordings().map(\.id), [item.id])
@@ -142,9 +149,10 @@ final class ListeningVADTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [VADHTTPProtocol.self]
         VADHTTPProtocol.requests.reset()
         let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
+        addTeardownBlock { session.invalidateAndCancel() }
         let model = ListeningModel(storageRoot: root, observeNetwork: false)
         model.configure(scope: "vad-speech", client: .init(baseURL: URL(string: "https://vad.invalid")!, bearerToken: "test", session: session))
+        addTeardownBlock { await model.drain() }
         await model.sync()
         let processed = try XCTUnwrap(store.recordings().first)
         XCTAssertTrue(processed.speechAnalysis?.hasSpeech == true)

@@ -20,17 +20,19 @@ final class ListeningOfflineTests: XCTestCase {
         XCTAssertGreaterThan(bytes.count, 0)
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [OfflineUploadProtocol.self]
         let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
+        addTeardownBlock { session.invalidateAndCancel() }
         let client = InstantClient(baseURL: URL(string: "https://offline.listening.invalid")!, bearerToken: "offline-test", session: session)
         OfflineUploadProtocol.fixture.reset()
         let first = ListeningModel(storageRoot: root, observeAudio: false, observeNetwork: false)
         first.configure(scope: scope, client: client)
+        addTeardownBlock { await first.drain() }
         await first.sync(force: false)
         XCTAssertEqual(OfflineUploadProtocol.fixture.uploadIDs, [])
         XCTAssertEqual(try Data(contentsOf: store.audioURL(item.id)), bytes)
 
         let reopened = ListeningModel(storageRoot: root, observeAudio: false, observeNetwork: false)
         reopened.configure(scope: scope, client: client)
+        addTeardownBlock { await reopened.drain() }
         await reopened.sync(force: false)
         XCTAssertEqual(reopened.pending.map(\.id), [item.id], "A new model recovers the on-disk queue while offline")
         reopened.wifiOnly = true

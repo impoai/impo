@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import Foundation
 
 enum ListeningCaptureError: Error { case invalidRoute, overloaded, storageFull, conversion }

@@ -109,9 +109,9 @@ async function main() {
       assert.ok(observed.every(item => item.requestingURL === frame.url), 'The actual requesting document must be reported');
     };
     await check(owned.webContents.mainFrame, 'microphone', true);
-    await check(owned.webContents.mainFrame, 'camera', false);
+    await check(owned.webContents.mainFrame, 'camera', true);
     await capture(owned.webContents.mainFrame, { audio: true, video: false }, true, true);
-    await capture(owned.webContents.mainFrame, { video: true }, false, true);
+    await capture(owned.webContents.mainFrame, { video: true }, true, true);
     await capture(owned.webContents.mainFrame, { audio: true, video: true }, false, true);
 
     const clipboardBefore = decisions.length;
@@ -147,7 +147,7 @@ async function main() {
       allBrowserMediaDecisionsForcedDenied: true, clipboardWriteForcedDenied: true, actualCaptureVerified: false, decisions,
     }, null, 2) + '\n');
     success = true;
-    console.log('PASS: Installed Electron permission handlers allow owned main-frame audio and clipboard writes; reject camera/mixed media, same-origin iframes and foreign contents. Safety wrappers prevent OS capture and clipboard mutation.');
+    console.log('PASS: Installed Electron permission handlers allow owned main-frame audio, camera and clipboard writes; reject mixed media, same-origin iframes and foreign contents. Safety wrappers prevent OS capture and clipboard mutation.');
   } catch (error) {
     console.error(error);
   } finally {

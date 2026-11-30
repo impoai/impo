@@ -24,6 +24,10 @@ export function messageDate(createdAt: unknown) {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
+// en-US short dates ("Sep 30, 2026") from local fields: a list renders every row's
+// separator per update, and an Intl.DateTimeFormat per call costs more than the row.
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 /** Calendar grouping follows the reader's local time, including DST boundaries. */
 export function messageDay(
   createdAt: string | null | undefined,
@@ -46,12 +50,7 @@ export function messageDay(
         ? "Today"
         : day === key(yesterday)
           ? "Yesterday"
-          : new Intl.DateTimeFormat("en-US", {
-              calendar: "gregory",
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            }).format(date),
+          : `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`,
   };
 }
 

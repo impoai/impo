@@ -13,32 +13,80 @@ struct EchoPeopleView: View {
     @State private var editing: Selection?
 
     var body: some View {
+        // The sheet hangs on this unconditional container: a live pass that empties the labels must not close it.
+        VStack(alignment: .leading, spacing: 0) { people }
+            .sheet(item: $editing) { selection in
+                EchoPersonEditor(model: model, sessionId: selection.sessionId, person: selection.person, labels: selection.labels)
+                    .presentationDetents([.large]).presentationDragIndicator(.visible)
+                    .presentationBackground(InstantStyle.paper)
+            }
+    }
+
+    @ViewBuilder private var people: some View {
         if let session = model.selectedSession, let labels = session.speakerLabels, !labels.items.isEmpty {
             VStack(alignment: .leading, spacing: AppSpace.s1) {
                 SectionEyebrow(text: "Speakers")
-                SpeakerFlow(spacing: AppSpace.s2) {
+                WrappingFlow(spacing: AppSpace.s2) {
                     ForEach(labels.items) { person in
                         Button { model.speakerSaveError = nil; editing = Selection(sessionId: session.id, person: person, labels: labels) } label: {
-                            Text(person.name ?? EchoSpeakerDisplay.placeholder(person.speaker))
+                            // An unconfirmed suggestion reads as a question next to the placeholder.
+                            Text(person.name ?? person.suggestion.map { "\(EchoSpeakerDisplay.placeholder(person.speaker)) · \($0.name)?" } ?? EchoSpeakerDisplay.placeholder(person.speaker))
                                 .font(AppFont.scaled(13)).foregroundStyle(InstantStyle.ink)
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 10).padding(.vertical, 8)
                                 .background(InstantStyle.secondary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                                 .frame(minHeight: 44).contentShape(Rectangle())
                         }.buttonStyle(PressStyle())
-                            .accessibilityLabel("\(EchoSpeakerDisplay.placeholder(person.speaker)), \(person.name ?? "Add name")")
+                            .accessibilityLabel("\(EchoSpeakerDisplay.placeholder(person.speaker)), \(person.name ?? person.suggestion.map { "maybe \($0.name)" } ?? "Add name")")
                             .accessibilityHint("Choose a name for this speaker throughout this Rewind.")
                             .accessibilityIdentifier("echo.person.\(person.speaker)")
                     }
                 }
             }.accessibilityElement(children: .contain).accessibilityIdentifier("echo.people")
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .sheet(item: $editing) { selection in
-                    EchoPersonEditor(model: model, sessionId: selection.sessionId, person: selection.person, labels: selection.labels)
-                        .presentationDetents([.large]).presentationDragIndicator(.visible)
-                        .presentationBackground(InstantStyle.paper)
-                }
         }
+    }
+}
+
+/// At most two yes/no checks at the top of the Note: "Yes" names the speaker, "No" and ✕ (not sure) drop the guess (contracts/echo-speaker-names.md, Questions).
+struct EchoSpeakerQuestionsView: View {
+    let model: EchoNotesModel
+
+    var body: some View {
+        if let session = model.selectedSession, let labels = session.speakerLabels, let questions = labels.questions, !questions.isEmpty {
+            VStack(alignment: .leading, spacing: AppSpace.s3) {
+                SectionEyebrow(text: "Who said this?")
+                ForEach(questions) { question in
+                    VStack(alignment: .leading, spacing: AppSpace.s3) {
+                        HStack(alignment: .top, spacing: AppSpace.s2) {
+                            Text("“\(question.sample)”").font(AppFont.body).foregroundStyle(InstantStyle.ink)
+                                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                            Button { answer(question, yes: false, session: session, labels: labels) } label: { ImpoIcon("xmark").foregroundStyle(InstantStyle.muted).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                                .buttonStyle(.plain).padding(-AppSpace.s3).disabled(model.savingSpeaker)
+                                .accessibilityLabel("Not sure, skip").accessibilityIdentifier("echo.question.skip.\(question.speaker)")
+                        }
+                        Text(question.owner == true ? "Did you say this?" : "Did \(question.name) say this?")
+                            .font(AppFont.ui).foregroundStyle(InstantStyle.muted)
+                        HStack(spacing: AppSpace.s2) {
+                            Button("No") { answer(question, yes: false, session: session, labels: labels) }
+                                .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("echo.question.no.\(question.speaker)")
+                            Button("Yes") { answer(question, yes: true, session: session, labels: labels) }
+                                .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("echo.question.yes.\(question.speaker)")
+                        }.disabled(model.savingSpeaker)
+                    }.padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(InstantStyle.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .accessibilityElement(children: .contain).accessibilityIdentifier("echo.question.\(question.speaker)")
+                }
+                if let error = model.speakerSaveError {
+                    Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("echo.questions")
+        }
+    }
+
+    private func answer(_ question: EchoSpeakerQuestion, yes: Bool, session: EchoSession, labels: EchoSpeakerLabels) {
+        model.speakerSaveError = nil
+        Task { _ = await model.nameSpeaker(sessionId: session.id, speaker: question.speaker, name: yes ? question.name : nil, reject: !yes, labels: labels) }
     }
 }
 
@@ -68,6 +116,17 @@ private struct EchoPersonEditor: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(AppSpace.s5).frame(maxWidth: .infinity, alignment: .leading)
                                 .paperSurface()
+                        }
+                    }
+                    if person.name == nil, let suggestion = person.suggestion {
+                        VStack(alignment: .leading, spacing: AppSpace.s2) {
+                            Text("Suggested".uppercased()).font(AppFont.eyebrow).foregroundStyle(InstantStyle.muted)
+                                .accessibilityLabel("Suggested").accessibilityAddTraits(.isHeader)
+                            Text("“\(suggestion.evidence)”").font(AppFont.ui).foregroundStyle(InstantStyle.muted)
+                                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("echo.person.suggestion.evidence")
+                            Button { save(suggestion.name) } label: {
+                                ListRowLabel(icon: "user", title: "This is \(suggestion.name)", detail: nil, trailing: nil)
+                            }.buttonStyle(RowPressStyle()).padding(.horizontal, -AppSpace.s3).accessibilityIdentifier("echo.person.suggestion")
                         }
                     }
                     VStack(alignment: .leading, spacing: AppSpace.s2) {
@@ -134,29 +193,5 @@ private struct EchoPersonEditor: View {
     private var canSave: Bool { !model.savingSpeaker && !trimmedName.isEmpty && trimmedName.unicodeScalars.count <= 80 }
     private func save(_ name: String?) {
         Task { if await model.nameSpeaker(sessionId: sessionId, speaker: person.speaker, name: name, labels: labels) { dismiss() } }
-    }
-}
-
-/// Wraps speaker badges onto as many lines as they need.
-private struct SpeakerFlow: Layout {
-    var spacing: CGFloat
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if x > 0, x + size.width > width { y += line + spacing; x = 0; line = 0 }
-            x += size.width + spacing; line = max(line, size.height); widest = max(widest, x - spacing)
-        }
-        return CGSize(width: min(widest, width), height: y + line)
-    }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            if x > bounds.minX, x + size.width > bounds.maxX { y += line + spacing; x = bounds.minX; line = 0 }
-            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
-            x += size.width + spacing; line = max(line, size.height)
-        }
     }
 }

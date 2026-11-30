@@ -71,20 +71,41 @@ enum EchoSpeakerText {
 }
 
 private struct EchoSpeakerAttribute: TextAttribute { let id = UUID() }
+/// A Note citation number, drawn inside a ring by `EchoSpeakerRenderer`.
+struct EchoCitationAttribute: TextAttribute { let id = UUID() }
+
+/// The citation number on its own, as in the source sheet; the same ring as inline citations.
+struct EchoCitationBadge: View {
+    let number: Int
+    var body: some View {
+        Text(verbatim: "\(number)").font(AppFont.meta.weight(.semibold)).monospacedDigit().foregroundStyle(InstantStyle.forest)
+            .padding(.horizontal, 6).frame(minWidth: 24, minHeight: 24)
+            .overlay(Capsule().stroke(InstantStyle.forest, lineWidth: 1))
+            .accessibilityLabel("Source \(number)")
+    }
+}
 
 /// SwiftUI's text renderer keeps inline badges, wrapping and source links in one text layout.
 struct EchoSpeakerRenderer: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
-            var backgrounds: [UUID: CGRect] = [:]
+            var backgrounds: [UUID: CGRect] = [:], rings: [UUID: CGRect] = [:]
             for run in line {
+                let rect = run.typographicBounds.rect
                 if let badge = run[EchoSpeakerAttribute.self] {
-                    let rect = run.typographicBounds.rect
                     backgrounds[badge.id] = backgrounds[badge.id].map { $0.union(rect) } ?? rect
+                }
+                if let citation = run[EchoCitationAttribute.self] {
+                    rings[citation.id] = rings[citation.id].map { $0.union(rect) } ?? rect
                 }
             }
             for rect in backgrounds.values {
                 context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(InstantStyle.secondary))
+            }
+            // One ring per number: as tall as the digits' line, never narrower than a circle.
+            for rect in rings.values {
+                let ring = CGRect(x: rect.midX - max(rect.width, rect.height) / 2, y: rect.minY, width: max(rect.width, rect.height), height: rect.height).insetBy(dx: 0.5, dy: 0.5)
+                context.stroke(Path(roundedRect: ring, cornerRadius: ring.height / 2), with: .color(InstantStyle.forest), lineWidth: 1)
             }
             for run in line { context.draw(run) }
         }

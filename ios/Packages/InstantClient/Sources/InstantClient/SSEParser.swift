@@ -9,10 +9,18 @@ public enum StreamProtocolError: Error, Equatable, Sendable {
     case unsupportedStream
 }
 
+/// One dispatched SSE event: its `event:` name ("message" when none) and joined `data:` lines.
+public struct SSEEvent: Equatable, Sendable {
+    public let name: String
+    public let data: String
+    public init(name: String, data: String) { self.name = name; self.data = data }
+}
+
 /// Parses SSE framing before decoding UTF-8. Network chunks may split any byte.
 public struct SSEParser: Sendable {
     private var line: [UInt8] = []
     private var dataLines: [String] = []
+    private var eventName = ""
     private var dataBytes = 0
     private var skipLF = false
     private var firstLine = true
@@ -31,6 +39,11 @@ public struct SSEParser: Sendable {
     }
 
     public mutating func feed(byte: UInt8) throws -> String? {
+        try feedEvent(byte: byte)?.data
+    }
+
+    /// Like `feed(byte:)`, keeping the event's name.
+    public mutating func feedEvent(byte: UInt8) throws -> SSEEvent? {
         if skipLF {
             skipLF = false
             if byte == 10 { return nil }
@@ -46,7 +59,7 @@ public struct SSEParser: Sendable {
         return nil
     }
 
-    private mutating func endLine() throws -> String? {
+    private mutating func endLine() throws -> SSEEvent? {
         var bytes = line
         line.removeAll(keepingCapacity: true)
         if firstLine {
@@ -57,14 +70,15 @@ public struct SSEParser: Sendable {
             throw StreamProtocolError.invalidUTF8
         }
         if text.isEmpty {
-            defer { dataLines.removeAll(keepingCapacity: true); dataBytes = 0 }
-            return dataLines.isEmpty ? nil : dataLines.joined(separator: "\n")
+            defer { dataLines.removeAll(keepingCapacity: true); dataBytes = 0; eventName = "" }
+            return dataLines.isEmpty ? nil : SSEEvent(name: eventName.isEmpty ? "message" : eventName, data: dataLines.joined(separator: "\n"))
         }
         guard !text.hasPrefix(":") else { return nil }
         let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts[0] == "data" else { return nil }
         var value = parts.count == 2 ? String(parts[1]) : ""
         if value.hasPrefix(" ") { value.removeFirst() }
+        if parts[0] == "event" { eventName = value; return nil }
+        guard parts[0] == "data" else { return nil }
         dataBytes += value.utf8.count + 1
         guard dataBytes <= maximumEventBytes else { throw StreamProtocolError.eventTooLarge }
         dataLines.append(value)

@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router";
 import {
   ClerkProvider,
@@ -21,13 +14,27 @@ import { TopNav, TopNavItem } from "@astryxdesign/core/TopNav";
 import { Button } from "@astryxdesign/core/Button";
 import { VStack, HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@astryxdesign/core/SegmentedControl";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { impoTheme } from "../../src/generated/impo";
 import { ImpoMark } from "../../src/ImpoMark";
+import {
+  AppearanceProvider,
+  appearanceValue,
+  useAppearance,
+} from "../../src/appearance";
 import { Home, Quickstart, APIReference } from "./Docs";
 import { DeveloperGate } from "./Registration";
-import { Connect, Connections } from "./Console";
-import { CreateGadget, GadgetPage, Gadgets, type GadgetTab } from "./Gadgets";
+import { Keys } from "./Keys";
+import {
+  CreateProduct,
+  ProductPage,
+  Products,
+  type ProductTab,
+} from "./Products";
 import { client, type RequestAPI } from "./api";
 import { Page } from "./ui";
 
@@ -101,7 +108,7 @@ function Protected({
     return (
       <Page
         title="Sign in to continue"
-        description="Use your Impo account to create gadgets or authorize a connection."
+        description="Use your Impo account to manage API keys and products."
       >
         <Button
           label="Sign in or create an account"
@@ -116,28 +123,29 @@ function Protected({
     </VStack>
   );
 }
+/** System, Light or Dark, shared with impo.ai and the Web app through `impo:appearance`. */
+function AppearanceControl() {
+  const { appearance, setAppearance } = useAppearance();
+  return (
+    <SegmentedControl
+      label="Appearance"
+      size="sm"
+      value={appearance}
+      onChange={(value) => setAppearance(appearanceValue(value))}
+    >
+      <SegmentedControlItem value="system" label="System" />
+      <SegmentedControlItem value="light" label="Light" />
+      <SegmentedControlItem value="dark" label="Dark" />
+    </SegmentedControl>
+  );
+}
 function Shell() {
   const location = useLocation();
   const session = useContext(SessionContext)!;
   const mobile = useMediaQuery("(max-width: 768px)");
-  const [mode, setMode] = useState<"system" | "light" | "dark">(() => {
-    try {
-      const saved = localStorage.getItem("impo.developers.appearance");
-      if (saved === "light" || saved === "dark") return saved;
-    } catch {
-      /* The system theme works when browser storage is unavailable. */
-    }
-    return "system";
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem("impo.developers.appearance", mode);
-    } catch {
-      /* Keep the in-memory preference. */
-    }
-  }, [mode]);
+  const { appearance } = useAppearance();
   return (
-    <Theme theme={impoTheme} mode={mode}>
+    <Theme theme={impoTheme} mode={appearance}>
       <style>{`.developer-brand .impo-mark { width: var(--spacing-5); height: var(--spacing-8); display: block; } .developer-brand .impo-mark-body { fill: #264D3D; } .developer-brand .impo-mark-dot { fill: #E0914D; }`}</style>
       <AppShell
         height="auto"
@@ -165,33 +173,26 @@ function Shell() {
                     isSelected={location.pathname.startsWith("/docs")}
                   />
                   <TopNavItem
-                    label="Gadgets"
-                    href="/developers/gadgets"
-                    isSelected={location.pathname.startsWith("/gadgets")}
+                    label="API keys"
+                    href="/developers/keys"
+                    isSelected={location.pathname === "/keys"}
+                  />
+                  <TopNavItem
+                    label="Products"
+                    href="/developers/products"
+                    isSelected={location.pathname.startsWith("/products")}
                   />
                   <TopNavItem
                     label="Profile"
                     href="/developers/profile"
                     isSelected={location.pathname === "/profile"}
                   />
-                  <TopNavItem
-                    label="Connections"
-                    href="/developers/connections"
-                    isSelected={location.pathname === "/connections"}
-                  />
                 </>
               )
             }
             endContent={
               <HStack gap={2} vAlign="center">
-                {!mobile && (
-                  <Button
-                    label={mode === "dark" ? "Light theme" : "Dark theme"}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setMode(mode === "dark" ? "light" : "dark")}
-                  />
-                )}
+                {!mobile && <AppearanceControl />}
                 {session.id ? (
                   <>
                     {!mobile && (
@@ -211,7 +212,7 @@ function Shell() {
                 ) : (
                   <Button
                     label="Sign in"
-                    href="/developers/gadgets"
+                    href="/developers/products"
                     size="sm"
                   />
                 )}
@@ -229,8 +230,14 @@ function Shell() {
               size="sm"
             />
             <Button
-              label="Gadgets"
-              href="/developers/gadgets"
+              label="API keys"
+              href="/developers/keys"
+              variant="ghost"
+              size="sm"
+            />
+            <Button
+              label="Products"
+              href="/developers/products"
               variant="ghost"
               size="sm"
             />
@@ -240,18 +247,7 @@ function Shell() {
               variant="ghost"
               size="sm"
             />
-            <Button
-              label="Connections"
-              href="/developers/connections"
-              variant="ghost"
-              size="sm"
-            />
-            <Button
-              label={mode === "dark" ? "Light theme" : "Dark theme"}
-              variant="ghost"
-              size="sm"
-              onClick={() => setMode(mode === "dark" ? "light" : "dark")}
-            />
+            <AppearanceControl />
           </HStack>
         )}
         <Routes>
@@ -259,24 +255,36 @@ function Shell() {
           <Route path="/docs" element={<Quickstart />} />
           <Route path="/docs/api" element={<APIReference />} />
           <Route
-            path="/gadgets"
+            path="/keys"
             element={
               <Protected>
                 {(s) => (
                   <DeveloperGate api={s.api} email={s.account}>
-                    <Gadgets api={s.api} />
+                    <Keys api={s.api} />
                   </DeveloperGate>
                 )}
               </Protected>
             }
           />
           <Route
-            path="/gadgets/new"
+            path="/products"
             element={
               <Protected>
                 {(s) => (
                   <DeveloperGate api={s.api} email={s.account}>
-                    <CreateGadget api={s.api} />
+                    <Products api={s.api} />
+                  </DeveloperGate>
+                )}
+              </Protected>
+            }
+          />
+          <Route
+            path="/products/new"
+            element={
+              <Protected>
+                {(s) => (
+                  <DeveloperGate api={s.api} email={s.account}>
+                    <CreateProduct api={s.api} />
                   </DeveloperGate>
                 )}
               </Protected>
@@ -284,11 +292,10 @@ function Shell() {
           />
           {(
             [
-              ["/gadgets/:id", "manifest"],
-              ["/gadgets/:id/manifest", "editor"],
-              ["/gadgets/:id/keys", "keys"],
-              ["/gadgets/:id/units", "units"],
-            ] as [string, GadgetTab][]
+              ["/products/:id", "manifest"],
+              ["/products/:id/manifest", "editor"],
+              ["/products/:id/units", "units"],
+            ] as [string, ProductTab][]
           ).map(([path, tab]) => (
             <Route
               key={path}
@@ -297,7 +304,7 @@ function Shell() {
                 <Protected>
                   {(s) => (
                     <DeveloperGate api={s.api} email={s.account}>
-                      <GadgetPage api={s.api} tab={tab} />
+                      <ProductPage api={s.api} tab={tab} />
                     </DeveloperGate>
                   )}
                 </Protected>
@@ -305,24 +312,10 @@ function Shell() {
             />
           ))}
           <Route
-            path="/connections"
-            element={
-              <Protected>{(s) => <Connections api={s.api} />}</Protected>
-            }
-          />
-          <Route
             path="/profile"
             element={
               <Protected>
                 {(s) => <DeveloperGate api={s.api} email={s.account} edit />}
-              </Protected>
-            }
-          />
-          <Route
-            path="/connect"
-            element={
-              <Protected>
-                {(s) => <Connect api={s.api} account={s.account} />}
               </Protected>
             }
           />
@@ -365,24 +358,26 @@ function Shell() {
 }
 export default function App() {
   return (
-    <BrowserRouter basename="/developers">
-      {fixture ? (
-        <FixtureIdentity>
-          <Shell />
-        </FixtureIdentity>
-      ) : (
-        <ClerkProvider
-          publishableKey={key}
-          signInUrl="/developers/sign-in"
-          signUpUrl="/developers/sign-up"
-          signInFallbackRedirectUrl="/developers/gadgets"
-          signUpFallbackRedirectUrl="/developers/gadgets"
-        >
-          <Identity>
+    <AppearanceProvider>
+      <BrowserRouter basename="/developers">
+        {fixture ? (
+          <FixtureIdentity>
             <Shell />
-          </Identity>
-        </ClerkProvider>
-      )}
-    </BrowserRouter>
+          </FixtureIdentity>
+        ) : (
+          <ClerkProvider
+            publishableKey={key}
+            signInUrl="/developers/sign-in"
+            signUpUrl="/developers/sign-up"
+            signInFallbackRedirectUrl="/developers/products"
+            signUpFallbackRedirectUrl="/developers/products"
+          >
+            <Identity>
+              <Shell />
+            </Identity>
+          </ClerkProvider>
+        )}
+      </BrowserRouter>
+    </AppearanceProvider>
   );
 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">应诺</string>
+    <string name="settings_voice_input">语音输入</string>
+    <string name="speech_input_doubao">豆包（字节跳动）</string>
+    <string name="speech_input_gemini">Gemini（Google）</string>
+    <string name="speech_input_note">中文推荐豆包，其他语言推荐 Gemini。</string>
+</resources>

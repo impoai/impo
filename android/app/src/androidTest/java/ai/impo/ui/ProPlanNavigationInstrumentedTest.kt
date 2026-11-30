@@ -22,12 +22,16 @@ import org.junit.runner.RunWith
             compose.waitUntil(20_000) { compose.onAllNodesWithTag("nav.chat").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("plan.paywall").assertDoesNotExist()
             compose.onNodeWithTag("settings.open").performClick()
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.appearanceMode"))
+            compose.onNodeWithTag("settings.appearanceMode").performClick()
             compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.mode.power"))
             compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("settings.mode.power").assertIsEnabled(); true }.getOrDefault(false) }
             compose.onNodeWithTag("settings.mode.power").performClick()
             visible("Power mode is part of Impo Pro")
             compose.onNodeWithTag("plan.close").performClick()
             compose.onNodeWithTag("plan.paywall").assertDoesNotExist()
+            // Back leaves "Appearance & mode" for the Settings index, then Settings.
+            compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithTag("nav.echo").performClick()
             compose.onNodeWithTag("echo.length.2h").performScrollTo().performClick()

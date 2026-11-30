@@ -14,7 +14,10 @@ final class ListeningDiagnostics: @unchecked Sendable {
         "device","osVersion","simulator","batteryPercent","thermal","lowPower","foreground","cpuSeconds","intervalSeconds","cpuDeltaSeconds","cpuPercentOneCore",
         "batteryWindowSeconds","batteryDropPercentagePoints","batteryPercentagePointsPerHour","uploadAttempts","uploadAudioBytes","uploadFailures","partsSaved",
         "locationEnabled","locationCallbacks","geocodeRequests","activityUpdates","audioSeconds","processingSeconds","vadFrames","meterUpdates",
-        "devicePolls","sessionReads","noteReads"]
+        "devicePolls","sessionReads","noteReads",
+        // Sign-in checks (AuthTrace): booleans and states only.
+        "stage","created","current","clientLoaded","sessions","lastActiveSet","sessionPresent","sessionStatus","userPresent","organizationSet",
+        "currentPresent","currentUserMatches","currentSessionMatches","jwtPresent","jwtUserMatches","jwtSessionMatches","live","endpoint","realAuth","scope"]
     init(root: URL? = nil, maxBytes: Int = 20 * 1_024 * 1_024, retention: TimeInterval = 7 * 86400) {
         self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ListeningDiagnostics", isDirectory: true)
         self.maxBytes = maxBytes; self.retention = retention

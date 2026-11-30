@@ -19,12 +19,19 @@ final class EchoNotesModel {
     var savingSpeaker = false
     var hasMore = false
     private(set) var cursor: String?
+    private var includeUsage = false
     @ObservationIgnored private var client: InstantClient?
     @ObservationIgnored private var scope: String?
     private(set) var contextID = UUID()
+    @ObservationIgnored private var refreshRequest = UUID()
     @ObservationIgnored private var detailRequest = UUID()
     @ObservationIgnored private var namesRequest = UUID()
 
+    func setUsage(_ enabled: Bool) async {
+        guard includeUsage != enabled else { return }
+        includeUsage = enabled; detailRequest = UUID(); loadingDetail = false
+        if let id = selectedSession?.id { await open(id, transcription: false) }
+    }
     func configure(scope: String?, client: InstantClient?) {
         guard scope != self.scope else { self.client = client; return }
         self.scope = scope; self.client = client; contextID = UUID(); detailRequest = UUID()
@@ -34,21 +41,22 @@ final class EchoNotesModel {
         namesRequest = UUID(); loadingSpeakerNames = false; savingSpeaker = false; retryingTranscription = false
     }
     func refresh(more: Bool = false) async {
-        guard let client, !loading, !more || hasMore else { return }
-        let token = contextID; loading = true
+        guard let client, !Task.isCancelled, !more || (!loading && hasMore) else { return }
+        let token = contextID, request = UUID(); refreshRequest = request
+        loading = true
         let requestedCursor = more ? cursor : nil
         moreError = nil
-        defer { if token == contextID { loading = false } }
+        defer { if token == contextID, request == refreshRequest { loading = false } }
         do {
             let page = try await client.echoNotes(cursor: requestedCursor)
-            guard token == contextID, !Task.isCancelled else { return }
+            guard token == contextID, request == refreshRequest, !Task.isCancelled else { return }
             let known = Set(notes.map(\.id))
             let ready = page.notes.filter { $0.status == "ready" }
             notes = more ? notes + ready.filter { !known.contains($0.id) } : ready
             cursor = page.nextCursor == requestedCursor ? nil : page.nextCursor
             hasMore = cursor != nil; error = nil
         } catch {
-            if token == contextID, !Task.isCancelled {
+            if token == contextID, request == refreshRequest, !Task.isCancelled {
                 if more { moreError = "Couldn't load earlier notes. Try again." }
                 else { self.error = "Couldn't load your Rewind notes. Try again." }
             }
@@ -58,7 +66,8 @@ final class EchoNotesModel {
         guard moreError == nil else { return }
         await refresh(more: true)
     }
-    func open(_ id: String) async {
+    /// Without `transcription` the speech is not downloaded again; the session keeps what was already read.
+    func open(_ id: String, transcription: Bool = true) async {
         guard let client, !savingSpeaker else { return }
         let token = contextID, request = UUID(); detailRequest = request
         if selectedSession?.id != id { selectedSession = nil; selected = nil }
@@ -66,8 +75,12 @@ final class EchoNotesModel {
         defer { if token == contextID, request == detailRequest { loadingDetail = false } }
         do {
             RewindEnergyMonitor.shared.count("sessionReads")
-            let session = try await client.echoSession(id: id)
+            var session = try await client.echoSession(id: id, transcription: transcription, usage: includeUsage)
             guard token == contextID, request == detailRequest, !Task.isCancelled else { return }
+            if !transcription, let previous = selectedSession, previous.id == id {
+                session.transcription = previous.transcription
+                session.live = session.live.map { EchoSessionLive(chapters: $0.chapters, transcription: previous.live?.transcription ?? [], coveredUntil: $0.coveredUntil, watermark: $0.watermark) }
+            }
             selectedSession = session
             guard session.noteId != nil else { selected = nil; return }
             RewindEnergyMonitor.shared.count("noteReads")
@@ -93,14 +106,14 @@ final class EchoNotesModel {
             if token == contextID, request == namesRequest, !Task.isCancelled { speakerNamesError = "Couldn't load saved names. Try again." }
         }
     }
-    func nameSpeaker(sessionId: String, speaker: String, name: String?, labels: EchoSpeakerLabels) async -> Bool {
+    func nameSpeaker(sessionId: String, speaker: String, name: String?, reject: Bool = false, labels: EchoSpeakerLabels) async -> Bool {
         guard let client, let session = selectedSession, session.id == sessionId, !savingSpeaker else { return false }
         let token = contextID, request = UUID(); detailRequest = request
         savingSpeaker = true; speakerSaveError = nil
         var committed = false
         defer { if token == contextID { savingSpeaker = false } }
         do {
-            let updated = try await client.nameEchoSpeaker(sessionId: session.id, speaker: speaker, name: name, revision: labels.revision, passRevision: labels.passRevision)
+            let updated = try await client.nameEchoSpeaker(sessionId: session.id, speaker: speaker, name: name, reject: reject, revision: labels.revision, passRevision: labels.passRevision)
             guard token == contextID, request == detailRequest, !Task.isCancelled else { return false }
             committed = true
             // Remove stale prose before fetching the note that uses the saved names.

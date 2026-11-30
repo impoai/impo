@@ -21,6 +21,16 @@ import InstantClient
         XCTAssertEqual(model.selectedSession?.transcription?.first?.speakerName, "Alice")
         XCTAssertEqual(model.selected?.document?.overview.first?.text, "Alice proposes a walk.")
     }
+    func testPollingWithoutTranscriptionKeepsTheSpeechAlreadyRead() async throws {
+        let (model, network) = setup("ok"); defer { network.invalidateAndCancel() }
+        await model.open(EchoNamesProtocol.sessionID)
+        XCTAssertEqual(model.selectedSession?.transcription?.count, 1)
+        await model.open(EchoNamesProtocol.sessionID, transcription: false)
+        XCTAssertEqual(EchoNamesProtocol.lastQuery, "transcription=omit")
+        XCTAssertEqual(model.selectedSession?.transcription?.first?.text, "A walk.", "the reader keeps the speech it already has")
+        await model.open(EchoNamesProtocol.sessionID)
+        XCTAssertNil(EchoNamesProtocol.lastQuery)
+    }
     func testLateNameSearchCannotPopulateAnotherAccount() async throws {
         let (model, network) = setup("slow"); defer { network.invalidateAndCancel() }
         let search = Task { await model.findSpeakerNames("Alice") }
@@ -64,6 +74,7 @@ import InstantClient
 
 private final class EchoNamesProtocol: URLProtocol, @unchecked Sendable {
     static let sessionID = "a0000000-0000-4000-a000-000000000001"
+    nonisolated(unsafe) static var lastQuery: String?
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix(".echo-names.invalid") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -77,7 +88,11 @@ private final class EchoNamesProtocol: URLProtocol, @unchecked Sendable {
         let source: [String: Any] = ["id": "s1", "recordingId": Self.sessionID, "utteranceId": "s1", "speaker": "S0", "speakerName": "Alice", "isSelf": false, "excludedFromMemory": false, "text": "A walk.", "startedAt": "2026-10-14T10:00:00Z", "endedAt": "2026-10-14T10:01:00Z", "timePrecision": "utterance"]
         var person: [String: Any] = ["speaker": "S0", "sample": "A walk."]
         if patch { person["name"] = "Alice"; person["nameId"] = Self.sessionID }
-        let session: [String: Any] = ["id": Self.sessionID, "startedAt": "2026-10-14T10:00:00Z", "status": "summarized", "recordingCount": 1, "noteId": Self.sessionID, "timeZone": "UTC", "speakerLabels": ["revision": patch ? 3 : 2, "passRevision": 7, "items": [person]], "transcription": [source]]
+        var session: [String: Any] = ["id": Self.sessionID, "startedAt": "2026-10-14T10:00:00Z", "status": "summarized", "recordingCount": 1, "noteId": Self.sessionID, "timeZone": "UTC", "speakerLabels": ["revision": patch ? 3 : 2, "passRevision": 7, "items": [person]], "transcription": [source]]
+        if request.url!.path.contains("/listening/sessions/") && !request.url!.path.hasSuffix("speaker-names") {
+            Self.lastQuery = request.url!.query
+            if request.url!.query == "transcription=omit" { session["transcription"] = nil }
+        }
         let body: [String: Any]
         if conflict { body = ["error": ["code": "speaker_names_changed", "message": "Refresh this Rewind.", "retryable": false]] }
         else if request.url!.path.contains("/echo/notes/") {

@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
                 compose.waitUntil(20_000) { compose.onAllNodesWithTag("nav.chat").fetchSemanticsNodes().isNotEmpty() }
                 for (mode in listOf(Appearance.Light, Appearance.Dark)) {
                     compose.runOnIdle { store.set(mode) }
-                    for ((route, title) in listOf("chat" to "Main Chat", "brief" to "Today", "gadgets" to "Gadgets", "memories" to "Rewind")) {
+                    for ((route, title) in listOf("chat" to "Main Chat", "brief" to "Moments")) {
                         compose.onNodeWithTag("nav.$route").performClick().assertIsSelected().assertContentDescriptionEquals(title)
                             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
                             .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
@@ -35,16 +35,17 @@ import org.junit.runner.RunWith
                         saveAppearanceScreenshot("icons-${mode.value}-$route.png")
                     }
                     compose.onNodeWithTag("nav.echo").assertHasClickAction().assertIsDisplayed()
+                    compose.onNodeWithTag("nav.gadgets").assertDoesNotExist()
+                    compose.onNodeWithTag("nav.memories").assertDoesNotExist()
                 }
-                compose.onNodeWithTag("nav.gadgets").performClick()
+                compose.openSidebarPage("gadgets")
+                compose.assertNoDockTabSelected()
                 compose.waitUntil(20_000) { compose.onAllNodesWithText("Desk companion").fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText("Kitchen companion").assertExists()
                 compose.onNodeWithText("Kitchen Timer · Custom").assertExists()
                 compose.onNodeWithText("Desk companion").performClick()
                 compose.onNodeWithTag("gadget.status.details").assertTextEquals("Connected")
                 compose.onNodeWithTag("gadget.origin.details").assertTextEquals("Impo Desk · Official · Dev")
-                // The native dialog window animates outside Compose's test clock.
-                android.os.SystemClock.sleep(400)
                 saveAppearanceScreenshot("gadget-details-connected.png")
                 UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
                 compose.onNodeWithTag("gadget.status.details").assertDoesNotExist()
@@ -54,8 +55,8 @@ import org.junit.runner.RunWith
                 compose.onNodeWithTag("gadget.status.chat").assertTextEquals("Connected")
                 saveAppearanceScreenshot("gadget-chat-connected.png")
                 UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
-                compose.waitUntil(10_000) { compose.onAllNodesWithTag("nav.gadgets").fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithTag("nav.gadgets").assertIsSelected()
+                compose.waitUntil(10_000) { compose.onAllNodesWithText("Desk companion").fetchSemanticsNodes().isNotEmpty() }
+                compose.assertNoDockTabSelected()
             }
         } finally { store.set(original) }
     }

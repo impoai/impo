@@ -13,6 +13,25 @@ import InstantClient
         model.configure(scope: "alice", noteID: EchoQuestionProtocol.noteID, client: api)
         return (model, defaults, api, session)
     }
+    func testUnreadableQuestionKeepsDraftAndHistoryAndReloadRestoresOriginalIdentity() async throws {
+        let (model, defaults, api, session) = fixture("retry"); defer { session.invalidateAndCancel() }
+        model.draft = "What is next?"
+        _ = await model.send()
+        let key = try XCTUnwrap(defaults.dictionaryRepresentation().keys.first { $0.hasPrefix("instant.echoQuestion.") })
+        let original = try XCTUnwrap(defaults.data(forKey: key)), raw = Data("{unreadable".utf8)
+        defaults.set(raw, forKey: key)
+        let reopened = EchoQuestionsModel(defaults: defaults)
+        reopened.configure(scope: "alice", noteID: EchoQuestionProtocol.noteID, client: api)
+        reopened.draft = "Keep later draft"
+        XCTAssertNotNil(reopened.deliveryRecovery)
+        let blocked = await reopened.send()
+        XCTAssertNil(blocked); XCTAssertEqual(reopened.draft, "Keep later draft"); XCTAssertEqual(defaults.data(forKey: key), raw)
+        await reopened.refresh(); XCTAssertFalse(reopened.conversations.isEmpty)
+        defaults.set(original, forKey: key); reopened.reloadSavedMessages()
+        XCTAssertNil(reopened.deliveryRecovery); XCTAssertEqual(reopened.outgoing?.id, model.outgoing?.id)
+        XCTAssertEqual(reopened.draft, "Keep later draft")
+    }
+
     func testQuestionSendsOnlyUserTextAndStructuredNoteReference() async throws {
         let (model, _, _, session) = fixture("ok"); defer { session.invalidateAndCancel() }
         model.draft = "What is next?"
@@ -26,10 +45,10 @@ import InstantClient
         let (model, defaults, api, session) = fixture("retry"); defer { session.invalidateAndCancel() }
         model.draft = "What is next?"
         let first = await model.send()
-        XCTAssertNil(first); XCTAssertTrue(model.hasPending); XCTAssertEqual(model.draft, "What is next?")
+        XCTAssertNil(first); XCTAssertTrue(model.hasPending); XCTAssertTrue(model.draft.isEmpty); XCTAssertEqual(model.outgoing?.text, "What is next?")
         let reopened = EchoQuestionsModel(defaults: defaults)
         reopened.configure(scope: "alice", noteID: EchoQuestionProtocol.noteID, client: api)
-        XCTAssertTrue(reopened.hasPending); XCTAssertEqual(reopened.draft, "What is next?")
+        XCTAssertTrue(reopened.hasPending); XCTAssertTrue(reopened.draft.isEmpty); XCTAssertEqual(reopened.outgoing?.text, "What is next?")
         let retried = await reopened.send()
         XCTAssertEqual(retried?.id, "created-task"); XCTAssertFalse(reopened.hasPending)
         let again = EchoQuestionsModel(defaults: defaults)
@@ -53,7 +72,7 @@ import InstantClient
         model.draft = "What is next?"
         let result = await model.send()
         XCTAssertNil(result); XCTAssertFalse(model.hasPending)
-        XCTAssertEqual(model.draft, "What is next?"); XCTAssertTrue(model.error?.contains("no longer available") == true)
+        XCTAssertTrue(model.draft.isEmpty); XCTAssertEqual(model.outgoing?.text, "What is next?"); XCTAssertTrue(model.error?.contains("no longer available") == true)
     }
 }
 

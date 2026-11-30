@@ -37,6 +37,18 @@ class GadgetsTest {
         }
     }
 
+    @Test fun commandsDecodeWithTheirPrototypesAndOlderServersOmitThem() {
+        val older = ProtocolJson.decodeFromString(Gadget.serializer(), """{"pairingId":"p","nodeId":"desk","name":"Desk","online":true}""")
+        assertNull(older.commands)
+        val prototype = "head.move(\\n  yaw?: number -120…120,\\n  pitch?: number 0…85\\n) → {yaw: number, pitch: number}"
+        val gadget = ProtocolJson.decodeFromString(Gadget.serializer(), """{"pairingId":"p","nodeId":"desk","name":"Desk","online":true,
+            "commands":[{"name":"head.move","description":"Turns the head.","prototype":"$prototype"},{"name":"speaker.stop","description":"","prototype":"speaker.stop() → {}"}]}""")
+        assertEquals(listOf("head.move", "speaker.stop"), gadget.commands!!.map { it.name })
+        assertEquals("head.move(\n  yaw?: number -120…120,\n  pitch?: number 0…85\n) → {yaw: number, pitch: number}", gadget.commands!![0].prototype)
+        assertEquals("Turns the head.", gadget.commands!![0].description)
+        assertEquals("speaker.stop() → {}", gadget.commands!![1].prototype)
+    }
+
     @Test fun originDecodesAsNotSetUpByDefaultAndLabelsOfficialAndBoundUnits() {
         val older = ProtocolJson.decodeFromString(Gadget.serializer(), """{"pairingId":"p","nodeId":"","name":"Desk","online":false}""")
         assertFalse(older.isOfficial)

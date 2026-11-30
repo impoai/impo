@@ -9,21 +9,47 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class ConversationVoiceTest {
-    private val clip = VoiceClip.fromBytes(byteArrayOf(0, 1, -1, 42), "audio/mp4")
     private val transcript = "你好 👋 — remember this"
     private val receipt = ProtocolJson.encodeToString(VoiceMessageReceipt("user-voice", "run-voice", transcript))
     private val run = """{"submissionId":"run-voice","messageId":"assistant","status":"completed"}"""
-    private fun page(includeVoice: Boolean = false) = ProtocolJson.encodeToString(ConversationPage("main",
-        if (includeVoice) listOf(ConversationMessage("user-voice", "user", 1, transcript, "completed", "2026-10-01T00:00:00.000Z")) else emptyList()))
+    private fun page(includeVoice: Boolean = false, files: List<DeliveredFile> = emptyList()) = ProtocolJson.encodeToString(ConversationPage("main",
+        if (includeVoice) listOf(ConversationMessage("user-voice", "user", 1, transcript, "completed", "2026-10-01T00:00:00.000Z", parts = files.map { it.part() })) else emptyList()))
     private fun client(server: MockWebServer, provider: TokenProvider = StaticTokenProvider("alice-token", "alice")) =
         ImpoClient(server.url("/").toString(), provider, true, OkHttpClient.Builder().readTimeout(2, TimeUnit.SECONDS).build())
 
-    @Test fun lostAdmissionAndLaterProcessRestartsPreserveExactClipThenRecoverWithoutAnotherPost() = runBlocking {
+    private fun assertAcceptedOverlay(state: ConversationState, files: List<DeliveredFile> = emptyList()) {
+        val row = state.outgoing.single()
+        assertEquals("saved-voice", row.delivery.clientId)
+        assertEquals("user-voice", row.delivery.serverMessageId)
+        assertEquals("run-voice", row.delivery.receiptKey)
+        assertEquals(transcript, row.delivery.text)
+        assertEquals("accepted", row.delivery.phase); assertFalse(row.delivery.canRetry)
+        assertEquals(files, row.files)
+        val projection = OutgoingDelivery.project(row.delivery.scope, row.delivery, state.messages.map {
+            OutgoingDelivery.Message(row.delivery.scope, it.id, it.role, it.clientMessageId)
+        })
+        assertTrue(projection.localVisible); assertEquals(1, projection.visibleUserRows); assertNull(projection.matchedServerId)
+        assertTrue(state.messages.isEmpty()); assertNull(state.pendingVoice)
+        assertFalse(state.hasPendingMessage); assertTrue(state.hasSavedMessageReceipt); assertNull(state.sendError)
+    }
+    private fun assertFrozenVoice(original: OutboxEntry, actual: OutboxEntry) {
+        assertEquals(original.accountId, actual.accountId); assertEquals(original.taskId, actual.taskId)
+        assertEquals(original.clientMessageId, actual.clientMessageId)
+        assertEquals(original.voice!!.command, actual.voice!!.command)
+        assertEquals(original.voice.deviceId, actual.voice.deviceId); assertEquals(original.voice.files, actual.voice.files)
+        assertEquals(original.route, actual.route); assertEquals(original.gadgetTarget, actual.gadgetTarget)
+        assertEquals(original.feedSource, actual.feedSource); assertEquals(original.groupFiles, actual.groupFiles)
+        assertEquals(original.devicePrepared, actual.devicePrepared); assertEquals(original.pending, actual.pending)
+        assertNull(actual.receipt); assertNull(actual.taskReceipt); assertNull(actual.groupReceipt); assertNull(actual.acceptedVoiceText)
+    }
+
+    @Test fun aSavedClipSurvivesALostResponseAndRestartsThenRecoversWithoutAnotherPost() = runBlocking {
         val directory = Files.createTempDirectory("impo-voice-outbox").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         MockWebServer().use { server ->
@@ -31,6 +57,7 @@ class ConversationVoiceTest {
                 val posted = CopyOnWriteArrayList<String>()
                 val calls = AtomicInteger()
                 val recover = AtomicBoolean(false)
+                val files = listOf(DeliveredFile("original-file", "Original.pdf", "application/pdf", 4))
                 server.dispatcher = object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse = when {
                         request.path == "/api/v1/conversation/voice-messages" -> {
@@ -39,17 +66,23 @@ class ConversationVoiceTest {
                             else MockResponse().setResponseCode(202).setBody(receipt)
                         }
                         request.path == "/api/v1/submissions/run-voice" -> if (recover.get()) MockResponse().setBody(run) else MockResponse().setResponseCode(503)
-                        request.path!!.startsWith("/api/v1/conversation?") -> MockResponse().setBody(page(includeVoice = recover.get()))
+                        request.path!!.startsWith("/api/v1/conversation?") -> MockResponse().setBody(page(includeVoice = recover.get(), files = files))
                         else -> MockResponse().setResponseCode(404)
                     }
                 }
+                val original = OutboxEntry(voice = savedVoice(deviceId = "frozen-device",
+                    command = savedVoiceCommand(attachmentIds = listOf("original-file"), steer = true)).copy(files = files))
                 var store = FileConversationOutboxStore(directory)
-                val first = ConversationSession(client(server), "alice", store = store, scope = scope, deviceId = { "frozen-device" })
-                assertTrue(first.sendVoice(clip)) // Local admission succeeded despite the lost response.
-                val original = store.load("alice", null)!!
-                assertEquals(clip.audio, original.voice!!.command.audio)
-                assertEquals("frozen-device", original.voice!!.deviceId)
-                assertNull(original.receipt)
+                store.save(original)
+                val first = ConversationSession(client(server), "alice", store = store, scope = scope, deviceId = { "new-device-must-not-be-used" })
+                first.retryPending()
+                assertEquals(1, posted.size)
+                assertEquals("frozen-device", ProtocolJson.parseToJsonElement(posted[0]).jsonObject.getValue("deviceId").jsonPrimitive.content)
+                val failed = store.load("alice", null)!!
+                assertFrozenVoice(original, failed)
+                assertEquals("failed", failed.delivery!!.phase); assertEquals("unconfirmed", failed.delivery.failureCode)
+                assertTrue(failed.delivery.canRetry)
+                assertEquals(original.clientMessageId, first.state.value.pendingVoice!!.clientMessageId)
                 assertFalse(first.state.value.pendingVoice!!.transcribing)
                 assertTrue(first.state.value.hasPendingMessage); assertNull(first.state.value.sendError)
                 assertNull(store.load("bob", null)); assertNull(store.load("alice", "task"))
@@ -58,12 +91,14 @@ class ConversationVoiceTest {
                 store = FileConversationOutboxStore(directory)
                 val second = ConversationSession(client(server), "alice", store = store, scope = scope, deviceId = { "new-device-must-not-be-used" })
                 second.refresh()
+                assertEquals(1, posted.size)
+                assertFrozenVoice(original, store.load("alice", null)!!)
+                assertTrue(second.state.value.outgoing.single().delivery.canRetry)
                 assertEquals(original.clientMessageId, second.state.value.pendingVoice!!.clientMessageId)
                 second.retryPending()
                 assertEquals(2, posted.size)
                 assertEquals(posted[0], posted[1])
-                assertEquals(transcript, second.state.value.messages.single().text)
-                assertNull(second.state.value.pendingVoice)
+                assertAcceptedOverlay(second.state.value, files)
                 val accepted = store.load("alice", null)!!
                 assertEquals(transcript, accepted.acceptedVoiceText)
                 assertEquals("user-voice", accepted.receipt!!.messageId)
@@ -73,57 +108,77 @@ class ConversationVoiceTest {
                 store = FileConversationOutboxStore(directory)
                 val third = ConversationSession(client(server), "alice", store = store, scope = scope)
                 third.retryPending()
-                withTimeout(3000) { while (third.state.value.hasPendingMessage) delay(10) }
+                withTimeout(3000) { while (store.load("alice", null) != null || third.state.value.outgoing.isNotEmpty()) delay(10) }
                 assertEquals(2, posted.size)
                 assertEquals(listOf(transcript), third.state.value.messages.map { it.text })
                 assertNull(store.load("alice", null))
-                assertTrue(directory.listFiles()!!.isEmpty()) // Bytes are removed only after owned history confirms receipt.
+                assertTrue(store.loadDeliveries("alice", null).isEmpty())
+                assertEquals(0, store.count("alice"))
+                directory.listFiles()!!.forEach { file ->
+                    assertTrue(file.name.startsWith("delivery-"))
+                    assertEquals(JsonArray(emptyList()), ProtocolJson.parseToJsonElement(file.readText()))
+                }
                 third.close()
             } finally { scope.cancel(); directory.deleteRecursively() }
         }
     }
 
-    @Test fun pendingBubbleAppearsBeforeResponseAndAcceptedTextUsesServerIdentity() = runBlocking {
+    @Test fun aSavedClipShowsItsPendingBubbleWhileSendingAndAcceptedTextUsesServerIdentity() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         MockWebServer().use { server ->
+            val admit = CountDownLatch(1)
+            val posted = CompletableDeferred<Unit>()
+            val posts = AtomicInteger()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.path == "/api/v1/conversation/voice-messages") {
+                        posts.incrementAndGet(); posted.complete(Unit)
+                        if (!admit.await(3, TimeUnit.SECONDS)) return MockResponse().setResponseCode(503)
+                        return MockResponse().setResponseCode(202).setBody(receipt)
+                    }
+                    return MockResponse().setResponseCode(503)
+                }
+            }
+            val store = MemoryConversationOutboxStore(); val cache = MemoryConversationCacheStore()
+            store.save(OutboxEntry(voice = savedVoice()))
+            val session = ConversationSession(client(server), "alice", store = store, scope = scope, cacheStore = cache)
             try {
-                server.enqueue(MockResponse().setResponseCode(202).setBody(receipt).setBodyDelay(200, TimeUnit.MILLISECONDS))
-                server.enqueue(MockResponse().setResponseCode(503)) // Keep acceptance durable while recovery is temporarily unavailable.
-                val store = MemoryConversationOutboxStore()
-                val session = ConversationSession(client(server), "alice", store = store, scope = scope)
-                val sending = async(Dispatchers.Default) { session.sendVoice(clip) }
-                assertNotNull(withContext(Dispatchers.IO) { server.takeRequest(2, TimeUnit.SECONDS) })
+                val sending = async(Dispatchers.Default) { session.retryPending() }
+                withTimeout(3000) { posted.await() }
                 assertTrue(session.state.value.pendingVoice!!.transcribing)
                 assertTrue(session.state.value.busy)
                 assertTrue(session.state.value.messages.isEmpty())
+                val pending = session.state.value.outgoing.single().delivery
+                assertEquals("saved-voice", pending.clientId); assertEquals("sending", pending.phase); assertNull(pending.serverMessageId)
                 assertNotNull(store.load("alice", null)?.voice)
-                assertTrue(sending.await())
-                assertNull(session.state.value.pendingVoice)
-                assertEquals("user-voice", session.state.value.messages.single().id)
-                assertEquals(transcript, session.state.value.messages.single().text)
+                admit.countDown(); sending.await()
+                assertAcceptedOverlay(session.state.value)
+                session.refresh()
+                assertTrue(session.state.value.connectionLost)
+                assertAcceptedOverlay(session.state.value)
                 assertEquals("run-voice", session.state.value.activeSubmissionId)
-                session.close()
-            } finally { scope.cancel() }
+                assertTrue(cache.open("alice", null).latest().isEmpty()); assertNull(cache.open("alice", null).newestSequence())
+                session.retryPending()
+                assertEquals(1, posts.get()); assertAcceptedOverlay(session.state.value)
+                assertNotNull(store.load("alice", null)?.voice)
+            } finally { admit.countDown(); session.close(); scope.cancel() }
         }
     }
 
-    @Test fun emptyTranscriptDropsOnlyRejectedClipAndAllowsANewIdentity() = runBlocking {
+    @Test fun anEmptyTranscriptDropsTheSavedClip() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         MockWebServer().use { server ->
             try {
                 server.enqueue(MockResponse().setResponseCode(422).setBody("""{"error":{"code":"empty_transcript","message":"No speech heard","retryable":false}}"""))
                 val store = MemoryConversationOutboxStore()
+                store.save(OutboxEntry(voice = savedVoice()))
                 val session = ConversationSession(client(server), "alice", store = store, scope = scope)
-                assertTrue(session.sendVoice(clip))
+                session.retryPending()
                 val rejected = ProtocolJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject.getValue("clientMessageId")
+                assertEquals("saved-voice", rejected.jsonPrimitive.content)
                 assertNull(store.load("alice", null)); assertNull(session.state.value.pendingVoice)
                 assertFalse(session.state.value.hasPendingMessage); assertFalse(session.state.value.busy)
                 assertEquals("No speech heard", session.state.value.sendError)
-                server.enqueue(MockResponse().setResponseCode(503))
-                assertTrue(session.sendVoice(clip))
-                val replacement = ProtocolJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject.getValue("clientMessageId")
-                assertNotEquals(rejected, replacement)
-                assertNotNull(store.load("alice", null)?.voice)
                 session.close()
             } finally { scope.cancel() }
         }
@@ -134,30 +189,16 @@ class ConversationVoiceTest {
         MockWebServer().use { server ->
             try {
                 val store = MemoryConversationOutboxStore()
-                val pending = OutboxEntry(voice = PendingVoiceMessage("alice", VoiceMessageCommand.create(clip)))
+                val pending = OutboxEntry(voice = savedVoice())
                 store.save(pending)
                 server.enqueue(MockResponse().setResponseCode(503))
                 val session = ConversationSession(client(server), "alice", store = store, scope = scope)
                 session.refresh()
                 assertEquals(pending.clientMessageId, session.state.value.pendingVoice!!.clientMessageId)
                 assertFalse(session.state.value.pendingVoice!!.transcribing)
-                assertFalse(session.sendVoice(VoiceClip.fromBytes(byteArrayOf(42), "audio/wav")))
+                try { session.send("A new message"); fail("A saved clip must be retried first") } catch (_: IllegalStateException) { }
                 assertEquals(pending, store.load("alice", null))
                 assertEquals(1, server.requestCount)
-                session.close()
-            } finally { scope.cancel() }
-        }
-    }
-
-    @Test fun taskConversationDeclinesVoiceAdmissionWithoutAFileOrHttpMutation() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        MockWebServer().use { server ->
-            try {
-                val store = MemoryConversationOutboxStore()
-                val session = ConversationSession(client(server), "alice", "task", store, scope)
-                assertFalse(session.sendVoice(clip))
-                assertNull(store.load("alice", "task")); assertNull(store.load("alice", null))
-                assertEquals(0, server.requestCount)
                 session.close()
             } finally { scope.cancel() }
         }
@@ -168,44 +209,27 @@ class ConversationVoiceTest {
         MockWebServer().use { server ->
             try {
                 val store = MemoryConversationOutboxStore()
-                val accepted = OutboxEntry(voice = PendingVoiceMessage("alice", VoiceMessageCommand.create(clip)),
+                val accepted = OutboxEntry(voice = savedVoice(),
                     receipt = MessageReceipt("user-voice", "run-voice"), acceptedVoiceText = transcript)
                 store.save(accepted)
                 server.enqueue(MockResponse().setBody(page()))
                 server.enqueue(MockResponse().setBody(run))
-                val session = ConversationSession(client(server), "alice", store = store, scope = scope)
+                val cache = MemoryConversationCacheStore()
+                val session = ConversationSession(client(server), "alice", store = store, scope = scope, cacheStore = cache)
                 session.refresh()
-                assertEquals(transcript, session.state.value.messages.single().text)
+                assertAcceptedOverlay(session.state.value)
                 assertEquals(accepted, store.load("alice", null))
-                assertTrue(session.state.value.hasPendingMessage)
-                assertNull(session.state.value.pendingVoice)
+                assertTrue(cache.open("alice", null).latest().isEmpty()); assertNull(cache.open("alice", null).newestSequence())
                 server.enqueue(MockResponse().setBody(page(includeVoice = true)))
                 session.refresh()
                 assertNull(store.load("alice", null))
-                assertFalse(session.state.value.hasPendingMessage)
+                assertFalse(session.state.value.hasPendingMessage); assertTrue(session.state.value.outgoing.isEmpty())
+                assertEquals("user-voice", session.state.value.messages.single().id)
+                assertEquals(transcript, session.state.value.messages.single().text)
+                assertEquals(1, cache.open("alice", null).newestSequence())
+                assertEquals(listOf("user-voice"), cache.open("alice", null).latest().map { it.id })
                 repeat(3) { assertEquals("GET", server.takeRequest().method) }
                 session.close()
-            } finally { scope.cancel() }
-        }
-    }
-
-    @Test fun sessionClosedDuringDeviceLookupCannotPersistOrSendTheClip() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        MockWebServer().use { server ->
-            try {
-                val deviceLookup = CompletableDeferred<Unit>()
-                val store = MemoryConversationOutboxStore()
-                val session = ConversationSession(client(server), "alice", store = store, scope = scope, deviceId = {
-                    deviceLookup.complete(Unit)
-                    awaitCancellation()
-                })
-                val sending = async(Dispatchers.Default) { session.sendVoice(clip) }
-                withTimeout(1000) { deviceLookup.await() }
-                session.close()
-                withTimeout(1000) { sending.join() }
-                assertTrue(sending.isCancelled)
-                assertNull(store.load("alice", null))
-                assertEquals(0, server.requestCount)
             } finally { scope.cancel() }
         }
     }
@@ -226,8 +250,9 @@ class ConversationVoiceTest {
             try {
                 server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
                 val store = MemoryConversationOutboxStore()
+                store.save(OutboxEntry(voice = savedVoice()))
                 val session = ConversationSession(client(server), "alice", store = store, scope = scope)
-                val sending = async(Dispatchers.Default) { session.sendVoice(clip) }
+                val sending = async(Dispatchers.Default) { session.retryPending() }
                 val request = withContext(Dispatchers.IO) { server.takeRequest(2, TimeUnit.SECONDS) }
                 assertNotNull(request)
                 val pending = store.load("alice", null)!!
@@ -257,11 +282,12 @@ class ConversationVoiceTest {
                 }
                 server.enqueue(MockResponse().setResponseCode(202).setBody(receipt).setBodyDelay(150, TimeUnit.MILLISECONDS))
                 val store = MemoryConversationOutboxStore()
+                store.save(OutboxEntry(voice = savedVoice()))
                 val old = ConversationSession(client(server, provider), "alice", store = store, scope = scope)
-                val sending = async(Dispatchers.Default) { old.sendVoice(clip) }
+                val sending = async(Dispatchers.Default) { old.retryPending() }
                 assertNotNull(withContext(Dispatchers.IO) { server.takeRequest(2, TimeUnit.SECONDS) })
                 current.set(false)
-                val replacement = OutboxEntry(voice = PendingVoiceMessage("alice", VoiceMessageCommand.create(clip)))
+                val replacement = OutboxEntry(voice = savedVoice(command = savedVoiceCommand("replacement-voice")))
                 store.save(replacement)
                 try { sending.await(); fail("Old login should be fenced") } catch (_: AccountChangedException) { }
                 assertEquals(replacement, store.load("alice", null))

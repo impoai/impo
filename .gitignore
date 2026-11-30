@@ -5,16 +5,23 @@
 node_modules/
 dist/
 build/
+# Build outputs named .noindex stay out of Spotlight, so built app bundles never show up as installed apps.
+dist.noindex/
+build.noindex/
 .next/
 coverage/
 *.log
 .local/
+ios/App/ImpoMac.xcodeproj/
 
 # Private references and local agent tooling
 CJ-images-*/
 screenshots/
 docs/design/*
 !docs/design/component-study/
+!docs/design/homepage-film/
+!docs/design/family-onboarding/
+!docs/design/family-everyday/
 docs/validation/
 .agents/
 .claude/*
@@ -27,6 +34,7 @@ skills-lock.json
 .build/
 .swiftpm/
 DerivedData/
+DerivedData.noindex/
 *.xcresult/
 xcuserdata/
 *.xcuserstate
@@ -89,3 +97,10 @@ server/models/*.onnx
 
 # PR Lens writes its previews here. They are rebuilt on demand.
 .pr-lens/
+# The Impo Android release key is kept in this private repository (signing/README.md); never exported.
+!signing/android/impo-release.jks
+
+# The photo-intelligence server package comes from the private release mirror by
+# scripts/fetch-photo-intelligence-server.mjs; git keeps its version, source and sha256 (server/external/)
+server/external/*.tgz
+__pycache__/

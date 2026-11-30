@@ -22,8 +22,9 @@ struct EchoAudioMeter {
         smoothed += (level - smoothed) * (level > smoothed ? 0.85 : 0.5)
         levels.removeFirst(); levels.append(UInt8((smoothed * 255).rounded()))
         squareSum = 0; samples = 0; unpublished += 1
-        // Keep the audio callback and MainActor quiet while the app is locked.
-        guard unpublished >= (foreground ? 1 : 313) else { return nil }
+        // While the iPhone is locked, a snapshot about every 5 seconds (53 columns of 96 ms) keeps the
+        // Lock Screen waveform moving without waking the MainActor at audio cadence.
+        guard unpublished >= (foreground ? 1 : 53) else { return nil }
         unpublished = 0
         return levels
     }
@@ -35,10 +36,11 @@ struct EchoAudioMeter {
     func reset() { levels = [UInt8](repeating: 0, count: 32) }
 }
 
+/// Live Activity waveform updates: every 5 seconds, or 15 in Low Power Mode.
 struct EchoActivityMeterCadence {
     private var last = Date.distantPast
     mutating func shouldPublish(at now: Date, lowPower: Bool = false) -> Bool {
-        guard now.timeIntervalSince(last) >= (lowPower ? 30 : 15) else { return false }
+        guard now.timeIntervalSince(last) >= (lowPower ? 15 : 5) else { return false }
         last = now
         return true
     }

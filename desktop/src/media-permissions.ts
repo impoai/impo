@@ -33,7 +33,8 @@ export function rendererPermissionAllowed(input: RendererPermissionInput, applic
     if (suppliedOrigin !== undefined && parseURL(suppliedOrigin)?.origin !== origin) return false;
   }
   if (input.permission === 'clipboard-sanitized-write') return true;
-  // Electron uses one audio entry for microphone requests/checks. Unknown media
-  // details must not accidentally authorize a camera or a display-capture request.
-  return input.permission === 'media' && input.mediaTypes?.length === 1 && input.mediaTypes[0] === 'audio';
+  // Electron uses one entry per device for media requests/checks: audio for the
+  // microphone, video for the composer camera (docs/composer.md). Combined or unknown
+  // media details must not authorize anything, display capture included.
+  return input.permission === 'media' && input.mediaTypes?.length === 1 && (input.mediaTypes[0] === 'audio' || input.mediaTypes[0] === 'video');
 }

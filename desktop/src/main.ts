@@ -1,14 +1,17 @@
 // Window, tray and permission lifecycle adapted from nanoMuse (see NOTICE).
 // The agent runs on Rebyte. This process only executes claimed Impo device functions.
-import { app, BrowserWindow, clipboard, nativeTheme, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray, systemPreferences, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, clipboard, nativeTheme, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, session, shell, Tray, systemPreferences, type MenuItemConstructorOptions } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve, extname, relative, isAbsolute } from 'node:path';
-import type { DesktopMicrophoneStatus, DesktopPreferences, DesktopState, DesktopToolName } from '../../contracts/desktop';
+import { freemem, totalmem } from 'node:os';
+import type { DesktopDebugMetrics, DesktopMicrophoneStatus, DesktopPreferences, DesktopState, DesktopToolName } from '../../contracts/desktop';
+import { productName } from '../../contracts/product-name';
 import { DesktopApi } from './api';
 import { readJSON, saveJSON, Receipts, storageKey } from './storage';
 import { DeviceRunner, type ExecutionContext } from './runner';
+import { ChangeStream } from './events';
 import { readLocal, scopedPath, writeLocal, runCommand } from './files';
 import { Operator, type OperatorAction, type Screenshot } from './native/operator';
 import { MacHelper, defaultHelperPath } from './native/mac-helper';
@@ -16,10 +19,15 @@ import * as permissions from './native/mac-permissions';
 import { createClerkBridge } from '@clerk/electron';
 import { authStorage } from './auth-storage';
 import { bundleBuild, installUpdate, startUpdates, updateState } from './updater';
-import { DesktopRewind } from './rewind';
+import { DesktopRewind, RewindAccount } from './rewind';
+import { RewindStore } from './rewind-store';
 import { rendererPermissionAllowed } from './media-permissions';
 import { installWindowRecovery } from './window-recovery';
 import { restoreWindowBounds } from './window-state';
+import { dockBadgeCount } from './badge';
+import { SessionNotifications, desktopAttention, desktopNotice, noticeSession, sameAttention } from './notice';
+import { setErrorReportingAccount, startErrorReporting } from './sentry';
+const background = process.env.IMPO_DESKTOP_BACKGROUND === '1';
 import { ComputerUseLifecycle, PermissionSettingsVisit } from './computer-use-lifecycle';
 
 const defaults = (): DesktopPreferences => ({ paused: true, files: false, shell: false, screen: false, input: false, open: false, roots: [] });
@@ -29,15 +37,22 @@ if (development && (startURL.protocol !== 'http:' || !['localhost', '127.0.0.1']
 const apiOrigin = development ? (process.env.IMPO_DESKTOP_API_ORIGIN || startURL.origin) : 'https://impo.ai';
 if (development && (new URL(apiOrigin).protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(new URL(apiOrigin).hostname))) throw new Error('Development API must use loopback');
 app.setName('Impo');
+startErrorReporting();
 if (development) app.setPath('userData', join(app.getPath('appData'), 'Impo Development'));
 let window: BrowserWindow;
 let tray: Tray;
+/** Full-color brand mark; the update variant adds a badge beside it (scripts/icons.swift). */
+const trayIcons = {} as Record<'normal' | 'update', Electron.NativeImage>;
 let quitting = false;
+let screenLocked = false, attention = { visible: false, active: false };
+const sessionNotifications = new SessionNotifications<Notification>();
 let prefs = defaults();
 let account = '', token = '', heartbeat = 0, generation = 0;
 let controller = new AbortController(), runner: DeviceRunner | undefined;
 let activity = 'Sign in to connect this computer', error: string | undefined;
 let helper: MacHelper | undefined, operator: Operator, rewind: DesktopRewind;
+let rewindAccount: RewindAccount | undefined;
+let rewindAccountTransition = 0;
 let computerUse: ComputerUseLifecycle | undefined;
 let computerUseAppPath: string | undefined;
 let computerUseDragIcon: Electron.NativeImage | undefined;
@@ -74,6 +89,37 @@ function appInfo() {
   }
   return { version: app.getVersion(), ...(build ? { build } : {}) };
 }
+/** Debug mode's memory readout; Electron reports working sets in kilobytes. */
+function debugMetrics(): DesktopDebugMetrics {
+  const metrics = app.getAppMetrics();
+  const largest = metrics.reduce((a, b) => (b.memory.workingSetSize > a.memory.workingSetSize ? b : a), metrics[0]);
+  return {
+    appBytes: metrics.reduce((sum, metric) => sum + metric.memory.workingSetSize, 0) * 1024,
+    processes: metrics.length,
+    largestBytes: (largest?.memory.workingSetSize ?? 0) * 1024,
+    largestType: largest?.type ?? '',
+    systemFreeBytes: freemem(),
+    systemTotalBytes: totalmem(),
+  };
+}
+/** Runs the device runner when it has something to do; its error stays shown until the next attempt. */
+function drive() {
+  if (!account || !runner?.due()) return;
+  const epoch = generation;
+  void runner.tick(controller.signal).then(() => { if (epoch === generation) error = undefined; }).catch(e => { if (epoch === generation) error = String(e.message || e); });
+}
+/**
+ * This process's own change stream (events.ts, contracts/sync.md), open while the account allows a
+ * device tool: a `deviceInvocations` notice for this device, or a connection's first event, wakes the runner.
+ */
+let changes: ChangeStream | undefined, changesAccount = '';
+function syncChanges() {
+  const wanted = !!account && allowedTools().length > 0;
+  if (changes && (!wanted || changesAccount !== account)) { changes.close(); changes = undefined; }
+  if (!wanted || changes) return;
+  changesAccount = account;
+  changes = new ChangeStream({ origin: apiOrigin, token: () => token, deviceId: () => runner?.deviceId, wake: () => { runner?.wake(); drive(); } });
+}
 function resetExecution() {
   generation++; controller.abort(); controller = new AbortController(); captures.clear(); runner?.invalidate();
 }
@@ -95,7 +141,10 @@ function navigateHistory(direction: 'back' | 'forward') {
 }
 function updateTray() {
   if (!tray) return;
-  tray.setToolTip(prefs.paused ? 'Impo · Computer access paused' : `Impo · ${activity}`);
+  const ready = updateState().status === 'ready';
+  // The icon, this menu and the sidebar button change together when an update is ready.
+  tray.setImage(ready ? trayIcons.update : trayIcons.normal);
+  tray.setToolTip(ready ? 'Impo · Update ready, restart to update' : prefs.paused ? 'Impo · Computer access paused' : `Impo · ${activity}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Impo', click: () => { window.show(); window.focus(); } },
     { label: prefs.paused ? 'Computer access paused' : 'Stop computer access', enabled: !prefs.paused, click: pause },
@@ -142,7 +191,7 @@ async function execute(name: DesktopToolName, input: Record<string, unknown>, co
     signal.throwIfAborted();
     const captureId = randomUUID();
     captures.clear(); captures.set(captureId, { shot, at: Date.now(), geometry: JSON.stringify(operator.screenSpace()) });
-    const file = await api().uploadScreen(Buffer.from(shot.base64, 'base64'), signal);
+    const file = await api().uploadScreen(Buffer.from(shot.base64, 'base64'), signal, context.ownerId);
     return { kind: 'desktop_capture', captureId, ...file, width: shot.width, height: shot.height, expiresAt: new Date(captures.get(captureId)!.at + 60000).toISOString() };
   }
   const capture = captures.get(String(input.captureId));
@@ -161,11 +210,16 @@ async function connect(value: { account: string; token: string }) {
   if (!value || typeof value.account !== 'string' || !value.account || value.account.length > 256 || typeof value.token !== 'string' || value.token.length > 16384) throw new Error('Invalid desktop session');
   const subject = development && value.token === `instant-dev-${value.account}` ? value.account : (() => { try { return JSON.parse(Buffer.from(value.token.split('.')[1], 'base64url').toString()).sub; } catch { return undefined; } })();
   if (subject !== value.account) throw new Error('Desktop account does not match the token');
-  if (account === value.account) { token = value.token; heartbeat = Date.now(); return; }
-  const epoch = generation;
+  if (account === value.account && rewindAccount?.acceptsRefresh(value.token)) { token = value.token; rewindAccount.refresh(value.token); heartbeat = Date.now(); return; }
+  const epoch = generation, transition = ++rewindAccountTransition;
   // Server verification happens before this credential may create a device registration.
-  await new DesktopApi(apiOrigin, () => value.token).request('/profile');
-  if (epoch !== generation) return;
+  const profile = await new DesktopApi(apiOrigin, () => value.token).request<{ accountId?: string }>('/profile');
+  if (epoch !== generation || transition !== rewindAccountTransition) return;
+  rewindAccount?.dispose();
+  await rewind.abandon();
+  if (epoch !== generation || transition !== rewindAccountTransition) return;
+  rewindAccount = new RewindAccount(apiOrigin, value.account, value.token);
+  setErrorReportingAccount(profile.accountId);
   permissionVisit?.clear();
   computerUse?.cancelPending();
   resetExecution(); account = value.account; token = value.token; heartbeat = Date.now();
@@ -174,20 +228,35 @@ async function connect(value: { account: string; token: string }) {
   if (!Array.isArray(prefs.roots) || prefs.roots.some(p => typeof p !== 'string')) throw new Error('Invalid saved folder configuration');
   runner = new DeviceRunner(api(), installationId, new Receipts(join(app.getPath('userData'), 'receipts', storageKey(`${apiOrigin}\n${account}`))), allowedTools, execute, message => { activity = message; updateTray(); });
   activity = 'Computer access paused'; error = undefined; updateTray();
+  void rewind.retryUploads();
 }
 async function disconnect(expected: string) {
   if (expected !== account) return;
+  sessionNotifications.clearAll();
   permissionVisit?.clear();
   computerUse?.cancelPending();
-  const oldToken = token;
+  const oldToken = token, transition = ++rewindAccountTransition;
+  rewindAccount?.dispose(); rewindAccount = undefined;
   await rewind.abandon();
-  pause(); account = ''; token = ''; runner = undefined; prefs = defaults();
+  if (transition !== rewindAccountTransition) return;
+  pause(); account = ''; token = ''; runner = undefined; prefs = defaults(); syncChanges();
+  setErrorReportingAccount(undefined);
+  app.setBadgeCount(0);
   activity = 'Sign in to connect this computer'; updateTray();
   // Best effort remote revocation. Local execution stops before this request starts.
   await new DesktopApi(apiOrigin, () => oldToken).request('/devices/register', { installationId, tools: [] }).catch(() => undefined);
 }
 function trustedURL(value: string) {
   try { const url = new URL(value); return url.origin === startURL.origin && (url.pathname === '/app' || url.pathname.startsWith('/app/')); } catch { return false; }
+}
+function readAttention() {
+  return desktopAttention({ visible: !window.isDestroyed() && window.isVisible(), minimized: !window.isDestroyed() && window.isMinimized(), locked: screenLocked, idleSeconds: powerMonitor.getSystemIdleTime() });
+}
+function syncAttention() {
+  const next = readAttention();
+  if (sameAttention(attention, next)) return;
+  attention = next;
+  if (trustedURL(window.webContents.getURL())) window.webContents.send('impo:attention', attention);
 }
 function registerIPC() {
   const ownedFrame = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) =>
@@ -218,6 +287,22 @@ function registerIPC() {
   handle('connect', connect); handle('disconnect', disconnect); handle('state', state); handle('stop', pause);
   handle('update', updateState); handle('install-update', restartToUpdate);
   handle('app-info', appInfo);
+  handle('debug-metrics', debugMetrics);
+  handle('set-badge', (value: unknown) => { app.setBadgeCount(dockBadgeCount(value)); });
+  handle('attention', () => (attention = readAttention()));
+  handle('show-notice', (value: unknown) => {
+    const notice = desktopNotice(value);
+    if (!Notification.isSupported() || BrowserWindow.getAllWindows().some(candidate => candidate.isFocused())) return;
+    const notification = sessionNotifications.show(notice.sessionId, new Notification({ title: notice.title, body: notice.body }));
+    notification.on('close', () => sessionNotifications.forget(notice.sessionId, notification));
+    notification.on('click', () => {
+      sessionNotifications.forget(notice.sessionId, notification);
+      window.show(); window.focus();
+      if (trustedURL(window.webContents.getURL())) window.webContents.send('impo:open-notice', notice);
+    });
+    notification.show();
+  });
+  handle('clear-notice', (value: unknown) => { sessionNotifications.clear(noticeSession(value)); });
   handle('refresh-permissions', async () => {
     if (!account) throw new Error('Sign in first');
     if (!computerUse) throw new Error('This build does not include Impo Computer Use. Reinstall Impo from impo.ai.');
@@ -298,10 +383,20 @@ function registerIPC() {
     if (computerUse?.recovering()) throw new Error('Wait for the computer permission check to finish before starting Rewind.');
     const hours = input && typeof input === 'object' ? (input as { hours?: unknown }).hours : undefined;
     if (typeof hours !== 'number' || ![1, 2, 3, 8].includes(hours)) throw new Error('Choose 1, 2, 3 or 8 hours');
+    // Rewind records only in Personal (contracts/family-everyday.md, One app, one owner at a time). A recording made
+    // in a Family by an earlier version keeps its pinned owner for its upload (rewind.ts); a new one never has one.
+    if ((input as { ownerId?: unknown }).ownerId !== undefined) throw new Error('Rewind records only in your own space.');
     return rewind.start(hours);
   });
   handle('rewind-stop', () => rewind.stop('manual'));
   handle('rewind-state', () => rewind.refresh());
+  handle('rewind-retry', () => { if (!rewindAccount) throw new Error('Sign in first'); return rewind.retryUploads(); });
+  handle('rewind-reveal', () => {
+    if (!rewindAccount) throw new Error('Sign in first');
+    const store = new RewindStore(join(app.getPath('userData'), 'rewind'));
+    const folder = store.legacyCount() ? store.root : store.ownerDirectory(rewindAccount.owner);
+    if (existsSync(folder)) shell.showItemInFolder(folder);
+  });
 }
 async function bundledUI() {
   const root = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../../web/dist');
@@ -315,7 +410,8 @@ async function bundledUI() {
     const path = resolve(root, name || 'index.html'), child = relative(root, path);
     if (child.startsWith('..') || isAbsolute(child)) return new Response(null, { status: 403 });
     const file = existsSync(path) && extname(path) ? path : join(root, 'index.html');
-    const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json' };
+    // `.mjs`: the Family map's module worker (maplibre-gl); nosniff refuses a script served as octet-stream.
+    const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.wasm': 'application/wasm' };
     return new Response(new Uint8Array(await readFile(file)), { headers: { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' } });
   });
 }
@@ -328,7 +424,9 @@ async function start() {
     permissions.useHelper(helper || null);
   }
   operator = new Operator({ helper, permissions: () => { const p = localPermissions(); return { accessibility: ['authorized', 'available'].includes(p.accessibility), screen: ['authorized', 'granted', 'available'].includes(p.screen) }; } });
-  rewind = new DesktopRewind({ helper, api: () => (account ? api() : undefined), directory: join(app.getPath('userData'), 'rewind'), log: line => console.log(line), timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone });
+  rewind = new DesktopRewind({ helper, account: () => rewindAccount, directory: join(app.getPath('userData'), 'rewind'), log: line => console.log(line), timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    // In front, the Rewind page already says it; otherwise a notification does (contracts/echo-sessions.md, End alert).
+    ended: alert => { if (Notification.isSupported() && !BrowserWindow.getAllWindows().some(window => window.isFocused())) new Notification({ title: alert.title, body: alert.body }).show(); } });
   if (helper) {
     computerUse = new ComputerUseLifecycle(helper, () => rewind.state().status !== 'idle');
     permissionVisit = new PermissionSettingsVisit(async restart => {
@@ -340,15 +438,16 @@ async function start() {
     });
   }
   const resourcePath = app.isPackaged ? join(app.getAppPath(), 'resources') : resolve(__dirname, '../../../resources');
-  const appIcon = nativeImage.createFromPath(join(resourcePath, process.platform === 'darwin' ? 'app-icon-mac.png' : 'app-icon.png'));
+  const appIconPath = join(resourcePath, process.platform === 'darwin' ? 'app-icon-mac.png' : 'app-icon.png');
+  const appIcon = nativeImage.createFromPath(appIconPath);
   if (appIcon.isEmpty()) throw new Error('Impo app icon is missing');
   computerUseDragIcon = appIcon.resize({ width: 64, height: 64 });
   app.dock?.setIcon(appIcon);
   const info = appInfo();
-  app.setAboutPanelOptions({ applicationName: 'Impo', applicationVersion: info.version, ...(info.build ? { version: String(info.build) } : {}), iconPath: join(resourcePath, 'app-icon.png') });
+  app.setAboutPanelOptions({ applicationName: productName(app.getPreferredSystemLanguages()), applicationVersion: info.version, ...(info.build ? { version: String(info.build) } : {}), iconPath: appIconPath });
   if (!development) await bundledUI();
-  // Only our main frame may copy text or request audio input. macOS still owns its
-  // microphone consent; cameras, embedded pages and other permissions stay denied.
+  // Only our main frame may copy text or use the microphone or the camera. macOS still
+  // owns their consent; embedded pages and other permissions stay denied.
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => callback(rendererPermissionAllowed({
     permission, owned: !!window && !window.isDestroyed() && contents === window.webContents && !contents.isDestroyed(),
     mainFrameURL: contents.isDestroyed() ? '' : contents.getURL(),
@@ -413,7 +512,7 @@ async function start() {
     isQuitting: () => quitting, pause,
     prompt: async (kind, signal) => {
       const result = await dialog.showMessageBox(window, {
-        type: 'warning', title: 'Impo',
+        type: 'warning', title: productName(app.getPreferredSystemLanguages()),
         message: kind === 'unresponsive' ? 'Impo is not responding' : kind === 'startup' ? 'Impo could not finish opening' : 'The Impo window stopped working',
         detail: 'Computer access is paused. Reload this window to continue. Text you have not sent may be lost.',
         buttons: ['Reload Impo', kind === 'unresponsive' ? 'Keep waiting' : 'Dismiss'], defaultId: 0, cancelId: 1, noLink: true, signal,
@@ -425,9 +524,12 @@ async function start() {
   });
   registerIPC();
   // Brand artwork retains the original green and orange in both appearances.
-  const icon = nativeImage.createFromPath(join(resourcePath, 'tray-icon.png'));
-  if (icon.isEmpty()) throw new Error('Impo menu-bar icon is missing');
-  icon.setTemplateImage(false); tray = new Tray(icon); updateTray(); tray.on('click', () => window.show());
+  for (const [kind, file] of [['normal', 'tray-icon.png'], ['update', 'tray-icon-update.png']] as const) {
+    const icon = nativeImage.createFromPath(join(resourcePath, file));
+    if (icon.isEmpty()) throw new Error('Impo menu-bar icon is missing');
+    icon.setTemplateImage(false); trayIcons[kind] = icon;
+  }
+  tray = new Tray(trayIcons.normal); updateTray(); tray.on('click', () => window.show());
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Impo', submenu: [{ role: 'about' },
     { label: 'Settings…', accelerator: 'CommandOrControl+,', click: openSettings },
     { label: 'Stop computer access', accelerator: 'CommandOrControl+Shift+Escape', click: pause },
@@ -448,18 +550,26 @@ async function start() {
   globalShortcut.register('CommandOrControl+Shift+Escape', pause);
   powerMonitor.on('suspend', pause);
   powerMonitor.on('lock-screen', pause);
+  powerMonitor.on('lock-screen', () => { screenLocked = true; syncAttention(); });
+  powerMonitor.on('unlock-screen', () => { screenLocked = false; syncAttention(); });
+  window.on('show', syncAttention); window.on('hide', syncAttention); window.on('minimize', syncAttention); window.on('restore', syncAttention);
   setInterval(() => {
     if (account && !prefs.paused && (prefs.screen || prefs.input)) void computerUse?.ensure().catch(() => undefined);
     else if (helper?.running()) void helper.status().catch(() => undefined);
   }, 5000);
+  // Local checks each second, no server read: the pause deadlines, the change stream's lifetime and a
+  // changed tool set. The runner reaches the server only to register that set or when a notice asks.
   setInterval(() => {
-    if (!account) return;
-    if ((!prefs.paused && Date.now() - heartbeat > 90000) || (prefs.input && Date.now() >= controlUntil)) pause();
-    const epoch = generation;
-    void runner?.tick(controller.signal).then(() => { if (epoch === generation) error = undefined; }).catch(e => { if (epoch === generation) error = String(e.message || e); });
+    if (account && ((!prefs.paused && Date.now() - heartbeat > 90000) || (prefs.input && Date.now() >= controlUntil))) pause();
+    syncChanges();
+    drive();
+    syncAttention();
   }, 1000);
-  startUpdates(updateTray);
-  await window.loadURL(startURL.href); window.show();
+  startUpdates(() => {
+    updateTray();
+    if (trustedURL(window.webContents.getURL())) window.webContents.send('impo:update', updateState());
+  });
+  await window.loadURL(startURL.href); if (background) window.showInactive(); else window.show();
 }
 async function openLink(value: string) {
   try { const url = new URL(value); if (['https:', 'http:', 'mailto:'].includes(url.protocol) && !url.username && !url.password) await shell.openExternal(url.href); } catch { /* Invalid links do not leave the app. */ }
@@ -469,6 +579,8 @@ else {
   const clerkAuth = createClerkBridge({ storage: authStorage(), renderer: { scheme: 'impo-desktop', host: 'app' }, manageSingleInstanceLock: false });
   app.on('second-instance', () => { window?.show(); window?.focus(); });
   app.on('activate', () => window?.show());
-  app.on('before-quit', () => { quitting = true; permissionVisit?.clear(); computerUse?.cancelPending(); controller.abort(); clerkAuth.cleanup(); globalShortcut.unregisterAll(); void rewind?.abandon().finally(() => helper?.stop()); });
+  app.on('before-quit', () => { quitting = true; changes?.close(); permissionVisit?.clear(); computerUse?.cancelPending(); controller.abort(); clerkAuth.cleanup(); globalShortcut.unregisterAll(); void rewind?.abandon().finally(() => helper?.stop()); });
+  // Test and hand-check runs stay behind the person's work: no Dock icon, no activation, no focus.
+  if (background && process.platform === 'darwin') app.setActivationPolicy('accessory');
   void app.whenReady().then(start).catch(async e => { await dialog.showMessageBox({ type: 'error', message: 'Impo could not start', detail: String(e.message || e) }); app.quit(); });
 }

@@ -1,7 +1,31 @@
 import XCTest
+import ConversationUI
 @testable import Instant
 
 final class ConversationUnreadTests: XCTestCase {
+    func testUserMessagesDoNotCountAndTheFirstAgentReplyStillCounts() {
+        var tracker = ConversationUnreadTracker()
+        let user = ChatMessage(id: "user", role: "user", text: "Question")
+        let nextUser = ChatMessage(id: "next-user", role: "user", text: "More context")
+        let reply = ChatMessage(id: "reply", role: "assistant", text: "Answer")
+        var messages = ConversationUnreadMessages([user])
+        tracker.update(messages.ids, following: true)
+        messages = ConversationUnreadMessages([user, nextUser])
+        tracker.update(messages.ids, following: false)
+        XCTAssertEqual(messages.count(in: tracker), 0)
+        messages = ConversationUnreadMessages([user, nextUser, reply])
+        tracker.update(messages.ids, following: false)
+        XCTAssertEqual(messages.count(in: tracker), 1)
+        tracker.update(messages.ids, following: false)
+        XCTAssertEqual(messages.count(in: tracker), 1)
+        let older = ChatMessage(id: "older", role: "assistant", text: "Earlier")
+        messages = ConversationUnreadMessages([older, user, nextUser, reply])
+        tracker.update(messages.ids, following: false)
+        XCTAssertEqual(messages.count(in: tracker), 1)
+        tracker.update(messages.ids, following: true)
+        XCTAssertEqual(messages.count(in: tracker), 0)
+    }
+
     func testOnlyNewTailMessagesCountWhileReadingEarlierMessages() {
         var tracker = ConversationUnreadTracker()
         tracker.update(["m3", "m4"], following: true)

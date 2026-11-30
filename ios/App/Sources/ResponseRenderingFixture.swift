@@ -6,7 +6,10 @@ struct ResponseRenderingFixture: View {
     @State private var latestRequested = false
     @State private var diagnostic = ""
     @State private var copied = ""
-    @State private var mode = 0
+    @State private var mode = ProcessInfo.processInfo.arguments.contains("--reply-actions-fixture") ? 5 :
+        ProcessInfo.processInfo.arguments.contains("--reply-parts-fixture") ? 4 : 0
+    @State private var replySent = ""
+    @State private var replyRound = 0
     @State private var streaming = ""
     @State private var streamTask: Task<Void, Never>?
     private let richExample = #"""
@@ -40,6 +43,20 @@ struct ResponseRenderingFixture: View {
     ```
 
     Read the [documentation](https://impo.ai). Budget example: $5 and $10.
+    """#
+
+    private let replyPartsExample = #"""
+    Here is a message you can send to Sam:
+
+    > Hi Sam, thanks for the notes. I moved our call to **Thursday at 3 pm** so we have time to read the [draft](https://impo.ai).
+    >
+    > See you then.
+
+    Reply [Shorter](ai.impo://reply) or [More formal](ai.impo://reply), or ask for another tone.
+
+    - [Make it warmer](ai.impo://reply)
+    - [Translate it into Spanish](ai.impo://reply)
+    - [Add a short agenda for the call and the documents to read before it](ai.impo://reply)
     """#
 
     private var example: String {
@@ -86,6 +103,8 @@ struct ResponseRenderingFixture: View {
                     Text("Streaming").tag(1)
                     Text("Long chat").tag(2)
                     Text("Long reply").tag(3)
+                    Text("Reply parts").tag(4)
+                    Text("Actions").tag(5)
                 }.pickerStyle(.segmented).padding()
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -94,6 +113,24 @@ struct ResponseRenderingFixture: View {
                             if mode == 1 {
                                 Button("Start streaming") { startStreaming() }.accessibilityIdentifier("response.fixture.stream")
                                 if !streaming.isEmpty { reply(streaming) }
+                            }
+                            if mode == 4 {
+                                AssistantMarkdown(text: replyPartsExample)
+                                AssistantMarkdown(text: replyPartsExample, onReplyLink: { replySent = $0; replyRound += 1 })
+                                    .id(replyRound)
+                                Text("Sent: \(replySent)").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
+                                    .accessibilityIdentifier("response.fixture.replySent")
+                            }
+                            if mode == 5 {
+                                ConversationAssistantMessage(id: "reply-layout-preview",
+                                    text: ProcessInfo.processInfo.environment["IMPO_REPLY_LAYOUT_TEXT"] ?? """
+                                These choices must stay above the reply actions, including when they wrap.
+
+                                - [Use my watch](ai.impo://reply)
+                                - [Enter sleep details](ai.impo://reply)
+                                """, showsActions: true, identifier: "reply-layout-preview",
+                                    onReplyLink: { replySent = $0 }, reply: {}) { EmptyView() }
+                                Text("Sent: \(replySent)").font(AppFont.meta)
                             }
                             if mode == 3 {
                                 reply((1...60).map { "Paragraph \($0). This rendered response stays selectable as you drag beyond the screen. More context makes every paragraph wrap to several lines." }.joined(separator: "\n\n"))

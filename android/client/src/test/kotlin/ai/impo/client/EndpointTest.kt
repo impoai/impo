@@ -29,8 +29,27 @@ class EndpointTest {
             val body = ProtocolJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
             assertEquals(setOf("clientMessageId", "text", "clientContext"), body.keys)
             assertEquals("/api/v1/tasks/task/conversation?afterSequence=20&limit=50", server.takeRequest().path)
-            assertEquals("/api/v1/tasks/task/conversation?beforeSequence=20&limit=50", server.takeRequest().path)
+            assertEquals("/api/v1/tasks/task/conversation?beforeSequence=20&limit=$CONVERSATION_PAGE_SIZE", server.takeRequest().path)
             assertEquals("/api/v1/tasks/task/messages", server.takeRequest().path)
+        } finally { server.shutdown() }
+    }
+    @Test fun feedCardDiscussAndStarUseTheirRoutes() = runBlocking {
+        val server = MockWebServer(); server.start()
+        try {
+            val client = ImpoClient(server.url("/").toString(), StaticTokenProvider("token", "alice"), true)
+            val card = "0123456789abcdef01234567"
+            server.enqueue(MockResponse().setBody("""{"action":{"id":"discuss","kind":"task_draft","target":"$card","contextIds":[],"label":"Discuss","prompt":"> **Title**\n\n","feedSource":{"briefId":"brief","cardId":"$card"}}}"""))
+            val draft = client.discussBriefCard("brief", card)
+            assertEquals("task_draft", draft.kind); assertEquals("> **Title**\n\n", draft.prompt); assertEquals(card, draft.feedSource?.cardId)
+            server.enqueue(MockResponse().setBody("""{"status":"saved","starred":true}""")); assertTrue(client.starBriefCard("brief", card, true))
+            server.enqueue(MockResponse().setBody("""{"status":"saved","starred":false}""")); assertFalse(client.starBriefCard("brief", card, false))
+            val discuss = server.takeRequest()
+            assertEquals("/api/v1/today/briefs/brief/cards/$card/discuss", discuss.path); assertEquals("{}", discuss.body.readUtf8())
+            val star = server.takeRequest(); assertEquals("/api/v1/today/briefs/brief/cards/$card/feedback", star.path); assertEquals("""{"action":"star"}""", star.body.readUtf8())
+            assertEquals("""{"action":"unstar"}""", server.takeRequest().body.readUtf8())
+            val starred = ProtocolJson.decodeFromString(BriefCard.serializer(), """{"style":"focus","eyebrow":"","title":"T","body":"B","starred":true}""")
+            assertTrue(starred.starred)
+            assertFalse(ProtocolJson.decodeFromString(BriefCard.serializer(), """{"style":"focus","eyebrow":"","title":"T","body":"B"}""").starred)
         } finally { server.shutdown() }
     }
     @Test fun briefMemoryAndConnectorEndpointsDecodePagingAndSendOnlyContractFields() = runBlocking {
@@ -39,14 +58,14 @@ class EndpointTest {
             val client = ImpoClient(server.url("/").toString(), StaticTokenProvider("token", "alice"), true)
             server.enqueue(MockResponse().setBody("""{"settings":null}""")); assertNull(client.briefSettings())
             server.enqueue(MockResponse().setBody("""{"briefs":[],"nextCursor":"next-page"}""")); assertEquals("next-page", client.briefs(30, "opaque/+", "2026-09-30").nextCursor)
-            val brief = """{"id":"brief","localDate":"2026-09-30","timeZone":"UTC","kind":"daily","label":"Morning","scheduledAt":"now","createdAt":"now","status":"withdrawn","content":{"title":"Stale","summary":"Do not render","cards":[]}}"""
+            val brief = """{"id":"brief","localDate":"2026-09-30","timeZone":"UTC","kind":"daily","label":"Morning","scheduledAt":"now","createdAt":"now","status":"withdrawn","content":{"cards":[]}}"""
             server.enqueue(MockResponse().setBody(brief)); assertNull(client.brief("brief").visibleContent)
             server.enqueue(MockResponse().setBody("""{"id":"source","kind":"message","recordId":"record","title":"Evidence","occurredAt":"now","version":"1","text":"Current"}""")); assertEquals("Current", client.briefSource("brief", "record").text)
             server.enqueue(MockResponse().setBody("""{"status":"deleted"}""")); client.deleteBrief("brief")
             server.enqueue(MockResponse().setBody("""{"total":1,"categories":{"future_category":1}}""")); assertEquals(1, client.memorySummary().categories["future_category"])
             server.enqueue(MockResponse().setBody("""{"memories":[],"nextCursor":"more"}""")); assertEquals("more", client.memories("travel", "cursor", 50).nextCursor)
             server.enqueue(MockResponse().setBody("""{"status":"deleted"}""")); client.deleteMemory("memory")
-            server.enqueue(MockResponse().setBody("""{"connectors":[{"toolkit":"mail","name":"Mail","status":"future_status","featured":true}]}""")); assertEquals("future_status", client.connectors().single().status)
+            server.enqueue(MockResponse().setBody("""{"connectors":[{"toolkit":"mail","name":"Mail","status":"future_status","featured":true}],"expired":0}""")); assertEquals("future_status", client.connectors().connectors.single().status)
             server.enqueue(MockResponse().setBody("""{"status":"disconnected"}""")); assertEquals("disconnected", client.connectorStatus("mail").status)
             server.enqueue(MockResponse().setBody("""{"redirectURL":"https://authorize.example.com","expiresAt":"later"}""")); assertEquals("https://authorize.example.com", client.connectConnector("mail").redirectURL)
             server.enqueue(MockResponse().setBody("""{"status":"connected","email":"me@example.com"}""")); assertEquals("connected", client.refreshConnector("mail").status)

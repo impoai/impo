@@ -1,52 +1,14 @@
 package ai.impo.nativebridge
 
-import kotlinx.coroutines.*
+import ai.impo.client.MainChatMentions
+import com.nomoat.voiceinput.VoiceMode
+import com.nomoat.voiceinput.joinText
+import com.nomoat.voiceinput.ui.VoiceStrings
+import com.nomoat.voiceinput.ui.VoiceTextInfo
+import com.nomoat.voiceinput.ui.englishVoiceStrings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-/** A private, immutable AAC/MP4 capture. Server protocol encoding belongs to the client layer. */
-class RecordedVoiceClip private constructor(private val audio: ByteArray) {
-    val mimeType: String get() = "audio/mp4"
-    val byteLength: Int get() = audio.size
-    fun bytes(): ByteArray = audio.copyOf()
-
-    companion object {
-        const val MAX_BYTES = 2 * 1024 * 1024
-        const val MAX_DURATION_MILLIS = 120_000L
-        const val MIN_DURATION_MILLIS = 400L
-        fun fromBytes(bytes: ByteArray): RecordedVoiceClip {
-            require(bytes.isNotEmpty() && bytes.size <= MAX_BYTES) { "Voice message must be between 1 byte and 2 MiB." }
-            return RecordedVoiceClip(bytes.copyOf())
-        }
-    }
-}
-
-enum class VoicePhase { Idle, Starting, Recording, Finishing }
-data class VoiceInputState(
-    val phase: VoicePhase = VoicePhase.Idle,
-    val levels: List<Float> = List(40) { 0f },
-    val cancelArmed: Boolean = false,
-    val message: String? = null,
-    val limitReached: Boolean = false,
-) { val active: Boolean get() = phase != VoicePhase.Idle }
-
-sealed interface VoiceCaptureEvent {
-    data object Ready : VoiceCaptureEvent
-    data object LimitReached : VoiceCaptureEvent
-    data class Level(val value: Float) : VoiceCaptureEvent
-    data class Failure(val message: String) : VoiceCaptureEvent
-}
-data class VoiceRecording(val clip: RecordedVoiceClip, val durationMillis: Long)
-interface VoiceRecorder {
-    fun start()
-    /** Stops capture, releases native resources, and removes the temporary file before returning. */
-    fun finish(): VoiceRecording?
-    fun close()
-}
-fun interface VoiceRecorderFactory {
-    fun create(listener: (VoiceCaptureEvent) -> Unit): VoiceRecorder
-}
 
 /** Shared with Rewind's user-started service so two capture paths do not compete. */
 object VoiceMicrophone {
@@ -62,136 +24,81 @@ object VoiceMicrophone {
     }
 }
 
-/** Main-thread hold coordinator. Emitted clips belong to the caller, never to this lifecycle. */
-class VoiceInputController(
-    private val scope: CoroutineScope,
-    private val factory: VoiceRecorderFactory,
-    private val startBlocked: () -> String? = { null },
-    private val onClip: (RecordedVoiceClip) -> Unit,
-    private val onCancelBoundaryChanged: (Boolean) -> Unit = {},
-) {
-    private val mutable = MutableStateFlow(VoiceInputState())
-    val state = mutable.asStateFlow()
-    private var generation = 0L
-    private var recorder: VoiceRecorder? = null
-    private var timeout: Job? = null
-    private var heldRecording: VoiceRecording? = null
-    private var peakLevel = 0f
-    private var disposed = false
+/** [account] keeps one socket signed in as that account, so a press starts listening at once. */
+data class ComposerVoiceSetup(val url: String, val target: String, val account: String? = null, val token: suspend () -> String?)
+
+class ComposerVoiceGate(private val blocked: () -> String?, private val beforeCapture: () -> Unit) {
     private var lease: Any? = null
-    private var pendingPermission: Long? = null
+    val holding: Boolean get() = lease != null
 
-    fun begin() {
-        if (disposed || state.value.active) return
-        pendingPermission = null
-        startBlocked()?.let { notice(it); return }
-        val token = ++generation
-        val ownership = Any()
-        if (!VoiceMicrophone.acquire(ownership)) { notice("Another voice input is using the microphone."); return }
-        lease = ownership
-        peakLevel = 0f
-        heldRecording = null
-        mutable.value = VoiceInputState(phase = VoicePhase.Starting)
-        try {
-            val engine = factory.create { event -> scope.launch { receive(token, event) } }
-            recorder = engine
-            engine.start()
-            // Native encoder limits also apply. The timer releases capture without auto-submitting.
-            if (generation == token && state.value.active && !state.value.limitReached) {
-                timeout = scope.launch {
-                    delay(RecordedVoiceClip.MAX_DURATION_MILLIS)
-                    if (generation == token) freezeAtLimit()
-                }
-            }
-        } catch (_: Exception) {
-            cancel("Couldn't start the microphone. Try again.")
+    fun open(): String? {
+        blocked()?.let { return it }
+        if (lease == null) {
+            val token = Any()
+            if (!VoiceMicrophone.acquire(token)) return MICROPHONE_BUSY
+            lease = token
         }
+        beforeCapture()
+        return null
     }
 
-    fun move(cancelArmed: Boolean) {
-        if (state.value.phase !in setOf(VoicePhase.Starting, VoicePhase.Recording) || state.value.cancelArmed == cancelArmed) return
-        mutable.value = state.value.copy(cancelArmed = cancelArmed)
-        onCancelBoundaryChanged(cancelArmed)
+    fun close() {
+        lease?.let(VoiceMicrophone::release)
+        lease = null
     }
 
-    fun finish() {
-        if (disposed || state.value.phase !in setOf(VoicePhase.Starting, VoicePhase.Recording)) return
-        if (state.value.cancelArmed) { cancel(); return }
-        startBlocked()?.let { cancel(it); return }
-        timeout?.cancel(); timeout = null
-        val token = generation
-        val frozen = state.value.limitReached
-        mutable.value = state.value.copy(phase = VoicePhase.Finishing)
-        val recording = if (frozen) heldRecording else stopRecording()
-        if (generation != token || disposed) return
-        startBlocked()?.let { cancel(it); return }
-        val usable = recording != null && recording.durationMillis in
-            RecordedVoiceClip.MIN_DURATION_MILLIS..RecordedVoiceClip.MAX_DURATION_MILLIS && peakLevel >= 0.15f
-        // Invalidate callbacks and release ownership before a possibly reentrant server submission.
-        cancel(if (usable) null else "Didn't catch that. Hold the input field while you speak, then release.")
-        if (usable && !disposed) onClip(recording!!.clip)
+    companion object {
+        const val MICROPHONE_BUSY = "Another voice input is using the microphone."
     }
+}
 
-    /** The permission prompt consumes this hold. Its result can never begin microphone capture. */
-    fun permissionRequested(): Long { cancel(); pendingPermission = generation; return generation }
-    fun permissionResult(ticket: Long, granted: Boolean) {
-        // Android can cancel the pointer gesture or stop the Activity while its dialog is open.
-        if (!disposed && pendingPermission == ticket && !state.value.active) {
-            pendingPermission = null
-            notice(if (granted) "You're all set. Hold the input field again to talk." else "Allow Microphone access in Android settings to talk to Impo.")
+object ComposerVoice {
+    const val EMPTY = "Didn’t catch that."
+    const val CHANGED = "This conversation changed. Your dictation is saved on this device."
+
+    val strings: VoiceStrings = englishVoiceStrings.copy(
+        holdHint = "Release to send · Slide up to cancel",
+        tapHint = "Tap Done when you finish",
+        emptyResult = EMPTY,
+    )
+    val fieldStrings: VoiceStrings = strings.copy(holdHint = englishVoiceStrings.holdHint)
+
+    fun panelStrings(fromField: Boolean): VoiceStrings = if (fromField) fieldStrings else strings
+
+    private val extension = Regex("-[A-Za-z0-9](-.*)?$")
+    private val language = Regex("^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+
+    fun streamUrl(baseUrl: String): String? {
+        val base = baseUrl.trim().trimEnd('/')
+        val scheme = when {
+            base.startsWith("https://", ignoreCase = true) -> "wss://"
+            base.startsWith("http://", ignoreCase = true) -> "ws://"
+            else -> return null
         }
+        val rest = base.substringAfter("://")
+        if (rest.isEmpty() || rest.startsWith("/")) return null
+        return "$scheme$rest/api/v1/voice/stream"
     }
 
-    fun notice(message: String) { if (!disposed && !state.value.active) mutable.value = state.value.copy(message = message) }
-    fun cancel(message: String? = null) {
-        generation += 1
-        closeRecorder()
-        timeout?.cancel(); timeout = null
-        heldRecording = null
-        peakLevel = 0f
-        mutable.value = VoiceInputState(message = message)
-    }
-    fun close() { cancel(); pendingPermission = null; disposed = true }
+    fun languages(tags: List<String>): List<String> = tags.asSequence()
+        .map { it.trim().replace('_', '-').replace(extension, "") }
+        .filter { language.matches(it) && !it.substringBefore('-').equals("und", ignoreCase = true) }
+        .distinctBy { it.lowercase() }
+        .take(4)
+        .toList()
 
-    private fun receive(token: Long, event: VoiceCaptureEvent) {
-        if (disposed || generation != token || !state.value.active || state.value.limitReached) return
-        startBlocked()?.let { cancel(it); return }
-        when (event) {
-            VoiceCaptureEvent.Ready -> if (state.value.phase == VoicePhase.Starting)
-                mutable.value = state.value.copy(phase = VoicePhase.Recording)
-            is VoiceCaptureEvent.Level -> if (state.value.phase != VoicePhase.Finishing && event.value.isFinite()) {
-                val level = event.value.coerceIn(0f, 1f)
-                peakLevel = maxOf(peakLevel, level)
-                mutable.value = state.value.copy(levels = state.value.levels.drop(1) + level)
-            }
-            VoiceCaptureEvent.LimitReached -> freezeAtLimit()
-            is VoiceCaptureEvent.Failure -> cancel(event.message)
-        }
-    }
+    const val MAIN_CHAT = "main"
+    const val NEW_TASK = "new"
 
-    private fun freezeAtLimit() {
-        if (!state.value.active || state.value.limitReached || disposed) return
-        startBlocked()?.let { cancel(it); return }
-        val token = generation
-        mutable.value = state.value.copy(limitReached = true)
-        timeout?.cancel(); timeout = null
-        val recording = stopRecording()
-        if (generation == token && !disposed) heldRecording = recording
-    }
+    fun conversation(taskId: String?): String = taskId ?: MAIN_CHAT
 
-    private fun stopRecording(): VoiceRecording? {
-        val old = recorder; recorder = null
-        return try { old?.finish() }
-        catch (_: Exception) { cancel("Couldn't finish voice input. Hold again to try once more."); null }
-        finally {
-            runCatching { old?.close() }
-            releaseLease()
-        }
-    }
-    private fun closeRecorder() {
-        val old = recorder; recorder = null
-        runCatching { old?.close() }
-        releaseLease()
-    }
-    private fun releaseLease() { lease?.let(VoiceMicrophone::release); lease = null }
+    fun target(dataKey: String, prefix: String, key: String): String = "$dataKey/$prefix/$key"
+
+    fun sends(info: VoiceTextInfo, fieldSession: String?): Boolean =
+        info.session != fieldSession && info.mode == VoiceMode.Hold && info.stoppedBy == null
+
+    fun addressed(text: String, agent: String?): String =
+        if (agent != null && !MainChatMentions.mentionsAgent(text)) "@$agent $text" else text
+
+    fun draft(current: String, spoken: String): String = joinText(current.trimEnd(), spoken.trim())
 }

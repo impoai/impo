@@ -27,7 +27,7 @@ class GadgetManagementInstrumentedTest {
         resetGadgets()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         scenario = ActivityScenario.launch(Intent(context, MainActivity::class.java).putExtra("impo.test.api", endpoint))
-        waitTag("nav.gadgets")
+        waitTag("nav.chat")
     }
     @After fun close() { if (::scenario.isInitialized) scenario.close(); resetGadgets() }
     private fun resetGadgets(mode: String = "ready") {
@@ -57,27 +57,27 @@ class GadgetManagementInstrumentedTest {
         val taskId = gadget.getJSONObject("conversation").getString("taskId")
         val historyCount = get("/tasks/$taskId/conversation").getJSONArray("messages").length()
         val renamed = "Reading lamp"
-        compose.onNodeWithTag("nav.gadgets").performClick()
+        compose.openSidebarPage("gadgets")
         waitTag("gadget.$pairingId")
         compose.onNodeWithTag("gadget.$pairingId").performClick()
-        compose.onNodeWithTag("gadget.rename").performClick()
+        compose.onNodeWithTag("gadget.rename").performScrollTo().performClick()
         compose.onNodeWithTag("gadget.name").performTextReplacement(" ")
         compose.onNodeWithTag("gadget.rename.save").assertIsNotEnabled()
         compose.onNodeWithTag("gadget.name").performTextReplacement(renamed)
-        compose.onNodeWithTag("gadget.rename.save").performClick()
+        compose.onNodeWithTag("gadget.rename.save").performScrollTo().performClick()
         waitTag("gadget.rename")
-        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithTag("gadget.$pairingId").assert(hasText(renamed))
         assertEquals(renamed, gadgets().single { it.getString("pairingId") == pairingId }.getString("name"))
 
-        scenario.recreate(); waitTag("nav.gadgets")
-        compose.onNodeWithTag("nav.gadgets").performClick(); waitTag("gadget.$pairingId")
+        scenario.recreate(); waitTag("nav.chat")
+        compose.openSidebarPage("gadgets"); waitTag("gadget.$pairingId")
         compose.onNodeWithTag("gadget.$pairingId").assert(hasText(renamed)).performClick()
-        compose.onNodeWithTag("gadget.remove").performClick()
-        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithTag("gadget.remove").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performScrollTo().performClick()
         assertTrue(gadgets().any { it.getString("pairingId") == pairingId })
-        compose.onNodeWithTag("gadget.remove").performClick()
-        compose.onNodeWithTag("gadget.remove.confirm").performClick()
+        compose.onNodeWithTag("gadget.remove").performScrollTo().performClick()
+        compose.onNodeWithTag("gadget.remove.confirm").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("gadget.$pairingId").fetchSemanticsNodes().isEmpty() }
         assertFalse(gadgets().any { it.getString("pairingId") == pairingId })
         assertEquals(historyCount, get("/tasks/$taskId/conversation").getJSONArray("messages").length())
@@ -85,11 +85,11 @@ class GadgetManagementInstrumentedTest {
         val remaining = gadgets().first { it.getBoolean("online") }.getString("pairingId")
         resetGadgets("error")
         compose.onNodeWithTag("nav.chat").performClick()
-        compose.onNodeWithTag("nav.gadgets").performClick()
+        compose.openSidebarPage("gadgets")
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Connection unknown").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("gadget.$remaining").performClick()
         compose.onNodeWithTag("gadget.status.details").assertTextEquals("Connection unknown")
-        compose.onNodeWithText("Open conversation").performClick()
+        compose.onNodeWithText("Open conversation").performScrollTo().performClick()
         waitTag("task.input")
         compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("gadget.status.chat").assertTextEquals("Connection unknown"); true }.getOrDefault(false) }
     }
