@@ -22,6 +22,11 @@
     <string name="mini_game_skip">共有しない</string>
     <string name="mini_game_camera_title">「%1$s」がカメラを使おうとしています</string>
     <string name="mini_game_camera_body">プレイ中、ゲームはカメラの映像を使います。映像はこのスマートフォンの中だけで処理され、保存されません。音声は使いません。</string>
+    <string name="mini_game_face_jaw">Google GNM がこの端末で前面カメラの映像を処理します。ゲームに伝わるのは口の開き具合だけです。映像は保存も送信もしません。タッチ操作でも遊べます。</string>
+    <string name="mini_game_face_tilt">Google GNM がこの端末で前面カメラの映像を処理します。ゲームに伝わるのは頭を左右に傾けた度合いだけです。映像は保存も送信もしません。タッチ操作でも遊べます。</string>
+    <string name="mini_game_face_guide">顔を中央に合わせてください。鏡のように映るプレビューをタップすると反対側に移動します。</string>
+    <string name="mini_game_face_touch">タッチで遊ぶ</string>
+    <string name="mini_game_face_preview_move">カメラのプレビューを反対側に移動</string>
     <string name="mini_game_camera_use">カメラを使う</string>
     <string name="mini_game_camera_off">Impoのカメラがオフになっています</string>
     <string name="mini_game_camera_off_body">「%1$s」がカメラを使おうとしています。設定でImpoのカメラをオンにできます。</string>

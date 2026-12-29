@@ -15,12 +15,15 @@ class GameRuntimeUpdate(val minimum: Int, val installed: MiniGameRuntime = MiniG
 enum class MiniGameRuntime(val value: Int, val sdkVersion: String?) {
     Unsupported(0, null),
     Legacy(1, null), SDK11(2, "1.1"), SDK12(3, "1.2"), SDK13(4, "1.3"), SDK14(5, "1.4"), SDK15(6, "1.5"), SDK20(7, "2.0"), Host21(8, "2.1"), Host22(9, "2.2"), Godot(10, "2.3"), Host24(11, "2.4"), Tilt(13, "2.4+tilt"),
-    Host26(16, "2.6"), Host26Tilt(17, "2.6+tilt");
+    Host26(16, "2.6"), Host26Tilt(17, "2.6+tilt"),
+    Host26Face(18, "2.6+face"), Host26FaceTilt(19, "2.6+face+tilt");
 
-    val supportsTilt: Boolean get() = this == Tilt || this == Host26Tilt
+    val supportsTilt: Boolean get() = this == Tilt || this == Host26Tilt || this == Host26FaceTilt
+    val supportsFace: Boolean get() = this == Host26Face || this == Host26FaceTilt
 
-    /** Android has no face input. A minimum of 12, 14 or 15 never fits. */
+    /** Optional capabilities are independent. Combined request profiles are never pack floors. */
     fun acceptsMinimum(minimum: Int): Boolean = when (minimum) {
+        12, 14 -> supportsFace
         Tilt.value -> supportsTilt
         Host26.value -> value >= Host26.value
         else -> minimum in 1..minOf(value, Host24.value)
@@ -80,7 +83,15 @@ enum class MiniGameRuntime(val value: Int, val sdkVersion: String?) {
         val baseline = SDK20
         @Volatile private var tiltAvailable = false
         @Volatile private var trackingAvailable = false
-        val current get() = if (trackingAvailable) (if (tiltAvailable) Host26Tilt else Host26) else if (tiltAvailable) Tilt else Host24
+        @Volatile private var faceAvailable = false
+        val current get() = when {
+            trackingAvailable && faceAvailable -> if (tiltAvailable) Host26FaceTilt else Host26Face
+            trackingAvailable -> if (tiltAvailable) Host26Tilt else Host26
+            tiltAvailable -> Tilt
+            else -> Host24
+        }
+        /** Called by the native adapter after checking the device and local backend. */
+        fun enableFaceMotion() { faceAvailable = true }
         /** The app calls this once when the phone has a gyroscope. */
         fun enableTilt() { tiltAvailable = true }
         /** The app calls this once when its assets hold `minigames/tracking`. */

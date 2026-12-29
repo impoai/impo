@@ -54,6 +54,7 @@ class ImpoApplication : Application() {
         super.onCreate()
         ai.impo.client.MiniGameRuntime.enableTracking()
         if (ai.impo.minigames.TiltControl.available(this)) ai.impo.client.MiniGameRuntime.enableTilt()
+        ai.impo.minigames.GnmModel.install(this)
         AppLocale.attach(this)
         ImpoFirebase.initialize(this)
         CrashReporting.start(this)

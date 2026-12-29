@@ -22,6 +22,11 @@
     <string name="mini_game_skip">不分享</string>
     <string name="mini_game_camera_title">「%1$s」想使用相機</string>
     <string name="mini_game_camera_body">遊戲過程中，遊戲能看到相機畫面。畫面只留在這部手機上，不會儲存，也不會收錄聲音。</string>
+    <string name="mini_game_face_jaw">Google GNM 在本機處理前置相機畫面。遊戲只會收到你張嘴的幅度。畫面不會儲存或上傳。你也可以用觸控玩。</string>
+    <string name="mini_game_face_tilt">Google GNM 在本機處理前置相機畫面。遊戲只會收到你向左或向右歪頭的幅度。畫面不會儲存或上傳。你也可以用觸控玩。</string>
+    <string name="mini_game_face_guide">請讓臉部置中。點一下鏡像預覽小窗就能將它移到另一側。</string>
+    <string name="mini_game_face_touch">使用觸控</string>
+    <string name="mini_game_face_preview_move">將相機預覽移到另一側</string>
     <string name="mini_game_camera_use">使用相機</string>
     <string name="mini_game_camera_off">應諾的相機權限已關閉</string>
     <string name="mini_game_camera_off_body">「%1$s」想使用相機。你可以在系統設定中為應諾開啟。</string>

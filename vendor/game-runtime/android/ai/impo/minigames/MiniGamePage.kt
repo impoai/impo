@@ -13,6 +13,7 @@ internal class MiniGamePage(val origin: String, private val game: PlayableMiniGa
     }
 
     private val godot = game.game.runtime == MiniGameRuntime.Godot
+    private val localOnly = game.camera || game.faceMotion != null
     private val modules = game.files.keys.filter { it.endsWith(".js") || it.endsWith(".json") }.sorted()
 
     fun intercept(url: String, method: String, mainFrame: Boolean): Served? {
@@ -20,7 +21,7 @@ internal class MiniGamePage(val origin: String, private val game: PlayableMiniGa
         if ("${address.scheme}://${address.rawAuthority}" != origin) {
             val host = address.host?.trimEnd('.') ?: return refused
             // A page that sees the camera reaches no server.
-            if (game.camera || mainFrame || address.rawUserInfo != null || host.endsWith(".invalid", ignoreCase = true)) return refused
+            if (localOnly || mainFrame || address.rawUserInfo != null || host.endsWith(".invalid", ignoreCase = true)) return refused
             return if (address.scheme == "https" || address.scheme == "wss") null else refused
         }
         val path = address.rawPath.orEmpty()
@@ -28,9 +29,9 @@ internal class MiniGamePage(val origin: String, private val game: PlayableMiniGa
         return when {
             path == "/" -> text(200, "text/html", page(), if (game.game.runtime.value >= 4) CSP.mapValues { (_, value) ->
                 val policy = value.replace("connect-src https: wss:", "connect-src $origin https: wss:")
-                if (game.camera) policy.replace(" https: wss:;", ";").replace(" https:;", ";")
+                if (localOnly) policy.replace(" https: wss:;", ";").replace(" https:;", ";")
                 else if (godot) policy.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'") else policy
-            } else CSP)
+            }.let { if (game.faceMotion == null) it else it + ("Permissions-Policy" to "camera=(), microphone=()") } else CSP)
             path == "/host.js" -> text(200, JS, HOST)
             path == "/launch.js" -> text(200, JS, "window.__igLaunch = " + launch() + ";\n")
             path == "/runtime.js" -> Served(200, JS, runtime(), COMMON)

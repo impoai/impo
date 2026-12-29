@@ -44,11 +44,12 @@ data class MiniGame(
     val runtime: MiniGameRuntime = MiniGameRuntime.Legacy,
     val minRuntime: Int = runtime.value,
     val phoneTilt: Boolean = false,
+    val faceMotion: String? = null,
 ) {
     val needsUpdate: Boolean get() = !MiniGameRuntime.current.acceptsMinimum(minRuntime) || runtime == MiniGameRuntime.Unsupported
 
     fun requireRuntime(host: MiniGameRuntime = MiniGameRuntime.current) {
-        if (minRuntime == 12 || minRuntime > host.value || runtime == MiniGameRuntime.Unsupported || runtime.value > host.value)
+        if (!host.acceptsMinimum(minRuntime) || runtime == MiniGameRuntime.Unsupported || runtime.value > host.value)
             throw GameRuntimeUpdate(maxOf(minRuntime, runtime.value), host)
     }
 
@@ -70,7 +71,7 @@ data class MiniGame(
 
     /** The longest input of the two games that have a first-party model route, or null for every other game. */
     val readingLimit: Int? get() = when {
-        user || multiplayer || needsUpdate -> null
+        user || multiplayer || needsUpdate || faceMotion != null -> null
         id == "tarot-reading" && minRuntime == 8 && runtime == MiniGameRuntime.Legacy -> 40
         id == "fingertip-sky" && mayUseCamera -> 1024
         else -> null
@@ -123,7 +124,8 @@ class PlayableMiniGame(val game: MiniGame, val files: Map<String, ByteArray>, va
     /** The verified pack declares the camera. The app and the player still decide each time. */
     val camera: Boolean = false,
     /** `body` or `hand`: the pack follows it with the engine and the models of the host. */
-    val tracking: String? = null)
+    val tracking: String? = null,
+    val faceMotion: String? = null)
 
 /**
  * Checks what the API says about games and every pack against it (contracts/mini-games.md, Games from the API). The
@@ -228,6 +230,14 @@ object MiniGameVerifier {
             if (!phoneTilt || user || required != MiniGameRuntime.SDK20 || genre == "room" || minPlayers != 1L ||
                 maxPlayers != 1L || "agent" in item || "visibility" in item || "faceMotion" in item || "camera" in item) return id to null
         } else if ("phoneTilt" in item) return id to null
+        val faceMotion = item.text("faceMotion")
+        if (minimum == 12 || minimum == 14) {
+            if ((faceMotion != "jaw" && faceMotion != "tilt") || user || required != MiniGameRuntime.SDK20 ||
+                genre == "room" || minPlayers != 1L || maxPlayers != 1L || "agent" in item || "visibility" in item ||
+                "camera" in item || "tracking" in item || listOf("draft", "unfinished", "agents").any {
+                    it in item && item[it] != JsonPrimitive(false)
+                }) return id to null
+        } else if ("faceMotion" in item) return id to null
         val sizeLimit = if (required == MiniGameRuntime.Unsupported) MiniGameRuntime.current.packLimit else required.packLimit
         val kind = MiniGame.Genre.entries.firstOrNull { it.value == genre } ?: fail(MiniGameFailure.InvalidCatalog)
         val room = kind == MiniGame.Genre.Room
@@ -239,7 +249,7 @@ object MiniGameVerifier {
             fail(MiniGameFailure.InvalidCatalog)
         val agent = (item["agent"] as? JsonPrimitive)?.booleanOrNull == true && !user && !room
         if (required != MiniGameRuntime.Legacy && (room || (item["agent"] as? JsonPrimitive)?.booleanOrNull == true)) fail(MiniGameFailure.InvalidCatalog)
-        return id to MiniGame(id, creator, version.toInt(), latest.toInt(), kind, icon, players.toInt(), players.toInt(), bytes.toInt(), sha256, copy, agent, required, minimum, phoneTilt)
+        return id to MiniGame(id, creator, version.toInt(), latest.toInt(), kind, icon, players.toInt(), players.toInt(), bytes.toInt(), sha256, copy, agent, required, minimum, phoneTilt, faceMotion)
     }
 
     /**
@@ -277,12 +287,19 @@ object MiniGameVerifier {
         }
         val config = files["game.json"]?.let { runCatching { ProtocolJson.parseToJsonElement(it.decodeToString()) }.getOrNull() }
         if (offset != data.size || files["game.js"] == null || config !is JsonObject || !game.runtime.accepts(config, files)) fail(MiniGameFailure.Package)
-        if ("faceMotion" in config || (if (game.phoneTilt) config["phoneTilt"] != JsonPrimitive(true) || "camera" in config
-                else "phoneTilt" in config)) fail(MiniGameFailure.Package)
+        if (game.minRuntime == 12 || game.minRuntime == 14) {
+            if (game.user || game.id.startsWith("u-") || game.agent || game.multiplayer || game.phoneTilt ||
+                game.runtime != MiniGameRuntime.SDK20 || (game.faceMotion != "jaw" && game.faceMotion != "tilt") ||
+                config.text("faceMotion") != game.faceMotion || "camera" in config || "tracking" in config ||
+                "agent" in config || "visibility" in config) fail(MiniGameFailure.Package)
+        } else if (game.faceMotion != null || "faceMotion" in config) fail(MiniGameFailure.Package)
+        if (game.phoneTilt) {
+            if (config["phoneTilt"] != JsonPrimitive(true) || "camera" in config) fail(MiniGameFailure.Package)
+        } else if ("phoneTilt" in config) fail(MiniGameFailure.Package)
         val camera = game.mayUseCamera && (config["camera"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
         val tracking = if (game.mayTrack) config.text("tracking")?.takeIf { it == "body" || it == "hand" } else null
         if (game.mayTrack && (!camera || tracking == null)) fail(MiniGameFailure.Package)
-        return PlayableMiniGame(game, files, game.runtime.assets(config, files) ?: fail(MiniGameFailure.Package), camera, tracking)
+        return PlayableMiniGame(game, files, game.runtime.assets(config, files) ?: fail(MiniGameFailure.Package), camera, tracking, game.faceMotion)
     }
 
     fun sha256Hex(data: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }

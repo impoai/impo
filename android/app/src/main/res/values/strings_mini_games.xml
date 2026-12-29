@@ -22,6 +22,11 @@
     <string name="mini_game_skip">Don’t share</string>
     <string name="mini_game_camera_title">“%1$s” wants to use the camera</string>
     <string name="mini_game_camera_body">The game sees the picture while you play. The picture stays on this phone and is not saved. There is no sound.</string>
+    <string name="mini_game_face_jaw">Google GNM processes the front camera view on this device. The game receives only how far you open your mouth. Images are never saved or sent. You can play by touch instead.</string>
+    <string name="mini_game_face_tilt">Google GNM processes the front camera view on this device. The game receives only how far you tilt your head to either side. Images are never saved or sent. You can play by touch instead.</string>
+    <string name="mini_game_face_guide">Center your face. Tap the mirrored preview to move it to the other side.</string>
+    <string name="mini_game_face_touch">Use touch</string>
+    <string name="mini_game_face_preview_move">Move camera preview to the other side</string>
     <string name="mini_game_camera_use">Use camera</string>
     <string name="mini_game_camera_off">The camera is off for Impo</string>
     <string name="mini_game_camera_off_body">“%1$s” wants to use the camera. You can turn it on for Impo in Settings.</string>

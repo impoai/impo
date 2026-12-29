@@ -21,11 +21,13 @@ val releaseApiUrl = config("impo.release.apiUrl").ifBlank { config("impo.apiUrl"
 val releaseClerkKey = config("impo.release.clerkKey").ifBlank { config("impo.clerkKey") }
 val signingFile = rootProject.file(config("impo.signingProperties").ifBlank { "../.local/android/release/signing.properties" })
 val signing = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
-val releaseVersionCode = config("impo.versionCode").ifBlank { "311" }.toInt()
-val releaseVersionName = config("impo.versionName").ifBlank { "0.1.309" }
+val releaseVersionCode = config("impo.versionCode").ifBlank { "312" }.toInt()
+val releaseVersionName = config("impo.versionName").ifBlank { "0.1.310" }
 val gameRuntime = rootProject.file("../vendor/game-runtime")
 val gameAssets = tasks.register<Sync>("copyGameRuntime") {
     from(File(gameRuntime, "minigames")) { exclude("gnm/**") }
+    from(File(gameRuntime, "android-models/gnm")) { into("gnm") }
+    from(listOf(File(gameRuntime, "minigames/gnm/basis.bin"), File(gameRuntime, "web/gnm/LICENSE-APACHE.txt"))) { into("gnm") }
     into(layout.buildDirectory.dir("generated/game-runtime/minigames"))
 }
 // Where a release build goes: "apk" (impo.ai, checks impo.ai for updates) or "play" (asks Google Play for updates).
@@ -39,6 +41,7 @@ android {
     namespace = "ai.impo"
     compileSdk = 36
     androidResources {
+        noCompress += "tflite"
         generateLocaleConfig = true
         localeFilters.add("en")
         localeFilters.addAll(file("src/main/res").listFiles().orEmpty()
@@ -206,6 +209,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.browser:browser:1.9.0")
     implementation("androidx.webkit:webkit:1.14.0")
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-lifecycle:1.5.3")
+    implementation("androidx.camera:camera-view:1.5.3")
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
     implementation("androidx.navigation:navigation-compose:2.9.7")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-transformer:1.11.1")

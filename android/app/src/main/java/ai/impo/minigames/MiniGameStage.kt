@@ -12,6 +12,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.content.ContextWrapper
+import android.widget.FrameLayout
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,6 +29,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -122,7 +125,7 @@ internal class MiniGameSaveScope(private val stable: String, private val previou
     val engine = remember(playable) {
         val bridge = MiniGameBridge(playable.game, requests, object : MiniGameBridgeHost {
             override val groupTurn get() = currentTurns
-            override val gameAI get() = currentAI
+            override val gameAI get() = if (playable.faceMotion == null) currentAI else null
             override val agentSession get() = currentAgent
             override fun finished(score: Int) = currentFinish(score)
             override fun exit() = currentExit()
@@ -131,9 +134,12 @@ internal class MiniGameSaveScope(private val stable: String, private val previou
         val storage = scope.open(MiniGameStorage.root(context.noBackupFilesDir), playable.game.id)
         val host = object : MiniGameEngineHost by bridge {
             override val offersCamera get() = camera.offered
+            override val facePreviewLabel = if (playable.faceMotion != null && !room && turns == null)
+                appString(R.string.mini_game_face_preview_move) else null
             override fun camera(answer: (Boolean) -> Unit) = camera.ask(answer)
             override fun cameraCancelled() = camera.cancel()
-            override fun cameraGranted() = camera.granted()
+            override fun cameraGranted() = camera.granted(playable.faceMotion != null)
+            override fun facePreviewClosed() = camera.previewClosed()
         }
         MiniGameEngine(context, playable, miniGameOptions(playable, language), storage, host,
             if (room) MiniGameRoomBackground.toArgb() else android.graphics.Color.BLACK).also { bridge.engine = it }
@@ -177,10 +183,14 @@ internal class MiniGameSaveScope(private val stable: String, private val previou
     }
     val currentInsets by rememberUpdatedState(insets)
     LaunchedEffect(engine, insets) { engine.setInsets(insets) }
-    camera.question?.let { MiniGameCameraDialog(it, playable.game.label(language).first, camera::answer) }
+    camera.question?.let { MiniGameCameraDialog(it, playable.game.label(language).first, playable.faceMotion, camera::answer) }
     key(engine) {
         Box(modifier.fillMaxSize()) {
-            AndroidView(factory = { engine.view }, modifier = Modifier.fillMaxSize().onSizeChanged { size ->
+            AndroidView(factory = { context ->
+                if (playable.faceMotion == null) engine.view else FrameLayout(context).apply {
+                    addView(engine.view, FrameLayout.LayoutParams(-1, -1))
+                }
+            }, modifier = Modifier.fillMaxSize().onSizeChanged { size ->
                 if (size.width > 0 && size.height > 0) engine.start(currentInsets)
             })
             MiniGameFrameRate(engine)
@@ -188,15 +198,29 @@ internal class MiniGameSaveScope(private val stable: String, private val previou
     }
 }
 
-@Composable private fun MiniGameCameraDialog(question: CameraQuestion, game: String, answer: (Boolean) -> Unit) {
+@Composable private fun MiniGameCameraDialog(question: CameraQuestion, game: String, face: String?, answer: (Boolean) -> Unit) {
     val blocked = question == CameraQuestion.Blocked
+    val body = when (face) {
+        "jaw" -> R.string.mini_game_face_jaw
+        "tilt" -> R.string.mini_game_face_tilt
+        else -> R.string.mini_game_camera_body
+    }
     AlertDialog(onDismissRequest = { answer(false) }, modifier = Modifier.testTag("miniGame.camera"),
         title = { Text(if (blocked) appString(R.string.mini_game_camera_off) else appString(R.string.mini_game_camera_title, game)) },
-        text = { Text(if (blocked) appString(R.string.mini_game_camera_off_body, game) else appString(R.string.mini_game_camera_body)) },
+        text = {
+            when {
+                blocked -> Text(appString(R.string.mini_game_camera_off_body, game))
+                face == null -> Text(appString(body))
+                else -> Text(appString(body) + "\n\n" + appString(R.string.mini_game_face_guide),
+                    Modifier.verticalScroll(rememberScrollState()))
+            }
+        },
         confirmButton = { TextButton(onClick = { answer(true) }) {
             Text(appString(if (blocked) R.string.gadget_setup_open_settings else R.string.mini_game_camera_use))
         } },
-        dismissButton = { TextButton(onClick = { answer(false) }) { Text(appString(R.string.common_not_now)) } })
+        dismissButton = { TextButton(onClick = { answer(false) }) {
+            Text(appString(if (!blocked && face != null) R.string.mini_game_face_touch else R.string.common_not_now))
+        } })
 }
 
 @Composable private fun MiniGameFrameRate(engine: MiniGameEngine) {

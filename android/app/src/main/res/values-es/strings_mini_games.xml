@@ -22,6 +22,11 @@
     <string name="mini_game_skip">No compartir</string>
     <string name="mini_game_camera_title">“%1$s” quiere usar la cámara</string>
     <string name="mini_game_camera_body">El juego ve la imagen mientras juegas. La imagen se queda en este teléfono y no se guarda. No se usa el sonido.</string>
+    <string name="mini_game_face_jaw">Google GNM procesa la imagen de la cámara frontal en este dispositivo. El juego solo recibe cuánto abres la boca. Las imágenes no se guardan ni se envían. También puedes jugar con controles táctiles.</string>
+    <string name="mini_game_face_tilt">Google GNM procesa la imagen de la cámara frontal en este dispositivo. El juego solo recibe cuánto inclinas la cabeza hacia cada lado. Las imágenes no se guardan ni se envían. También puedes jugar con controles táctiles.</string>
+    <string name="mini_game_face_guide">Centra la cara. Toca la vista previa en espejo para moverla al otro lado.</string>
+    <string name="mini_game_face_touch">Usar controles táctiles</string>
+    <string name="mini_game_face_preview_move">Mover la vista previa de la cámara al otro lado</string>
     <string name="mini_game_camera_use">Usar la cámara</string>
     <string name="mini_game_camera_off">La cámara está desactivada para Impo</string>
     <string name="mini_game_camera_off_body">“%1$s” quiere usar la cámara. Puedes activarla para Impo en Configuración.</string>

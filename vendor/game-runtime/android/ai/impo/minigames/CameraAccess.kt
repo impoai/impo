@@ -94,11 +94,21 @@ internal class CameraAccess(private val activity: ComponentActivity, store: Stri
         }
     }
 
-    /** Android photographs the app for its list of recent apps. That picture must not show the player. */
-    fun keepPictures(keep: Boolean) {
-        if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(keep)
-        else if (keep) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        else activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    // A neighbouring card may still own protection while this one is being disposed.
+    private var protectedRounds = 0
+    private var secureRounds = 0
+    private var addedSecure = false
+    fun protect(enable: Boolean, preview: Boolean) {
+        protectedRounds += if (enable) 1 else -1
+        if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(protectedRounds == 0)
+        if (preview || Build.VERSION.SDK_INT < 33) {
+            val flag = WindowManager.LayoutParams.FLAG_SECURE
+            secureRounds += if (enable) 1 else -1
+            if (enable && secureRounds == 1) {
+                addedSecure = (activity.window.attributes.flags and flag) == 0
+                if (addedSecure) activity.window.addFlags(flag)
+            } else if (secureRounds == 0 && addedSecure) activity.window.clearFlags(flag)
+        }
     }
 }
 
@@ -113,6 +123,8 @@ internal class CameraRequest(private val access: CameraAccess?, private val acti
     var used = false
         private set
     private var reply: ((Boolean) -> Unit)? = null
+    private var protecting = false
+    private var preview = false
 
     val offered get() = access?.available == true
 
@@ -126,9 +138,19 @@ internal class CameraRequest(private val access: CameraAccess?, private val acti
         reply = null
     }
 
-    fun granted() {
+    fun granted(facePreview: Boolean = false) {
         used = true
-        access?.keepPictures(false)
+        if (protecting) return
+        protecting = true
+        preview = facePreview
+        access?.protect(true, preview)
+    }
+
+    fun previewClosed() {
+        if (preview && protecting) {
+            access?.protect(false, true)
+            protecting = false
+        }
     }
 
     fun answer(agreed: Boolean) {
@@ -158,7 +180,8 @@ internal class CameraRequest(private val access: CameraAccess?, private val acti
 
     fun close() {
         cancel()
-        if (used) access?.keepPictures(true)
+        if (protecting) access?.protect(false, preview)
+        protecting = false
     }
 
     private fun offerSettings(access: CameraAccess) {

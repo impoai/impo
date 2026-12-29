@@ -1,0 +1,12 @@
+Android GNM motion input
+Google LLC, GLR v4.0 Head Small (Edge XXS) and GNM Head v4.0
+Apache License 2.0 (LICENSE-APACHE.txt)
+https://github.com/google/GNM/tree/69a73d4e70c0daacdb2af9e71cc8e52260868781
+https://huggingface.co/google/glr-v4/blob/e7139c988ea7c1c6f0fc481fc0a5d7198f0f217a/v4_0/tflite/glr_head_small/model.tflite
+https://huggingface.co/google/gnm-v4/tree/8d61589a34a9d2edbaf29a36bf280421f3aab632
+
+glr_head_small.tflite is the unchanged Google model, renamed for packaging.
+basis.bin contains only neutral positions on the GLR vertices and expression
+modes 0 to 31 extracted from GNM Head. It omits the identity basis.
+GNM Head: A Generative aNthropometric Model of the human head
+https://arxiv.org/abs/2607.23687

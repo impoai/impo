@@ -22,6 +22,11 @@
     <string name="mini_game_skip">공유하지 않기</string>
     <string name="mini_game_camera_title">“%1$s”에서 카메라를 사용하려고 해요</string>
     <string name="mini_game_camera_body">플레이하는 동안 게임이 카메라 화면을 사용해요. 화면은 이 휴대폰에만 머물고 저장되지 않아요. 소리는 사용하지 않아요.</string>
+    <string name="mini_game_face_jaw">Google GNM이 이 기기에서 전면 카메라 영상을 처리해요. 게임에는 입을 벌린 정도만 전달돼요. 영상을 저장하거나 전송하지 않아요. 터치로도 즐길 수 있어요.</string>
+    <string name="mini_game_face_tilt">Google GNM이 이 기기에서 전면 카메라 영상을 처리해요. 게임에는 고개를 좌우로 기울인 정도만 전달돼요. 영상을 저장하거나 전송하지 않아요. 터치로도 즐길 수 있어요.</string>
+    <string name="mini_game_face_guide">얼굴을 가운데에 맞춰 주세요. 거울처럼 보이는 미리보기를 탭하면 반대쪽으로 이동해요.</string>
+    <string name="mini_game_face_touch">터치로 하기</string>
+    <string name="mini_game_face_preview_move">카메라 미리보기를 반대쪽으로 이동</string>
     <string name="mini_game_camera_use">카메라 사용</string>
     <string name="mini_game_camera_off">Impo의 카메라가 꺼져 있어요</string>
     <string name="mini_game_camera_off_body">“%1$s”에서 카메라를 사용하려고 해요. 설정에서 Impo의 카메라를 켤 수 있어요.</string>
