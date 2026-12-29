@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_parity_ask_impo">Impo 부르기</string>
+    <string name="chat_parity_capture_day">Rewind로 하루를 기록하세요</string>
+    <string name="chat_parity_clear_gadget">가젯 대상 해제</string>
+    <string name="chat_parity_delete_local_confirm">메시지가 이미 Impo에 전달되었을 수 있어요. 여기서 삭제해도 서버 작업은 취소되지 않아요.</string>
+    <string name="chat_parity_gadget_unavailable">이 가젯을 사용할 수 없어요. 가젯을 다시 선택하거나 대상을 해제하세요.</string>
+    <string name="chat_parity_join_code">초대 코드로 참여</string>
+    <string name="chat_parity_no_speech">음성이 감지되지 않았어요.</string>
+    <string name="chat_parity_not_sent">전송 안 됨</string>
+    <string name="chat_parity_quoted">인용: %1$s</string>
+    <string name="chat_parity_retry_earlier">이전 메시지 다시 불러오기</string>
+    <string name="chat_parity_size_b">%1$s B</string>
+    <string name="chat_parity_size_eb">%1$s EB</string>
+    <string name="chat_parity_size_gb">%1$s GB</string>
+    <string name="chat_parity_size_kb">%1$s kB</string>
+    <string name="chat_parity_size_mb">%1$s MB</string>
+    <string name="chat_parity_size_pb">%1$s PB</string>
+    <string name="chat_parity_size_tb">%1$s TB</string>
+    <string name="chat_parity_task_empty_detail">계속하려면 아래에 지시를 입력하세요.</string>
+    <string name="chat_parity_task_empty_title">이 일을 어떻게 처리할까요?</string>
+    <string name="chat_parity_unsaved_message">이 기기에 메시지를 저장하지 못했어요.</string>
+    <string name="chat_parity_waiting_device">휴대전화가 요청한 데이터를 읽기를 기다리는 중…</string>
+    <string name="device_read_calendar">캘린더를 읽는 중…</string>
+    <string name="device_read_health">건강 데이터를 읽는 중…</string>
+    <string name="device_read_contacts">연락처를 찾는 중…</string>
+    <string name="chat_parity_not_sent_file_gone">전송되지 않았어요. 이 기기에서 파일을 더 이상 찾을 수 없어요.</string>
+    <string name="chat_parity_delete_unsent_confirm">전송하지 않은 이 메시지를 삭제할까요?</string>
+    <string name="chat_parity_not_confirmed">이 메시지를 확인하지 못했어요.</string>
+    <string name="chat_parity_delete_unsent_body">이 기기에서 전송되지 않은 메시지가 제거돼요.</string>
+    <string name="chat_parity_gadget_named_unavailable">%1$s을(를) 사용할 수 없어요. @ 목록에서 가젯을 선택하거나 멘션을 삭제하세요.</string>
+</resources>

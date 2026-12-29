@@ -36,12 +36,13 @@ public struct ScheduledTask: Codable, Equatable, Sendable, Identifiable {
     public var enabled: Bool
     public let revision: String
     public let nextRunAt: String?
+    public var missedAt: String? = nil
     public let createdAt: String
     public let updatedAt: String
     /// Who created the Trigger in a Family (contracts/family.md, Authorship); absent in Personal.
-    public var author: MessageAuthor? = nil
+    public var author: FamilyAuthor? = nil
     public var input: ScheduledTaskInput { .init(title: title, goal: goal, action: action, schedule: schedule, enabled: enabled) }
-    enum CodingKeys: String, CodingKey { case id, title, goal, action, schedule, enabled, revision, nextRunAt, createdAt, updatedAt, author }
+    enum CodingKeys: String, CodingKey { case id, title, goal, action, schedule, enabled, revision, nextRunAt, missedAt, createdAt, updatedAt, author }
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id); title = try values.decode(String.self, forKey: .title)
@@ -51,10 +52,11 @@ public struct ScheduledTask: Codable, Equatable, Sendable, Identifiable {
         schedule = try values.decode(TaskSchedule.self, forKey: .schedule); enabled = try values.decode(Bool.self, forKey: .enabled)
         revision = try values.decode(String.self, forKey: .revision); nextRunAt = try values.decodeIfPresent(String.self, forKey: .nextRunAt)
         createdAt = try values.decode(String.self, forKey: .createdAt); updatedAt = try values.decode(String.self, forKey: .updatedAt)
-        author = try? values.decodeIfPresent(MessageAuthor.self, forKey: .author)
+        author = try? values.decodeIfPresent(FamilyAuthor.self, forKey: .author)
+        missedAt = try values.decodeIfPresent(String.self, forKey: .missedAt)
     }
 }
-/// `taskId` is null for an overlap skip and for a reminder, whose status is `notified`.
+/// `taskId` is null for an overlap skip, a missed run and a reminder, whose status is `notified`.
 public struct ScheduledTaskRun: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let taskId: String?

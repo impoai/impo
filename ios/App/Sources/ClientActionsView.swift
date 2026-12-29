@@ -40,7 +40,7 @@ struct ClientActionsView: View {
         // The system respects installed apps and the user's Universal Link choices.
         openURL(url) { success in
             opening = nil
-            notice = success ? nil : "Couldn't open this action. Try again."
+            notice = success ? nil : String(localized: "Couldn't open this action. Try again.")
         }
     }
 }

@@ -53,7 +53,7 @@ function options(desktop: boolean): Sentry.BrowserOptions {
     ],
     beforeSend(event, hint) {
       if (expectedError(hint.originalException, desktop)) return null;
-      return redactEvent(event);
+      return redactEvent(event, hint.originalException);
     },
   };
 }

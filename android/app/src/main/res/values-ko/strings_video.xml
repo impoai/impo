@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_too_large">이 동영상은 압축한 뒤 %1$sMB예요. 최대 200MB까지 보낼 수 있어요. 동영상을 자르거나 나눠서 보내세요.</string>
+    <string name="video_would_be_too_large">이 동영상은 압축해도 약 %1$sMB가 될 것으로 보여요. 최대 200MB까지 보낼 수 있어요. 동영상을 자르거나 나눠서 보내세요.</string>
+    <string name="video_remove_to_send">동영상을 빼면 메시지만 보낼 수 있어요.</string>
+    <string name="video_cant_send">이 동영상은 보낼 수 없어요</string>
+    <string name="video_reading">동영상 읽는 중…</string>
+    <string name="video_preparing_progress">동영상 압축 중… %1$s</string>
+    <string name="video_uploading_progress">동영상 업로드 중… %1$s</string>
+    <string name="video_couldnt_use">해당 동영상을 사용할 수 없어요. 다시 선택해 주세요.</string>
+    <string name="video_preparing">동영상 준비 중</string>
+    <string name="video_tile">동영상, %1$s</string>
+    <string name="video_play">동영상 %1$d/%2$d 재생, %3$s</string>
+    <string name="video_save_failed">이 동영상을 사진 앱에 저장하지 못했어요.</string>
+    <string name="video_save_denied">동영상을 저장하려면 설정에서 Impo의 사진 추가를 허용하세요.</string>
+    <string name="video_download_failed">이 동영상을 다운로드하지 못했어요. 연결을 확인하고 다시 시도해 주세요.</string>
+    <string name="video_play_failed">이 동영상을 재생할 수 없어요.</string>
+    <string name="video_check_connection">연결을 확인하고 다시 시도해 주세요.</string>
+    <string name="video_loading">동영상을 불러오는 중…</string>
+    <string name="camera_take_photo">사진 찍기</string>
+    <string name="camera_record_video">동영상 녹화</string>
+    <string name="group_list_kind_video">[동영상]</string>
+    <string name="group_info_chat_files">이미지 및 파일</string>
+</resources>

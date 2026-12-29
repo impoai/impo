@@ -520,21 +520,21 @@ struct PhotoSearchPage: Equatable, Sendable {
     init(_ response: SearchResponse) {
         matches = response.results.map { result in
             let reason: String?
-            if let text = result.matchedText, !text.isEmpty { reason = "Text in the photo: “\(text.prefix(60))”" }
-            else if result.relevance != nil, let label = result.labels.first { reason = "Shows \(label.lowercased())" }
-            else if result.relevance != nil { reason = "Looks like “\(response.plan.visualText)”" }
+            if let text = result.matchedText, !text.isEmpty { reason = String(localized: "Text in the photo: “\(String(describing: text.prefix(60)))”") }
+            else if result.relevance != nil, let label = result.labels.first { reason = String(localized: "Shows \(String(describing: label.lowercased()))") }
+            else if result.relevance != nil { reason = String(localized: "Looks like “\(response.plan.visualText)”") }
             else { reason = nil }
             return Match(id: result.assetID, reason: reason, duplicates: result.duplicates.count)
         }
         total = response.totalCount
         let plan = response.plan
         var read: [String] = plan.placeNames
-        if let missing = plan.unknownPlace { read.append("no photos in \(missing)") }
-        read += plan.dayRanges.prefix(2).map { $0.label.isEmpty ? ($0.start == $0.end ? $0.start : "\($0.start) to \($0.end)") : $0.label }
+        if let missing = plan.unknownPlace { read.append(String(localized: "no photos in \(missing)")) }
+        read += plan.dayRanges.prefix(2).map { $0.label.isEmpty ? ($0.start == $0.end ? $0.start : String(localized: "\($0.start) to \($0.end)")) : $0.label }
         read += plan.includeKinds.map { $0 == .photo ? "photos" : $0 == .video ? "videos" : "screenshots" }.sorted()
         if plan.favoritesOnly { read.append("favorites") }
         if plan.selfie == true { read.append("selfies") }
-        if plan.groupOfPeople { read.append("with people") }
+        if plan.groupOfPeople { read.append(String(localized: "with people")) }
         reading = read.isEmpty ? nil : read.joined(separator: " · ")
     }
 }

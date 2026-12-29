@@ -17,12 +17,14 @@ import ai.impo.client.ConversationState
 import ai.impo.client.Gadget
 import ai.impo.client.GadgetProduct
 import org.junit.Assert.assertEquals
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class) class ChatAndGadgetLayoutInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
 
     @Test fun gadgetActionsRemainReachableWithLargeTextAndAShortWindow() {
         var opened = 0; var renamed = 0; var removed = 0

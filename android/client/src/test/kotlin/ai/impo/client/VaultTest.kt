@@ -66,7 +66,6 @@ class VaultTest {
         assertEquals("b", vaultLoginFor(logins, "x.com")?.id)
         assertEquals("a", vaultLoginFor(logins, "accounts.example.com")?.id)
         assertNull(vaultLoginFor(logins, "notx.com"))
-        assertEquals("I saved my login for x.com. Please sign in.", signInMessage("x.com"))
         MockWebServer().use { server ->
             val client = ImpoClient(server.url("/").toString(), StaticTokenProvider("alice", "alice"), true)
             server.enqueue(MockResponse().setBody("""{"enabled":true,"logins":[$row]}"""))

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="composer_over_limit">
+        <item quantity="one">このメッセージは%1$s文字オーバーしています。短くすると送信できます。</item>
+        <item quantity="other">このメッセージは%1$s文字オーバーしています。短くすると送信できます。</item>
+    </plurals>
+    <string name="composer_text_too_large">テキストが長すぎてメッセージに入らないため、追加していません。代わりにファイルとして送信してください。</string>
+    <string name="live_reconnecting">再接続中…</string>
+    <string name="live_service_channel">通話</string>
+    <string name="live_service_channel_description">通話でマイクを使用している間に表示されます。</string>
+    <string name="live_service_title">%1$sと通話中</string>
+    <string name="live_service_text">マイクはオンです。タップして戻ります。</string>
+    <string name="group_picture_not_saved">サークルはできましたが、画像は保存されませんでした。サークルの設定からもう一度追加してください。</string>
+    <string name="rewind_stop_while_waiting">一部の音声はまだImpoに届いていません。このデバイスに残り、オンラインに戻ると同期されます。</string>
+    <plurals name="rewind_unsaved_seconds">
+        <item quantity="one">%1$d秒の音声がImpoに届かず、保存されませんでした。</item>
+        <item quantity="other">%1$d秒の音声がImpoに届かず、保存されませんでした。</item>
+    </plurals>
+    <plurals name="rewind_unsaved_minutes">
+        <item quantity="one">約%1$d分の音声がImpoに届かず、保存されませんでした。</item>
+        <item quantity="other">約%1$d分の音声がImpoに届かず、保存されませんでした。</item>
+    </plurals>
+    <string name="schedule_missed">実行されませんでした · %1$s</string>
+    <string name="schedule_run_missed">実行されませんでした：ご不在の間、Impoは一時停止していました</string>
+    <string name="rewind_retry_failed">再試行を開始できませんでした。後でもう一度お試しください。</string>
+    <string name="share_files_left_out_title">一部のファイルはこのリンクに含まれません</string>
+    <plurals name="share_files_left_out">
+        <item quantity="one">%1$d件のファイルはこのリンクに含まれません。サイズが大きすぎる、ファイル数が多すぎる、またはコピーできなかったためです。</item>
+        <item quantity="other">%1$d件のファイルはこのリンクに含まれません。サイズが大きすぎる、ファイル数が多すぎる、またはコピーできなかったためです。</item>
+    </plurals>
+    <plurals name="browser_ends_soon">
+        <item quantity="one">このブラウザセッションはあと%1$d分以内に終了します。操作を完了してください。</item>
+        <item quantity="other">このブラウザセッションはあと%1$d分以内に終了します。操作を完了してください。</item>
+    </plurals>
+    <string name="gadgets_incomplete">一部のガジェットを読み込めなかったため、リストが不完全な可能性があります。</string>
+    <string name="oauth_sign_up_needs_more_details">サインアップには追加情報が必要です。電話番号で続けてください。</string>
+    <string name="schedule_reminder_missed">届きませんでした：リマインダーを受け取れるデバイスがありませんでした</string>
+    <plurals name="connector_tools_skipped">
+        <item quantity="one">%1$d個のツールは使用できません：%2$s</item>
+        <item quantity="other">%1$d個のツールは使用できません：%2$s</item>
+    </plurals>
+    <string name="attachment_photo_not_loaded">その写真を読み込めませんでした。もう一度選んでください。</string>
+    <plurals name="attachment_photos_not_loaded">
+        <item quantity="one">%1$d枚の写真を読み込めませんでした。もう一度選んでください。</item>
+        <item quantity="other">%1$d枚の写真を読み込めませんでした。もう一度選んでください。</item>
+    </plurals>
+    <string name="live_microphone_taken">別のデバイスがマイクを使用しています。</string>
+    <string name="live_microphone_stopped">マイクが停止しました。</string>
+    <string name="live_not_listening">聞いていません</string>
+    <string name="goals_not_saved">保存できませんでした。接続を確認して、もう一度お試しください。</string>
+    <string name="goals_not_removed">削除できませんでした。接続を確認して、もう一度お試しください。</string>
+</resources>

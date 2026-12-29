@@ -1,9 +1,62 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  clerkRestoreDecision,
+  keepPendingSignOut,
+  matchesLogin,
   personalSessionToken,
+  readKeptLogin,
+  readPendingSignOut,
+  writeKeptLogin,
   type PersonalSessionClerk,
 } from "../src/clerk-session.ts";
+
+test("offline sign-out survives a reload and fences only the captured Clerk session", () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  };
+  const identity = { account: "user_a", sessionId: "sess_a" };
+  const work = { ...identity, push: { installationId: "browser_a", registrationId: "registration_a" } };
+  keepPendingSignOut(storage, work);
+  writeKeptLogin(undefined, storage);
+  assert.deepEqual(readPendingSignOut(storage, identity), work);
+  assert.equal(readPendingSignOut(storage, { ...identity, sessionId: "sess_b" }), undefined);
+  assert.equal(readPendingSignOut(storage, { ...identity, account: "user_b" }), undefined);
+  keepPendingSignOut(storage, identity);
+  assert.deepEqual(readPendingSignOut(storage, identity), identity);
+  keepPendingSignOut(storage, identity, true);
+  assert.equal(readPendingSignOut(storage, identity), undefined);
+});
+
+test("slow or failed Clerk restores keep the app until a verified sign-in or sign-out", () => {
+  assert.equal(clerkRestoreDecision(false, "loading"), "keep");
+  assert.equal(clerkRestoreDecision(true, "degraded"), "keep");
+  assert.equal(clerkRestoreDecision(true, "error"), "keep");
+  assert.equal(clerkRestoreDecision(true, "error", "user_a", "sess_a"), "keep");
+  assert.equal(clerkRestoreDecision(true, "ready", "user_a", "sess_a"), "signed-in");
+  assert.equal(clerkRestoreDecision(true, "ready"), "signed-out");
+});
+
+test("the kept login identifies one session and is forgotten on sign-out", () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  };
+  const login = { account: "user_a", sessionId: "sess_a" };
+  writeKeptLogin(login, storage);
+  const kept = readKeptLogin(storage)!;
+  assert.deepEqual(kept, login);
+  assert.equal(matchesLogin(kept, login), true);
+  assert.equal(matchesLogin(kept, { ...login, account: "user_b" }), false);
+  assert.equal(matchesLogin(kept, { ...login, sessionId: "sess_b" }), false);
+  writeKeptLogin(undefined, storage);
+  assert.equal(readKeptLogin(storage), undefined);
+});
 
 /**
  * Clerk as the F12 experiment saw it: a token request for a session that names a deleted organization answers 404

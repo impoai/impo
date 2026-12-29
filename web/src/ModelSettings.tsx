@@ -1,11 +1,15 @@
+import { groupPermissions } from "./group-permissions";
+import { useOpenGroupRole } from "./FamilyContext";
+import { t } from "./i18n/runtime";
+import { chineseInterface } from "./i18n/languages";
+import { useInterfaceLanguage } from "./i18n/react";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Zap } from "lucide-react";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Token } from "@astryxdesign/core/Token";
 import { ApiError } from "./api/client";
-import { useApiQuery, useProfile, useSession, saveProfile } from "./session";
-import { useDebugMode } from "./debug-mode";
-import { useActiveFamilyName, useFamily } from "./FamilyContext";
+import { useModelCatalog, useProfile, useSession, saveProfile } from "./session";
 import {
   modelChoicePatch,
   modelFooter,
@@ -15,6 +19,7 @@ import {
   type ModelCatalog,
 } from "./models";
 import {
+  Button,
   Dialog,
   DialogHeader,
   DialogBody,
@@ -24,6 +29,7 @@ import {
   VStack,
 } from "./ui";
 import { StripePlan } from "./StripePlan";
+import { useDebugMode } from "./debug-mode";
 
 const bundledMakers = new Set([
   "anthropic",
@@ -50,14 +56,16 @@ function MakerMark({ maker }: { maker: string }) {
 }
 
 /** The catalog is server-owned; a selection moves only after PATCH /profile succeeds. */
-export function ModelSettings({ active = true }: { active?: boolean }) {
+export function ModelSettings({ openBoost }: { openBoost: () => void }) {
   const { api } = useSession();
   const cache = useQueryClient();
+  const owner = api.owner;
   const profile = useProfile();
-  const models = useApiQuery<ModelCatalog>("/models", active);
+  const { language } = useInterfaceLanguage();
+  const automatic = chineseInterface(language);
+  const models = useModelCatalog();
+  const { editsAgent } = groupPermissions(owner, useOpenGroupRole());
   const debug = useDebugMode();
-  const family = useActiveFamilyName();
-  const familyOwner = useFamily().data?.family?.role === "owner";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [paywall, setPaywall] = useState(false);
@@ -72,15 +80,15 @@ export function ModelSettings({ active = true }: { active?: boolean }) {
     };
   }, []);
   useEffect(() => {
-    if (active) void profile.refetch();
-  }, [active, api]);
+    void profile.refetch();
+  }, [api]);
   useEffect(() => {
-    if (active && error)
+    if (error)
       errorRegion.current?.scrollIntoView({
         block: "center",
         behavior: "instant",
       });
-  }, [active, error]);
+  }, [error]);
   const keep = () =>
     mounted.current &&
     scope.current === api.scope &&
@@ -89,21 +97,25 @@ export function ModelSettings({ active = true }: { active?: boolean }) {
     mode?: "Balanced" | "Power";
     model?: string | null;
   }) {
-    if (busy) return;
+    if (busy || !editsAgent) return;
     if (
       profile.data?.plan?.tier !== "pro" &&
       (patch.mode === "Power" || patch.model != null)
     ) {
-      setPaywall(true);
+      if (owner) openBoost();
+      else setPaywall(true);
       return;
     }
     setBusy(true);
     setError(undefined);
     try {
-      await saveProfile(api, cache, patch, keep);
+      await saveProfile(api, cache, patch, keep, api.controller.signal);
     } catch (cause) {
       if (!keep()) return;
-      if (cause instanceof ApiError && cause.code === "subscription_required") {
+      if (cause instanceof ApiError && cause.code === "boost_required") {
+        void profile.refetch();
+        openBoost();
+      } else if (cause instanceof ApiError && cause.code === "subscription_required") {
         setPaywall(true);
         void profile.refetch();
       } else setError(cause);
@@ -111,28 +123,28 @@ export function ModelSettings({ active = true }: { active?: boolean }) {
       if (keep()) setBusy(false);
     }
   }
-  if (profile.isPending || models.isPending)
-    return <Loading label="Loading models…" />;
-  if (!profile.data || !models.data)
+  if (profile.isPending)
+    return <Loading label={t("modelSettings.loadingModels")} />;
+  if (!profile.data)
     return (
       <ErrorNotice
         error={
-          profile.error ?? models.error ?? new Error("Couldn't load models.")
+          profile.error ?? new Error(t("modelSettings.couldnTLoadModels"))
         }
         retry={() => {
           void profile.refetch();
-          void models.refetch();
+          if (!automatic) void models.refetch();
         }}
       />
     );
-  const current = selectedPowerModel(profile.data, models.data);
-  const choices = (items: Model[], all = false) => (
+  const current = models.data ? selectedPowerModel(profile.data, models.data) : undefined;
+  const choices = (catalog: ModelCatalog, items: Model[], all = false) => (
     <RadioList
       className="model-options"
-      label={all ? "All models (Debug)" : "Power model"}
+      label={all ? t("modelSettings.allModels") : t("modelSettings.powerModel")}
       value={current ?? ""}
-      onChange={(id) => void update(modelChoicePatch(id, models.data!, all))}
-      isDisabled={busy}
+      onChange={(id) => void update(modelChoicePatch(id, catalog, all))}
+      isDisabled={!editsAgent || busy || (all && !!owner)}
       width="100%"
     >
       {items.map((model, index) => (
@@ -140,7 +152,7 @@ export function ModelSettings({ active = true }: { active?: boolean }) {
           key={model.id}
           value={model.id}
           label={model.name}
-          description={`${makerNames[model.maker] ?? model.maker}${!all && index === 0 ? " · Default" : ""}`}
+          description={`${makerNames[model.maker] ?? model.maker}${all ? t("modelSettings.visibleAdmins") : index === 0 ? t("modelSettings.default") : ""}`}
           startContent={<MakerMark maker={model.maker} />}
         />
       ))}
@@ -151,35 +163,41 @@ export function ModelSettings({ active = true }: { active?: boolean }) {
       <VStack className="surface" gap={3}>
         <RadioList
           className="model-options"
-          label="Mode"
+          label={t("modelSettings.mode")}
           value={profile.data.mode}
           onChange={(mode) =>
             void update({ mode: mode as "Balanced" | "Power" })
           }
-          isDisabled={busy}
+          isDisabled={!editsAgent || busy}
           width="100%"
         >
           <RadioListItem
             value="Balanced"
-            label="Balanced"
-            description="Fast and economical for everyday tasks."
+            label={t("modelSettings.balanced")}
+            description={t("modelSettings.fastUsesLittleAllowance")}
           />
           <RadioListItem
             value="Power"
-            label="Power"
-            description="More capable for reasoning and detailed work."
-            endContent={<Token label="Pro" size="sm" />}
+            label={t(automatic ? "common.pro" : "modelSettings.power")}
+            description={t("modelSettings.smarterUsesMoreAllowance")}
+            endContent={automatic ? undefined : <Token label={t("common.pro")} size="sm" />}
           />
         </RadioList>
       </VStack>
-      {profile.data.mode === "Power" && (
+      {owner && profile.data.plan?.tier !== "pro" && (
+        <HStack>
+          <Button label={t("boost.powerNeedsBoost")} icon={<Zap />} variant="ghost" onClick={openBoost} data-testid="model.boost" />
+        </HStack>
+      )}
+      {!automatic && models.error && <ErrorNotice error={models.error} retry={() => void models.refetch()} />}
+      {!automatic && profile.data.mode === "Power" && models.data && (
         <VStack className="surface" gap={3}>
-          {choices(models.data.power)}
+          {choices(models.data, models.data.power)}
         </VStack>
       )}
       {busy && (
         <p className="muted settings-help" role="status">
-          Saving model…
+          {t("modelSettings.savingModel")}
         </p>
       )}
       {!!error && (
@@ -187,27 +205,19 @@ export function ModelSettings({ active = true }: { active?: boolean }) {
           <ErrorNotice error={error} />
         </VStack>
       )}
-      <p className="muted settings-help">{modelFooter(family)}</p>
-      {debug && (
+      <p className="muted settings-help">{modelFooter(!!owner, editsAgent)}</p>
+      {!automatic && debug && models.data?.admin && models.data.catalog.length > 0 && (
         <VStack className="surface" gap={3}>
-          {choices(models.data.catalog, true)}
+          {choices(models.data, models.data.catalog, true)}
+          {owner && <p className="muted settings-help">{t("modelSettings.switchPersonalSelectAdministratorModel")}</p>}
         </VStack>
       )}
       {paywall && (
         <Dialog isOpen width={480} onOpenChange={setPaywall}>
-          <DialogHeader title="Impo Pro" onOpenChange={setPaywall} />
+          <DialogHeader title={t("settings.impoPro")} onOpenChange={setPaywall} />
           <DialogBody>
-            {family && !familyOwner ? (
-              <p>
-                Power in {family} requires the group owner's Impo Pro plan. Ask
-                the group owner to manage the plan.
-              </p>
-            ) : (
-              <>
-                <p>Power mode is part of Impo Pro.</p>
-                <StripePlan plan={profile.data.plan} />
-              </>
-            )}
+            <p>{t("modelSettings.powerModePartImpoPro")}</p>
+            <StripePlan plan={profile.data.plan} />
           </DialogBody>
         </Dialog>
       )}

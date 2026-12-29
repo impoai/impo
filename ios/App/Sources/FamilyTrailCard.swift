@@ -32,10 +32,10 @@ struct FamilyTrailCard: View {
         case .loading:
             RoundedRectangle(cornerRadius: AppRadii.md).fill(InstantStyle.secondary).frame(height: 220).overlay { ProgressView() }
         case .failed:
-            note("Couldn't load this route.")
+            note(String(localized: "Couldn't load this route."))
         case .loaded(let trail):
-            if !trail.sharing { note("\(trail.person.name) doesn't share their location.") }
-            else if trail.points.isEmpty { note("No places were reported in this time.") }
+            if !trail.sharing { note(String(localized: "\(trail.person.name) doesn't share their location.")) }
+            else if trail.points.isEmpty { note(String(localized: "No places were reported in this time.")) }
             else {
                 // The small map does not take gestures (the reply scrolls); a clear button over it opens it large.
                 FamilyTrailMap(trail: trail, interactive: false)
@@ -85,14 +85,14 @@ struct FamilyTrailMap: View {
             MapPolyline(coordinates: points)
                 .stroke(InstantStyle.forest, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
             if let start = points.first, points.count > 1 {
-                Annotation("Start", coordinate: start) {
+                Annotation(String(localized: "Start"), coordinate: start) {
                     Circle().fill(.white).frame(width: 14, height: 14).overlay(Circle().stroke(InstantStyle.forest, lineWidth: 3))
                 }
             }
             if let end = points.last {
                 Annotation(trail.person.name, coordinate: end, anchor: .bottom) {
                     VStack(spacing: -1) {
-                        PersonAvatar(name: trail.person.name, imageURL: trail.person.imageUrl, size: 30)
+                        PersonAvatar(name: trail.person.name, imageURL: trail.person.imageUrl, size: 30, isSelf: trail.person.isSelf)
                             .padding(2).background(Circle().fill(InstantStyle.forest))
                         PinTail().fill(InstantStyle.forest).frame(width: 10, height: 7)
                     }.shadow(color: .black.opacity(0.25), radius: 2, y: 1)
@@ -130,7 +130,7 @@ enum FamilyTrailStops {
             if let last = stops.last, point.place == nil || point.place == last.place {
                 stops[stops.count - 1] = Stop(place: last.place, start: last.start, end: date)
             } else {
-                stops.append(Stop(place: point.place ?? "Unknown place", start: date, end: date))
+                stops.append(Stop(place: point.place ?? String(localized: "Unknown place"), start: date, end: date))
             }
         }
         return stops
@@ -157,7 +157,7 @@ struct FamilyTrailSheet: View {
         ZStack {
             InstantBackground()
             VStack(spacing: 0) {
-                BackHeader(title: "Route", onBack: { dismiss() }) { EmptyView() }
+                BackHeader(title: String(localized: "Route"), onBack: { dismiss() }) { EmptyView() }
                 FamilyTrailMap(trail: trail, interactive: true).frame(maxHeight: .infinity)
                 ScrollView {
                     VStack(alignment: .leading, spacing: AppSpace.s2) {

@@ -1,0 +1,36 @@
+<resources>
+    <string name="circle_title">Círculo</string>
+    <string name="circle_together">Mejor en compañía</string>
+    <string name="circle_guide">Cada círculo tiene su propio agente. Tus amigos y tú pueden pedirle a uno que organice un viaje y a otro que dirija un juego de preguntas.</string>
+    <string name="circle_create">Crear un círculo</string>
+    <string name="circle_join">Unirse con un código</string>
+    <string name="circle_members">Miembros</string>
+    <string name="circle_agent">Agente</string>
+    <string name="circle_location">Ubicación de los miembros</string>
+    <string name="circle_location_hint">Aquí aparecen los miembros que comparten su ubicación.</string>
+    <string name="circle_working">Procesando…</string>
+    <string name="circle_online">En línea</string>
+    <string name="circle_offline">No conectado</string>
+    <string name="circle_connecting">Conectando…</string>
+    <string name="circle_invite">Invitar a personas</string>
+    <string name="circle_back">Volver al chat</string>
+    <string name="circle_settings">Configuración</string>
+    <string name="circle_open_boost">Abrir Impulso</string>
+    <string name="circle_tasks">Tareas</string>
+    <string name="circle_files">Archivos</string>
+    <string name="circle_photos">Resumen de fotos</string>
+    <string name="circle_links">Enlaces compartidos</string>
+    <string name="circle_rewind">Rewind</string>
+    <string name="circle_gadgets">Gadgets</string>
+    <string name="circle_toymix">Toymix</string>
+    <string name="circle_none">Aún no se han compartido juegos</string>
+    <string name="circle_share">Cuando alguien comparta un enlace de Toymix, una puntuación o una invitación en este Círculo, el juego aparecerá aquí.</string>
+    <string name="circle_game_open">Abrir en Toymix</string>
+    <string name="circle_game_loading">Cargando juegos anteriores…</string>
+    <string name="circle_unavailable">Este enlace de juego ya no está disponible.</string>
+    <string name="circle_older">Buscar juegos en mensajes anteriores</string>
+    <string name="circle_game_error">No se pudieron cargar los juegos.</string>
+    <string name="circle_five">Cinco en línea</string>
+    <string name="circle_draw">Dibuja y adivina</string>
+    <string name="settings_toymix_runtime">Versión del motor de Toymix</string>
+</resources>

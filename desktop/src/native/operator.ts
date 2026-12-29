@@ -5,9 +5,10 @@
 // action switch with moveStraightTo + sleep(100) + click, the hotkey map, the clipboard paste
 // for typing), `getScreenSize` (logical × scaleFactor, 1 on macOS) and the marker shapes of
 // `setOfMarks` (the point, the action's name beside it).
+import { desktopLanguage, t } from "../language";
 import { clipboard, desktopCapturer, nativeImage, screen as electronScreen } from "electron";
 import type * as Nut from "@computer-use/nut-js";
-import { describeAction, HELPER_NAME, HELPER_SCREEN_PERMISSION_TEXT, MacHelperError, type HelperWindow, type HelperWindowShot, type MacHelper } from "./mac-helper";
+import { describeAction, HELPER_NAME, helperScreenPermissionText, MacHelperError, type HelperWindow, type HelperWindowShot, type MacHelper } from "./mac-helper";
 
 /**
  * The hands of Impo Desktop: the mouse, the keyboard and the screenshot, done by this
@@ -153,12 +154,12 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** What a Mac without Screen Recording is told — the one text, from `/info` and from a refused `/screenshot` alike. */
-export const SCREEN_PERMISSION_TEXT = "macOS: switch on Impo Desktop under System Settings → Privacy & Security → Screen Recording, then quit and reopen the app.";
+const screenPermissionText = () => t("desktop.operator.macosSwitchImpoDesktopUnder");
 /** A channel below this in every sampled pixel means a black picture (macOS without the permission). */
 const BLACK_LEVEL = 8;
 
 /** What a Wayland session is told, from `/info`, a refused `/screenshot` and a refused `/execute` alike (the runtime passes it on). */
-export const WAYLAND_TEXT = "Wayland session: no global screen or cursor for a program to drive. Log in with Xorg (the session chooser on the login screen), or run the hands on another computer of the account.";
+export const waylandText = () => t("desktop.operator.waylandSessionNoGlobalScreen");
 
 /**
  * Linux: whether this is a Wayland session. `XDG_SESSION_TYPE` is what the login manager
@@ -217,7 +218,7 @@ export class Operator {
       this.nut.keyboard.config.autoDelayMs = 20;
     } catch (exc) {
       this.loadError = String((exc as Error).message ?? exc);
-      this.log(`nut.js did not load: ${this.loadError}`);
+      this.log(t("desktop.operator.nutJsDidNotLoad", { loadError: this.loadError }));
       this.nut = null;
     }
     return this.nut;
@@ -242,15 +243,15 @@ export class Operator {
   }
 
   availability(): { available: boolean; reason: string } {
-    if (process.platform === "linux" && isWaylandSession()) return { available: false, reason: WAYLAND_TEXT };
+    if (process.platform === "linux" && isWaylandSession()) return { available: false, reason: waylandText() };
     // macOS with a helper bundle that was tried and did not start: that is the reason, not the
     // app's own grants (which nobody switched on — the panes name the helper)
     if (process.platform === "darwin" && this.options.helper?.present() && this.options.helper.failedToStart() && !this.options.helper.busy()) {
-      return { available: false, reason: `${HELPER_NAME} did not start (${this.options.helper.failure()})` };
+      return { available: false, reason: t("desktop.operator.helperNameDidNotStart", { HELPER_NAME, otherValue: this.options.helper.failure() }) };
     }
     if (process.platform === "darwin" && this.options.permissions) {
       const p = this.options.permissions();
-      const missing = [...(p.accessibility ? [] : ["Accessibility"]), ...(p.screen ? [] : ["Screen Recording"])];
+      const missing = [...(p.accessibility ? [] : [t("desktop.operator.accessibility")]), ...(p.screen ? [] : [t("desktop.operator.screenRecording")])];
       if (missing.length) {
         // with the helper the switch to flip is its row, and no app restart is involved
         const helper = this.options.helper?.running() === true;
@@ -258,15 +259,15 @@ export class Operator {
           available: false,
           reason: p.accessibility
             ? helper
-              ? HELPER_SCREEN_PERMISSION_TEXT
-              : SCREEN_PERMISSION_TEXT
-            : `macOS: switch on ${helper ? "Impo Computer Use" : "Impo Desktop"} under System Settings → Privacy & Security → ${missing.join(" and ")}${p.screen || helper ? "" : ", then quit and reopen the app"}.`,
+              ? helperScreenPermissionText()
+              : screenPermissionText()
+            : t("desktop.operator.permissions", { app: helper ? 'Impo Computer Use' : t("app.name"), permissions: new Intl.ListFormat(desktopLanguage().language).format(missing), restart: p.screen || helper ? 'no' : 'yes' }),
         };
       }
     }
     // macOS with the helper running: it does the capture and the input, libnut is not needed
     if (process.platform === "darwin" && this.options.helper?.running()) return { available: true, reason: "" };
-    if (!this.load()) return { available: false, reason: `the operator's native module did not load: ${this.loadError}` };
+    if (!this.load()) return { available: false, reason: t("desktop.operator.operatorSNativeModuleDid", { loadError: this.loadError }) };
     return { available: true, reason: "" };
   }
 
@@ -296,7 +297,7 @@ export class Operator {
     // macOS with the helper bundle: its picture, already at the asked size and format
     // (mac-helper.ts) — or its reason, never desktopCapturer's picture in its place
     if (process.platform === "darwin" && this.options.helper?.present()) {
-      if (!(await this.options.helper.ready())) throw new OperatorError(`no screenshot: ${HELPER_NAME} did not start (${this.options.helper.failure()})`, 503);
+      if (!(await this.options.helper.ready())) throw new OperatorError(t("desktop.operator.noScreenshotHelperNameDid", { HELPER_NAME, otherValue: this.options.helper.failure() }), 503);
       return this.helperScreenshot(space, want, format, quality);
     }
     await this.options.onCapture?.("before");
@@ -345,12 +346,12 @@ export class Operator {
         display: { id: String(space.id), bounds: space.bounds },
       };
     } catch (exc) {
-      if (exc instanceof MacHelperError && exc.status === 403) throw new OperatorError(`no screenshot: ${HELPER_SCREEN_PERMISSION_TEXT}`, 403);
+      if (exc instanceof MacHelperError && exc.status === 403) throw new OperatorError(t("desktop.operator.noScreenshotHelperScreenPermission", { HELPER_SCREEN_PERMISSION_TEXT: helperScreenPermissionText() }), 403);
       // the helper's own text already opens with "no screenshot:"; said once
       const why = String((exc as Error).message ?? exc).replace(/^no screenshot:\s*/, "");
       this.log(`helper screenshot failed (${why}) — not falling back to desktopCapturer`);
       // 503 when the helper itself is gone (the next call starts it again), 500 when it answered that the capture failed
-      throw new OperatorError(`no screenshot: ${HELPER_NAME} could not take the picture: ${why}`, exc instanceof MacHelperError && exc.code === "not_running" ? 503 : 500);
+      throw new OperatorError(t("desktop.operator.noScreenshotHelperNameCould", { HELPER_NAME, why }), exc instanceof MacHelperError && exc.code === "not_running" ? 503 : 500);
     }
   }
 
@@ -383,20 +384,20 @@ export class Operator {
 
   private async helperForWindows(what: string): Promise<MacHelper> {
     const helper = this.options.helper;
-    if (process.platform !== "darwin" || !helper?.present()) throw new OperatorError(`${what}: window mode needs ${HELPER_NAME}, which this build does not have`, 503);
-    if (!(await helper.ready())) throw new OperatorError(`${what}: ${HELPER_NAME} did not start (${helper.failure()})`, 503);
+    if (process.platform !== "darwin" || !helper?.present()) throw new OperatorError(t("desktop.operator.whatWindowModeNeedsHelper", { what, HELPER_NAME }), 503);
+    if (!(await helper.ready())) throw new OperatorError(t("desktop.operator.whatHelperNameDidNot", { what, HELPER_NAME, lastValue: helper.failure() }), 503);
     return helper;
   }
 
   private windowError(exc: unknown, what: string): OperatorError {
     if (exc instanceof OperatorError) return exc;
     if (exc instanceof MacHelperError) {
-      if (exc.status === 403) return new OperatorError(`${what}: ${HELPER_SCREEN_PERMISSION_TEXT}`, 403);
+      if (exc.status === 403) return new OperatorError(t("desktop.operator.whatHelperScreenPermissionText", { what, HELPER_SCREEN_PERMISSION_TEXT: helperScreenPermissionText() }), 403);
       if (exc.status === 404) return new OperatorError(`${what}: ${exc.message}`, 404);
       this.log(`helper window capture failed (${exc.message})`);
-      return new OperatorError(`${what}: ${HELPER_NAME}: ${exc.message}`, exc.code === "not_running" ? 503 : exc.status);
+      return new OperatorError(t("desktop.operator.whatHelperNameMessage", { what, HELPER_NAME, message: exc.message }), exc.code === "not_running" ? 503 : exc.status);
     }
-    return new OperatorError(`${what}: ${String((exc as Error).message ?? exc)}`, 500);
+    return new OperatorError(t("desktop.operator.whatOthervalue", { what, otherValue: String((exc as Error).message ?? exc) }), 500);
   }
 
   /**
@@ -415,23 +416,23 @@ export class Operator {
       const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: space.width, height: space.height } });
       const primary = sources.find((s) => s.display_id === String(space.id)) ?? sources[0];
       if (primary && !primary.thumbnail.isEmpty()) {
-        if (mac && isBlackImage(primary.thumbnail)) throw new OperatorError(`no screenshot: the picture is black. ${SCREEN_PERMISSION_TEXT}`, 403);
+        if (mac && isBlackImage(primary.thumbnail)) throw new OperatorError(t("desktop.operator.noScreenshotPictureBlackScreen", { SCREEN_PERMISSION_TEXT: screenPermissionText() }), 403);
         return primary.thumbnail;
       }
-      this.log(`desktopCapturer: no picture of display ${space.id} (${sources.length} sources)`);
+      this.log(t("desktop.operator.desktopcapturerNoPictureDisplayId", { id: space.id, length: sources.length }));
     } catch (exc) {
       if (exc instanceof OperatorError) throw exc;
-      this.log(`desktopCapturer failed: ${String(exc)}`);
-      if (mac) throw new OperatorError(`no screenshot: ${SCREEN_PERMISSION_TEXT}`, 403);
+      this.log(t("desktop.operator.desktopcapturerFailedValue", { value: String(exc) }));
+      if (mac) throw new OperatorError(t("desktop.operator.noScreenshotScreenPermissionText", { SCREEN_PERMISSION_TEXT: screenPermissionText() }), 403);
     }
     // the fallback UI-TARS's nut operator uses: libnut's own grab, scaled to the screen space
     const nut = this.load();
-    if (!nut) throw new OperatorError(`no screenshot: ${this.loadError}`, 500);
+    if (!nut) throw new OperatorError(t("desktop.operator.noScreenshotLoaderror", { loadError: this.loadError }), 500);
     const grabbed = await nut.screen.grab();
     if (grabbed.channels !== 4) throw new OperatorError(`no screenshot: libnut returned ${grabbed.channels}-channel pixels`, 500);
     const bitmap = nativeImage.createFromBitmap(Buffer.from(grabbed.data), { width: grabbed.width, height: grabbed.height });
     if (bitmap.isEmpty()) throw new OperatorError("no screenshot: the capture came back empty", 500);
-    if (mac && isBlackImage(bitmap)) throw new OperatorError(`no screenshot: the picture is black. ${SCREEN_PERMISSION_TEXT}`, 403);
+    if (mac && isBlackImage(bitmap)) throw new OperatorError(t("desktop.operator.noScreenshotPictureBlackScreen", { SCREEN_PERMISSION_TEXT: screenPermissionText() }), 403);
     return bitmap;
   }
 
@@ -450,11 +451,11 @@ export class Operator {
     // macOS with the helper bundle: CGEvent in the helper's process; this one clamps and marks
     // (mac-helper.ts). A helper that did not start is the reason, not a libnut move in its place.
     if (process.platform === "darwin" && this.options.helper?.present()) {
-      if (!(await this.options.helper.ready())) throw new OperatorError(`the hands are not available: ${HELPER_NAME} did not start (${this.options.helper.failure()})`, 503);
+      if (!(await this.options.helper.ready())) throw new OperatorError(t("desktop.operator.handsAreNotAvailableHelper", { HELPER_NAME, otherValue: this.options.helper.failure() }), 503);
       return this.runWithHelper(this.options.helper, action);
     }
     const nut = this.load();
-    if (!nut) throw new OperatorError(`the hands are not available: ${this.loadError}`, 503);
+    if (!nut) throw new OperatorError(t("desktop.operator.handsAreNotAvailableLoaderror", { loadError: this.loadError }), 503);
     const { mouse, keyboard, Button, Key, Point, straightTo } = nut;
     const space = this.screenSpace();
     const kind = String(action.action ?? "");
@@ -639,7 +640,7 @@ export class Operator {
     try {
       return await helper.execute({ ...action, action: kind, ...(start ? { x: start.x, y: start.y } : {}), ...(end ? { x2: end.x, y2: end.y } : {}) });
     } catch (exc) {
-      if (exc instanceof MacHelperError) throw new OperatorError(exc.status === 403 ? `macOS: switch on Impo Computer Use under System Settings → Privacy & Security → Accessibility.` : exc.message, exc.status === 403 ? 403 : exc.status >= 500 ? 503 : exc.status);
+      if (exc instanceof MacHelperError) throw new OperatorError(exc.status === 403 ? t("desktop.operator.macosSwitchImpoComputerUse") : exc.message, exc.status === 403 ? 403 : exc.status >= 500 ? 503 : exc.status);
       throw exc;
     }
   }

@@ -1,10 +1,8 @@
+import { t } from "./i18n/runtime";
 import { useSyncExternalStore } from "react";
 import { HStack, Switch } from "./ui";
 import { ChartColumn } from "lucide-react";
 import { usageAnalytics } from "./analytics";
-
-export const usageAnalyticsDescription =
-  "Share page visits and basic device information with Google Analytics. No chat content, recordings or account details.";
 
 function subscribe(listener: () => void) {
   window.addEventListener("impo:analytics-change", listener);
@@ -15,7 +13,7 @@ export function AnalyticsSetting({ compact = false }: { compact?: boolean }) {
   const enabled = useSyncExternalStore(subscribe, usageAnalytics.enabled);
   const control = (
     <Switch
-      label={compact ? "Usage analytics" : "Share usage analytics"}
+      label={compact ? t("analyticsSetting.usageAnalytics") : t("analyticsSetting.shareUsageAnalytics")}
       value={enabled}
       onChange={usageAnalytics.setEnabled}
       labelPosition={compact ? "start" : undefined}
@@ -23,8 +21,8 @@ export function AnalyticsSetting({ compact = false }: { compact?: boolean }) {
       width={compact ? "100%" : undefined}
       description={
         compact
-          ? undefined
-          : "Help improve Impo by sharing page visits and basic device information with Google Analytics. No chat content, recordings or account details. Optional; applies to this browser or desktop app. You can turn it off at any time."
+          ? t("analyticsSetting.sharePageVisitsBasicDevice")
+          : t("analyticsSetting.helpImproveImpoBySharing")
       }
     />
   );

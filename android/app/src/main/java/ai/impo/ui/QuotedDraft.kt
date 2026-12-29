@@ -18,7 +18,7 @@ internal class QuotedDraft(draft: String) {
     fun withBody(body: String) = prefix + body
     companion object {
         private val blockMarks = Regex("^\\s*(#{1,6}\\s+|[-*+]\\s+|\\d+[.)]\\s+|>\\s?)+")
-        fun preview(quote: String): String = quote.lineSequence().map { it.replace(blockMarks, "").trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("```") }.joinToString(" ")
+        fun preview(quote: String): String = plainResponseText(quote.lineSequence().map { it.replace(blockMarks, "").trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("```") }.joinToString(" "))
     }
 }

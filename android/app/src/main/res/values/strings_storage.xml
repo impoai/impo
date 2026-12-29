@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="storage_title">Storage</string>
+    <string name="storage_about_size">About %1$s</string>
+    <string name="storage_calculating">Calculating…</string>
+    <string name="storage_footer">Impo\'s data on this device, not counting the app itself.</string>
+    <string name="storage_chat_history">Chat history</string>
+    <string name="storage_chat_history_detail">Messages kept here so chats open at once.</string>
+    <string name="storage_images_files">Images and files</string>
+    <string name="storage_images_files_detail">Images and files you opened, and other downloads.</string>
+    <string name="storage_other">Other</string>
+    <string name="storage_other_detail">Photo models, the photo index, Rewind recordings and settings.</string>
+    <string name="storage_clear_files">Clear downloaded images and files</string>
+    <string name="storage_clear_files_confirm">Images and files download again when you open them.</string>
+    <string name="storage_reset_chats">Reset chat storage</string>
+    <string name="storage_reset_chats_confirm">Chat history is kept on the server. After the reset, recent messages download again.</string>
+    <string name="storage_files_cleared">Images and files cleared.</string>
+    <string name="storage_chats_reset">Chat storage reset. Recent messages are downloading.</string>
+</resources>

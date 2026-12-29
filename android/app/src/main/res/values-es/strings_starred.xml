@@ -1,0 +1,11 @@
+<resources>
+    <string name="starred_new">Nuevo</string>
+    <string name="starred_undo">Deshacer</string>
+    <string name="starred_empty_title">Ten aquí tus círculos</string>
+    <string name="starred_empty_detail">Toca para elegirlos</string>
+    <string name="starred_detail">Tú eliges estos círculos y se quedan en este orden.</string>
+    <string name="starred_title">Círculos destacados</string>
+    <string name="starred_star">Destacar</string>
+    <string name="starred_remove">Quitar de destacados</string>
+    <string name="starred_on">Destacada</string>
+</resources>

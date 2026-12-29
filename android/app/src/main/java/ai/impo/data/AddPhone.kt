@@ -1,5 +1,13 @@
 package ai.impo.data
 
+import ai.impo.userText
+import ai.impo.appString
+import ai.impo.R
+import ai.impo.AppLocale
+import ai.impo.BuildConfig
+import ai.impo.client.ChinaSms
+import com.clerk.api.network.serialization.ClerkResult
+import com.clerk.api.session.GetTokenOptions
 import com.clerk.api.Clerk
 import com.clerk.api.network.model.verification.Verification
 import com.clerk.api.phonenumber.PhoneNumber
@@ -42,25 +50,38 @@ internal interface AddPhoneService {
     suspend fun skip()
 }
 
-internal class ClerkAddPhoneService : AddPhoneService {
+internal class ClerkAddPhoneService(private val apiBaseUrl: String = BuildConfig.API_BASE_URL) : AddPhoneService {
     private var pending: PhoneNumber? = null
-    private fun user(): User = Clerk.user ?: error("Sign in again to add a phone number.")
+    private var china: String? = null
+    private fun user(): User = Clerk.user ?: error(appString(R.string.add_phone_sign_in_again_to_add))
+    private suspend fun token(): String = when (val result = Clerk.auth.getToken(GetTokenOptions())) {
+        is ClerkResult.Success -> result.value
+        is ClerkResult.Failure -> error(appString(R.string.add_phone_sign_in_again_to_add))
+    }
 
     override suspend fun sendCode(phone: String) {
         val user = user()
+        china = null; pending = null
+        if (ChinaSms.isChinaMobile(phone)) {
+            try { ChinaSms.sendAddPhoneCode(apiBaseUrl, phone, token(), language = AppLocale.language()); china = phone; return }
+            catch (unavailable: ChinaSms.Unavailable) { }
+        }
         // A number left unverified by an earlier attempt is retried, not created twice.
         val number = user.phoneNumbers.firstOrNull { it.phoneNumber == phone }
             ?: user.createPhoneNumber(phone).phoneValueOrThrow()
         pending = number.prepareVerification().phoneValueOrThrow()
     }
     override suspend fun resend() {
-        pending = (pending ?: error("Enter your phone number first.")).prepareVerification().phoneValueOrThrow()
+        china?.let { ChinaSms.sendAddPhoneCode(apiBaseUrl, it, token(), language = AppLocale.language()); return }
+        pending = (pending ?: error(appString(R.string.add_phone_enter_your_phone_number_first))).prepareVerification().phoneValueOrThrow()
     }
     override suspend fun verify(code: String) {
-        val verified = (pending ?: error("Enter your phone number first.")).attemptVerification(code).phoneValueOrThrow()
-        check(verified.verified) { "That code didn't work. Check it and try again." }
+        china?.let { ChinaSms.addPhone(apiBaseUrl, it, code, token(), language = AppLocale.language()); refreshUserFlow(); return }
+        val verified = (pending ?: error(appString(R.string.add_phone_enter_your_phone_number_first))).attemptVerification(code).phoneValueOrThrow()
+        check(verified.verified) { appString(R.string.add_phone_that_code_didnt_work_check) }
         Clerk.user?.reload()
     }
+    private suspend fun refreshUserFlow() { Clerk.session?.let { Clerk.auth.setActive(it.id, it.lastActiveOrganizationId) } }
     override suspend fun skip() {
         val user = user()
         user.update(User.UpdateParams(unsafeMetadata = skippedMetadata(user.unsafeMetadata).toString())).phoneValueOrThrow()
@@ -83,12 +104,12 @@ internal class AddPhoneFlow(private val service: AddPhoneService) : PhoneCodeFlo
         mutable.update { it.copy(step = PhoneStep.Code, phone = phone, codeSent = true) }
     }
     override suspend fun resend() = perform {
-        check(state.value.step == PhoneStep.Code) { "Enter your phone number first." }
+        check(state.value.step == PhoneStep.Code) { appString(R.string.add_phone_enter_your_phone_number_first) }
         service.resend()
     }
     override suspend fun verify(code: String) = perform {
-        check(state.value.codeSent) { "Send a verification code first." }
-        require(code.trim().isNotEmpty()) { "Enter your verification code." }
+        check(state.value.codeSent) { appString(R.string.add_phone_send_a_verification_code_first) }
+        require(code.trim().isNotEmpty()) { appString(R.string.add_phone_enter_your_verification_code) }
         service.verify(code.trim())
         mutable.update { it.copy(step = PhoneStep.Complete) }
     }
@@ -99,7 +120,7 @@ internal class AddPhoneFlow(private val service: AddPhoneService) : PhoneCodeFlo
         mutable.update { it.copy(busy = true, error = null) }
         try { operation() }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { mutable.update { it.copy(error = failure.message ?: "Couldn't add your phone number. Please try again.") } }
+        catch (failure: Exception) { mutable.update { it.copy(error = failure.userText(appString(R.string.add_phone_couldnt_add_your_phone_number))) } }
         finally { mutable.update { it.copy(busy = false) } }
     }
 }

@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import ai.impo.appString
+import ai.impo.R
 import androidx.compose.ui.draw.clip
 import android.app.Activity
 import android.content.Context
@@ -75,7 +77,7 @@ class GeneratedSurfaceView(context: Context, private val card: GeneratedUI) : Sc
         contentDescription = card.summary
         scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
         try {
-            val activity = context.activity() ?: error("Activity unavailable")
+            val activity = context.activity() ?: error(appString(R.string.generated_uicards_activity_unavailable))
             val sdk = AGenUI.getInstance()
             sdk.initialize(context.applicationContext)
             sdk.setDebug(false)
@@ -182,33 +184,43 @@ internal class GeneratedHTMLView(context: Context) : WebView(context) {
         evaluateJavascript("window.impoSetWidgetVisible?.(${value})", null)
     }
     fun loaded() { setPageActive(pageActive, force = true) }
+    fun loadSandboxed(html: String) {
+        loadIsolatedHtml(ImpoHTMLComponent.sandbox(html), scripts = true, afterLoad = ::loaded)
+    }
 }
+
+internal fun WebView.loadIsolatedHtml(document: String, scripts: Boolean, afterLoad: (() -> Unit)? = null) {
+    settings.apply {
+        javaScriptEnabled = scripts
+        javaScriptCanOpenWindowsAutomatically = false
+        setSupportMultipleWindows(false)
+        allowFileAccess = false
+        allowContentAccess = false
+        blockNetworkLoads = true
+        domStorageEnabled = false
+        mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        mediaPlaybackRequiresUserGesture = true
+    }
+    webViewClient = object : WebViewClient() {
+        override fun onPageFinished(view: WebView, url: String?) { afterLoad?.invoke() }
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+        @Deprecated("Required for older WebView versions")
+        override fun shouldOverrideUrlLoading(view: WebView, url: String) = true
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+            WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+    }
+    setDownloadListener { _, _, _, _, _ -> }
+    loadDataWithBaseURL(null, document, "text/html", "UTF-8", null)
+}
+
+internal fun htmlAttribute(value: String): String =
+    value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
 
 class ImpoHTMLComponent(id: String) : A2UIComponent(id, "ImpoHTML") {
     private var web: WebView? = null
     override fun onCreateView(context: Context): View = GeneratedHTMLView(context).also { browser ->
         web = browser
-        browser.settings.apply {
-            javaScriptEnabled = true
-            javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(false)
-            allowFileAccess = false
-            allowContentAccess = false
-            blockNetworkLoads = true
-            domStorageEnabled = false
-            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            mediaPlaybackRequiresUserGesture = true
-        }
-        browser.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String?) { browser.loaded() }
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-            @Deprecated("Required for older WebView versions")
-            override fun shouldOverrideUrlLoading(view: WebView, url: String) = true
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
-                WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
-        }
-        browser.setDownloadListener { _, _, _, _, _ -> }
-        browser.loadDataWithBaseURL(null, sandbox(properties["html"] as? String ?: ""), "text/html", "UTF-8", null)
+        browser.loadSandboxed(properties["html"] as? String ?: "")
     }
     override fun onUpdateProperties(changedProps: MutableMap<String, Any>?) = Unit
     override fun onDestroy() { web?.stopLoading(); web?.destroy(); web = null }
@@ -216,8 +228,8 @@ class ImpoHTMLComponent(id: String) : A2UIComponent(id, "ImpoHTML") {
         fun sandbox(html: String): String {
             val policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src about:; connect-src 'none'; base-uri 'none'; form-action 'none'"
             val document = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><meta http-equiv=Content-Security-Policy content=\"$policy\"><style>html{color-scheme:light dark}body{margin:12px;font:17px system-ui}button,input{font:inherit;min-height:48px}canvas,svg{max-width:100%}${GeneratedWidgetActivity.pausedStyle}</style><script>${GeneratedWidgetActivity.script}</script>$html"
-            val escaped = document.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
-            return "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><meta http-equiv=Content-Security-Policy content=\"$policy\"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><script>${GeneratedWidgetActivity.relay}</script><iframe title='Interactive content' sandbox='allow-scripts' srcdoc=\"$escaped\"></iframe>"
+            val escaped = htmlAttribute(document)
+            return "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><meta http-equiv=Content-Security-Policy content=\"$policy\"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><script>${GeneratedWidgetActivity.relay}</script><iframe title='${android.text.TextUtils.htmlEncode(appString(R.string.generated_widget_interactive_content))}' sandbox='allow-scripts' srcdoc=\"$escaped\"></iframe>"
         }
     }
 }

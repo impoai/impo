@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_save_to_photos">사진 앱에 저장</string>
+    <string name="image_saved">저장됨</string>
+    <string name="image_save_failed">이미지를 저장하지 못했어요. 다시 시도하세요.</string>
+    <string name="image_save_denied">설정에서 Impo의 사진 추가를 허용한 뒤 다시 시도하세요.</string>
+    <string name="image_open_qr_code">QR 코드 열기</string>
+    <string name="image_code_open_link">이 링크를 열까요?</string>
+    <string name="image_code_text">QR 코드 텍스트</string>
+    <string name="group_event_you_joined">그룹에 참여했어요</string>
+    <string name="group_event_joined">%1$s 님이 그룹에 참여했어요</string>
+    <string name="group_event_you_owner">이제 그룹 소유자예요</string>
+    <string name="group_event_owner">%1$s 님이 이제 그룹 소유자예요</string>
+    <string name="group_event_you_renamed">그룹 이름을 ‘%1$s’(으)로 바꿨어요</string>
+    <string name="group_event_renamed">%1$s 님이 그룹 이름을 ‘%2$s’(으)로 바꿨어요</string>
+    <string name="report_action">신고</string>
+    <string name="report_this_group">이 그룹 신고</string>
+    <string name="report_reason_harassment">괴롭힘</string>
+    <string name="report_reason_illegal">불법 콘텐츠</string>
+    <string name="report_reason_spam">스팸</string>
+    <string name="report_reason_other">기타</string>
+    <string name="report_why">신고 사유</string>
+    <string name="report_note_hint">메모 추가(선택)</string>
+    <string name="report_submit">제출</string>
+    <string name="report_team_only">신고는 Impo 팀만 볼 수 있어요.</string>
+    <string name="report_received">감사합니다. 신고가 접수되었어요.</string>
+</resources>

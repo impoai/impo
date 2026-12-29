@@ -1,104 +1,204 @@
 import SwiftUI
 import InstantClient
 
-/// Account response preferences (contracts/custom-instructions.md), as one section of a Form:
-/// Settings → Agent → Custom instructions.
+struct CustomInstructionsView: View {
+    var body: some View {
+        SettingsPage(title: String(localized: "Personality"), space: true) {
+            PanelScroll { CustomInstructionsSection(showsTitle: false) }
+                .scrollDismissesKeyboard(.interactively)
+        }
+    }
+}
+
 struct CustomInstructionsSection: View {
     @Environment(AppModel.self) private var model
-    var title = "Custom instructions"
+    var showsTitle = true
+    var body: some View {
+        CustomInstructionsEditor(showsTitle: showsTitle, kept: model.keptCustomInstructions)
+            .id(model.driveLinkContext)
+    }
+}
+
+enum PersonalityDraft {
+    static func toggling(_ sentence: String, in text: String) -> String {
+        guard text.contains(sentence) else {
+            return text + (text.isEmpty || text.utf8.last == 10 ? "" : "\n") + sentence
+        }
+        return text.components(separatedBy: "\n").compactMap { line in
+            guard line.contains(sentence) else { return line }
+            let remaining = line.replacingOccurrences(of: sentence, with: "")
+            return remaining.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : remaining
+        }.joined(separator: "\n")
+    }
+}
+
+private struct CustomInstructionsEditor: View {
+    @Environment(AppModel.self) private var model
+    let showsTitle: Bool
     @State private var draft = ""
     @State private var baseline: String?
     @State private var loading = true
     @State private var saving = false
-    @State private var error: String?
-    @State private var saved = false
+    @State private var feedback: SettingsSaveFeedback?
+
+    init(showsTitle: Bool, kept: String?) {
+        self.showsTitle = showsTitle
+        _draft = State(initialValue: kept ?? "")
+        _baseline = State(initialValue: kept)
+        _loading = State(initialValue: kept == nil)
+    }
 
     private var clean: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var valid: Bool { clean.utf16.count <= 4000 && !clean.contains("\0") }
+    private var canSave: Bool { model.groupPermissions.editsAgent && !saving && valid && baseline != nil && clean != baseline }
+    private var editableDraft: Binding<String> { $feedback.clearingOnEdit($draft) }
+    private var editable: Bool { model.groupPermissions.editsAgent }
 
     var body: some View {
-        Section {
-            Text("Tell your agent how you like responses to be written. These preferences sync across your devices and apply to new replies, Moments posts and Rewind summaries.")
+        VStack(alignment: .leading, spacing: AppSpace.s3) {
+            if showsTitle { SectionEyebrow(text: String(localized: "Personality")) }
+            Text(editable ? String(localized: "What should \(model.assistantName) be like?") : FamilyText.ownerOnly)
                 .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
-                // One row carries the loading, so it runs once (a Section's modifiers reach every row).
-                .task(id: model.listeningScope) { await load() }
-                .onChange(of: draft) { _, _ in if draft != baseline { saved = false } }
             if loading {
-                ProgressView("Loading instructions…")
-            } else if baseline != nil {
-                TextEditor(text: $draft)
-                    .font(AppFont.body).scrollContentBackground(.hidden)
-                    .frame(minHeight: 160)
-                    .overlay(alignment: .topLeading) {
-                        if draft.isEmpty {
-                            Text("Lead with the conclusion. Distinguish facts from assumptions. State uncertainty clearly.")
-                                .font(AppFont.body).foregroundStyle(InstantStyle.tertiary).padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
-                        }
+                ProgressView("Loading personality…")
+            } else if let baseline {
+                choices(text: editable ? draft : baseline)
+                if editable {
+                    editor
+                    if !valid {
+                        Text(clean.utf16.count > 4000 ? String(localized: "Use 4,000 characters or fewer.") : String(localized: "Remove null characters."))
+                            .font(AppFont.meta).foregroundStyle(InstantStyle.destructive)
                     }
-                    .accessibilityLabel("Custom instructions")
-                    .accessibilityIdentifier("custom-instructions.text")
-                    .disabled(saving)
-                VStack(alignment: .leading, spacing: AppSpace.s1) {
-                    Text("\(clean.utf16.count) / 4,000 characters").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
-                    if !valid { Text("Use at most 4,000 characters and remove null characters.").font(AppFont.meta).foregroundStyle(InstantStyle.accent) }
-                    Text("Your current request takes priority. Changes apply when the next reply starts. Clear the text and save to use the default style.")
-                        .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
+                    Button(saving ? String(localized: "Saving…") : String(localized: "Save")) { Task { await save() } }
+                        .buttonStyle(PrimaryButtonStyle()).disabled(!canSave)
+                        .accessibilityIdentifier("custom-instructions.save")
+                } else {
+                    Text(baseline.isEmpty ? String(localized: "No personality set.") : baseline)
+                        .font(AppFont.body).textSelection(.enabled)
                 }
-                Button(saving ? "Saving…" : "Save") { Task { await save() } }
-                    .disabled(saving || !valid || clean == baseline)
-                    .accessibilityIdentifier("custom-instructions.save")
-                Button("Clear") { draft = ""; saved = false }
-                    .disabled(saving || draft.isEmpty)
-                if saved { Text("Saved").font(AppFont.meta).accessibilityIdentifier("custom-instructions.saved") }
             }
-            if let error {
-                Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.accent)
-                if baseline == nil { Button("Retry") { Task { await load() } } }
+            SettingsSaveStatus(feedback: $feedback, savedIdentifier: "custom-instructions.saved")
+            if case .error = feedback, !saving {
+                Button("Retry") { Task { await load() } }.buttonStyle(SecondaryButtonStyle())
             }
-        } header: { SectionEyebrow(text: title) }
-        .listRowBackground(InstantStyle.paperElevated)
+        }
+        .task { await load() }
     }
 
-    @MainActor private func load() async {
-        loading = true; baseline = nil; draft = ""; error = nil; saved = false
-        let scope = model.listeningScope
-        defer { if model.listeningScope == scope { loading = false } }
-        guard let client = model.liveClient() else { error = "Connect to your account to edit custom instructions."; return }
+    private func choices(text: String) -> some View {
+        WrappingFlow(spacing: AppSpace.s2) {
+            choice(String(localized: "Warm"), sentence: String(localized: "Be warm and encouraging."), text: text)
+            choice(String(localized: "Funny"), sentence: String(localized: "Be playful and joke a little."), text: text)
+            choice(String(localized: "Direct"), sentence: String(localized: "Be brief. Lead with the answer."), text: text)
+            choice(String(localized: "Professional"), sentence: String(localized: "Be careful and professional."), text: text)
+        }
+        .disabled(!editable || saving)
+    }
+
+    private func choice(_ title: String, sentence: String, text: String) -> some View {
+        let selected = text.contains(sentence)
+        return Button(title) { editableDraft.wrappedValue = PersonalityDraft.toggling(sentence, in: draft) }
+            .buttonStyle(ChoiceChipStyle(selected: selected))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var editor: some View {
+        PersonalityTextEditor(text: editableDraft, placeholder: String(localized: "e.g. Keep it short, joke a little, call me boss."))
+            .frame(minHeight: 160)
+            .padding(AppSpace.s2).fieldSurface(cornerRadius: AppRadii.lg)
+            .accessibilityLabel("Personality").accessibilityIdentifier("custom-instructions.text")
+            .disabled(saving)
+    }
+
+    private func load() async {
+        loading = baseline == nil
+        feedback = nil
+        let context = model.driveLinkContext
+        let prior = baseline
+        defer { if model.driveLinkContext == context { loading = false } }
+        guard let client = model.liveClient() else {
+            feedback = .error(String(localized: "Connect to your account to edit Personality."))
+            return
+        }
         do {
             let profile = try await client.profile()
-            guard !Task.isCancelled, model.listeningScope == scope else { return }
-            guard let value = profile.customInstructions else { error = "Custom instructions are not available on this server yet."; return }
-            baseline = value; draft = value
+            guard !Task.isCancelled, model.driveLinkContext == context, baseline == prior, !saving else { return }
+            guard let value = profile.customInstructions else {
+                feedback = .error(String(localized: "Personality is not available on this server yet."))
+                return
+            }
+            if prior == nil || draft == prior { draft = value }
+            baseline = value
+            ConversationStore.keep(value, named: "custom-instructions", scope: context?.scope)
         } catch {
-            if !Task.isCancelled, model.listeningScope == scope { self.error = error.localizedDescription }
+            if !Task.isCancelled, model.driveLinkContext == context, baseline == prior, !saving {
+                feedback = .error(error.localizedDescription)
+            }
         }
     }
 
-    @MainActor private func save() async {
-        guard valid, let client = model.liveClient() else { return }
-        let scope = model.listeningScope, value = clean
-        saving = true; error = nil; saved = false
+    private func save() async {
+        guard canSave, let client = model.liveClient() else { return }
+        let context = model.driveLinkContext, value = clean
+        saving = true
         defer { saving = false }
         do {
             let profile = try await client.updateProfile(customInstructions: value)
-            guard !Task.isCancelled, model.listeningScope == scope else { return }
-            guard profile.customInstructions == value else { error = "Your instructions were not saved. Please try again."; return }
-            baseline = value; draft = value; saved = true
+            guard !Task.isCancelled, model.driveLinkContext == context else { return }
+            guard profile.customInstructions == value else {
+                feedback = .error(String(localized: "Couldn't save Personality. Try again."))
+                return
+            }
+            baseline = value
+            draft = value
+            ConversationStore.keep(value, named: "custom-instructions", scope: context?.scope)
+            feedback = .saved
         } catch {
-            if !Task.isCancelled, model.listeningScope == scope { self.error = error.localizedDescription }
+            if !Task.isCancelled, model.driveLinkContext == context { feedback = .error(error.localizedDescription) }
         }
     }
 }
 
-#if DEBUG
-/// `--custom-instructions-fixture`: the section on its own, for a hand check.
-struct CustomInstructionsView: View {
-    var body: some View {
-        NavigationStack {
-            Form { CustomInstructionsSection() }
-                .scrollContentBackground(.hidden).background(InstantStyle.paper).tint(InstantStyle.forest)
-                .foregroundStyle(InstantStyle.ink)
+private struct PersonalityTextEditor: UIViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> DraftTextView {
+        let metrics = UIFontMetrics(forTextStyle: .body)
+        let view = DraftTextView()
+        view.font = metrics.scaledFont(for: .systemFont(ofSize: AppFont.body.size))
+        view.adjustsFontForContentSizeCategory = true
+        view.textColor = UIColor(InstantStyle.ink)
+        view.tintColor = UIColor(InstantStyle.forest)
+        view.backgroundColor = .clear
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.lineSpacing = metrics.scaledValue(for: AppFont.body.leading)
+        view.placeholder = placeholder
+        view.placeholderLines = 0
+        view.placeholderColor = UIColor(InstantStyle.tertiary)
+        view.onTextChange = { [weak coordinator = context.coordinator] text in
+            if let coordinator, coordinator.parent.text != text { coordinator.parent.text = text }
         }
+        view.show(text)
+        return view
+    }
+
+    func updateUIView(_ view: DraftTextView, context: Context) {
+        context.coordinator.parent = self
+        view.isEditable = context.environment.isEnabled
+        view.placeholder = placeholder
+        view.show(text)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: DraftTextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? 320
+        return CGSize(width: width, height: ceil(uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height))
+    }
+
+    @MainActor final class Coordinator {
+        var parent: PersonalityTextEditor
+        init(_ parent: PersonalityTextEditor) { self.parent = parent }
     }
 }
-#endif

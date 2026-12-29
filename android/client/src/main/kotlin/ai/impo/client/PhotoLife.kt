@@ -65,67 +65,6 @@ import java.util.Locale
 )
 
 /** One statement as the page shows it: its text and the text of the evidence it rests on. */
-data class PhotoLifeLine(val text: String, val evidence: List<String>)
-data class PhotoLifeSection(val key: String, val title: String, val statements: List<PhotoLifeLine>)
-/** What the page shows, in words. */
-data class PhotoLifeShown(
-    /** Nothing was ever contributed, or everything was withdrawn. */
-    val empty: Boolean,
-    val summary: PhotoLifeLine?,
-    val sections: List<PhotoLifeSection>,
-    /** One line about where the profile is: being written, older than the photos, failed. */
-    val state: String?,
-    /** One line per iPhone that contributes: what it covers and when it last synced. */
-    val sources: List<String>,
-) {
-    /** Statements in all, for "Show all N". */
-    val count: Int get() = sections.sumOf { it.statements.size }
-}
-
-object PhotoLifeText {
-    /** The fields in the order every client shows them, with their headings. */
-    val fields: List<Pair<String, String>> = listOf(
-        "home" to "Home", "places" to "Places", "travel" to "Travel", "interests" to "Interests", "food" to "Food",
-        "routines" to "Routines", "pets" to "Pets", "social" to "Company", "recent" to "Lately",
-    )
-    private fun plural(n: Int, one: String, many: String) = "${String.format(Locale.US, "%,d", n)} ${if (n == 1) one else many}"
-    private fun day(iso: String?, zone: ZoneId): String? = iso?.let {
-        runCatching { DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US).withZone(zone).format(Instant.parse(it)) }.getOrNull()
-    }
-
-    fun shown(view: PhotoLife, zone: ZoneId = ZoneId.systemDefault()): PhotoLifeShown {
-        fun line(s: PhotoLifeStatement) = PhotoLifeLine(s.text, s.evidence.mapNotNull { view.evidence[it.source]?.get(it.item)?.text })
-        val sections = fields.mapNotNull { (key, title) -> view.profile.fields[key]?.takeIf { it.isNotEmpty() }?.let { PhotoLifeSection(key, title, it.map(::line)) } }
-        val open = view.sources.filter { it.isOpen }
-        val has = view.profile.summary != null || sections.isNotEmpty()
-        val state = when {
-            view.profile.status == "pending" || view.profile.status == "running" -> if (has) "Impo is updating this with newer photos." else "Impo is writing your profile."
-            view.profile.status == "failed" -> if (has) "The last update failed. What you see is from before." else "Impo couldn't write your profile. Try again in Impo on iPhone."
-            view.profile.stale -> "Your photos changed since this was written. An update is on its way."
-            view.profile.hidden > 0 -> "${plural(view.profile.hidden, "statement is", "statements are")} hidden because the photos behind ${if (view.profile.hidden == 1) "it" else "them"} changed."
-            else -> null
-        }
-        val sources = open.mapIndexed { index, source ->
-            buildList {
-                add(if (open.size > 1) "iPhone ${index + 1}" else "Your iPhone")
-                val coverage = source.coverage
-                if (coverage != null) {
-                    add("${plural(coverage.indexed, "photo", "photos")} indexed")
-                    if (coverage.scope == "recent") add("recent photos only")
-                    if (coverage.access == "limited") add("only the photos you selected")
-                    if (!coverage.complete) add("indexing is not finished")
-                } else add("no photos sent yet")
-                // Changes on the iPhone reach Impo only when it is online: say when it last was, never that this is current.
-                add(day(source.syncedAt, zone)?.let { "last synced $it" } ?: "not synced yet")
-            }.joinToString(" · ")
-        }
-        return PhotoLifeShown(open.isEmpty(), view.profile.summary?.let(::line), sections, state, sources)
-    }
-
-    /** Delete profile: each source that is still open, with the epoch this client saw. Its repeat changes nothing. */
-    fun eraseBody(view: PhotoLife): JsonObject = buildJsonObject { putJsonObject("epochs") { view.sources.filter { it.isOpen }.forEach { put(it.id, it.epoch) } } }
-}
-
 /** One evidence item as a phone sends it (contracts/photo-life.md, Evidence). `hash` is the item's version. */
 @Serializable data class PhotoLifeEvidenceItem(val id: String, val kind: String, val title: String, val text: String, val photos: Int, val hash: String)
 

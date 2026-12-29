@@ -22,12 +22,12 @@ struct AddPhoneView: View {
                         PhoneNumberField(region: $region, national: $national, identifier: "addPhone.number") {
                             if let number { Task { await flow.sendCode(to: number) } }
                         }
-                        action("Send code", enabled: number != nil) { await flow.sendCode(to: number ?? "") }
+                        action(String(localized: "Send code"), enabled: number != nil) { await flow.sendCode(to: number ?? "") }
                     case .code:
-                        Text("Enter the code sent to \(PhoneNumbers.display(flow.pending?.phoneNumber ?? "")).")
+                        Text("Enter the code sent to \(String(describing: PhoneNumbers.display(flow.pendingNumber))).")
                             .foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                         PhoneCodeField(code: $code, identifier: "addPhone.code") { entered in Task { await verify(entered) } }
-                        action("Confirm", enabled: code.count == 6) { await verify(code) }
+                        action(String(localized: "Confirm"), enabled: code.count == 6) { await verify(code) }
                         HStack {
                             Button("Resend code") { Task { await flow.resend() } }
                             Spacer()

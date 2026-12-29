@@ -75,6 +75,9 @@ class ImageUploadsTest {
         assertTrue("APNG", ImageUploadRules.isAnimated(png(chunk("IHDR", 13), chunk("acTL", 8), chunk("IDAT", 4), chunk("IEND", 0))))
         assertFalse("acTL after the image data is not APNG", ImageUploadRules.isAnimated(png(chunk("IHDR", 13), chunk("IDAT", 4), chunk("acTL", 8))))
         assertFalse(ImageUploadRules.isAnimated(png(chunk("IHDR", 13), chunk("IDAT", 4), chunk("IEND", 0))))
+        assertTrue("a large GIF is never flattened", ImageUploadRules.mayBeAnimatedWhenLarge(gif(1)))
+        assertTrue(ImageUploadRules.mayBeAnimatedWhenLarge(webp(0x02)))
+        assertFalse(ImageUploadRules.mayBeAnimatedWhenLarge(png(chunk("IHDR", 13), chunk("IDAT", 4))))
         assertFalse("JPEG", ImageUploadRules.isAnimated(bytes(0xFF, 0xD8, 0xFF, 0xE0) + ByteArray(40)))
         listOf(gif(2).copyOf(20), webp(0x02).copyOf(18), png(chunk("IHDR", 13), chunk("acTL", 8)).copyOf(30), ByteArray(0)).forEach {
             assertFalse("truncated data is not an animation", ImageUploadRules.isAnimated(it))

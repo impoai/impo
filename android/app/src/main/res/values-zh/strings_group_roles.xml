@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_transfer_choose_owner">选择新群主</string>
+    <string name="group_transfer_confirm_title">将 %1$s 设为群主？</string>
+    <string name="group_transfer_make_owner">设为群主</string>
+    <string name="group_transfer_and_leave">转让后退出群</string>
+    <string name="group_transfer_limit">%1$s 已是 30 个群的群主，无法再接管这个群。</string>
+    <string name="group_admin_make">设为管理员</string>
+    <string name="group_admin_remove">取消管理员</string>
+    <string name="group_admin_confirm_title">将%1$s设为管理员？</string>
+    <string name="group_admin_confirm_body">管理员拥有和群主一样的权限，但不能转让或删除群。</string>
+    <string name="group_set_by_owner_named">由群主 %1$s 设置</string>
+    <string name="group_set_by_owner">由群主设置</string>
+    <string name="vault_saved_by">由 %1$s 保存</string>
+    <string name="vault_agent_cant_sign_in_with_it">智能体将无法再用这条信息登录。</string>
+    <string name="trigger_created_by">由 %1$s 创建</string>
+    <string name="connector_connected_by">由 %1$s 连接</string>
+    <string name="group_start_with">和%1$s一起创建圈子</string>
+    <string name="group_pair_name">%1$s和%2$s</string>
+    <string name="group_pro_member">应诺 Pro 会员</string>
+    <string name="group_message_from">来自 %1$s</string>
+</resources>

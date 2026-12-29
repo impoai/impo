@@ -1,0 +1,36 @@
+<resources>
+    <string name="circle_title">서클</string>
+    <string name="circle_together">함께라서 더 즐거워요</string>
+    <string name="circle_guide">서클마다 전담 에이전트가 있어요. 친구들과 함께 여행 서클에서는 일정을 짜 달라고 하고, 게임 서클에서는 퀴즈 진행을 맡겨 보세요.</string>
+    <string name="circle_create">서클 만들기</string>
+    <string name="circle_join">초대 코드로 참여</string>
+    <string name="circle_members">멤버</string>
+    <string name="circle_agent">에이전트</string>
+    <string name="circle_location">멤버 위치</string>
+    <string name="circle_location_hint">위치를 공유하는 멤버가 여기에 표시됩니다.</string>
+    <string name="circle_working">처리 중…</string>
+    <string name="circle_online">온라인</string>
+    <string name="circle_offline">연결 안 됨</string>
+    <string name="circle_connecting">연결하는 중…</string>
+    <string name="circle_invite">멤버 초대</string>
+    <string name="circle_back">채팅으로 돌아가기</string>
+    <string name="circle_settings">설정</string>
+    <string name="circle_open_boost">부스트 열기</string>
+    <string name="circle_tasks">작업</string>
+    <string name="circle_files">파일</string>
+    <string name="circle_photos">사진 돌아보기</string>
+    <string name="circle_links">공유된 링크</string>
+    <string name="circle_rewind">Rewind</string>
+    <string name="circle_gadgets">가젯</string>
+    <string name="circle_toymix">Toymix</string>
+    <string name="circle_none">아직 공유한 게임이 없어요</string>
+    <string name="circle_share">이 서클에 Toymix 링크, 게임 점수 또는 초대를 공유하면 여기에 게임이 표시돼요.</string>
+    <string name="circle_game_open">Toymix에서 열기</string>
+    <string name="circle_game_loading">이전에 공유한 게임 불러오는 중…</string>
+    <string name="circle_unavailable">더 이상 사용할 수 없는 게임 링크예요.</string>
+    <string name="circle_older">이전 메시지에서 게임 찾기</string>
+    <string name="circle_game_error">게임 목록을 불러오지 못했어요.</string>
+    <string name="circle_five">오목</string>
+    <string name="circle_draw">그림 맞히기</string>
+    <string name="settings_toymix_runtime">Toymix 런타임</string>
+</resources>

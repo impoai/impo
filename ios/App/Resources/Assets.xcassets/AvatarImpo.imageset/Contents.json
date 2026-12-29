@@ -3,6 +3,16 @@
     {
       "filename": "AvatarImpo.png",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "AvatarImpoDark.png",
+      "idiom": "universal"
     }
   ],
   "info": {

@@ -1,6 +1,6 @@
+import { t } from "./i18n/runtime";
 /** Holding the empty field in text mode waits this long, so a click still focuses it. */
 export const HOLD_DELAY_MS = 350;
-/** How far up the pointer must travel to cancel, in CSS pixels (iOS uses 65 points). */
 export const CANCEL_DISTANCE = 65;
 /** Movement that turns a waiting press into an ordinary click, drag or scroll. */
 export const PRESS_SLOP = 12;
@@ -25,94 +25,103 @@ export function saveInputMode(storage: Pick<Storage, "setItem"> | undefined, mod
 }
 
 export type HoldPhase = "idle" | "pressing" | "holding";
-/** What the caller does next: start recording, stop and send, stop and discard. */
-export type HoldAction = "begin" | "send" | "cancel" | "cancelling" | "resumed" | "tap" | "interrupt";
+export type HoldZone = "send" | "cancel" | "text";
+export type HoldArea = { width: number; height: number };
+
+const SEND_BAND = 170;
+const WIDE_SCREEN = 640;
+const CIRCLES = 160;
+
+export function holdCenter(x: number | undefined, width: number): number {
+  if (x === undefined || width < WIDE_SCREEN) return width / 2;
+  return Math.min(width - CIRCLES, Math.max(CIRCLES, x));
+}
+
+export function holdZone(point: { x: number; y: number }, origin: { x: number; y: number }, area: HoldArea): HoldZone {
+  if (point.y >= Math.min(area.height - SEND_BAND, origin.y - CANCEL_DISTANCE)) return "send";
+  return point.x < holdCenter(origin.x, area.width) ? "cancel" : "text";
+}
 
 export class HoldGesture {
   phase: HoldPhase = "idle";
-  cancelled = false;
+  zone: HoldZone = "send";
   pointerId: number | undefined;
   private x = 0;
   private y = 0;
-  private at = 0;
-  private immediate = false;
-  private moved = false;
 
-  /** A press on the hold target; `immediate` for the Hold to talk bar, delayed on the field. */
-  down(pointerId: number, x: number, y: number, immediate: boolean, now = Date.now()): HoldAction | null {
-    if (this.phase !== "idle") return null;
-    Object.assign(this, { pointerId, x, y, cancelled: false, at: now, immediate, moved: false });
+  down(pointerId: number, x: number, y: number, immediate: boolean): boolean {
+    if (this.phase !== "idle") return false;
+    Object.assign(this, { pointerId, x, y, zone: "send" });
     this.phase = immediate ? "holding" : "pressing";
-    return immediate ? "begin" : null;
+    return immediate;
   }
 
   /** The delay of a waiting press has passed. */
-  elapsed(): HoldAction | null {
-    if (this.phase !== "pressing") return null;
+  elapsed(): boolean {
+    if (this.phase !== "pressing") return false;
     this.phase = "holding";
-    return "begin";
+    return true;
   }
 
-  move(pointerId: number, x: number, y: number): HoldAction | null {
+  move(pointerId: number, x: number, y: number, area: HoldArea): HoldZone | null {
     if (pointerId !== this.pointerId) return null;
     if (this.phase === "pressing") {
       if (Math.hypot(x - this.x, y - this.y) > PRESS_SLOP) this.reset();
       return null;
     }
-    if (this.phase !== "holding") return null;
-    if (Math.hypot(x - this.x, y - this.y) > PRESS_SLOP) this.moved = true;
-    const cancelled = this.y - y > CANCEL_DISTANCE;
-    if (cancelled === this.cancelled) return null;
-    this.cancelled = cancelled;
-    return cancelled ? "cancelling" : "resumed";
+    return this.phase === "holding" ? this.steer(holdZone({ x, y }, this.origin, area)) : null;
   }
 
-  up(pointerId: number, y?: number, now = Date.now()): HoldAction | null {
+  steer(zone: HoldZone): HoldZone | null {
+    if (this.phase !== "holding" || zone === this.zone) return null;
+    this.zone = zone;
+    return zone;
+  }
+
+  up(pointerId: number, point?: { x: number; y: number }, area?: HoldArea): HoldZone | null {
     if (pointerId !== this.pointerId) return null;
-    const holding = this.phase === "holding";
-    const cancelled = this.cancelled || (y !== undefined && this.y - y > CANCEL_DISTANCE);
-    const tap = this.immediate && !this.moved && !cancelled && now - this.at < HOLD_DELAY_MS;
+    const zone = this.phase !== "holding" ? null : point && area ? holdZone(point, this.origin, area) : this.zone;
     this.reset();
-    if (!holding) return null;
-    return tap ? "tap" : cancelled ? "cancel" : "send";
+    return zone;
   }
 
-  /** The browser took the pointer (scroll, system gesture), Escape, or the page hid. */
-  abort(reason: "cancel" | "interrupt" = "cancel"): HoldAction | null {
+  end(): boolean {
     const holding = this.phase === "holding";
     this.reset();
-    return holding ? reason : null;
+    return holding;
+  }
+
+  get origin() {
+    return { x: this.x, y: this.y };
   }
 
   private reset() {
     this.phase = "idle";
-    this.cancelled = false;
+    this.zone = "send";
     this.pointerId = undefined;
-    this.moved = false;
   }
 }
 
-/** The overlay line while holding, the same copy as iOS. */
-export const holdHint = (cancelled: boolean, mode: InputMode) =>
-  cancelled ? "Release to cancel" : holdSends(mode) ? "Release to send · Slide up to cancel" : "Release to insert · Slide up to cancel";
+export const zoneHint = (zone: HoldZone, inserts: boolean) =>
+  zone === "cancel" ? t("composerHold.releaseCancel") : zone === "text" ? t("composerHold.releaseEditText")
+    : inserts ? t("composerHold.releaseInsert") : t("composerHold.releaseSend");
 
-export const holdSends = (mode: InputMode) => mode === "voice";
-
-export const voiceTextGoes = (info: { mode: string; stoppedBy?: string }, mode: InputMode): "send" | "insert" =>
-  info.mode === "hold" && !info.stoppedBy && holdSends(mode) ? "send" : "insert";
-
-/**
- * The control beside the input, as on iOS: Send once there is text, or files in text
- * mode; otherwise the mode toggle. Files never leave voice mode: the Hold to talk bar
- * stays and a released clip takes them along (docs/composer.md).
- */
-export function composerControl({ mode, hasText, files }: { mode: InputMode; hasText: boolean; files: number }): "send" | "mode" {
-  return hasText || (files > 0 && mode === "text") ? "send" : "mode";
+export function composerControl({ hasText, files }: { mode: InputMode; hasText: boolean; files: number }): "send" | "mode" {
+  return hasText || files > 0 ? "send" : "mode";
 }
 
 /** A hold records only without text and once every file is uploaded, so words never leave without their file. */
 export function canHoldWith({ hasText, uploading }: { hasText: boolean; uploading: boolean }): boolean {
   return !hasText && !uploading;
+}
+
+export function composerActionsBlocked(state: {
+  keepingFiles: boolean;
+  recovering: boolean;
+  recording: boolean;
+  voiceBusy: boolean;
+}) {
+  return state.keepingFiles || state.recovering || state.recording || state.voiceBusy;
 }
 
 export function showsVoiceKeyHint(state: { keyboard: boolean; focusFree: boolean; dialogFree: boolean; canHold: boolean; empty: boolean; idle: boolean }): boolean {

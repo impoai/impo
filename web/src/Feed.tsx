@@ -1,25 +1,31 @@
-import { useSpaceLine } from "./FamilyContext";
+import { interfaceLanguage, t } from "./i18n/runtime";
+import { useInFamily, useOpenGroupWork, useSpaceLine } from "./FamilyContext";
 import { taskDraftPath } from "./task-draft";
-import { Fragment, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { Fragment, useEffect, useRef, useState, type ComponentProps } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { usePageWork } from "./page-activity";
 import { useVisitSnapshot } from "./page-visits";
 import { ShareDialog } from "./ShareDialog";
 import {
   useInfiniteQuery,
+  useQuery,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
 import {
+  CalendarDays,
+  Copy,
   Printer,
+  Ellipsis,
   Share,
   Quote,
-  Settings2,
+  SlidersHorizontal,
   SunMedium,
   Trash2,
 } from "lucide-react";
 import {
-  Page,
+  TopBar,
   VStack,
   HStack,
   Button,
@@ -29,14 +35,17 @@ import {
   Dialog,
   DialogHeader,
   DialogBody,
-  Confirm,
+  ConfirmDialog,
+  DateInput,
   Text,
 } from "./ui";
-import { useProfile, useSession } from "./session";
+import { useAccountRequests, useSession } from "./session";
 import type { Brief, FeedCard, FeedAction } from "./api/types";
 import { safeHTTPS } from "./api/client";
 import { Markdown } from "./content";
+import { LinkedText } from "./MessageText";
 import { SettingsLink } from "./SettingsLink";
+import { spaceSettingsRoute } from "./wide-navigation";
 import {
   useMarkTodayRead,
   useReadState,
@@ -55,47 +64,49 @@ import {
   type TodayPosition,
 } from "./read-state-logic";
 import { featureNames } from "./feature-names";
-import { briefListPath, cardMedia } from "./moments";
-import { MomentsMedia } from "./MomentsMedia";
+import { briefListPath, cardMedia, momentGame, MOMENTS_CARD_VERSION, printMomentPost } from "./moments";
+import { MomentsGameCover, MomentsMedia } from "./MomentsMedia";
+import { MomentGameDialog, type MomentGameLaunch } from "./MomentGame";
 import { MomentsCardFooter, MomentsPostHeader } from "./MomentsPost";
-
-/** "Today", "Yesterday" or the date, as the iOS Today screen labels each brief. */
-function briefDateLabel(localDate: string) {
-  const day = (offset: number) => {
-    const date = new Date();
-    date.setDate(date.getDate() - offset);
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  };
-  if (localDate === day(0)) return "Today";
-  if (localDate === day(1)) return "Yesterday";
-  return new Date(`${localDate}T12:00:00`).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
+import { useConnectors } from "./connectors";
 
 const briefStatusTitle = (status: string) =>
   status === "withdrawn"
-    ? "This post is no longer available"
+    ? t("feed.thisPostNoLongerAvailable")
     : status === "failed"
-      ? "This post couldn't be finished"
-      : "Your post is taking shape";
+      ? t("feed.thisPostCouldnTBe")
+      : t("feed.yourPostTakingShape");
 const briefStatusDetail = (status: string) =>
   status === "withdrawn"
-    ? "A source was removed or changed."
+    ? t("feed.sourceWasRemovedOrChanged")
     : status === "failed"
-      ? "Your earlier posts are still here. The next one will arrive as usual."
-      : "You can close the app. It will appear here when it's ready.";
+      ? t("feed.yourEarlierPostsAreStill")
+      : t("feed.youCanCloseAppWill");
 
 type FeedPage = { briefs: Brief[]; nextCursor: string | null };
 const feedKey = ["feed"] as const;
 
+const localToday = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+
+const momentsDay = (date: string) =>
+  new Date(`${date}T12:00:00`).toLocaleDateString(interfaceLanguage(), { month: "long", day: "numeric", year: "numeric" });
+
 export default function Feed() {
+  const feed = useRef<HTMLDivElement>(null);
   const space = useSpaceLine();
+  const group = useInFamily();
+  const { locked } = useOpenGroupWork();
   const { api } = useSession();
-  const profile = useProfile();
+  const { api: accountApi } = useAccountRequests();
+  const [playing, setPlaying] = useState<MomentGameLaunch>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const post = new URLSearchParams(location.search).get("post");
+  const postKey = ["feed-notice", post] as const;
+  const opened = useRef<string>(undefined);
   const pageWork = usePageWork();
   const cache = useQueryClient();
   const [source, setSource] = useState<{ title: string; text?: string } | null>(
@@ -110,13 +121,16 @@ export default function Feed() {
   const knownBriefs = () =>
     cache
       .getQueriesData<InfiniteData<FeedPage>>({ queryKey: feedKey })
-      .flatMap(([, data]) => data?.pages.flatMap((p) => p.briefs) ?? []);
+      .flatMap(([, data]) => data?.pages.flatMap((p) => p.briefs) ?? [])
+      .concat(cache.getQueryData<Brief[]>(postKey) ?? []);
+  const [filterDate, setFilterDate] = useState<string>();
+  const [choosingDate, setChoosingDate] = useState(false);
   const query = useInfiniteQuery({
-    queryKey: feedKey,
+    queryKey: [...feedKey, filterDate ?? ""],
     initialPageParam: "",
     queryFn: async ({ pageParam, signal }) => {
       const page = await api.get<FeedPage>(
-        briefListPath({ limit: 10, cursor: pageParam || undefined }),
+        briefListPath({ limit: 10, cursor: pageParam || undefined, date: filterDate }),
         signal,
       );
       // A read that started before a checklist write landed must not undo it.
@@ -127,12 +141,33 @@ export default function Feed() {
     },
     getNextPageParam: (p) => p.nextCursor || undefined,
   });
+  const history = query.data?.pages.flatMap((page) => page.briefs) ?? [];
+  const inHistory = history.some((brief) => brief.id === post);
+  const notified = useQuery({
+    queryKey: postKey,
+    queryFn: async ({ signal }) => forwardItems(knownBriefs(), [
+      await api.get<Brief>(`/today/briefs/${encodeURIComponent(post!)}?cardVersion=${MOMENTS_CARD_VERSION}`, signal),
+    ], wanted.current),
+    enabled: !!post && !inHistory,
+    retry: false,
+  });
+  const briefs = !filterDate && !inHistory && notified.data ? [...notified.data, ...history] : history;
+  const connectors = useConnectors(briefs.some((brief) => brief.content?.cards.some((card) => card.action?.kind === "connect"))).data?.connectors;
+  const targetPost = briefs.find((brief) => brief.id === post)?.id;
+  useEffect(() => {
+    if (!targetPost || opened.current === location.key) return;
+    const element = document.getElementById(`moments-post-${targetPost}`);
+    if (!element) return;
+    opened.current = location.key;
+    element.scrollIntoView({ block: "start" });
+  }, [targetPost, location.key]);
   /** A card's action, or Discuss: the same answer, a new conversation draft that quotes the card. */
   async function action(
     brief: Brief,
     card: FeedCard,
     route: "action" | "discuss" = "action",
   ) {
+    if (locked) return;
     const currentPage = pageWork();
     try {
       const { action: a } = await api.mutate<{ action: FeedAction }>(
@@ -144,7 +179,7 @@ export default function Feed() {
       else if (a.kind === "task_draft" && a.prompt && a.feedSource)
         navigate(taskDraftPath(a.feedSource), { state: { draft: a.prompt } });
       else if (a.kind === "connect")
-        navigate(`/connections?app=${encodeURIComponent(a.target)}`);
+        navigate(`/connections?connector=${encodeURIComponent(a.target)}`);
       else if (a.kind === "open_resource" && /^[0-9a-f-]{36}$/i.test(a.target))
         // contracts/brief.md: a non-null prompt opens as the task's editable draft.
         navigate(
@@ -154,10 +189,12 @@ export default function Feed() {
       else if (a.kind === "open_rewind" && /^[0-9a-f-]{36}$/i.test(a.target))
         navigate(`/rewind?note=${encodeURIComponent(a.target)}`);
       else if (a.kind === "open_feature" && a.target === "scheduled-tasks")
-        navigate("/triggers");
+        navigate("/tasks");
       else if (a.kind === "open_feature" && a.target === "echo-speakers")
         navigate("/rewind");
-      else throw new Error("Update Impo to open this suggestion.");
+      else if (a.kind === "open_game" && !api.owner && card.id && momentGame({ action: a }))
+        setPlaying({ post: brief.id, card: card.id, game: a.target, scope: api.scope });
+      else throw new Error(t("feed.updateImpoOpenThisSuggestion"));
     } catch (e) {
       setError(e);
     }
@@ -167,12 +204,13 @@ export default function Feed() {
       await api.mutate(`/today/briefs/${brief.id}/cards/${card.id}/feedback`, {
         action: value,
       });
-      await query.refetch();
+      await Promise.all([query.refetch(), brief.id === post && !inHistory ? notified.refetch() : undefined]);
     } catch (e) {
       setError(e);
     }
   }
   function setStar(cardId: string, starred: boolean) {
+    cache.setQueryData<Brief[]>(postKey, (data) => data && withStar(data, cardId, starred));
     cache.setQueriesData<InfiniteData<FeedPage>>(
       { queryKey: feedKey },
       (data) =>
@@ -207,6 +245,9 @@ export default function Feed() {
     itemId: string,
     next: { completed: boolean; revision?: number },
   ) {
+    cache.setQueryData<Brief[]>(postKey, (data) => data && withItem(
+      data, briefId, itemId, next, wanted.current.get(itemKey(briefId, itemId)),
+    ));
     cache.setQueriesData<InfiniteData<FeedPage>>(
       { queryKey: feedKey },
       (data) =>
@@ -269,13 +310,13 @@ export default function Feed() {
     wanted.current.delete(key);
     await cache.invalidateQueries({ queryKey: feedKey });
   }
-  const briefs = query.data?.pages.flatMap((p) => p.briefs) ?? [];
   // contracts/read-state.md: the position when the screen appeared marks this visit's new posts.
   const readState = useReadState();
   const refreshReadState = useRefreshReadState();
   const markRead = useMarkTodayRead(readState.data?.today);
   const seen = useVisitSnapshot<TodayPosition>(readState.data?.today);
   const [sharing, setSharing] = useState<{ id: string; text: string }>();
+  const [deleting, setDeleting] = useState<string>();
   useEffect(() => {
     if (query.dataUpdatedAt) refreshReadState();
   }, [query.dataUpdatedAt, refreshReadState]);
@@ -297,112 +338,108 @@ export default function Feed() {
       document.removeEventListener("visibilitychange", arm);
     };
   }, [target?.id, markRead]);
-  return (
-    <Page
-      title={featureNames.moments}
-      space={space}
-      eyebrow={new Date().toLocaleDateString(undefined, {
-        weekday: "long",
-        month: "long",
-        day: "numeric",
-      })}
-      trailing={
-        <Button
-          label={`${featureNames.moments} preferences`}
-          icon={<Settings2 />}
-          isIconOnly
-          variant="ghost"
-          href="/app/settings#today"
-          as={SettingsLink}
-        />
-      }
-    >
+  const preferences = t("feed.momentsPreferences", { moments: featureNames.moments });
+  const preferencesItem = {
+    label: preferences,
+    icon: <SlidersHorizontal />,
+    onClick: () => navigate(spaceSettingsRoute("today"), { state: { settingsBackground: location } }),
+  };
+  function sharePost(brief: Brief) {
+    const text = (brief.content?.cards ?? []).map((card) =>
+      [card.eyebrow, card.title, card.body, ...card.bullets.map((bullet) => `- ${bullet}`)]
+        .filter(Boolean).join("\n\n"),
+    ).join("\n\n");
+    setSharing({ id: brief.id, text });
+  }
+  async function deletePost(id: string) {
+    await api.mutate(`/today/briefs/${id}`, {}, "DELETE");
+    if (id === post) {
+      cache.removeQueries({ queryKey: postKey });
+      navigate("/feed", { replace: true });
+    }
+    await cache.invalidateQueries({ queryKey: feedKey });
+  }
+  const optionsLabel = t("feed.momentsOptions", { moments: featureNames.moments });
+  const content = <VStack ref={feed} gap={6}>
+      {group && !briefs.length && <HStack hAlign="end">
+        <DropdownMenu button={{ label: optionsLabel, icon: <Ellipsis />, isIconOnly: true, variant: "ghost" }}
+          hasChevron={false} alignment="end" items={[preferencesItem]} />
+      </HStack>}
+      {filterDate && <HStack hAlign="between" vAlign="center" gap={2} className="no-print" data-testid="today.active-filter">
+        <Button label={momentsDay(filterDate)} aria-label={`${t("feed.filterByDate")}: ${momentsDay(filterDate)}`}
+          icon={<CalendarDays />} variant="ghost" onClick={() => setChoosingDate(true)} />
+        <Button label={t("feed.allDates")} variant="ghost" onClick={() => setFilterDate(undefined)} />
+      </HStack>}
+      {choosingDate && <Dialog isOpen width={360} onOpenChange={setChoosingDate}>
+        <DialogHeader title={t("feed.filterByDate")} onOpenChange={setChoosingDate} />
+        <DialogBody>
+          <DateInput label={t("feed.filterByDate")} value={filterDate as ComponentProps<typeof DateInput>["value"]}
+            max={localToday() as ComponentProps<typeof DateInput>["max"]}
+            onChange={(date) => { setFilterDate(date); setChoosingDate(false); }} />
+        </DialogBody>
+      </Dialog>}
       {!!error && <ErrorNotice error={error} />}
-      {query.isPending ? (
+      {query.error && <ErrorNotice error={query.error} retry={() => void query.refetch()} />}
+      {!briefs.length && (query.isPending || (!!post && notified.isLoading)) ? (
         <Loading />
-      ) : query.error ? (
-        <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      ) : !briefs.length && !query.data ? null : !briefs.length && filterDate ? (
+        <p className="muted">{t("feed.noPostsThisDay")}</p>
       ) : !briefs.length ? (
         <Empty
           icon={SunMedium}
-          title="Start your day with a clear next step."
-          body="Morning action items from your connected mail and calendar, plus updates when your Rewinds are ready."
+          title={group ? t("smartGroup.momentsTitle") : t("feed.startYourDayWithClear")}
+          body={group ? t("groupRules.momentsEmpty") : t("feed.morningActionItemsFromYour")}
         >
-          <Button
-            label={`${featureNames.moments} preferences`}
+          {group && <Button label={t("groupRules.momentsConnect")} variant="secondary" onClick={() => navigate("/connections")} />}
+          {!group && <Button
+            label={preferences}
             variant="primary"
-            href="/app/settings#today"
+            href={`/app${spaceSettingsRoute("today")}`}
             as={SettingsLink}
-          />
+          />}
         </Empty>
       ) : (
         briefs.map((brief, index) => {
-          const day = briefDateLabel(brief.localDate);
           const finished = !!brief.content && brief.status === "completed";
           return (
             <Fragment key={brief.id}>
-              {(index === 0 ||
-                briefDateLabel(briefs[index - 1].localDate) !== day) && (
-                <time className="eyebrow brief-day" dateTime={brief.localDate}>
-                  {day}
-                </time>
-              )}
-              <VStack as="section" className="brief moments-post" gap={5}>
+              <VStack as="section" id={`moments-post-${brief.id}`} className="brief moments-post" gap={5} data-moment-post-id={brief.id}>
                 <MomentsPostHeader
                   brief={brief}
-                  look={profile.data}
                   isNew={!!seen && briefIsNew(brief, seen)}
                   actions={
-                    <>
-                      <Button
-                        label="Capture this day"
-                        isIconOnly
-                        icon={<Printer />}
-                        tooltip="Print or save as PDF"
-                        variant="ghost"
-                        isDisabled={!brief.content}
-                        onClick={() => window.print()}
-                      />
-                      <Button
-                        label="Share"
-                        isIconOnly
-                        icon={<Share />}
-                        tooltip="Share"
-                        variant="ghost"
-                        isDisabled={!brief.content?.cards.length}
-                        onClick={() =>
-                          setSharing({
-                            id: brief.id,
-                            text: (brief.content?.cards ?? [])
-                              .map((card) =>
-                                [
-                                  card.eyebrow,
-                                  card.title,
-                                  card.body,
-                                  ...card.bullets.map((b) => `- ${b}`),
-                                ]
-                                  .filter(Boolean)
-                                  .join("\n\n"),
-                              )
-                              .join("\n\n"),
-                          })
-                        }
-                      />
-                      <Confirm
-                        label="Delete post"
-                        icon={<Trash2 />}
-                        title="Delete this post?"
-                        description={`This removes the post from ${featureNames.moments}. Your original conversations and transcripts stay saved.`}
-                        action={async () => {
-                          await api.mutate(
-                            `/today/briefs/${brief.id}`,
-                            {},
-                            "DELETE",
-                          );
-                          await cache.invalidateQueries({ queryKey: feedKey });
-                        }}
-                      />
-                    </>
+                    <DropdownMenu
+                      button={{ label: optionsLabel, icon: <Ellipsis />, isIconOnly: true, variant: "ghost" }}
+                      alignment="end"
+                      hasChevron={false}
+                      items={[
+                        ...(index === 0 ? [
+                          { label: t("feed.filterByDate"), icon: <CalendarDays />, onClick: () => setChoosingDate(true) },
+                          {
+                            label: t("feed.captureFullPage"), icon: <Copy />,
+                            isDisabled: !briefs.some((item) => item.localDate === brief.localDate && item.content),
+                            onClick: () => {
+                              if (feed.current) printMomentPost(feed.current,
+                                briefs.filter((item) => item.localDate === brief.localDate).map((item) => item.id));
+                            },
+                          },
+                          preferencesItem,
+                          { type: "divider" as const },
+                        ] : []),
+                        {
+                          label: t("feed.captureThisPost"), icon: <Printer />, isDisabled: !brief.content,
+                          onClick: () => { if (feed.current) printMomentPost(feed.current, brief.id); },
+                        },
+                        {
+                          label: t("messageActionSurface.share"), icon: <Share />, isDisabled: !brief.content?.cards.length,
+                          onClick: () => sharePost(brief),
+                        },
+                        {
+                          label: t("feed.deletePost"), icon: <Trash2 />, variant: "destructive",
+                          onClick: () => setDeleting(brief.id),
+                        },
+                      ]}
+                    />
                   }
                 />
                 {!finished && (
@@ -415,7 +452,7 @@ export default function Feed() {
                 )}
                 {finished &&
                   brief.content!.cards.map((card, cardIndex) => {
-                    const open = !!card.intent && !card.completed;
+                    const open = !locked && !!card.intent && !card.completed;
                     return (
                       <VStack
                         as="article"
@@ -440,18 +477,32 @@ export default function Feed() {
                             {card.eyebrow}
                           </Text>
                         )}
-                        <MomentsMedia
-                          media={cardMedia(card)}
-                          title={card.title}
-                        />
-                        {card.title && (
-                          <h2 className="moments-title">{card.title}</h2>
+                        {momentGame(card) ? (
+                          <HStack gap={3} vAlign="center" className="moments-game">
+                            <MomentsGameCover media={cardMedia(card)[0]} />
+                            <VStack gap={1} className="grow">
+                              {card.title && (
+                                <h2 className="moments-title"><LinkedText text={card.title} phonesOnly /></h2>
+                              )}
+                              {card.body && <Markdown text={card.body} linkPhones />}
+                            </VStack>
+                          </HStack>
+                        ) : (
+                          <>
+                            <MomentsMedia
+                              media={cardMedia(card)}
+                              title={card.title}
+                            />
+                            {card.title && (
+                              <h2 className="moments-title"><LinkedText text={card.title} phonesOnly /></h2>
+                            )}
+                            {card.body && <Markdown text={card.body} linkPhones />}
+                          </>
                         )}
-                        <Markdown text={card.body} />
                         {card.bullets?.length > 0 && (
                           <ul className="feed-bullets">
                             {card.bullets.map((b, i) => (
-                              <li key={i}>{b}</li>
+                              <li key={i}><LinkedText text={b} phonesOnly /></li>
                             ))}
                           </ul>
                         )}
@@ -502,6 +553,9 @@ export default function Feed() {
                         {card.id && (
                           <MomentsCardFooter
                             card={card}
+                            feedback={!brief.kind.startsWith("post-") && !brief.kind.startsWith("moments-")}
+                            connector={card.action?.kind === "connect" ? connectors?.find((app) => app.toolkit === card.action?.target) : undefined}
+                            locked={locked}
                             discuss={() => action(brief, card, "discuss")}
                             star={() => star(brief, card)}
                             action={() => action(brief, card)}
@@ -521,7 +575,7 @@ export default function Feed() {
       )}
       {query.hasNextPage && (
         <Button
-          label="Earlier posts"
+          label={t("feed.earlierPosts")}
           isLoading={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         />
@@ -532,7 +586,7 @@ export default function Feed() {
         width={680}
       >
         <DialogHeader
-          title={source?.title || "Source"}
+          title={source?.title || t("feed.source")}
           onOpenChange={(v) => !v && setSource(null)}
         />
         <DialogBody>
@@ -540,12 +594,26 @@ export default function Feed() {
             <Markdown
               text={
                 source.text ||
-                "This source is unavailable. It may have been removed."
+                t("feed.thisSourceUnavailableMayHave")
               }
             />
           )}
         </DialogBody>
       </Dialog>
+      {deleting && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => { if (!open) setDeleting(undefined); }}
+          label={t("feed.deletePost")}
+          title={t("feed.deleteThisPost")}
+          description={t("feed.thisRemovesPostFromMoments", { moments: featureNames.moments })}
+          action={() => deletePost(deleting)}
+        />
+      )}
+      {playing && !api.owner && playing.scope === api.scope && (
+        <MomentGameDialog key={`${playing.post}/${playing.card}`} api={api} account={accountApi}
+          launch={playing} close={() => setPlaying(undefined)} />
+      )}
       {sharing && (
         <ShareDialog
           source={{
@@ -556,6 +624,12 @@ export default function Feed() {
           onClose={() => setSharing(undefined)}
         />
       )}
-    </Page>
+    </VStack>;
+  if (group) return <VStack className="page" gap={6}>{content}</VStack>;
+  return (
+    <>
+      <TopBar title={featureNames.moments} space={space} trailing={null} />
+      <VStack className="page" gap={6}>{content}</VStack>
+    </>
   );
 }

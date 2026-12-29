@@ -50,7 +50,7 @@ final class TaskTests: XCTestCase {
     func testSharePostsEmptyBodyAndDecodesLink() async throws {
         let (client, session) = fixture("share")
         defer { session.invalidateAndCancel() }
-        let share = try await client.shareReply(messageID: "reply-1")
+        let share = try await client.shareReply(messageID: "reply-1").share
         XCTAssertEqual(share, Share(id: "AbCdEfGhIjKlMnOpQrSt_-", url: "https://impo.ai/app/s/AbCdEfGhIjKlMnOpQrSt_-", kind: "reply", title: "DMD vs PDMD", createdAt: "2026-11-01T17:00:00.000Z"))
     }
 

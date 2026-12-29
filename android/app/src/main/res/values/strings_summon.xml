@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="summon_accessibility_on">On</string>
+    <string name="summon_accessibility_off">Off</string>
+    <string name="summon_impo_mark">Impo</string>
+    <string name="chat_say_something_to_impo">Say something to Impo…</string>
+</resources>

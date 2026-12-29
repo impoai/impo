@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import type { ComponentSnapshot, Runtime } from "@impoai/agenui-web";
 import {
   coreActionMessage,
@@ -14,7 +15,7 @@ export function buttonLabel(nodes: Nodes, id: string): string {
   const node = nodes.get(id),
     child = node?.children?.[0];
   const text = child ? nodes.get(child)?.text : undefined;
-  return typeof text === "string" ? text : "Continue";
+  return typeof text === "string" ? text : t("settings.continue");
 }
 export const a2uiScale = 2;
 /** A widget is as tall as its content up to this many CSS pixels, then scrolls inside. */
@@ -54,7 +55,7 @@ export function openGeneratedSession(
       if (disposed) return;
       if (event.type === "error")
         options.error(
-          new Error("This interactive content could not be loaded."),
+          new Error(t("generatedUISurface.thisInteractiveContentCouldNot")),
         );
       else if (event.type === "action") {
         const source = event.value?.action?.sourceComponentId ?? "";
@@ -78,7 +79,7 @@ export function openGeneratedSession(
         } catch {
           options.error(
             new Error(
-              "These form values could not be sent. Shorten them and try again.",
+              t("generatedUiSession.valuesTooLong"),
             ),
           );
         }

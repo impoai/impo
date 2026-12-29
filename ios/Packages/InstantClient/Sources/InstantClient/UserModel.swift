@@ -3,15 +3,17 @@ import Foundation
 /// The structured model of the user (contracts/user-model.md): the threads they are working on,
 /// the commitments still open between them and others, and the people who matter to them.
 public struct UserModel: Decodable, Equatable, Sendable {
-    public struct Thread: Decodable, Equatable, Identifiable, Sendable {
+    public struct Thread: Codable, Equatable, Identifiable, Sendable {
         public let id: String
         public let title: String
         public let summary: String?
         /// `active` or `paused`.
         public let status: String
         public let lastActivityAt: String
-        public init(id: String, title: String, summary: String? = nil, status: String = "active", lastActivityAt: String) {
-            self.id = id; self.title = title; self.summary = summary; self.status = status; self.lastActivityAt = lastActivityAt
+        public let endsAt: String?
+        public let goal: Bool?
+        public init(id: String, title: String, summary: String? = nil, status: String = "active", lastActivityAt: String, endsAt: String? = nil, goal: Bool? = nil) {
+            self.id = id; self.title = title; self.summary = summary; self.status = status; self.lastActivityAt = lastActivityAt; self.endsAt = endsAt; self.goal = goal
         }
     }
     public struct Commitment: Decodable, Equatable, Identifiable, Sendable {
@@ -68,6 +70,11 @@ public extension InstantClient {
     /// Closes an open commitment and returns the whole model again; a commitment that is not open answers 404.
     func closeCommitment(_ id: String, as status: UserModel.Closing) async throws -> UserModel {
         try await send("PATCH", ["user-model", "commitments", id], body: .object(["status": .string(status.rawValue)]))
+    }
+
+    /// Checks a goal (thread) off and returns the whole model again.
+    func finishGoal(_ id: String) async throws -> UserModel {
+        try await send("PATCH", ["user-model", "threads", id], body: .object(["status": .string("done")]))
     }
 
     /// Removes a person, thread or commitment; the agent no longer sees it.

@@ -31,6 +31,10 @@ struct ImpoIcon: View {
         return asset
     }
 
+    static func menuImage(named name: String) -> UIImage? {
+        image(named: name == "arrowshape.turn.up.left" ? "quote" : name)
+    }
+
     static func image(named name: String) -> UIImage? {
         if name == "rewind" { return UIImage(named: "RewindMark")?.withRenderingMode(.alwaysOriginal) }
         guard let asset = ImpoIconNames.assets[name] else { return nil }
@@ -39,7 +43,7 @@ struct ImpoIcon: View {
 
     private static func label(_ name: String) -> String {
         let asset = assetName(name)
-        let actions = ["x": "Close", "trash-2": "Delete", "plus": "Add", "square": "Stop", "chevron-left": "Back", "chevron-right": "Next", "refresh-cw": "Refresh", "ellipsis": "More", "arrow-up": "Send"]
+        let actions = ["x": String(localized: "Close"), "trash-2": String(localized: "Delete"), "plus": String(localized: "Add"), "square": String(localized: "Stop"), "chevron-left": String(localized: "Back"), "chevron-right": String(localized: "Next"), "refresh-cw": String(localized: "Refresh"), "ellipsis": String(localized: "More"), "arrow-up": String(localized: "Send")]
         return actions[asset] ?? asset.replacingOccurrences(of: "-", with: " ").capitalized
     }
 }

@@ -137,6 +137,47 @@ export function replaceItems<T>(
   };
 }
 
+export interface VisibleMessage {
+  index: number;
+  viewportOffset: number;
+  rowOffset: number;
+}
+
+export function resumeMessageList<T>(
+  state: MessageListState<T>,
+  items: T[],
+  visible: readonly VisibleMessage[],
+  identify: (item: T) => string,
+  countsAsUnread: (item: T) => boolean = () => true,
+): { state: MessageListState<T>; anchor?: VisibleMessage } {
+  const indices = new Map(items.map((item, index) => [identify(item), index]));
+  let firstItemIndex = state.firstItemIndex;
+  let anchor: VisibleMessage | undefined;
+  for (const row of visible) {
+    const previousItem = state.items[row.index];
+    if (previousItem === undefined) continue;
+    const index = indices.get(identify(previousItem));
+    if (index === undefined) continue;
+    firstItemIndex += row.index - index;
+    anchor = { ...row, index };
+    break;
+  }
+  const known = new Set(state.items.map(identify));
+  const lastKnown = items.reduce((last, item, index) => known.has(identify(item)) ? index : last, -1);
+  const unread = lastKnown < 0 ? 0 : items.slice(lastKnown + 1).filter(countsAsUnread).length;
+  return {
+    state: {
+      ...state,
+      items,
+      dataVersion: state.dataVersion + 1,
+      firstItemIndex,
+      unreadCount: state.unreadCount + unread,
+      pendingAppendBehavior: false,
+    },
+    anchor,
+  };
+}
+
 export function mapItems<T>(
   state: MessageListState<T>,
   fn: (item: T, index: number) => T,

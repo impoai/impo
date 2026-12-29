@@ -3,8 +3,6 @@ import XCTest
 @testable import Instant
 
 final class EchoSessionStoreTests: XCTestCase {
-    /// A session file written by an earlier build (before `registered` and `liveBatchIds`) still loads, and with it
-    /// every other session in the store: the registration and the uploads depend on this list.
     func testSessionFilesFromEarlierBuildsStillDecode() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -20,7 +18,9 @@ final class EchoSessionStoreTests: XCTestCase {
         let loaded = try sessions.sessions()
         XCTAssertEqual(loaded.count, 2)
         let earlier = try XCTUnwrap(loaded.first { $0.id == "0f1f3f5e-2a9c-4b8e-9c0d-1b2c3d4e5f60" })
-        XCTAssertEqual(earlier.registered, false); XCTAssertNil(earlier.liveBatchIds); XCTAssertEqual(earlier.synced, true); XCTAssertEqual(earlier.reason, .manual)
-        XCTAssertEqual(try XCTUnwrap(loaded.first { $0.id == fresh.id }).registered, false)
+        XCTAssertEqual(earlier.reason, .manual); XCTAssertNotNil(earlier.endedAt)
+        XCTAssertNil(try XCTUnwrap(loaded.first { $0.id == fresh.id }).endedAt)
+        try sessions.remove(fresh.id); try sessions.remove(fresh.id)
+        XCTAssertEqual(try sessions.sessions().map(\.id), [earlier.id])
     }
 }

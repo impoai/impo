@@ -4,13 +4,13 @@ import SwiftUI
 /// How a Call reads in a conversation and on its screen (contracts/client-protocol.md, Call).
 /// iOS is the copy reference; Web and Android use these strings.
 enum CallText {
-    static func row(minutes: Int) -> String { "Call · \(minutes) min" }
-    static func title(_ assistantName: String) -> String { "Call with \(assistantName)" }
-    static func button(_ assistantName: String) -> String { "Call \(assistantName)" }
-    static func rewindBusy(_ assistantName: String) -> String { "Rewind is using the microphone. Stop Rewind to call \(assistantName)." }
+    static func row(minutes: Int) -> String { String(localized: "Call · \(String(describing: minutes)) min") }
+    static func title(_ assistantName: String) -> String { String(localized: "Call with \(assistantName)") }
+    static func button(_ assistantName: String) -> String { String(localized: "Call \(assistantName)") }
+    static func rewindBusy(_ assistantName: String) -> String { String(localized: "Rewind is using the microphone. Stop Rewind to call \(assistantName).") }
 
     static func transcriptLine(_ line: CallTranscriptLine, assistantName: String) -> String {
-        "\(line.fromAgent ? assistantName : "You"): \(line.text)"
+        "\(line.fromAgent ? assistantName : String(localized: "You")): \(line.text)"
     }
 
     static func transcript(_ call: CallRecord, assistantName: String) -> [String] {
@@ -19,7 +19,7 @@ enum CallText {
 
     /// Who said a line on the Call screen: the live voice is the agent; `agent` lines are results of handed-off tasks.
     static func speaker(_ who: String, assistantName: String) -> String {
-        switch who { case "you": "You"; case "live": assistantName; case "agent": "Result"; default: who }
+        switch who { case "you": String(localized: "You"); case "live": assistantName; case "agent": String(localized: "Result"); default: who }
     }
 }
 
@@ -39,7 +39,7 @@ struct CallView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TopBar(title: name, onBack: { dismiss() }, backLabel: "Leave call") { EmptyView() }
+            TopBar(title: name, onBack: { dismiss() }, backLabel: String(localized: "Leave call")) { EmptyView() }
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpace.s5) {
                     stage
@@ -51,7 +51,7 @@ struct CallView: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(AppSpace.s3).paperSurface(cornerRadius: AppRadii.lg, shadow: false)
                             .accessibilityIdentifier("call.working")
                     }
-                    if let micError = model.micError { Text(micError).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted) }
+                    LiveMicrophoneNotice(model: model)
                     if let error = model.error { StatusLine(text: error, tone: .attention).accessibilityIdentifier("call.error") }
                     transcript
                 }.padding(.horizontal, AppLayout.pageInset).padding(.bottom, AppSpace.s6)
@@ -91,6 +91,7 @@ struct CallView: View {
     private func orbPhase(speaking: Bool) -> GadgetLiveOrbPhase {
         switch state.phase {
         case .ended: return .ended
+        case _ where model.reconnecting: return .connecting
         case .connecting: return Self.preview ? .listening : .connecting
         default: return speaking ? .speaking : state.phase == .thinking ? .thinking : .listening
         }
@@ -99,10 +100,10 @@ struct CallView: View {
     private func phaseLabel(_ phase: GadgetLiveOrbPhase) -> String {
         switch phase {
         case .ended: return GadgetLiveState.callEndedLabel(state.endedReason)
-        case .connecting: return "Calling…"
-        case .speaking: return "Speaking"
-        case .thinking, .acting: return "Thinking"
-        case .listening: return model.muted ? "Muted" : "Listening"
+        case .connecting: return model.reconnecting ? String(localized: "Reconnecting…") : String(localized: "Calling…")
+        case .speaking: return String(localized: "Speaking")
+        case .thinking, .acting: return String(localized: "Thinking")
+        case .listening: return model.listeningLabel
         }
     }
 
@@ -124,15 +125,15 @@ struct CallView: View {
     /// Mute and End sit where a phone call keeps them; once it ends, one button goes back to the source conversation.
     @ViewBuilder private var controls: some View {
         if state.phase == .ended {
-            Button(taskId == nil ? "Back to chat" : "Back to conversation") { dismiss() }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, AppLayout.pageInset)
+            Button(taskId == nil ? String(localized: "Back to chat") : String(localized: "Back to task")) { dismiss() }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, AppLayout.pageInset)
                 .accessibilityIdentifier("call.back")
         } else {
             HStack(spacing: AppSpace.s8) {
-                callControl(icon: model.muted ? "mic-off" : "mic", label: model.muted ? "Unmute" : "Mute",
+                callControl(icon: model.muted ? "mic-off" : "mic", label: model.muted ? String(localized: "Unmute") : String(localized: "Mute"),
                             fill: model.muted ? InstantStyle.ink : InstantStyle.secondary,
                             tint: model.muted ? InstantStyle.paper : InstantStyle.ink) { model.muted.toggle() }
                     .accessibilityIdentifier("call.mute")
-                callControl(icon: "phone", label: "End call", fill: Color(red: 0.80, green: 0.22, blue: 0.18), tint: .white, rotated: true) { model.end() }
+                callControl(icon: "phone", label: String(localized: "End call"), fill: Color(red: 0.80, green: 0.22, blue: 0.18), tint: .white, rotated: true) { model.end() }
                     .accessibilityIdentifier("call.end")
             }.frame(maxWidth: .infinity)
         }
@@ -146,6 +147,31 @@ struct CallView: View {
                 Text(label).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
             }
         }.buttonStyle(PressStyle()).accessibilityLabel(label)
+    }
+}
+
+struct LiveMicrophoneNotice: View {
+    let model: LiveSessionModel
+
+    var body: some View {
+        if model.state.phase == .ended { EmptyView() }
+        else if model.micStopped {
+            HStack(spacing: AppSpace.s3) {
+                StatusLine(text: String(localized: "The microphone stopped."), tone: .attention)
+                Button("Try again") { model.restartMicrophone() }.font(AppFont.bodySmall.weight(.medium)).frame(minHeight: 44)
+            }.accessibilityIdentifier("live.mic.stopped")
+        } else if model.state.mic == .taken {
+            StatusLine(text: String(localized: "Another device is using the microphone."), tone: .attention).accessibilityIdentifier("live.mic.taken")
+        } else if let micError = model.micError {
+            Text(micError).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+        }
+    }
+}
+
+extension LiveSessionModel {
+    var listeningLabel: String {
+        if muted { return String(localized: "Muted") }
+        return micStopped || micError != nil || state.mic == .taken ? String(localized: "Not listening") : String(localized: "Listening")
     }
 }
 

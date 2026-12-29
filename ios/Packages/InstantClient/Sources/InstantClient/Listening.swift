@@ -55,8 +55,8 @@ public struct ListeningSegment: Codable, Equatable, Identifiable, Sendable {
         }
     }
     public func speakerLabel(_ id: String?) -> String {
-        guard let id, let index = speakerIDs.firstIndex(of: id) else { return "Unknown speaker" }
-        return "Speaker \(index < 26 ? String(UnicodeScalar(65 + index)!) : String(index + 1))"
+        guard let id, let index = speakerIDs.firstIndex(of: id) else { return String(localized: "Unknown speaker", bundle: .module) }
+        return String(localized: "Speaker \(String(describing: index < 26 ? String(UnicodeScalar(65 + index)!) : String(index + 1)))", bundle: .module)
     }
 }
 

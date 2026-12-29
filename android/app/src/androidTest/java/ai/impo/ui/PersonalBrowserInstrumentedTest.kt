@@ -28,6 +28,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** Drives the viewer screen against the browser API. The viewer URL is local, so the live view must refuse it. */
 @RunWith(AndroidJUnit4::class) class PersonalBrowserInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private val server = MockWebServer()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requests = CopyOnWriteArrayList<Pair<String, JsonObject>>()

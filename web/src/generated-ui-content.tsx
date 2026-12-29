@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import {
   createElement,
   useEffect,
@@ -41,7 +42,7 @@ export function RichContent({ text, links }: { text: string; links: boolean }) {
               key={index}
               src={node.attribs.src}
               alt={node.attribs.alt ?? ""}
-              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               style={{ maxWidth: "100%" }}
             />
@@ -122,7 +123,7 @@ export function GeneratedCarousel({
             <img
               key={index}
               src={measuring ? undefined : url}
-              alt={`Image ${index + 1}`}
+              alt={t("generatedUiContent.imageValue", { value: index + 1 })}
               draggable={node.draggable !== false}
               referrerPolicy="no-referrer"
               style={{
@@ -136,7 +137,7 @@ export function GeneratedCarousel({
       </Carousel>
       {node.autoplay === true && (
         <Button
-          label={paused ? "Resume slideshow" : "Pause slideshow"}
+          label={paused ? t("generatedUiContent.resumeSlideshow") : t("generatedUiContent.pauseSlideshow")}
           variant="ghost"
           onClick={() => setPaused((value) => !value)}
         />
@@ -193,11 +194,11 @@ export function GeneratedMedia({
         <small>{node.description}</small>
       )}
       {error ? (
-        <small role="status">This media could not be loaded.</small>
+        <small role="status">{t("generatedUiContent.thisMediaCouldNotBe")}</small>
       ) : (
         <HStack gap={2}>
           <Button
-            label={playing ? "Pause" : "Play"}
+            label={playing ? t("rewindPlayer.pause") : t("rewindPlayer.play")}
             icon={playing ? <Pause /> : <Play />}
             isIconOnly
             variant="ghost"
@@ -207,7 +208,7 @@ export function GeneratedMedia({
             }}
           />
           <Slider
-            label="Playback position"
+            label={t("generatedUiContent.playbackPosition")}
             value={position}
             min={0}
             max={duration || 1}
@@ -221,7 +222,7 @@ export function GeneratedMedia({
           />
           {isVideo && (
             <Button
-              label="Fullscreen video"
+              label={t("generatedUiContent.fullscreenVideo")}
               icon={<Maximize />}
               isIconOnly
               variant="ghost"

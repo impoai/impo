@@ -70,24 +70,6 @@ final class ClerkTokenProviderTests: XCTestCase {
         XCTAssertEqual(fixture.skipCache, [], "No token is requested for another account")
     }
 
-    func testDelayedUploadUsesCurrentTokenForItsOwnerOnly() async throws {
-        let fixture = TokenFixture(identity: alice)
-        let old = try await fixture.provider().token()
-        var request = URLRequest(url: URL(string: "https://test.invalid/api/v1/listening/batches")!)
-        request.httpMethod = "POST"
-        request.httpBody = Data("same immutable batch".utf8)
-        request.allowsCellularAccess = false
-        request.setValue("Bearer \(old)", forHTTPHeaderField: "Authorization")
-        let fresh = try await ListeningBackgroundUpload.authorizeDelayedRequest(request, provider: fixture.provider(identity:))
-        XCTAssertNotEqual(fresh.value(forHTTPHeaderField: "Authorization"), request.value(forHTTPHeaderField: "Authorization"))
-        XCTAssertEqual(fresh.url, request.url)
-        XCTAssertEqual(fresh.httpBody, request.httpBody)
-        XCTAssertEqual(fresh.httpMethod, "POST")
-        XCTAssertFalse(fresh.allowsCellularAccess)
-        fixture.identity = bob
-        do { _ = try await ListeningBackgroundUpload.authorizeDelayedRequest(request, provider: fixture.provider(identity:)); XCTFail("Cannot reauthorize another user's queued audio") } catch {}
-    }
-
     // F12: a session that began while the person was in a Family names that organization; after a dissolve or leave,
     // Clerk refuses every token request that names it.
     func testSessionNamingAnOrganizationIsSetToNoneBeforeItsToken() async throws {

@@ -10,6 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PasswordSignInTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private val email = Factor("email_code", emailAddressId = "email_1")
     // A Family join sends the invited email's code: a sign-in when an account uses it, else the caller signs up.
     @Test fun emailCodeStartsSignInForAnExistingAccount() = runTest {
@@ -105,6 +106,30 @@ class PasswordSignInTest {
         flow.selectFactor(backup)
         assertEquals("backup_code", flow.state.value.factor?.strategy)
         assertFalse(flow.state.value.canResend)
+    }
+    @Test fun oauthThatNeedsAnotherStepAsksForItAndNeverCountsAsSignedIn() {
+        val waiting = SignIn("attempt", SignIn.Status.NEEDS_SECOND_FACTOR, supportedSecondFactors = listOf(Factor("totp")))
+        assertEquals(OAuthStep.Verify(waiting), oauthStep(waiting, null))
+        assertEquals(OAuthStep.SignedIn, oauthStep(SignIn("attempt", SignIn.Status.COMPLETE, createdSessionId = "session_A"), null))
+        val anotherStep = OAuthStep.Stopped("This account needs another verification step. Sign in with email instead.")
+        assertEquals(anotherStep, oauthStep(waiting.copy(supportedSecondFactors = listOf(Factor("passkey"))), null))
+        assertEquals(anotherStep, oauthStep(SignIn("attempt", SignIn.Status.NEEDS_FIRST_FACTOR), null))
+        assertTrue(oauthStep(SignIn("attempt", SignIn.Status.COMPLETE), null) is OAuthStep.Stopped)
+        assertTrue(oauthStep(null, null) is OAuthStep.Stopped)
+    }
+    @Test fun oauthContinuesWithTheSecondFactorAndActivatesOnlyAfterIt() = runTest {
+        val service = FakePasswordService()
+        val flow = PasswordSignInFlow(service)
+        service.result = SignIn("attempt", SignIn.Status.NEEDS_SECOND_FACTOR, supportedSecondFactors = listOf(Factor("totp")))
+        flow.continueOAuth(service.result)
+        assertTrue(flow.fromOAuth)
+        assertEquals(PasswordStep.Code, flow.state.value.step)
+        assertTrue(service.activated.isEmpty())
+        service.result = SignIn("attempt", SignIn.Status.COMPLETE, createdSessionId = "session_A")
+        flow.verify("123456")
+        assertTrue(service.verifiedSecondFactor)
+        assertEquals(listOf("session_A"), service.activated)
+        assertEquals(PasswordStep.Complete, flow.state.value.step)
     }
     @Test fun missingSessionAndActivationFailureNeverFinishSignIn() = runTest {
         val service = FakePasswordService()

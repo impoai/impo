@@ -10,6 +10,8 @@ import androidx.test.uiautomator.UiDevice
 import ai.impo.MainActivity
 import ai.impo.ImpoApplication
 import ai.impo.data.Appearance
+import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,9 +22,13 @@ import java.net.URL
 
 @RunWith(AndroidJUnit4::class) class EchoNotesInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private val title = "Making room for walks and creative time"
     private fun awaitTag(tag: String) { compose.waitUntil(20_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
     private fun waitText(text: String) { compose.waitUntil(20_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
+    private fun showInReader(matcher: SemanticsMatcher) {
+        compose.waitUntil(20_000) { runCatching { compose.onNodeWithTag("echo.note-reader").performScrollToNode(matcher) }.isSuccess }
+    }
     /** The Rewind list is lazy: Rewinds saved on this phone by earlier tests can push a row below the composed viewport, so scroll to it. */
     private fun waitListed(text: String) {
         val deadline = System.currentTimeMillis() + 20_000
@@ -38,6 +44,7 @@ import java.net.URL
         connection.requestMethod = if (mode == null) "GET" else "POST"
         return try { val body = connection.inputStream.bufferedReader().use { it.readText() }; if (body.isBlank()) JSONObject() else JSONObject(body) } finally { connection.disconnect() }
     }
+    @Before fun restoreSeededRecordings() { fixture("reset", "echo-recordings") }
     @Test fun sessionsNamesFullTranscriptCitationsAndQuestionsStayConnected() {
         fixture("reset"); fixture("reset", "echo-sessions")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -45,9 +52,9 @@ import java.net.URL
         val original = store.appearance.value
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
-                awaitTag("nav.chat")
+                compose.enterGroup()
                 compose.onNodeWithTag("nav.gadgets").assertDoesNotExist()
-                compose.openSidebarPage("memories")
+                compose.openGroupPage("memories")
                 waitListed(title)
                 compose.onNodeWithText("Memories").assertDoesNotExist()
                 for (appearance in listOf(Appearance.Light, Appearance.Dark)) {
@@ -74,7 +81,7 @@ import java.net.URL
                 compose.onNodeWithText("Open original Rewind").performClick()
                 waitText("Which voice is yours?")
                 compose.onNodeWithContentDescription("Back").performClick()
-                awaitTag("echo.speaker.S0")
+                showInReader(hasTestTag("echo.speaker.S0"))
                 compose.onNodeWithTag("echo.note-reader").performScrollToNode(hasTestTag("echo.open-transcript"))
                 compose.onNodeWithTag("echo.open-transcript").performClick()
                 awaitTag("echo.transcript")
@@ -90,7 +97,7 @@ import java.net.URL
                 compose.onNodeWithContentDescription("Back").performClick()
                 awaitTag("echo.question.input")
                 compose.onNodeWithTag("echo.note-reader").performScrollToNode(hasText("What did Alex suggest?"))
-                compose.onNodeWithText("What did Alex suggest?").assertExists()
+                compose.onNode(hasText("What did Alex suggest?") and hasAnyAncestor(hasTestTag("echo.note-reader"))).assertExists()
             }
         } finally { store.set(original); fixture("reset") }
     }
@@ -99,7 +106,7 @@ import java.net.URL
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
-                awaitTag("nav.chat"); compose.openSidebarPage("memories"); waitListed(title)
+                compose.openGroupPage("memories"); waitListed(title)
                 compose.onNodeWithTag("echo.notes").performScrollToNode(hasText("Earlier Rewinds"))
                 compose.onNodeWithText("Earlier Rewinds").performClick()
                 waitText("Couldn't load earlier Rewinds. Try again.")
@@ -121,7 +128,7 @@ import java.net.URL
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
-                awaitTag("nav.chat"); compose.openSidebarPage("memories")
+                compose.openGroupPage("memories")
                 waitListed("Earlier Rewinds")
                 compose.onNodeWithText("No speech was detected.").assertDoesNotExist()
                 compose.onNodeWithText("Earlier Rewinds").performClick(); waitListed(title)
@@ -133,9 +140,9 @@ import java.net.URL
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use {
-                awaitTag("nav.chat"); compose.openSidebarPage("memories"); waitListed(title)
+                compose.openGroupPage("memories"); waitListed(title)
                 compose.onNodeWithText(title).performClick()
-                waitText("A live conversation")
+                showInReader(hasText("A live conversation"))
                 compose.onNodeWithTag("echo.question.input").assertDoesNotExist()
                 compose.onNodeWithTag("echo.note-reader").performScrollToNode(hasTestTag("echo.open-transcript"))
                 compose.onNodeWithTag("echo.open-transcript").performClick(); awaitTag("echo.transcript")

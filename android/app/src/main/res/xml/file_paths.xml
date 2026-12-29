@@ -1,1 +1,1 @@
-<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="shared" path="shared/" /><cache-path name="delivered" path="delivered/" /><cache-path name="camera" path="camera/" /></paths>
+<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="shared" path="shared/" /><cache-path name="delivered" path="delivered/" /><cache-path name="camera" path="camera/" /><files-path name="updates" path="updates/" /></paths>

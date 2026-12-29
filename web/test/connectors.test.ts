@@ -1,8 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { expiredCount, reconnectLabel, reconnectNotice, loadConnectorShelf } from "../src/connectors";
+import { connectorSections, expiredCount, reconnectLabel, reconnectNotice, loadConnectorShelf, searchConnectors } from "../src/connectors";
+import type { Connector } from "../src/api/types";
 import { ImpoClient } from "../src/api/client";
 import { queryKeysFor } from "../src/api/sync-logic";
+import { t } from "../src/i18n/runtime";
+
+const apps: Connector[] = [
+  { name: "Zoom", toolkit: "zoom", status: "expired", featured: true },
+  { name: "Gmail", toolkit: "gmail", status: "disconnected", featured: true },
+  { name: "Custom calendar", toolkit: "custom", kind: "custom_mcp", status: "disconnected" },
+  { name: "Linear", toolkit: "linear", status: "pending", description: "Issue tracker" },
+  { name: "Drive", toolkit: "googledrive", status: "disconnected", description: "Store files" },
+];
+
+test("the Apps shelf keeps active and featured disconnected apps in server order", () => {
+  const { active, suggested } = connectorSections(apps);
+  assert.deepEqual(active.map(app => app.toolkit), ["zoom", "custom", "linear"]);
+  assert.deepEqual(suggested.map(app => app.toolkit), ["gmail"]);
+});
+
+test("Browse all searches the entire catalog by name, toolkit, and description", () => {
+  assert.deepEqual(searchConnectors(apps, "", "en").map(app => app.name), ["Custom calendar", "Drive", "Gmail", "Linear", "Zoom"]);
+  assert.deepEqual(searchConnectors(apps, "   FIRE   ", "en"), []);
+  assert.deepEqual(searchConnectors(apps, " GOOGLE  ", "en").map(app => app.name), ["Drive"]);
+  assert.deepEqual(searchConnectors(apps, "tracker", "en").map(app => app.name), ["Linear"]);
+  assert.deepEqual(searchConnectors(apps, "ZOOM", "en").map(app => app.name), ["Zoom"]);
+});
 
 test("the count of connections to reconnect is the server's", () => {
   assert.equal(expiredCount(undefined), 0);
@@ -14,11 +38,13 @@ test("the count of connections to reconnect is the server's", () => {
   assert.equal(expiredCount({} as never), 0);
 });
 
-test("the notice and the sidebar label name the count", () => {
+test("the notice and the Apps navigation label name the reconnect count", () => {
+  const label = t("app.connections");
+  assert.equal(label, "Apps");
   assert.equal(reconnectNotice(1), "1 connection needs reconnecting");
   assert.equal(reconnectNotice(2), "2 connections need reconnecting");
-  assert.equal(reconnectLabel("Connections", 1), "Connections, 1 needs reconnecting");
-  assert.equal(reconnectLabel("Connections", 2), "Connections, 2 need reconnecting");
+  assert.equal(reconnectLabel(label, 1), "Apps, 1 needs reconnecting");
+  assert.equal(reconnectLabel(label, 2), "Apps, 2 need reconnecting");
 });
 
 test("a connectors sync notice re-reads the list the sidebar and page share", () => {

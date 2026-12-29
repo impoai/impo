@@ -5,4 +5,6 @@ IMPO_API_BASE_URL = https:/$()/api.example.invalid
 IMPO_SENTRY_DSN_RELEASE =
 IMPO_SENTRY_DSN =
 IMPO_SENTRY_DSN[config=Release][sdk=macosx*] = $(IMPO_SENTRY_DSN_RELEASE)
+IMPO_FIREBASE_DIAGNOSTICS =
+IMPO_FIREBASE_CRASH_PROBE =
 #include? "Config.local.xcconfig"

@@ -6,6 +6,10 @@ typealias AppSpace = ManusSpace
 typealias AppRadii = ManusRadii
 typealias AppLayout = ManusLayout
 
+extension EnvironmentValues {
+    @Entry var hidesSpaceInPageHeader = false
+}
+
 // Materials palette from the October 17, 2026 component study (docs/design/component-study/theme.ts):
 // warm paper canvas, opaque reading surfaces, forest accent and floating glass controls.
 // Legacy names keep every existing screen in sync.
@@ -36,14 +40,25 @@ enum InstantStyle {
     static let accentMuted = adaptive(0xE2EAE0, 0x35463A)
     static let link = adaptive(0x2C6A4F, 0x9FD3B4)
     static let success = adaptive(0x1C7548, 0x7CD3A4)
+    static let proMark = adaptive(0xA87A2E, 0xA88B57)
     /// Something that needs the person, such as a waiting device request.
     static let attention = adaptive(0x975424, 0xF0B689)
     static let record = adaptive(0xB44034, 0xF19C8E)
-    static let voiceBase = adaptive(0x0568CF, 0x123F78)
-    static let voiceGlow = adaptive(0x68C9FF, 0x246DA8)
-    static let voiceCancelBase = adaptive(0xAB263A, 0x742537)
-    static let voiceCancelGlow = adaptive(0xF2989F, 0xB95168)
-    static let voiceForeground = Color.white
+    static let voiceInk = adaptive(0x1F2B5C, 0xEDF0FF)
+    static let voiceQuiet = adaptive(0x46538A, 0xB9C3EC)
+    static let voiceVeilTop = adaptive(0xEFF3FF, 0x10142A, lightAlpha: 0.66, darkAlpha: 0.66)
+    static let voiceVeilMiddle = adaptive(0xDCE6FF, 0x161D42, lightAlpha: 0.93, darkAlpha: 0.93)
+    static let voiceVeilBottom = adaptive(0xC3CFFF, 0x2A3680)
+    static let voiceCard = adaptive(0xF8FAFF, 0x1C2450, lightAlpha: 0.88, darkAlpha: 0.88)
+    static let voiceCardEdge = adaptive(0xFFFFFF, 0x8FA4FF, lightAlpha: 0.95, darkAlpha: 0.3)
+    static let voiceCancelCard = adaptive(0xFFF0F1, 0x3A1B2E, lightAlpha: 0.94, darkAlpha: 0.94)
+    static let voiceQuietFill = adaptive(0xFFFFFF, 0x8FA4FF, lightAlpha: 0.72, darkAlpha: 0.2)
+    static let voiceBlue = adaptive(0x3D74FF, 0x86B0FF)
+    static let voiceIndigo = adaptive(0x6A5AF0, 0xA596FF)
+    static let voiceCancel = adaptive(0xD93A52, 0xFF9AA5)
+    static let voiceFill = [Color(red: 0.239, green: 0.455, blue: 1), Color(red: 0.416, green: 0.353, blue: 0.941)]
+    static let voiceCancelFill = [Color(red: 0.941, green: 0.322, blue: 0.373), Color(red: 0.851, green: 0.227, blue: 0.322)]
+    static let onVoiceFill = Color.white
     static let destructive = adaptive(0xA13D32, 0xF4ABA0)
     static let onDestructive = adaptive(0xFFF8F6, 0x371A16)
     /// The switch's unread dot and its menu's counts (contracts/family-everyday.md, The switch's layout).
@@ -52,7 +67,11 @@ enum InstantStyle {
     static let paperElevated = adaptive(0xFCFBF8, 0x272E2A)
     static let card = paperElevated
     static let sidebar = adaptive(0xEBE9E2, 0x141816)
+    static let sidebarFrost = adaptive(0xF3F1EC, 0x191E1C, lightAlpha: 0.4, darkAlpha: 0.45)
     static let secondary = adaptive(0xE8ECE5, 0x303B34)
+    static let summonMarkSurface = adaptive(0xFFFFFF, 0xF3F1EC)
+    static let faceFill = adaptive(0xD3E8D5, 0x2D4B3B)
+    static let faceInitials = adaptive(0x264D3D, 0xC3D8C6)
     static let rewindMarkSurface = adaptive(0xE8ECE5, 0xD4DED3)
     static let border = adaptive(0x263E30, 0xE1EBDD, lightAlpha: 28.0 / 255, darkAlpha: 31.0 / 255)
     static let borderStrong = adaptive(0x526A57, 0xD5E3D1, lightAlpha: 77.0 / 255, darkAlpha: 77.0 / 255)
@@ -82,6 +101,13 @@ enum InstantStyle {
 
 extension View {
     func font(_ style: ManusTextStyle) -> some View { manusText(style) }
+}
+
+enum ChatType {
+    static let text = ManusTextStyle(17, relativeTo: .body, leading: 5)
+    static let replyLeading: CGFloat = 1.6
+    static let bubbleSide: CGFloat = 15
+    static let bubbleEdge: CGFloat = 13
 }
 
 /// The page background: the impo.ai footer's frosted water (site/assets/frosted-water.svg) in Impo green, light and
@@ -153,44 +179,21 @@ struct DotMark: View {
     }
 }
 
-/// Raw values preserve saved choices; 3 remains the default Impo look and 6 is a custom photo. The other five are the
-/// frosted water in five colours (`scripts/frosted-art.py`); until 2026-11-24 they were animals, which Impo has nothing
-/// to do with, so a saved 0–5 now shows the abstract look in the same place.
-enum AssistantLook: Int, CaseIterable {
-    case moss = 0, mist, tide, impo, stone, dusk
-
-    static let choices: [Self] = [.impo, .moss, .mist, .tide, .stone, .dusk]
-
-    var name: String {
-        switch self {
-        case .impo: ProductName.current
-        case .moss: "Moss"
-        case .mist: "Mist"
-        case .tide: "Tide"
-        case .stone: "Stone"
-        case .dusk: "Dusk"
-        }
+struct AssistantAvatar: View {
+    static let asset = "AvatarImpo"
+    var size: CGFloat = 40
+    var body: some View {
+        Image(Self.asset).renderingMode(.original).resizable().scaledToFill()
+            .frame(width: size, height: size)
+            .agentPictureShape(size: size)
+            .accessibilityHidden(true)
     }
-
-    var asset: String { self == .impo ? "AvatarImpo" : "Avatar\(name)" }
 }
 
-struct AssistantAvatar: View {
-    var index: Int = 3
-    var size: CGFloat = 40
-    private var look: AssistantLook { AssistantLook(rawValue: index) ?? .impo }
-    var body: some View {
-        Group {
-            if index == 6, let data = UserDefaults.standard.data(forKey: "instant.avatarPhoto"), let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Image(look.asset).renderingMode(.original).resizable().scaledToFill()
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).strokeBorder(InstantStyle.border.opacity(0.7), lineWidth: 0.6))
-        .accessibilityHidden(true)
+extension View {
+    func agentPictureShape(size: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        return clipShape(shape).overlay(shape.strokeBorder(InstantStyle.border.opacity(0.7), lineWidth: 0.6))
     }
 }
 
@@ -427,20 +430,21 @@ private struct CircleButtonStyling: ViewModifier {
 struct TopBar<Trailing: View>: View {
     var title: String
     var onBack: (() -> Void)?
-    var backLabel = "Back"
+    var backLabel = String(localized: "Back")
     /// The Family whose page this is, under the title; nil in Personal and on pages that are the person's own.
     /// It only names the space: the switch is in Main Chat (contracts/family-everyday.md).
     var space: String? = nil
     var wrapsTitle = false
     @ViewBuilder var trailing: Trailing
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.hidesSpaceInPageHeader) private var hidesSpace
     var body: some View {
         TopBarLayout(mayStack: wrapsTitle, mustStack: wrapsTitle && textSize.isAccessibilitySize) {
             VStack(spacing: 0) {
                 Text(title).font(AppFont.navigationTitle).foregroundStyle(InstantStyle.ink).lineLimit(wrapsTitle ? nil : 1).truncationMode(.tail)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
-                if let space {
+                if let space, !hidesSpace {
                     Text(space).font(AppFont.label).foregroundStyle(InstantStyle.muted).lineLimit(wrapsTitle ? nil : 1).truncationMode(.tail)
                         .multilineTextAlignment(.center)
                         .accessibilityLabel("In \(space)").accessibilityIdentifier("topbar.space")
@@ -454,7 +458,7 @@ struct TopBar<Trailing: View>: View {
     }
 }
 
-private struct TopBarLayout: Layout {
+struct TopBarLayout: Layout {
     var mayStack: Bool
     var mustStack: Bool
 
@@ -498,7 +502,7 @@ private struct TopBarLayout: Layout {
 }
 
 extension TopBar where Trailing == EmptyView {
-    init(title: String, onBack: (() -> Void)? = nil, backLabel: String = "Back", space: String? = nil) {
+    init(title: String, onBack: (() -> Void)? = nil, backLabel: String = String(localized: "Back"), space: String? = nil) {
         self.init(title: title, onBack: onBack, backLabel: backLabel, space: space) { EmptyView() }
     }
 }

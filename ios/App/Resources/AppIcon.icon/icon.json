@@ -3,21 +3,24 @@
     {
       "layers": [
         {
-          "glass": true,
-          "image-name": "dot.svg",
-          "name": "dot"
-        },
-        {
-          "glass": true,
-          "image-name": "i.svg",
-          "name": "i"
+          "name": "Impo",
+          "image-name-specializations": [
+            {
+              "value": "Smile.png"
+            },
+            {
+              "appearance": "tinted",
+              "value": "SmileMask.svg"
+            }
+          ],
+          "glass": false
         }
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.5
+        "opacity": 0.2
       },
-      "specular": true,
+      "specular": false,
       "translucency": {
         "enabled": false,
         "value": 0.5
@@ -27,8 +30,25 @@
       "layers": [
         {
           "glass": false,
-          "image-name": "water.png",
-          "name": "water"
+          "image-name-specializations": [
+            {
+              "value": "Mint.png"
+            },
+            {
+              "appearance": "dark",
+              "value": "Forest.png"
+            }
+          ],
+          "name": "Background",
+          "hidden-specializations": [
+            {
+              "value": false
+            },
+            {
+              "appearance": "tinted",
+              "value": true
+            }
+          ]
         }
       ]
     }

@@ -21,6 +21,29 @@ final class AddPhoneTests: XCTestCase {
         XCTAssertEqual(flow.step, .done)
     }
 
+    func testAMainlandChinaNumberIsVerifiedByImpo() async {
+        let service = FakeAddPhoneService()
+        let flow = AddPhoneFlow(service: service)
+        await flow.sendCode(to: "+86 139 1234 5678")
+        XCTAssertEqual(service.chinaSent, ["+8613912345678"])
+        XCTAssertTrue(service.created.isEmpty)
+        XCTAssertEqual(flow.pendingNumber, "+8613912345678")
+        await flow.verify(code: "424242")
+        XCTAssertEqual(service.chinaAdded, ["+8613912345678"])
+        XCTAssertEqual(service.codes, ["424242"])
+        XCTAssertEqual(service.reloads, 1)
+        XCTAssertEqual(flow.step, .done)
+    }
+
+    func testWithoutChinaSmsAChinaNumberUsesClerk() async {
+        let service = FakeAddPhoneService()
+        service.chinaAvailable = false
+        let flow = AddPhoneFlow(service: service)
+        await flow.sendCode(to: "+8613912345678")
+        XCTAssertEqual(service.created, ["+8613912345678"])
+        XCTAssertEqual(service.sent, ["phone_new"])
+    }
+
     func testExistingUnverifiedEntryIsReused() async {
         let service = FakeAddPhoneService()
         service.unverified = PhoneNumber(id: "phone_old", phoneNumber: "+14155550123", reservedForSecondFactor: false, defaultSecondFactor: false)
@@ -37,6 +60,15 @@ final class AddPhoneTests: XCTestCase {
         await flow.sendCode(to: "4155550123")
         XCTAssertEqual(flow.step, .phone)
         XCTAssertEqual(flow.error, "This number already belongs to another Impo account.")
+    }
+
+    func testACountryWithoutTextCodesHasItsOwnSentence() async {
+        let service = FakeAddPhoneService()
+        service.createFailure = clerkError("unsupported_country_code")
+        let flow = AddPhoneFlow(service: service)
+        await flow.sendCode(to: "+53 5 1234567")
+        XCTAssertEqual(flow.step, .phone)
+        XCTAssertEqual(flow.error, "Text codes aren't available in this country.")
     }
 
     func testWrongCodeStaysOnCodeWithoutReload() async {
@@ -110,4 +142,9 @@ private final class FakeAddPhoneService: AddPhoneService {
         skips += 1
         if let skipFailure { throw skipFailure }
     }
+    var chinaAvailable = true
+    var chinaSent: [String] = []
+    var chinaAdded: [String] = []
+    func sendChinaCode(phoneNumber: String) async throws -> Bool { chinaSent.append(phoneNumber); return chinaAvailable }
+    func addChinaPhone(phoneNumber: String, code: String) async throws { chinaAdded.append(phoneNumber); codes.append(code) }
 }

@@ -8,6 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SharedInputSpaceTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private val smiths = "7b0f4d36-5b8a-4f53-9d1e-0c4c2b8b9a11"
     private val lins = "0c4c2b8b-9a11-4f53-9d1e-7b0f4d365b8a"
     private val contexts = listOf(OwnerContext("p1", "personal", "Personal"), OwnerContext(smiths, "family", "The Smiths", "owner"),

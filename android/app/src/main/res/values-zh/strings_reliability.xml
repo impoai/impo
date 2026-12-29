@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="composer_over_limit">
+        <item quantity="one">这条消息超出 %1$s 个字符，缩短后才能发送。</item>
+        <item quantity="other">这条消息超出 %1$s 个字符，缩短后才能发送。</item>
+    </plurals>
+    <string name="composer_text_too_large">这段文字太长，放不进一条消息，所以没有加入。请改为以文件发送。</string>
+    <string name="live_reconnecting">正在重新连接…</string>
+    <string name="live_service_channel">通话</string>
+    <string name="live_service_channel_description">通话使用麦克风时显示。</string>
+    <string name="live_service_title">正在与 %1$s 通话</string>
+    <string name="live_service_text">麦克风已开启，点按返回。</string>
+    <string name="group_picture_not_saved">圈子已创建，但图片没有保存。请在圈子设置里重新添加。</string>
+    <string name="rewind_stop_while_waiting">部分录音还没有传到应诺。它会留在这台设备上，恢复网络后自动同步。</string>
+    <plurals name="rewind_unsaved_seconds">
+        <item quantity="one">有 %1$d 秒录音未传到应诺，因此没有保存。</item>
+        <item quantity="other">有 %1$d 秒录音未传到应诺，因此没有保存。</item>
+    </plurals>
+    <plurals name="rewind_unsaved_minutes">
+        <item quantity="one">约有 %1$d 分钟录音未传到应诺，因此没有保存。</item>
+        <item quantity="other">约有 %1$d 分钟录音未传到应诺，因此没有保存。</item>
+    </plurals>
+    <string name="schedule_missed">已错过 · %1$s</string>
+    <string name="schedule_run_missed">已错过：你离开期间，应诺已暂停</string>
+    <string name="rewind_retry_failed">无法重新开始，请稍后再试。</string>
+    <string name="share_files_left_out_title">部分文件不在此链接中</string>
+    <plurals name="share_files_left_out">
+        <item quantity="one">有 %1$d 个文件不在此链接中。原因可能是文件过大、文件过多或无法复制。</item>
+        <item quantity="other">有 %1$d 个文件不在此链接中。原因可能是文件过大、文件过多或无法复制。</item>
+    </plurals>
+    <plurals name="browser_ends_soon">
+        <item quantity="one">此浏览器会话将在 %1$d 分钟内结束，请尽快完成当前操作。</item>
+        <item quantity="other">此浏览器会话将在 %1$d 分钟内结束，请尽快完成当前操作。</item>
+    </plurals>
+    <string name="gadgets_incomplete">部分小设备未能加载，列表可能不完整。</string>
+    <string name="oauth_sign_up_needs_more_details">注册需要补充信息，请用手机号继续。</string>
+    <string name="schedule_reminder_missed">已错过：没有设备能收到提醒</string>
+    <plurals name="connector_tools_skipped">
+        <item quantity="one">%1$d 个工具无法使用：%2$s</item>
+        <item quantity="other">%1$d 个工具无法使用：%2$s</item>
+    </plurals>
+    <string name="attachment_photo_not_loaded">无法加载照片，请重新选择。</string>
+    <plurals name="attachment_photos_not_loaded">
+        <item quantity="one">有 %1$d 张照片无法载入，请重新选择。</item>
+        <item quantity="other">有 %1$d 张照片无法载入，请重新选择。</item>
+    </plurals>
+    <string name="live_microphone_taken">另一台设备正在使用麦克风。</string>
+    <string name="live_microphone_stopped">麦克风停了。</string>
+    <string name="live_not_listening">没有在听</string>
+    <string name="goals_not_saved">无法保存。请检查网络后重试。</string>
+    <string name="goals_not_removed">无法移除。请检查网络后重试。</string>
+</resources>

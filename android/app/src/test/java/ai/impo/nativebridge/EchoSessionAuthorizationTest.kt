@@ -6,7 +6,6 @@ import ai.impo.client.StaticTokenProvider
 import java.nio.file.Files
 import java.time.Instant
 import java.util.UUID
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import okhttp3.MediaType.Companion.toMediaType
@@ -21,9 +20,9 @@ class EchoSessionAuthorizationTest {
     @Test fun receiptForAnotherPendingBatchCannotSelectItsFileForCleanup() = runBlocking {
         val root = Files.createTempDirectory("rewind-receipt-").toFile()
         try {
-            val store = EchoBatchStore(root, "alice", FakeSpeechEncoder())
+            val store = EchoBatchStore.open(root, "alice", UUID.randomUUID().toString(), FakeSpeechEncoder())
             val pending = (1..2).map {
-                val journal = store.begin(UUID.randomUUID().toString(), UUID.randomUUID().toString(), Instant.parse("2026-11-06T12:00:00Z"))
+                val journal = store.begin(UUID.randomUUID().toString(), Instant.parse("2026-11-06T12:00:00Z"))
                 store.pcmFile(journal.batchId).writeBytes(ByteArray(32000))
                 store.seal(journal)
                 store.loadPending(journal.batchId)
@@ -49,7 +48,7 @@ class EchoSessionAuthorizationTest {
                 try {
                     val api = ImpoClient("https://receipt.invalid", StaticTokenProvider("synthetic", "alice"), httpClient = http)
                     try {
-                        val receipt = uploadRewindBatch(api, pending[0]) { }
+                        val receipt = uploadRewindBatch(api, pending[0])
                         store.acknowledge(receipt)
                         fail("The $ticketStatus path accepted another pending batch's receipt")
                     } catch (_: IllegalArgumentException) { }
@@ -68,25 +67,20 @@ class EchoSessionAuthorizationTest {
         } finally { root.deleteRecursively() }
     }
 
-    @Test fun acceptedReceiptCannotAuthorizeCleanupAfterSameUserRelogin() {
-        val original = EchoCaptureSession("alice")
-        requireCurrentRewindUpload(original, original)
-        val replacement = EchoCaptureSession("alice")
-        assertEquals(original.accountId, replacement.accountId)
-        assertThrows(IllegalStateException::class.java) { requireCurrentRewindUpload(original, replacement) }
-        assertThrows(IllegalStateException::class.java) { requireCurrentRewindUpload(original, EchoCaptureSession("bob")) }
-        assertThrows(IllegalStateException::class.java) { requireCurrentRewindUpload(original, null) }
-    }
-
-    @Test fun onlyExactDeletedBatchUnderTheCurrentLoginPermitsCleanup() {
-        val owner = EchoCaptureSession("alice")
+    @Test fun aRefusalIsFinalAndEverythingElseMayBeTriedAgain() {
         fun response(status: Int, code: String) = ai.impo.client.ApiException(status, code, "Synthetic failure")
-        assertTrue(confirmedRewindBatchDeletion(response(410, "batch_deleted"), owner, owner))
-        assertFalse(confirmedRewindBatchDeletion(response(410, "expired"), owner, owner))
-        assertFalse(confirmedRewindBatchDeletion(response(409, "batch_deleted"), owner, owner))
-        assertFalse(confirmedRewindBatchDeletion(response(410, "batch_deleted"), owner, EchoCaptureSession("alice")))
-        assertFalse(confirmedRewindBatchDeletion(response(410, "batch_deleted"), owner, EchoCaptureSession("bob")))
-        assertFalse(confirmedRewindBatchDeletion(response(410, "batch_deleted"), owner, null))
+        assertTrue(rewindRefused(response(410, "batch_deleted")))
+        assertTrue(rewindRefused(response(410, "session_deleted")))
+        assertTrue(rewindRefused(response(403, "ai_consent_required")))
+        assertTrue(rewindRefused(response(404, "not_found")))
+        assertTrue(rewindRefused(response(409, "session_conflict")))
+        for (status in listOf(401, 408, 425, 429, 500, 502, 503)) assertFalse("$status", rewindRefused(response(status, "any")))
+        assertFalse(rewindRefused(response(403, "upload_http_error")))
+        assertFalse(rewindRefused(java.io.IOException("offline")))
+        assertFalse(rewindRefused(RewindSignedOut()))
+        assertEquals("status=410 code=batch_deleted", failureDetail(response(410, "batch_deleted")))
+        assertEquals("cause=java.io.IOException", failureDetail(java.io.IOException("notes.m4a?token=secret")))
+        assertNull(failureDetail(null))
     }
 
     @Test fun delayedStartCannotAcquireTheMicrophoneAfterSwitchingAccounts() {
@@ -116,19 +110,5 @@ class EchoSessionAuthorizationTest {
         assertFalse(session.accepts("alice", session))
         assertTrue(session.isCurrent(session))
         assertFalse(session.isCurrent(null))
-    }
-
-    @Test fun sameAccountSessionReplacementResetsStateAndRejectsEarlierRecovery() {
-        val state = MutableStateFlow(EchoRecordingState())
-        val recovery = EchoRecoveryState(state)
-        val earlier = EchoCaptureSession("alice")
-        val oldWork = requireNotNull(recovery.begin(earlier.accountId, earlier.token))
-        state.value = EchoRecordingState(status = "recording")
-        val replacement = EchoCaptureSession("alice")
-        val newWork = requireNotNull(recovery.begin(replacement.accountId, replacement.token))
-        assertEquals(EchoRecordingState(), state.value)
-        assertFalse(recovery.complete(oldWork, "alice", 8, "Old session", replacement.token))
-        assertTrue(recovery.complete(newWork, "alice", 2, null, replacement.token))
-        assertEquals(2, state.value.pendingBatches)
     }
 }

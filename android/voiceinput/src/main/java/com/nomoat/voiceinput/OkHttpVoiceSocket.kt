@@ -21,9 +21,9 @@ class OkHttpVoiceSocket private constructor(private val socket: WebSocket) : Voi
         if (!socket.close(code, null)) socket.cancel()
     }
 
-    class Factory(private val client: OkHttpClient = sharedClient) : VoiceSocketFactory {
+    class Factory(private val client: OkHttpClient = sharedClient, private val headers: () -> Map<String, String> = { emptyMap() }) : VoiceSocketFactory {
         override fun connect(url: String, listener: VoiceSocketListener): VoiceSocket {
-            val request = Request.Builder().url(url).build()
+            val request = Request.Builder().url(url).apply { headers().forEach { (name, value) -> header(name, value) } }.build()
             val closed = AtomicBoolean(false)
             val socket = client.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {

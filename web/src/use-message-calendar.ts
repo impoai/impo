@@ -1,21 +1,19 @@
 import { useEffect, useState } from "react";
-import { localCalendarRevision, nextLocalMidnight } from "./message-time";
+import { useInterfaceLanguage } from "./i18n/react";
+import { localCalendar, nextLocalMidnight } from "./message-time";
 
 /** One calendar clock per mounted conversation; message identity stays unchanged. */
 export function useMessageCalendar() {
-  const [{ now }, setCalendar] = useState(() => {
-    const now = new Date();
-    return { now, revision: localCalendarRevision(now) };
-  });
+  const { language } = useInterfaceLanguage();
+  const [calendar, setCalendar] = useState(() => localCalendar());
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const refresh = () => {
       clearTimeout(timer);
       if (document.visibilityState !== "visible") return;
-      const current = new Date();
-      const revision = localCalendarRevision(current);
+      const current = localCalendar();
       setCalendar((previous) =>
-        previous.revision === revision ? previous : { now: current, revision },
+        previous.revision === current.revision ? previous : current,
       );
       // Browsers have no timezone-change event. Check while open and refresh
       // immediately on foreground; timers can be suspended in background tabs.
@@ -23,7 +21,7 @@ export function useMessageCalendar() {
         refresh,
         Math.min(
           60_000,
-          nextLocalMidnight(current).getTime() - current.getTime() + 10,
+          nextLocalMidnight(current.now).getTime() - current.now.getTime() + 10,
         ),
       );
     };
@@ -37,6 +35,6 @@ export function useMessageCalendar() {
       window.removeEventListener("pageshow", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
-  return now;
+  }, [language]);
+  return calendar;
 }

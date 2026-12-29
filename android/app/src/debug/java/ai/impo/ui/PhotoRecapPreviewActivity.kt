@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import ai.impo.R
+import androidx.compose.ui.res.stringResource
 import ai.impo.client.*
 import ai.impo.data.*
 import ai.impo.photos.*
@@ -81,7 +83,7 @@ class PhotoRecapPreviewActivity : ComponentActivity() {
                         var chat by remember { mutableStateOf(false) }
                         val appState by vm.state.collectAsState()
                         if (chat) PhotoMainChatScreen(vm, appState) { chat = false } else Column(Modifier.fillMaxSize().background(Paper)) {
-                            PageHeader("Photo Recap", back = { finish() })
+                            PageHeader(stringResource(R.string.common_photo_recap), back = { finish() })
                             Column(Modifier.verticalScroll(rememberScrollState(initial = intent.getIntExtra("scroll", 0))).padding(horizontal = 18.dp).padding(bottom = 28.dp)) {
                                 MyPhotosView(vm, state, index, life) {
                                     if (remote != null) { vm.openPhotoMainChat(); chat = true } else finish()

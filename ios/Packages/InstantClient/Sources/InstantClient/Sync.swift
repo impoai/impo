@@ -6,9 +6,12 @@ public enum SyncNotice: Equatable, Sendable {
     case version(Int)
     /// A committed change. An empty `resources` list means every resource.
     case changed(version: Int, resources: [String], deviceId: String?)
+    case messageSync(version: Int)
     /// A person event: one of the person's session cursors or followed sessions changed; the client reads
     /// `GET /read-state` again (contracts/sync.md, Person events). It carries no data version.
     case readState(SessionReadChange)
+    /// Someone in a Group the reader shares came online or went offline (contracts/family.md, Who is online).
+    case presence(PresenceChange)
 
     /// Decodes one SSE event. Unknown event names give nil; a known name with bad data throws. A `notice` is for a
     /// running Desktop app only (contracts/notifications.md, Desktop notice), so it is unknown here.
@@ -18,11 +21,16 @@ public enum SyncNotice: Equatable, Sendable {
             do { return .readState(try JSONDecoder().decode(SessionReadChange.self, from: Data(event.data.utf8))) }
             catch { throw StreamProtocolError.malformedChunk(event.name) }
         }
-        guard event.name == "version" || event.name == "changed" else { return nil }
+        if event.name == "presence" {
+            do { return .presence(try JSONDecoder().decode(PresenceChange.self, from: Data(event.data.utf8))) }
+            catch { throw StreamProtocolError.malformedChunk(event.name) }
+        }
+        guard event.name == "version" || event.name == "changed" || event.name == "messageSync" else { return nil }
         let body: Body
         do { body = try JSONDecoder().decode(Body.self, from: Data(event.data.utf8)) }
         catch { throw StreamProtocolError.malformedChunk(event.name) }
         if event.name == "version" { return .version(body.version) }
+        if event.name == "messageSync" { return .messageSync(version: body.version) }
         return .changed(version: body.version, resources: body.resources ?? [], deviceId: body.deviceId)
     }
 }
@@ -36,6 +44,23 @@ public struct SessionReadChange: Decodable, Equatable, Sendable {
     public init(sessionId: String, ownerId: String? = nil, lastReadSeq: Int? = nil) {
         self.sessionId = sessionId; self.ownerId = ownerId; self.lastReadSeq = lastReadSeq
     }
+}
+
+/// The `presence` event's data: whether a person has an app in the foreground now.
+public struct PresenceChange: Codable, Equatable, Sendable {
+    public let userId: String
+    public let online: Bool
+    public init(userId: String, online: Bool) { self.userId = userId; self.online = online }
+}
+
+/// `GET /family/presence`: each member of the Group the client names, and whether they are online.
+public struct GroupPresence: Decodable, Equatable, Sendable {
+    public let people: [PresenceChange]
+}
+
+public extension InstantClient {
+    /// The members of the Group the client names who are online now. 404 `presence_off` for an account without it.
+    func groupPresence() async throws -> GroupPresence { try await send("GET", ["family", "presence"]) }
 }
 
 /// What a device reports with `PUT /presence/:deviceId` (contracts/sync.md, Presence): whether the app is in the
@@ -75,6 +100,7 @@ public enum SyncResource {
     public static let familyInvites = "familyInvites"
     /// The person's photo evidence sources and the profile written from them (contracts/photo-life.md).
     public static let photoLife = "photoLife"
+    public static let drive = "drive"
     /// Notices that name a device apply only to that device.
     public static let deviceScoped: Set<String> = [deviceInvocations, deviceRecoveries]
 
@@ -96,6 +122,7 @@ public struct SyncPlanner: Sendable, Equatable {
     public var deviceID: String?
     private var pending: Set<String> = []
     private var pendingAll = false
+    private var pendingFirstVersion = false
     /// Mark everything not shown stale at the next flush (a realignment after a known version).
     private var pendingAllStale = false
     private var stale: Set<String> = []
@@ -112,7 +139,7 @@ public struct SyncPlanner: Sendable, Equatable {
     public init(deviceID: String? = nil) { self.deviceID = deviceID }
 
     /// True when something waits for `flush`.
-    public var hasPending: Bool { pendingAll || !pending.isEmpty }
+    public var hasPending: Bool { pendingAll || pendingFirstVersion || !pending.isEmpty }
 
     /// Takes one notice. Returns true when it asks for a refetch.
     @discardableResult
@@ -124,9 +151,9 @@ public struct SyncPlanner: Sendable, Equatable {
             // A later connection with another version also marks everything hidden stale. A smaller
             // version (a server reset) is taken as the new baseline too, so the client never stalls.
             guard version != lastVersion else { return true }
-            if lastVersion != nil { pendingAllStale = true }
+            if lastVersion == nil { pendingFirstVersion = true }
+            else { pendingAll = true; pendingAllStale = true }
             lastVersion = version
-            pendingAll = true
             return true
         case .changed(let version, let resources, let deviceId):
             guard let last = lastVersion, version > last else { return false }
@@ -138,9 +165,15 @@ public struct SyncPlanner: Sendable, Equatable {
             pending.formUnion(names)
             return true
         case .readState:
-            unversioned.insert(SyncResource.readState); pending.insert(SyncResource.readState)
+            requestReadState()
             return true
+        case .messageSync, .presence:
+            return false
         }
+    }
+
+    public mutating func requestReadState() {
+        unversioned.insert(SyncResource.readState); pending.insert(SyncResource.readState)
     }
 
     /// An answer for `resource` was applied; its data is at least as new as `version`.
@@ -150,10 +183,14 @@ public struct SyncPlanner: Sendable, Equatable {
         applied[name] = max(applied[name] ?? version, version)
     }
 
+    public func hasApplied(_ resource: String, through version: Int) -> Bool {
+        (applied[SyncResource.normalize(resource)] ?? Int.min) >= version
+    }
+
     /// The shown resources to refetch now; the pending ones not shown become stale. A shown
     /// resource whose last answer already carries the current version is not fetched again.
-    public mutating func flush(shown: Set<String>) -> Set<String> {
-        defer { pending = []; pendingAll = false; pendingAllStale = false; unversioned = [] }
+    public mutating func flush(shown: Set<String>, openedSeparately: Set<String> = []) -> Set<String> {
+        defer { pending = []; pendingAll = false; pendingFirstVersion = false; pendingAllStale = false; unversioned = [] }
         let current = lastVersion ?? 0
         for name in unversioned.subtracting(shown) { applied[name] = nil }
         let behind = shown.filter { (applied[$0] ?? Int.min) < current || unversioned.contains($0) }
@@ -161,7 +198,8 @@ public struct SyncPlanner: Sendable, Equatable {
             staleAll = true; fresh = shown; stale = []
             return behind
         }
-        let refetch = (pendingAll ? shown : pending.intersection(shown)).intersection(behind)
+        let initial = pendingFirstVersion ? shown.subtracting(openedSeparately) : []
+        let refetch = (pendingAll ? shown : pending.union(initial).intersection(shown)).intersection(behind)
         for name in pending.subtracting(shown) { stale.insert(name); fresh.remove(name) }
         stale.subtract(refetch)
         if staleAll { fresh.formUnion(refetch) }
@@ -260,7 +298,7 @@ extension InstantClient {
                     // A keepalive comes every 25 s; a minute of silence is a dead connection.
                     request.timeoutInterval = 60
                     let (bytes, response) = try await retryingAuthorization(for: request) { request in
-                        let (bytes, response) = try await session.bytes(for: request)
+                        let (bytes, response) = try await session.impoBytes(for: request)
                         guard let http = response as? HTTPURLResponse else { throw InstantClientError.invalidResponse }
                         guard (200..<300).contains(http.statusCode) else {
                             var data = Data()

@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import ai.impo.R
+import ai.impo.appString
 import android.content.Context
 import android.view.View
 import androidx.compose.foundation.Image

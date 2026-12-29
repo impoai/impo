@@ -1,6 +1,10 @@
+import { useLatestCallback } from "./stable-values";
+import { useCatchUpNotice, useMessageSync, useMessageSyncState } from "./message-sync-view";
+import { t } from "./i18n/runtime";
 import { ConversationCallButton } from "./ConversationCallButton";
 import { conversationCallTarget } from "./conversation-call";
 import { taskDraftSource, taskDraftKey } from "./task-draft";
+import { appendHomeQuestion, chatDraftKey, draftDestination, editChatDraft, readChatDraft, reconcileDraftGadget, writeChatDraft, type ChatDraft } from "./chat-draft";
 import { useDesktop } from "./Desktop";
 import { useDebugMode } from "./debug-mode";
 import {
@@ -11,32 +15,52 @@ import {
   AgentMark,
   ConversationHistory,
   ConversationLayout,
+  type HistoryOpening,
 } from "./ConversationHistory";
 import { BranchHeader } from "./BranchHeader";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type SetStateAction, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { usePageWork } from "./page-activity";
 import { usePageVisit } from "./page-visits";
 import { useViewing } from "./presence";
-import { sessionCursor } from "./read-state-logic";
-import { settleChatWork, useChatCommandWork } from "./chat-command-work";
+import { mainChatOpeningCursor, sameSession, sessionCursor, sessionOf } from "./read-state-logic";
+import { clearAcceptedDraft, settleChatWork, useChatCommandWork } from "./chat-command-work";
 import { MessageComposer, MessageComposerInput } from "./MessageComposer";
-import { ArrowUp, AudioLines, Camera, Keyboard, Plug, Plus, Square, X, List, Waypoints, Image as ImageIcon, FileVideo, Plane } from "lucide-react";
+import { ComposerNotices } from "./ComposerNotices";
+import { connectionIndicator } from "./connection-indicator";
+import { useSlowRequest } from "./use-slow-request";
+import { ChatConnectionLine, ChatHeaderStatusText, showChatHeaderStatus } from "./ChatHeaderStatus";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { ArrowUp, AudioLines, Camera, ChevronRight, Keyboard, Mic, Plug, Plus, Square, UserPlus, Users, X, List, Waypoints } from "lucide-react";
+import { List as ActionList, ListItem } from "@astryxdesign/core/List";
 import { useConnectors } from "./connectors";
+import { ConnectorLogo } from "./ConnectorLogo";
 import { setupRows } from "./main-chat-opening";
 import { MobileDownloadDialog } from "./MobileDownloadDialog";
-import { useHoldToTalk } from "./HoldToTalk";
-import { canHoldWith, composerControl, readInputMode, saveInputMode, showsVoiceKeyHint, type InputMode } from "./composer-hold";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AttachmentPanel, ComposerAttachment, useComposerCamera } from "./ComposerAttachments";
+import { useHoldToTalk, type HoldStart } from "./HoldToTalk";
+import type { HomeAsk } from "./HomeDock";
+import { VoiceHoldScreen } from "./VoiceHoldScreen";
+import type { HeldRecording, HoldTarget } from "./voice-hold";
+import { voiceRecordings } from "./voice-recordings";
+import { VoiceNotReady, voiceUnsaved, withoutVoice } from "./voice-message";
+import { commandBody, draftWithoutFile, pressedFilesLeft, voiceCommand, type PressedFiles } from "./voice-transport";
+import { voiceWav } from "./voice-encode";
+import { stopVoiceNote } from "./voice-notes";
+import { canHoldWith, composerActionsBlocked, composerControl, holdCenter, readInputMode, saveInputMode, showsVoiceKeyHint, type InputMode } from "./composer-hold";
+import { useQueryClient } from "@tanstack/react-query";
+import { AttachmentMenu, AttachmentPanel, ComposerAttachment, useComposerCamera } from "./ComposerAttachments";
+import { ComposerVideoStatus } from "./ChatVideo";
+import { desktopComposerControls, desktopComposerQuery, focusComposerField } from "./desktop-composer";
+import { macDesktop } from "./desktop-chrome";
+import { voiceKeysBlockedByDialog } from "@nomoat/voice-input/react";
 import {
   VStack,
   HStack,
   Button,
   ErrorNotice,
-  Loading,
+  GroupTabHeader,
   TopBar,
-  Eyebrow,
+  RewindMark,
   Row,
   Dialog,
   DialogBody,
@@ -45,78 +69,78 @@ import {
 import { liveChoice, livePath } from "./live-choice";
 import { canAttachIn } from "./gadget-sharing";
 import type { Gadget } from "./api/types";
-import { useGadgets, useProfile, useSession } from "./session";
+import { useAccountRequests, useGadgets, useProfile, useSession } from "./session";
 import {
   ConversationController,
   conversationController,
 } from "./api/conversation";
-import { Outbox, outgoingStorage, type PendingCommand } from "./api/outbox";
+import { outgoingStorage, type PendingCommand } from "./api/outbox";
+import { chatDeliveryClient, chatOutgoingCommands } from "./api/chat-delivery";
 import { OutgoingRecoveryNotice } from "./OutgoingMessages";
-import { OutgoingCommands } from "./api/outgoing-commands";
-import { ApiError, clientContext } from "./api/client";
+import { drainOutgoing, waitsForAuthorization, type OutgoingCommand } from "./api/outgoing-commands";
+import { marksFailure } from "./outgoing-presentation";
+import { clientContext } from "./api/client";
 import type { GroupMessageReceipt, Receipt } from "./api/types";
-import { ConversationFeed, conversationSummary, type ConversationSummary } from "./conversation-view";
-import { attachmentPart, uploadAttachment, type Attachment } from "./attachments";
-import { callAvailable } from "./family";
-import { OwnerSwitch, useOwnerSwitchShown } from "./FamilyContext";
+import { ConversationFeed } from "./conversation-view";
+import { attachmentPart, cancelChatUpload, pendingUpload, prepareComposerImage, uploadChatAttachment, uploadSavedChatFiles, type Attachment } from "./attachments";
+import { composerFiles } from "./composer-files";
+import { needsSendCopy } from "./composer-thumbnails";
+import { cancelComposerVideo, isComposerVideo, needsVideoPreparation, prepareComposerVideo, videoRefusal } from "./composer-video";
+import { FloatingChatHeader } from "./WideNavigation";
+
+const subscribeOnline = (changed: () => void) => {
+  window.addEventListener("online", changed);
+  window.addEventListener("offline", changed);
+  return () => {
+    window.removeEventListener("online", changed);
+    window.removeEventListener("offline", changed);
+  };
+};
+import { keepOutgoingUploads, releaseOutgoingUploads } from "./api/download-cache";
+import { activeMembers, callAvailable } from "./family";
+import { sceneId, sceneOfPicture } from "./circle-scenes";
+import { CircleSceneDialog, CircleWelcome, useCircleTemplates } from "./CircleScenes";
+import { GroupInviteButton, GroupInviteDialog } from "./GroupInvite";
+import { GroupWorkNotice } from "./GroupWorkNotice";
+import { HeaderSpeaking, PersonalHeaderFace, useHeaderSpeaking } from "./HeaderSpeaking";
+import { phoneLayoutQuery, useMediaQuery, useSidebarControl } from "./AppSidebar";
+import { OwnerSwitch, useActiveFamilyName, useActiveOwner, useFamily, useFamilyMembers, useFamilyShown, useOpenGroupWork, useOwnerSwitchShown, useSpaceLook, useSwitchSpace } from "./FamilyContext";
+import { useFamilyJoin } from "./FamilyJoin";
+import { keepOwnSpaceMessages } from "./spaces";
+import { desktopRewindBusy, useDesktopRewind } from "./DesktopRewind";
+import { IMPO_AGENT_NAME, sentMentions, type MemberMention } from "../../contracts/main-chat-mentions";
+import { insertMention } from "./member-mentions";
+import { ContextMenu } from "@astryxdesign/core/ContextMenu";
+import { GroupAgentIntro, SummonMark, useGroupAsk } from "./GroupAsk";
+import { groupDestination } from "./group-ask";
 import { personalAgentName } from "./personal-agent";
 import { splitQuotedDraft } from "./quoted-draft";
 import { replyDraft } from "./reply-text";
-import { ComposerKeyHint, useComposerVoiceKeys, useVoiceInput, VoiceInputNotice, VoicePanel, VoiceRecoveryNotice } from "./VoiceInput";
+import { ComposerKeyHint, useComposerVoiceKeys, useVoiceInput, VoiceInputNotice, VoiceRecoveryNotice } from "./VoiceInput";
 import {
-  useMarkSessionRead,
+  useReadOnOpen,
+  usePendingPosition,
   useReadState,
   useRefreshReadState,
 } from "./read-state";
 import type { Message } from "./api/types";
 import { autoRead, readsOnItsOwn } from "./auto-read";
-import { AutoReadSwitch } from "./AutoReadSwitch";
 import { cancelAutoReadRetries, startReading, unlockAudio } from "./read-aloud";
-import { appendAgentMention, containsAgentMention } from "../../contracts/main-chat-mentions";
 import { ChatMentionChoices, mentionTargets, useChatMentions } from "./ChatMentions";
+import { useDriveSkills } from "./drive-queries";
+import { SkillCommandChoices, useSkillCommands } from "./SkillCommandChoices";
+import { startsWithSkillCommand } from "./skill-commands";
+import { driveFileIds, driveFilePart, readDriveFileReference, type DriveChatDraft } from "./drive-chat";
+import { DriveChatFile } from "./DriveChatFile";
 import { mainChatPreview } from "./main-chat-preview";
-import { PersonalAgentAvatar } from "./PersonalAgentAvatar";
 import { useSyncConnected } from "./sync";
+import { StickerPanel, StickerPopover, StickerToggle } from "./Stickers";
+import { stickerStore } from "./sticker-store";
+import type { Sticker } from "./sticker-rules";
+import { useUsageNote } from "./GroupUsage";
+import { ForwardDialog, ForwardNotice, ForwardSelectionBar, ForwardSelectionHeader, keepForwardDraft, takeForwardDraft, useMessageForwarding, type ForwardDraft } from "./Forward";
+import { clippedGroupMessage, FORWARD_MAX_COMPOSER_FILES } from "./forward-rules";
 
-// The same scenario rows as iOS Main Chat, in the same order.
-const scenarios: [string, string][] = [
-  ["Work & Projects", "Move your ideas and everyday projects forward"],
-  ["Schedule & To-dos", "Make room for what matters in your day"],
-  ["Health & Fitness", "Build a routine for movement and recovery"],
-  ["Investing & Personal Finance", "Research options and organize your goals"],
-  ["Everyday Life", "A little more space for the things you love"],
-  ["Learning & Ideas", "Explore a question, a book, or something new"],
-  ["Something else", "I have something else in mind"],
-];
-const personalStarters = [
-  { title: "Generate an image", detail: "Describe the image you want to make", icon: ImageIcon, prompt: "Help me generate an image. Ask what I want it to show." },
-  { title: "Make a short video", detail: "Start with a script and a shot list", icon: FileVideo, prompt: "Help me make a short video. Ask about my idea, then draft a script and a shot list." },
-];
-const groupStarter = {
-  title: "Plan a group outing", detail: "Ask @impo to suggest ideas for everyone", icon: Plane,
-  prompt: "@impo Help us plan an outing together. Ask what dates and activities work for everyone.",
-};
-/** Study welcome: the full-colour mark on its tile, a page title, a muted line and rows. */
-function ChatWelcome({
-  title,
-  body,
-  children,
-}: {
-  title: string;
-  body?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <VStack className="chat-welcome" gap={6}>
-      <img className="greeting-orb" src="/app/assets/greeting-orb.png" alt="" />
-      <VStack gap={2}>
-        <h2 className="page-title">{title}</h2>
-        {body && <p className="lede">{body}</p>}
-      </VStack>
-      {children}
-    </VStack>
-  );
-}
 export default function Chat({
   newTask = false,
   conversationId,
@@ -131,69 +155,116 @@ export default function Chat({
 }) {
   const route = useParams();
   const taskId = conversationId || route.taskId;
-  const { api, account } = useSession();
+  const { api, restoring: restoringLogin } = useSession();
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  const holdSend = !!restoringLogin || !online;
+  const { api: accountApi } = useAccountRequests();
   const isMainChat = !taskId && !newTask;
+  const groupHeader = useContext(GroupTabHeader);
+  const listVisible = useSidebarControl()?.columns === true;
+  const phone = useMediaQuery(phoneLayoutQuery);
+  const wideDesktop = useMediaQuery(desktopComposerQuery);
+  const desktopComposer = macDesktop || wideDesktop;
   const profile = useProfile();
-  const preview = isMainChat && mainChatPreview(profile.data);
+  const { spaces, keep, newCircle } = useActiveOwner();
+  const keptGroup = api.owner ? spaces.families[api.owner.toLowerCase()] : undefined;
+  const preview = isMainChat && mainChatPreview(profile.data, api.owner ? keptGroup ?? {} : undefined);
   const familyIM = preview && !!api.owner;
+  const usageNote = useUsageNote();
+  const usageNoteHost = useMemo(() => usageNote.note && { note: usageNote.note, dismiss: usageNote.dismiss },
+    [usageNote.note, usageNote.dismiss]);
+  const { group, locked } = useOpenGroupWork();
+  const groupName = useActiveFamilyName()?.trim() || group?.name || keptGroup?.name || t("settings.group");
+  const soloGroup = familyIM && locked;
+  const chatBlocked = locked && !soloGroup;
+  const ask = useGroupAsk();
+  const personalMain = isMainChat && !api.owner;
   const connected = useSyncConnected();
-  const groupModeLoading = isMainChat && !!api.owner && !profile.data;
   const name = personalAgentName();
   const switchShown = useOwnerSwitchShown();
   const desktop = useDesktop();
   // Opened from Conversations: the gadget list the app already loaded, without fetching it here.
-  const gadgets = useGadgets(preview);
+  const gadgets = useGadgets();
   const location = useLocation();
   const navigate = useNavigate();
   const pageWork = usePageWork();
   const pageVisit = usePageVisit();
+  const skills = useDriveSkills(pageVisit.active && !chatBlocked).data?.skills ?? [];
   const connectorList = useConnectors();
-  const firstRewinds = useQuery({
-    queryKey: ["main-chat-opening", "rewinds"],
-    queryFn: ({ signal }) =>
-      api.get<{ sessions: { status: string }[] }>("/listening/sessions", signal),
-    // Rewind is Personal only: a Family's Main Chat offers no "Start a Rewind" (contracts/family-everyday.md).
-    enabled: !taskId && !newTask && !api.owner,
-    retry: false,
-  });
-  const setup = setupRows({
-    connectors: connectorList.data?.connectors,
-    // An `empty` session (nothing was said) is not a Rewind, as the Rewind list hides it too.
-    rewinds: firstRewinds.data?.sessions.filter((session) => session.status !== "empty").length,
-    canRecord: !!window.impoDesktop?.rewindStart,
-  });
+  const familyShown = useFamilyShown();
+  const canCreateGroup = useFamily(personalMain && familyShown).data?.canCreate === true;
+  const soloInviteGroup = api.owner && (group ?? { id: api.owner, name: keptGroup?.name ?? t("settings.group") });
+  const [soloInvite, setSoloInvite] = useState(false);
+  const [changingScene, setChangingScene] = useState(false);
+  const look = useSpaceLook();
+  const circleTemplates = useCircleTemplates(soloGroup);
+  const circleScene = sceneOfPicture(look.kind === "family" ? look.picture : undefined, circleTemplates) ?? "blank";
+  const join = useFamilyJoin();
+  const recorder = window.impoDesktop;
+  const { state: rewind } = useDesktopRewind();
+  const rewindMicrophone = !!recorder && rewind?.status !== "idle" && rewind?.sources?.microphone === "on";
   const [phoneApps, setPhoneApps] = useState(false);
-  // The Mac records here in one tap; if it cannot (screen permission), Rewind opens with its own controls.
   const startRewind = async () => {
     const currentPage = pageWork();
-    try {
-      await window.impoDesktop?.rewindStart?.({ hours: 1 });
-    } catch {
-      /* Rewind shows why. */
+    if (!recorder?.rewindStart) {
+      setPhoneApps(true);
+      return;
     }
-    if (currentPage()) navigate("/rewind");
+    const busy = await desktopRewindBusy();
+    if (currentPage()) navigate(busy ? "/rewind" : "/rewind/start");
+  };
+  const openingActions = {
+    rewind: { icon: <RewindMark size={26} />, run: () => void startRewind() },
+    connect: { icon: <Plug size={22} />, run: () => navigate("/connections") },
+    create: { icon: <Users size={22} />, run: () => navigate("/settings?create=1#family") },
+    join: { icon: <UserPlus size={22} />, run: () => join.start() },
   };
   const feedSource = newTask ? taskDraftSource(location.search) : undefined;
   const key = newTask ? taskDraftKey(feedSource) : taskId || "main";
   // Drafts and the outbox belong to the active owner (contracts/family.md, Active context).
-  const draftKey = `impo:draft:${encodeURIComponent(api.scope)}:${key}`;
+  const draftKey = chatDraftKey(api.scope, key);
   const deliveryStorage = useMemo(outgoingStorage, []);
   const draftUnreadable = useRef(false);
-  const [draft, setDraft] = useState(
-    () => { try { return deliveryStorage.getItem(draftKey) || ""; } catch { draftUnreadable.current = true; return ""; } },
-  );
+  const [initialDraft] = useState(() => {
+    let raw: string | null = null;
+    try { raw = deliveryStorage.getItem(draftKey); } catch { draftUnreadable.current = true; }
+    return { raw, draft: readChatDraft(raw) };
+  });
+  const savedDraft = useRef(initialDraft);
+  const [storedDraft, setChatDraft] = useState(initialDraft.draft);
+  const verifiedGadgets = preview ? gadgets.data?.gadgets : profile.data ? [] : undefined;
+  const chatDraft = reconcileDraftGadget(storedDraft, verifiedGadgets);
+  if (chatDraft !== storedDraft) setChatDraft(chatDraft);
+  const latestDraft = useRef(chatDraft);
+  latestDraft.current = chatDraft;
+  const draft = chatDraft.text;
+  const file = isMainChat ? chatDraft.file : undefined;
+  const askOn = familyIM && (file ? chatDraft.fileAsk ?? ask.on : ask.on);
+  const targetsAgent = () => file ? chatDraft.fileAsk ?? ask.targetsAgent() : ask.targetsAgent();
+  const personalComposer = personalMain || !isMainChat;
+  const agentStyle = askOn || personalComposer;
+  const destination = draftDestination(chatDraft, !!verifiedGadgets, api.owner ? "family" : "personal");
+  const draftTargetBlocked = destination.kind === "checking" || destination.kind === "missing";
+  const gadgetNotice = chatDraft.gadget && draftTargetBlocked
+    ? destination.kind === "checking"
+      ? t("chatMentions.checkingGadget", { name: chatDraft.gadget.label })
+      : t("chatMentions.gadgetUnavailable", { name: chatDraft.gadget.label })
+    : undefined;
+  const setDraft = useCallback((next: SetStateAction<string>) => {
+    setChatDraft(current => editChatDraft(current, typeof next === "function" ? next(current.text) : next));
+  }, []);
   const [offeredDraft, setOfferedDraft] = useState<string>();
   const historyPath = taskId
     ? `/tasks/${taskId}/conversation`
     : "/conversation";
   // A new task has no history yet; it must not attach to Main Chat's controller.
-  const controller = useMemo(
-    () =>
-      newTask
-        ? new ConversationController(api, historyPath, () => {})
-        : conversationController(api, historyPath),
-    [api, historyPath, newTask],
-  );
+  const sync = useMessageSync();
+  const controller = useMemo(() => {
+    if (newTask) return new ConversationController(api, historyPath, () => {});
+    const opened = conversationController(api, historyPath);
+    opened.useMainChatSync(isMainChat ? sync : undefined);
+    return opened;
+  }, [api, historyPath, newTask, isMainChat, sync]);
   // Per-delta state goes to the list only; this page reads its summary (docs/web-rendering.md).
   const feed = useMemo(
     () =>
@@ -202,52 +273,94 @@ export default function Chat({
       ),
     [controller, newTask],
   );
-  const [state, setState] = useState<ConversationSummary>(() =>
-    conversationSummary(feed.get()),
-  );
+  const state = useSyncExternalStore(feed.subscribeSummary, feed.getSummary);
   // The gadget whose standing conversation this is, from the list the app already loaded.
   const gadget = taskId
     ? gadgets.data?.gadgets.find((value) => value.conversation?.taskId === taskId)
     : undefined;
   // A member of a shared gadget sends text and voice, not files (contracts/gadget-sharing.md).
-  const attachable = canAttachIn(state.access, gadget);
-  const outbox = useMemo(
-    () => new Outbox(api.scope, key, deliveryStorage),
-    [api, key],
-  );
-  const deliveries = useMemo(() => new OutgoingCommands(outbox, `${api.scope}:${key}`, deliveryStorage, api.controller.signal), [outbox, api.scope, key]);
-  const [pending, setPending] = useState<PendingCommand | null>(deliveries.pending);
+  const attachable = !chatBlocked && canAttachIn(state.access, gadget);
+  const sendApi = useMemo(() => chatDeliveryClient(accountApi, api.owner), [accountApi, api.owner]);
+  const sendSignal = sendApi.controller.signal;
+  const deliveries = useMemo(() => chatOutgoingCommands(accountApi, api.owner, key, deliveryStorage),
+    [accountApi, api.owner, key, deliveryStorage]);
+  const dispatchedHere = useRef<string>(undefined);
   const outgoing = useSyncExternalStore(deliveries.subscribe, deliveries.get);
+  const nextSend = useSyncExternalStore(deliveries.subscribe, deliveries.next);
   const deliveryRecovery = useSyncExternalStore(deliveries.subscribe, deliveries.getRecovery);
-  const storageRecovery = deliveryRecovery ?? (draftUnreadable.current ? "Your saved draft couldn't be read. It has been kept. Reload saved messages before sending." : undefined);
+  const storageRecovery = deliveryRecovery ?? (draftUnreadable.current ? t("chat.yourSavedDraftCouldnT") : undefined);
   const reloadSavedMessages = () => {
-    deliveries.reload(); setPending(deliveries.pending());
+    deliveries.reload();
     if (draftUnreadable.current) {
       try {
-        const saved = deliveryStorage.getItem(draftKey) || "";
+        const saved = readChatDraft(deliveryStorage.getItem(draftKey));
         draftUnreadable.current = false;
-        setDraft((current) => current || saved);
+        setChatDraft((current) => current.text || current.file ? current : saved);
       } catch { draftUnreadable.current = true; }
     }
   };
-  useEffect(() => { setPending(deliveries.pending()); }, [deliveries, outgoing, deliveryRecovery]);
+  useLayoutEffect(() => {
+    const receipts = new Set(deliveries.get().filter((row) => row.delivery.phase === "accepted").map((row) => row.delivery.clientId));
+    const report = () => {
+      const rows = deliveries.get();
+      controller.outgoing(rows);
+      feed.set(newTask ? { ...controller.state, loading: false } : controller.state);
+      if (newTask) return;
+      for (const { command, delivery } of rows) {
+        if (delivery.phase !== "accepted" || receipts.has(delivery.clientId)) continue;
+        receipts.add(delivery.clientId);
+        if (delivery.clientId === dispatchedHere.current) continue;
+        if (command.receipt && "submissionId" in command.receipt)
+          controller.resumeSubmission(command.receipt.submissionId);
+        else void controller.refresh();
+      }
+    };
+    report();
+    return deliveries.subscribe(report);
+  }, [controller, deliveries, feed, newTask]);
   useEffect(() => {
-    const observe = () => { try { deliveries.observe(feed.get().messages); } catch (cause) { setError(cause); } };
+    const remember = () => {
+      if (!isMainChat || api.controller.signal.aborted) return;
+      const rows = deliveries.get();
+      const { messages } = feed.get();
+      keep((spaces) => keepOwnSpaceMessages(spaces, api.owner, rows, messages));
+    };
+    const observe = () => {
+      remember();
+      try { deliveries.observe(feed.get().messages); } catch (cause) { setError(cause); }
+    };
+    const stop = deliveries.subscribe(remember);
     observe();
-    return feed.subscribe(observe);
-  }, [deliveries, feed]);
-  const commands = useChatCommandWork(api.controller.signal);
+    const detach = feed.subscribe(observe);
+    return () => { stop(); detach(); };
+  }, [deliveries, feed, isMainChat, api, keep]);
+  const commands = useChatCommandWork(sendSignal);
   const busy = commands.busy;
+  const [keepingFiles, setKeepingFiles] = useState(false);
+  const keepingNow = useRef(false);
+  const canCapture = () => !sendSignal.aborted && pageWork()();
   const [error, setError] = useState<unknown>();
-  const [files, setFiles] = useState<Attachment[]>([]);
+  const filesKey = `${api.scope}:${key}`;
+  const draftFiles = useSyncExternalStore(composerFiles.subscribe, () => composerFiles.get(filesKey));
+  const setFiles = useCallback((next: SetStateAction<Attachment[]>) => composerFiles.set(filesKey, next), [filesKey]);
+  const files = attachable ? draftFiles : [];
   const input = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  useEffect(() => {
+    if (attachable) return;
+    setFiles([]);
+    setPanelOpen(false);
+  }, [attachable]);
+  const [stickersOpen, setStickersOpen] = useState(false);
+  useMemo(() => stickerStore.connect(api), [api]);
+  useEffect(() => setStickersOpen(false), [api]);
   const queryClient = useQueryClient();
   const [liveNotice, setLiveNotice] = useState<string>();
   const [livePicker, setLivePicker] = useState<Gadget[]>();
   // The Live tile reads the gadgets afresh: who is online changes from minute to minute.
   const startLive = async () => {
+    if (locked) return;
     const currentPage = pageWork();
     setLiveNotice(undefined);
     try {
@@ -258,7 +371,7 @@ export default function Chat({
       });
       const choice = liveChoice(list);
       if (!currentPage()) return;
-      if (choice.kind === "start") navigate(livePath(choice.gadget));
+      if (choice.kind === "start") navigate(livePath(choice.gadget, "chat"), { state: { liveReturnTo: location.pathname + location.search } });
       else if (choice.kind === "pick") setLivePicker(choice.gadgets);
       else setLiveNotice(choice.text);
     } catch (cause) {
@@ -271,9 +384,9 @@ export default function Chat({
     (text: string) => setDraft((value) => value + (value ? "\n" : "") + text),
     [],
   );
-  const [heldText, setHeldText] = useState<string>();
-  const [voiceToAgent, setVoiceToAgent] = useState(false);
-  const [inputMode, setInputMode] = useState<InputMode>(() => splitQuotedDraft(draft).quote !== null ? "text" : readInputMode(browserStorage()));
+  const [heldText, setHeldText] = useState<{ text: string; toAgent: boolean }>();
+  const [phoneInputMode, setInputMode] = useState<InputMode>(() => splitQuotedDraft(draft).quote !== null ? "text" : readInputMode(browserStorage()));
+  const inputMode: InputMode = desktopComposer ? "text" : phoneInputMode;
   const [holdNotice, setHoldNotice] = useState<string>();
   const focusAfterMode = useRef(false);
   const [insertedVoice, setInsertedVoice] = useState(0);
@@ -284,9 +397,13 @@ export default function Chat({
     setInputMode("text");
     setInsertedVoice((n) => n + 1);
   }, [appendVoice]);
-  const voice = useVoiceInput(api, voiceScope, { onSend: setHeldText, onInsert: insertVoice });
+  const voice = useVoiceInput(api, voiceScope, { onInsert: insertVoice, onNotice: setHoldNotice });
+  const { holdOpen } = voice;
+  useEffect(() => {
+    if (chatBlocked && (voice.state !== "idle" || voice.stage !== "idle")) voice.cancel();
+  }, [chatBlocked, voice.state, voice.stage]);
+  const unsavedVoice = useSyncExternalStore(voiceRecordings.subscribe, () => voiceRecordings.unsavedIn(api.scope));
   const composerArea = useRef<HTMLDivElement>(null);
-  const stopTap = useRef(false);
   const recording = voice.state === "recording";
   const voiceStarting = voice.state === "requesting";
   const voiceBusy = voiceStarting || voice.state === "transcribing";
@@ -308,10 +425,7 @@ export default function Chat({
         )
           void startReading(api, reply.id, { automatic: true }).catch(() => {});
       };
-      controller.attach((next) => {
-        feed.set(next);
-        setState((previous) => conversationSummary(next, previous));
-      }, readReply);
+      controller.attach(feed.set, readReply);
     }
     // Later changes arrive through the change stream (contracts/sync.md), not focus or network events.
     return () => {
@@ -320,7 +434,7 @@ export default function Chat({
       if (newTask) controller.close();
       else controller.detach();
     };
-  }, [controller, newTask, api, historyPath]);
+  }, [controller, feed, newTask, api, historyPath]);
   useEffect(() => {
     if (!newTask) void controller.refresh();
   }, [controller, newTask, debug]);
@@ -329,107 +443,200 @@ export default function Chat({
   const readState = useReadState();
   const refreshReadState = useRefreshReadState();
   const sessionId = newTask ? undefined : state.conversationId;
-  const markRead = useMarkSessionRead(sessionId);
+  const syncSpaces = useMessageSyncState().spaces;
+  const currentSpace = syncSpaces.find((space) => sameSession(space.conversationId, sessionId));
+  const pendingPosition = usePendingPosition(sessionId);
   const readPosition = newTask
     ? undefined
-    : sessionCursor(readState.data, sessionId);
-  useViewing(sessionId, pageVisit.active);
+    : mainChatOpeningCursor(currentSpace, readState.data, pendingPosition) ??
+      state.keptReadSequence ?? sessionCursor(readState.data, sessionId);
+  useViewing(
+    sessionId ?? (isMainChat ? readState.data?.mainChat.conversationId ?? undefined : undefined),
+    pageVisit.active && !newTask,
+    state.loading,
+  );
   const emptySession =
     !!sessionId && pageVisit.active && !state.loading && !state.hasMessages;
-  useEffect(() => {
-    if (emptySession) markRead(0, true);
-  }, [emptySession, markRead]);
+  const newestKnown = Math.max(
+    state.newestFinished,
+    sessionOf(readState.data?.sessions ?? [], sessionId)?.newestUnreadSeq ?? 0,
+    currentSpace?.newestUnreadSequence ?? 0,
+  );
+  useReadOnOpen(sessionId, newestKnown > 0 ? newestKnown : emptySession ? 0 : undefined, pageVisit.active && !newTask);
   const newestFinished = isMainChat ? state.newestFinished : 0;
+  const refreshedThrough = useRef(0);
   useEffect(() => {
-    if (newestFinished) refreshReadState();
-  }, [newestFinished, refreshReadState]);
-  useEffect(() => {
+    if (state.refreshingHistory || newestFinished <= refreshedThrough.current) return;
+    refreshedThrough.current = newestFinished;
+    if (connected === false) refreshReadState();
+  }, [newestFinished, state.refreshingHistory, connected, refreshReadState]);
+  function storeDraft(kept: ChatDraft) {
     if (draftUnreadable.current) return;
     try {
-      draft
-        ? deliveryStorage.setItem(draftKey, draft)
-        : deliveryStorage.removeItem(draftKey);
+      if (kept.text || kept.file) deliveryStorage.setItem(draftKey, writeChatDraft(kept, crypto.randomUUID()));
+      else deliveryStorage.removeItem(draftKey);
+    } catch {}
+  }
+  useEffect(() => {
+    if (draftUnreadable.current || savedDraft.current.draft === chatDraft) return;
+    try {
+      const raw = chatDraft.text || chatDraft.file ? writeChatDraft(chatDraft, crypto.randomUUID()) : null;
+      if (raw) deliveryStorage.setItem(draftKey, raw);
+      else deliveryStorage.removeItem(draftKey);
+      savedDraft.current = { raw, draft: chatDraft };
     } catch {
       setError(
         new Error(
-          "Your browser cannot save this draft. Keep this page open until it is sent.",
+          t("chat.yourBrowserCannotSaveThis"),
         ),
       );
     }
-  }, [draft, draftKey]);
+  }, [chatDraft, draftKey]);
   useEffect(() => {
-    const incoming = (location.state as { draft?: string } | null)?.draft;
-    if (incoming) {
-      offerDraft(incoming);
+    const saved = savedDraft.current;
+    if (!outgoing.length || !saved.raw || saved.draft !== latestDraft.current) return;
+    try {
+      if (deliveryStorage.getItem(draftKey) === null)
+        setChatDraft((current) => current === saved.draft ? { text: "" } : current);
+    } catch {}
+  }, [outgoing, deliveryStorage, draftKey]);
+  const consumedHomeQuestion = useRef<string>(undefined);
+  useEffect(() => {
+    const incoming = location.state as {
+      draft?: string; fromSkills?: boolean; driveDraft?: DriveChatDraft; homeQuestion?: { scope: string; text: string };
+      forwardDraft?: string; homeAsk?: HomeAsk;
+    } | null;
+    const homeQuestion = incoming?.homeQuestion;
+    const homeAsk = incoming?.homeAsk;
+    const fromFile = incoming?.driveDraft;
+    const reference = fromFile?.scope === api.scope ? readDriveFileReference(fromFile.file) : undefined;
+    if (isMainChat && homeAsk) {
+      if (homeAsk.scope === api.scope && consumedHomeQuestion.current !== location.key) {
+        consumedHomeQuestion.current = location.key;
+        if (homeAsk.text) insertVoice(homeAsk.text);
+        else if (homeAsk.type) focusDraft();
+      }
+      navigate(location.pathname + location.search, { replace: true, state: null });
+    } else if (isMainChat && homeQuestion) {
+      if (api.owner && !chatBlocked && homeQuestion.scope === api.scope && consumedHomeQuestion.current !== location.key) {
+        consumedHomeQuestion.current = location.key;
+        setChatDraft((current) => appendHomeQuestion(current, homeQuestion.text));
+        if (familyIM) setAskMode(true);
+        focusDraft();
+      }
+      navigate(location.pathname + location.search, { replace: true, state: null });
+    } else if (isMainChat && fromFile && reference && !chatBlocked) {
+      setChatDraft((current) => ({
+        text: fromFile.quote ? replyDraft(fromFile.quote, splitQuotedDraft(current.text).body) : current.text,
+        file: reference,
+        fileAsk: fromFile.toAgent,
+        ...(current.members ? { members: current.members } : {}),
+      }));
+      if (familyIM) setAskMode(fromFile.toAgent);
+      focusDraft();
+      navigate(location.pathname + location.search, { replace: true, state: null });
+    } else if (isMainChat && !api.owner && incoming?.forwardDraft) {
+      const forwarded = takeForwardDraft(incoming.forwardDraft);
+      if (forwarded) applyForwardDraft(forwarded);
+      navigate(location.pathname + location.search, { replace: true, state: null });
+    } else if (incoming?.draft && !chatBlocked) {
+      offerDraft(incoming.draft);
       navigate(location.pathname + location.search, { replace: true, state: null });
     }
-  }, [location.key]);
-  function dispatch(command: PendingCommand): boolean {
+  }, [location.key, chatBlocked]);
+  const groupWorkHeld = !!api.owner && Object.hasOwn(spaces.recoveryGroups ?? {}, api.owner.toLowerCase());
+  const gate = { holdSend, groupWorkHeld, recovering: !!storageRecovery, chatBlocked } as const;
+  const sendGate = useRef(gate);
+  sendGate.current = gate;
+  function sendable() {
+    const current = sendGate.current;
+    const row = current.holdSend ? undefined : deliveries.next();
+    return row && waitsForAuthorization(row) && (current.groupWorkHeld || current.recovering) ? undefined : row;
+  }
+  function admitted(command: PendingCommand, receipt: Receipt | GroupMessageReceipt, currentPage: () => boolean) {
+    if (newTask && "taskId" in receipt && receipt.taskId) {
+      void queryClient.invalidateQueries({ queryKey: ["/tasks"] });
+      const accepted = deliveries.get().find((row) => row.delivery.clientId === command.body.clientMessageId);
+      if (accepted) chatOutgoingCommands(accountApi, api.owner, receipt.taskId, deliveryStorage).adopt(accepted);
+      if (api.controller.signal.aborted) return;
+      conversationController(api, `/tasks/${receipt.taskId}/conversation`).admitted(receipt);
+      if (currentPage()) navigate(`/tasks/${receipt.taskId}`);
+      return;
+    }
+    if (api.controller.signal.aborted) return;
+    if ("submissionId" in receipt) {
+      controller.admitted(receipt);
+      if (isMainChat) usageNote.admitted(command.body, receipt);
+    } else {
+      const attachmentIds = Array.isArray(command.body.attachmentIds)
+        ? command.body.attachmentIds
+        : [];
+      const parts = withoutVoice(command.parts);
+      const text = receipt.text || (!parts.length && attachmentIds.length ? t("chat.attachedFiles") : "");
+      controller.acceptedGroupMessage(
+        { ...receipt, text },
+        command.createdAt,
+        parts,
+        typeof command.body.sticker === "string" ? command.body.sticker : undefined,
+        String(command.body.clientMessageId),
+      );
+    }
+  }
+  function drain(): boolean {
+    if (!sendable()) return false;
     const currentPage = pageWork();
+    return commands.start(() => drainOutgoing(deliveries, sendable, async ({ command, delivery: { clientId } }) => {
+      sendSignal.throwIfAborted();
+      if (sendGate.current.chatBlocked) return deliveries.setAside(clientId, "not_permitted");
+      dispatchedHere.current = clientId;
+      const { departures } = deliveries;
+      try {
+        admitted(command, await deliveries.dispatch(clientId, async (frozen) => {
+          if (frozen.pendingUploads?.length) await uploadSavedChatFiles(sendApi, frozen.pendingUploads);
+          const body = await commandBody(deliveries, frozen, sendSignal);
+          if (frozen.voice && deliveries.departures !== departures) throw new VoiceNotReady(t("outgoingMessages.notSent"));
+          return sendApi.mutate<Receipt | GroupMessageReceipt>(frozen.path, body);
+        }), currentPage);
+      } catch (e) {
+        sendSignal.throwIfAborted();
+        if (!api.controller.signal.aborted && !marksFailure(deliveries.get(), clientId)) setError(e);
+      }
+    }), () => {}, () => {});
+  }
+  function sent(fromRow = false) {
     // Sending ends Auto read's pending retries, and inside the tap or key press it lets the reply play later.
     cancelAutoReadRetries();
     unlockAudio();
-    const started = commands.start(async () => {
-      api.controller.signal.throwIfAborted();
-      setPending(command);
-      const receipt = await deliveries.dispatch(String(command.body.clientMessageId), (frozen) => api.mutate<Receipt | GroupMessageReceipt>(frozen.path, frozen.body));
-      return { command, receipt };
-    }, ({ command, receipt }) => {
-      setPending((current) => current?.body.clientMessageId === command.body.clientMessageId ? null : current);
-      if (newTask && "taskId" in receipt && receipt.taskId) {
-        void queryClient.invalidateQueries({ queryKey: ["/tasks"] });
-        const accepted = deliveries.get().find((row) => row.delivery.clientId === command.body.clientMessageId);
-        if (accepted) new OutgoingCommands(new Outbox(api.scope, receipt.taskId, deliveryStorage), `${api.scope}:${receipt.taskId}`, deliveryStorage, api.controller.signal).adopt(accepted);
-        conversationController(api, `/tasks/${receipt.taskId}/conversation`).admitted(receipt);
-        if (currentPage()) navigate(`/tasks/${receipt.taskId}`);
-      }
-      else if ("submissionId" in receipt)
-        controller.admitted(receipt);
-      else {
-        const attachmentIds = Array.isArray(command.body.attachmentIds)
-          ? command.body.attachmentIds
-          : [];
-        const parts = command.parts ?? [];
-        const text = receipt.text || (!parts.length && attachmentIds.length ? "Attached files" : "");
-        controller.acceptedGroupMessage(
-          { ...receipt, text },
-          command.createdAt,
-          parts,
-        );
-      }
-    }, (e) => {
-      // A clip without speech accepted nothing; sending it again cannot help.
-      if (e instanceof ApiError && e.code === "empty_transcript") {
-        setPending(null);
-        setHoldNotice("Didn’t catch that. Hold while you speak, then release.");
-      } else setError(e);
-    });
-    if (started) { pageVisit.reveal(); setError(undefined); }
-    return started;
+    pageVisit.reveal();
+    if (!fromRow) setError(undefined);
+    drain();
   }
-  const uiDisabled =
-    groupModeLoading || state.loading || busy || !!pending || !!storageRecovery || recording || voiceBusy;
-  const quoteReply = useCallback((text: string) => {
-    setDraft((current) => replyDraft(text, current));
-    if (inputMode === "voice") {
-      focusAfterMode.current = true;
-      setInputMode("text");
-    } else composerInput.current?.focus();
-  }, [inputMode]);
+  function retryOutgoing(row: OutgoingCommand) {
+    try {
+      if (deliveries.retry(row.delivery.clientId)) sent(true);
+    } catch (error) { setError(error); }
+  }
+  useEffect(() => {
+    if (nextSend && !busy && pageVisit.active) drain();
+  }, [nextSend, groupWorkHeld, holdSend, busy, pageVisit.active, chatBlocked, storageRecovery]);
+  const uiDisabled = chatBlocked || composerActionsBlocked({
+    keepingFiles, recovering: !!storageRecovery, recording, voiceBusy,
+  });
   const sendUIAction = useCallback(
-    (text: string) => {
+    (text: string): boolean => {
       if (
         uiDisabled ||
-        !commands.canStart() ||
+        !canCapture() ||
         newTask
       )
-        return;
+        return false;
       const command: PendingCommand = {
         path: familyIM ? "/family/main-chat/agent" : taskId ? `/tasks/${taskId}/messages` : "/conversation/messages",
         body: {
           clientMessageId: crypto.randomUUID(),
           ...(!newTask ? { steer: true } : {}),
-          text: familyIM ? `@${name} ${text}` : text,
+          text,
+          ...(familyIM ? { addressedTo: "agent" } : {}),
           clientContext: clientContext(),
           ...(!taskId && desktop?.deviceId
             ? { deviceId: desktop.deviceId }
@@ -437,44 +644,52 @@ export default function Chat({
         },
         createdAt: new Date().toISOString(),
         preserveComposer: true,
+        ...(holdSend ? { awaitingAuthorization: true } : {}),
       };
       try {
         deliveries.capture(command);
-        setPending(command);
-        void dispatch(command);
+        sent();
+        return true;
       } catch (e) {
         setError(e);
+        return false;
       }
     },
-    [uiDisabled, api, newTask, taskId, familyIM, name, outbox, controller, desktop?.deviceId, commands.canStart, commands.start],
+    [uiDisabled, api, newTask, taskId, familyIM, deliveries, controller, desktop?.deviceId, commands.start, holdSend],
   );
-  function send() {
-    if (submit(draft)) composerInput.current?.focus({ preventScroll: true });
+  function send(once = false) {
+    if (submit(draft, once || targetsAgent())) composerInput.current?.focus({ preventScroll: true });
   }
-  function submit(text: string): boolean {
+  function submit(text: string, toAgent: boolean): boolean {
     if (
-      state.loading ||
-      !commands.canStart() ||
-      busy ||
-      pending ||
-      storageRecovery ||
-      recording ||
-      voiceBusy || groupModeLoading ||
-      files.some((f) => f.status !== "ready") ||
+      !canCapture() ||
+      keepingNow.current ||
+      uiDisabled ||
+      draftTargetBlocked ||
+      files.some((f) => f.status === "failed" || f.status === "preparing") ||
       (!text.trim() && !files.length)
     )
       return false;
-    if (text.length > (newTask ? 4000 : 32768)) {
-      setError(
-        new Error(
-          `Keep this message under ${newTask ? "4,000" : "32,768"} characters.`,
-        ),
-      );
+    if (text.length > 32768) {
+      setError(new Error(t("chat.messageLength", { limit: 32768 })));
       return false;
     }
-    const gadgetTarget = preview ? mentions.target : undefined;
-    const groupMessage = familyIM && !gadgetTarget && !containsAgentMention(text.split("\n").filter(line => !line.startsWith(">")).join("\n"));
-    const command = {
+    const gadgetTarget = destination.kind === "gadget" ? destination.target : undefined;
+    if (gadgetTarget && text !== draft) return false;
+    const groupRoute = familyIM
+      ? groupDestination(toAgent || startsWithSkillCommand(text, skills), text, !!gadgetTarget)
+      : undefined;
+    const groupMessage = groupRoute === "members";
+    if (groupMessage) {
+      const limit = clippedGroupMessage(text).length;
+      if (limit < text.length) {
+        setError(new Error(t("chat.messageLength", { limit })));
+        return false;
+      }
+    }
+    const reference = file ? driveFileIds(file) : undefined;
+    const mentioned = familyIM ? sentMentions(text, chatDraft.members ?? []) : [];
+    const command: PendingCommand = {
       path: groupMessage ? "/family/main-chat/messages" : familyIM ? "/family/main-chat/agent" : newTask
         ? "/tasks"
         : taskId
@@ -485,32 +700,141 @@ export default function Chat({
         ...(feedSource ? { feedSource } : {}),
         ...(!newTask && !groupMessage ? { steer: true } : {}),
         text,
-        ...(!groupMessage ? { clientContext: clientContext() } : {}),
+        ...(groupMessage ? (reference ? { driveFile: reference } : {}) :
+          { clientContext: { ...clientContext(), ...(reference ? { file: reference } : {}) } }),
+        ...(groupRoute === "agent" ? { addressedTo: "agent" } : {}),
         ...(gadgetTarget ? { gadgetTarget } : {}),
         ...(!groupMessage && !taskId && !newTask && desktop?.deviceId
           ? { deviceId: desktop.deviceId }
           : {}),
         ...(files.length ? { attachmentIds: files.map((f) => f.id) } : {}),
+        ...(mentioned.length ? { mentions: mentioned } : {}),
       },
       createdAt: new Date().toISOString(),
-      parts: files.map(attachmentPart),
+      parts: [...files.map(attachmentPart), ...(file ? [driveFilePart(file)] : [])],
+      ...(holdSend ? { awaitingAuthorization: true } : {}),
+    };
+    const inFlight = files.filter((file) => file.status === "uploading");
+    const capturedIds = new Set(files.map((file) => file.id));
+    const saved = savedDraft.current;
+    const consume = () => {
+      deliveries.capture(command, () => {
+        if (saved.raw && saved.draft === chatDraft && latestDraft.current === chatDraft)
+          clearAcceptedDraft(deliveryStorage, draftKey, saved.raw);
+      });
+      if (api.controller.signal.aborted) return;
+      setChatDraft((current) => current === chatDraft ? { text: "" } : current);
+      setFiles((current) => current.filter((file) => !capturedIds.has(file.id)));
+      mentions.close();
+      if (familyIM) ask.sent();
     };
     try {
-      deliveries.capture(command, () => deliveryStorage.removeItem(draftKey));
-      setPending(command);
-      setDraft("");
-      setFiles([]);
-      mentions.clear();
-      void dispatch(command);
+      if (inFlight.length) {
+        command.pendingUploads = inFlight.map(pendingUpload);
+        keepingNow.current = true;
+        setKeepingFiles(true);
+        void settleChatWork(sendSignal, async () => {
+          try { await keepOutgoingUploads(api.scope, deliveries.outbox.key, String(command.body.clientMessageId), inFlight, sendSignal); }
+          catch (error) {
+            sendSignal.throwIfAborted();
+            throw new Error(t("chat.couldNotSaveAttachments"), { cause: error });
+          }
+          try { consume(); }
+          catch (error) {
+            void releaseOutgoingUploads(api.scope, inFlight).catch(() => {});
+            throw error;
+          }
+        }, () => drain(), setError, () => {
+          keepingNow.current = false;
+          setKeepingFiles(false);
+        });
+        sent();
+        return true;
+      }
+      consume();
+      sent();
       return true;
     } catch (e) {
       setError(e);
       return false;
     }
   }
+  function sendWithoutFile(row: ReturnType<typeof deliveries.get>[number]) {
+    if (!canCapture() || chatBlocked || recording || voiceBusy) return;
+    try {
+      if (deliveries.replaceFileRefusal(row.delivery.clientId, crypto.randomUUID(), new Date().toISOString(), holdSend)) sent(true);
+    } catch (error) { setError(error); }
+  }
+  function sendSticker(sticker: Sticker): boolean {
+    if (
+      !familyIM ||
+      !canCapture() ||
+      uiDisabled
+    )
+      return false;
+    const command: PendingCommand = {
+      path: "/family/main-chat/messages",
+      body: { clientMessageId: crypto.randomUUID(), sticker: sticker.id },
+      createdAt: new Date().toISOString(),
+      preserveComposer: true,
+      stickerEmoji: sticker.emoji,
+      ...(holdSend ? { awaitingAuthorization: true } : {}),
+    };
+    try {
+      deliveries.capture(command);
+      stickerStore.sent(sticker.id, api.account);
+      sent();
+      return true;
+    } catch (e) {
+      setError(e);
+      return false;
+    }
+  }
+  function saveVoice(held: HeldRecording, pressed: PressedFiles, sends: boolean) {
+    if (sendSignal.aborted) {
+      held.forgetWords?.();
+      return;
+    }
+    const { current } = latestDraft;
+    const taken = pressedFilesLeft(pressed, composerFiles.get(filesKey), current);
+    const id = crypto.randomUUID();
+    const sound = voiceWav(held.samples);
+    voiceRecordings.hold(api.scope, id, sound, held.forgetWords);
+    const row = deliveries.keepVoice(voiceCommand({
+      clip: { id, size: sound.size }, durationMs: held.durationMs, text: held.text, ...taken,
+      createdAt: new Date().toISOString(), awaitingAuthorization: sendGate.current.holdSend,
+    }), sends, () => {
+      const ids = new Set(taken.files.map(({ id }) => id));
+      if (ids.size) setFiles((files) => files.filter(({ id }) => !ids.has(id)));
+      if (!taken.file) return;
+      setChatDraft((draft) => draftWithoutFile(draft, taken.file));
+      storeDraft(draftWithoutFile(current, taken.file));
+    });
+    if (row.delivery.failureCode !== voiceUnsaved) void voiceRecordings.save(id, {
+      outboxKey: deliveries.outbox.key, clientId: row.delivery.clientId, signal: sendSignal,
+    });
+    if (row.delivery.phase === "preparing") sent();
+  }
+  function toggleStickers() {
+    if (stickersOpen) {
+      setStickersOpen(false);
+      if (inputMode === "text") composerInput.current?.focus();
+    } else {
+      setPanelOpen(false);
+      composerInput.current?.blur();
+      setStickersOpen(true);
+    }
+  }
+  function closeComposerPanels(byTouch = false) {
+    setStickersOpen(false);
+    setPanelOpen(false);
+    mentions.close();
+    skillCommands.close();
+    if (byTouch || (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches)) composerInput.current?.blur();
+  }
   async function upload(file: Attachment) {
     if (!pageWork()() || api.controller.signal.aborted) return;
-    await settleChatWork(api.controller.signal, () => uploadAttachment(api, file, account), (preview) => {
+    await settleChatWork(api.controller.signal, () => uploadChatAttachment(sendApi, file), (preview) => {
       setFiles((v) =>
         v.map((f) => (f.id === file.id ? { ...f, status: "ready", preview } : f)),
       );
@@ -524,76 +848,126 @@ export default function Chat({
       );
     });
   }
-  function addFiles(incoming: File[]) {
-    if (!commands.canStart() || pending || busy || !attachable) return;
-    if (files.length + incoming.length > 8) {
-      setError(new Error("Attach up to eight files per message."));
-      return;
+  async function prepare(file: Attachment) {
+    if (!pageWork()() || api.controller.signal.aborted) return;
+    await settleChatWork(api.controller.signal, () => !isComposerVideo(file.file) ? prepareComposerImage(file) : prepareComposerVideo(file, (progress) => setFiles((v) =>
+      v.map((f) => (f.id === file.id && f.status === "preparing" ? { ...f, progress } : f)))), (ready) => {
+      let kept = false;
+      setFiles((v) => v.map((f) => {
+        if (f.id !== file.id || f.status !== "preparing") return f;
+        kept = true;
+        return ready;
+      }));
+      if (kept) void upload(ready);
+    }, (e) => {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      setFiles((v) => v.map((f) => (f.id === file.id
+        ? { ...f, status: "failed", error: (e as Error).message, refused: !!videoRefusal(e) } : f)));
+    });
+  }
+  useEffect(() => {
+    for (const file of composerFiles.get(filesKey)) {
+      if (file.status === "uploading") void upload(file);
+      else if (file.status === "preparing") void prepare(file);
     }
-    const additions: Attachment[] = incoming.map((file) => ({
+  }, [filesKey]);
+  function addFiles(incoming: File[]) {
+    if (!canCapture() || keepingFiles || !attachable) return;
+    const room = Math.max(0, 8 - files.length);
+    const left = incoming.length - room;
+    if (left > 0) setError(new Error(room ? t("chat.filesNotAdded", { count: left }) : t("chat.attachEightFilesPerMessage")));
+    if (!room) return;
+    const additions: Attachment[] = incoming.slice(0, room).map((file) => ({
       id: crypto.randomUUID(),
       file,
       previewId: crypto.randomUUID(),
-      status: "uploading",
+      status: isComposerVideo(file) || needsSendCopy(file) ? "preparing" : "uploading",
     }));
     setFiles((v) => [...v, ...additions]);
-    additions.forEach((f) => void upload(f));
+    additions.forEach((f) => void (f.status === "preparing" ? prepare(f) : upload(f)));
   }
   const camera = useComposerCamera((file) => addFiles([file]));
-  const attachDisabled = busy || !!pending || recording || voiceBusy;
+  function openCamera() {
+    composerInput.current?.blur();
+    setPanelOpen(false);
+    setStickersOpen(false);
+    camera.start();
+  }
+  const attachDisabled = keepingFiles || recording || voiceBusy;
   const hasText = !!draft.trim();
+  const quoted = splitQuotedDraft(draft);
+  const hasVoiceText = file ? !!quoted.body.trim() : hasText;
   const hasDraft = hasText || files.length > 0;
-  const uploading = files.some((f) => f.status !== "ready");
+  const preparingVideo = files.some((f) => f.status === "preparing");
+  const uploading = preparingVideo || files.some((f) => f.status === "uploading");
+  const uploadFailed = files.some((f) => f.status === "failed");
+  const filesNotReady = uploading || uploadFailed;
   const showsSend = composerControl({ mode: inputMode, hasText, files: files.length }) === "send";
-  const canHold =
-    voice.handsFree || (canHoldWith({ hasText, uploading }) && !busy && !pending && !uiDisabled && !state.loading && voice.state === "idle");
+  const showsHoldBar = inputMode === "voice" && !quoted.body;
+  const canHold = !chatBlocked && !rewindMicrophone && canHoldWith({ hasText: hasVoiceText, uploading: filesNotReady }) &&
+    !uiDisabled && voice.state === "idle" && !holdOpen;
+  function holdTarget(start: HoldStart): HoldTarget {
+    const spoken = start.fromBar || inputMode === "voice";
+    const toAgent = familyIM && targetsAgent();
+    const pressed = { files, file };
+    return {
+      voice: spoken && familyIM && !toAgent && destination.kind === "default" && quoted.quote === null,
+      inserts: !spoken,
+      sendVoice: (held) => saveVoice(held, pressed, true),
+      keepVoice: (held) => saveVoice(held, pressed, false),
+      sendText: (text) => setHeldText({ text, toAgent }),
+      place: insertVoice,
+      leaveWords(text) {
+        insertVoice(text);
+        if (api.controller.signal.aborted) return;
+        const { current } = latestDraft;
+        storeDraft(editChatDraft(current, current.text + (current.text ? "\n" : "") + text));
+      },
+    };
+  }
   const hold = useHoldToTalk({
     mode: inputMode,
     canHold,
-    onBegin(fromKeys) {
-      if (voice.handsFree) {
-        stopTap.current = true;
+    fieldHold: !desktopComposer,
+    onBegin(start) {
+      if (chatBlocked || rewindMicrophone) {
+        hold.end();
         return;
       }
-      stopTap.current = false;
       setHoldNotice(undefined);
       setPanelOpen(false);
       composerInput.current?.blur();
-      voice.start(inputMode === "voice" || fromKeys, { mode: inputMode, keys: fromKeys });
+      const target = holdTarget(start);
+      if (!voice.start(target, start.x === undefined ? undefined : holdCenter(start.x, window.innerWidth))) hold.end();
     },
-    onSend() {
-      if (stopTap.current) {
-        stopTap.current = false;
-        voice.finish();
-        return;
-      }
-      voice.release();
+    onZone: (zone) => voice.hold.move(zone),
+    onRelease(zone) {
+      voice.hold.release(zone);
       unlockAudio();
     },
-    onTap() {
-      if (stopTap.current) {
-        stopTap.current = false;
-        voice.finish();
-        return;
-      }
-      voice.tap();
-    },
-    onCancel() {
-      if (stopTap.current) stopTap.current = false;
-      else voice.cancel();
-    },
-    onInterrupt() {
-      if (stopTap.current) stopTap.current = false;
-      else voice.interrupt();
-    },
+    onInterrupt: () => voice.hold.interrupt(),
   });
-  useEffect(() => voice.armCancel(hold.cancelled), [hold.cancelled]);
   useEffect(() => {
-    if (heldText === undefined || voice.state !== "idle") return;
+    if (voice.stage !== "holding") hold.end();
+  }, [voice.stage]);
+  const { touchArea } = hold;
+  const holdArea = useCallback((element: HTMLDivElement | null) => {
+    composerArea.current = element;
+    const release = touchArea(element);
+    return () => {
+      composerArea.current = null;
+      release?.();
+    };
+  }, [touchArea]);
+  useEffect(() => {
+    if (rewindMicrophone && !chatBlocked) voice.hold.interrupt();
+  }, [rewindMicrophone]);
+  useEffect(() => {
+    if (!heldText || voice.state !== "idle" || holdOpen) return;
+    const { text, toAgent } = heldText;
     setHeldText(undefined);
-    const spoken = familyIM && voiceToAgent ? `@${name} ${heldText}` : heldText;
-    if (familyIM && voiceToAgent) setVoiceToAgent(false);
-    if (!submit(spoken)) appendVoice(spoken);
+    if (!submit(file ? quoted.prefix + text : text, toAgent)) insertVoice(text);
+    else if (desktopComposer) composerInput.current?.focus({ preventScroll: true });
   });
   function focusDraftEnd() {
     const input = composerInput.current;
@@ -601,11 +975,19 @@ export default function Chat({
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
   }
+  const focusField = (returning: boolean) =>
+    focusComposerField(composerInput.current, composerArea.current, voiceKeysBlockedByDialog(composerArea.current), returning);
+  const returnFocus = () => requestAnimationFrame(() => { if (desktopComposer) focusField(true); });
+  useEffect(() => {
+    if (!desktopComposer || !pageVisit.active || isMainChat) return;
+    const frame = requestAnimationFrame(() => focusField(false));
+    return () => cancelAnimationFrame(frame);
+  }, [desktopComposer, isMainChat, pageVisit.active, pageVisit.generation, draftKey]);
   useLayoutEffect(() => {
     if (!focusAfterMode.current || inputMode !== "text") return;
     focusAfterMode.current = false;
     focusDraftEnd();
-  }, [inputMode, insertedVoice]);
+  }, [draft, inputMode, insertedVoice]);
   // A draft placed from Today is edited in the text field, never sent.
   const focusDraft = () => {
     const currentPage = pageWork();
@@ -623,7 +1005,7 @@ export default function Chat({
     if (draft.trim() && draft !== prompt) {
       setOfferedDraft(prompt);
     } else {
-      setDraft(prompt);
+      setChatDraft({ text: prompt });
       focusDraft();
     }
   }
@@ -637,20 +1019,28 @@ export default function Chat({
   const switchMode = (mode: InputMode) => {
     saveInputMode(browserStorage(), mode);
     setPanelOpen(false);
+    mentions.close();
+    skillCommands.close();
     focusAfterMode.current = mode === "text";
     if (mode === "voice") composerInput.current?.blur();
-    else if (familyIM && voiceToAgent) insertAgentMention();
     setInputMode(mode);
   };
   const voiceKeys = useComposerVoiceKeys({
     enabled: canHold || hold.holding,
+    slashEnabled: !uiDisabled && !hold.holding && !holdOpen,
     scope: composerArea,
     press: hold.keys.press,
     release: hold.keys.release,
     interrupt: hold.keys.interrupt,
     focus: () => {
-      if (inputMode === "voice") switchMode("text");
-      else focusDraftEnd();
+      if (inputMode === "voice") {
+        switchMode("text");
+        return true;
+      }
+      const field = composerInput.current;
+      if (!field || field.disabled || field.readOnly || field.getClientRects().length === 0) return false;
+      focusDraftEnd();
+      return document.activeElement === field;
     },
   });
   const keyHint = showsVoiceKeyHint({
@@ -659,43 +1049,229 @@ export default function Chat({
     dialogFree: voiceKeys.dialogFree,
     canHold,
     empty: draft === "",
-    idle: voice.state === "idle" && !voice.handsFree && !hold.holding,
+    idle: voice.state === "idle" && !holdOpen && !hold.holding,
   });
-  const quoted = splitQuotedDraft(draft);
-  const mentionChoices = preview ? mentionTargets(name, gadgets.data?.gadgets ?? [], familyIM) : [];
-  const mentions = useChatMentions(composerInput, quoted.body, body => setDraft(quoted.prefix + body), mentionChoices);
-  function insertAgentMention() {
-    setDraft((current) => {
-      const { prefix, body } = splitQuotedDraft(current);
-      return prefix + appendAgentMention(body, name);
+  const askToggleLabel = t("groupAsk.ask");
+  const holdLabel = recording || hold.holding ? t("chat.listening")
+    : uploadFailed ? t("composerAttachments.uploadFailed") : preparingVideo ? t("video.preparing") : uploading ? t("chat.uploading")
+    : agentStyle ? t("chat.holdAskName") : t("chat.holdTalk");
+  const groupMembers = useFamilyMembers(familyIM).data?.members;
+  const mentionPeople = familyIM ? activeMembers(groupMembers ?? []).flatMap((member) =>
+    member.person && !member.person.self ? [member.person] : []) : [];
+  const mentionChoices = preview ? mentionTargets(IMPO_AGENT_NAME, gadgets.data?.gadgets ?? [], familyIM, mentionPeople) : [];
+  const mentions = useChatMentions(composerInput, quoted.body, (body, gadget, member) => {
+    setChatDraft(current => editChatDraft(current, quoted.prefix + body, gadget, member));
+  }, mentionChoices, familyIM ? () => setAskMode(true) : undefined);
+  const mentionMember = (person: MemberMention) => {
+    setChatDraft((current) => {
+      const parts = splitQuotedDraft(current.text);
+      return editChatDraft(current, parts.prefix + insertMention(parts.body, person.name), current.gadget, person);
     });
-    setVoiceToAgent(false);
     mentions.close();
-  }
+    focusAfterMode.current = true;
+    setInputMode("text");
+  };
+  const mentionInDraft = useLatestCallback(mentionMember);
+  const historyGroup = useMemo(() => familyIM
+    ? { name: groupName, canAsk: !locked, mention: locked ? undefined : mentionInDraft } : undefined,
+  [familyIM, groupName, locked, mentionInDraft]);
+  const retryRow = useLatestCallback(retryOutgoing);
+  const sendRowWithoutFile = useLatestCallback(sendWithoutFile);
+  const canRetryRow = useCallback(() => !holdSend && !chatBlocked, [holdSend, chatBlocked]);
+  const dismissRow = useCallback((row: OutgoingCommand) => {
+    stopVoiceNote(row.delivery.clientId);
+    deliveries.dismiss(row.delivery.clientId);
+    void controller.refresh();
+  }, [deliveries, controller]);
+  const skillCommands = useSkillCommands(composerInput, draft, skills, setDraft,
+    pageVisit.active && !showsHoldBar && quoted.quote === null && !uiDisabled);
+  const { close: closeMentions } = mentions;
+  const setAsk = ask.set;
+  const setAskMode = useCallback((on: boolean) => {
+    setAsk(on);
+    setChatDraft((current) => current.file ? { ...current, fileAsk: on } : current);
+    if (on) setStickersOpen(false);
+    closeMentions();
+  }, [setAsk, closeMentions]);
+  const askImpo = useLatestCallback((text: string) => {
+    if (!familyIM || !sendUIAction(text)) return false;
+    setAskMode(true);
+    return true;
+  });
+  const quoteReply = useCallback((text: string, toAgent = false) => {
+    setChatDraft(current => editChatDraft(current, replyDraft(text, current.text), toAgent ? null : current.gadget));
+    if (familyIM) setAskMode(toAgent);
+    if (toAgent || inputMode === "voice") {
+      focusAfterMode.current = true;
+      setInputMode("text");
+    } else composerInput.current?.focus();
+  }, [familyIM, setAskMode, inputMode]);
+  const switchSpace = useSwitchSpace();
+  const applyForwardDraft = (forwarded: ForwardDraft) => {
+    if (forwarded.quote)
+      setChatDraft((current) => editChatDraft(current, replyDraft(forwarded.quote, splitQuotedDraft(current.text).body)));
+    const current = composerFiles.get(filesKey);
+    const room = Math.max(0, FORWARD_MAX_COMPOSER_FILES - current.length);
+    setFiles([...current, ...forwarded.attachments.slice(0, room)]);
+    const dropped = forwarded.dropped + Math.max(0, forwarded.attachments.length - room);
+    if (dropped) setError(new Error(t("forward.onlyFirstEight")));
+    focusDraft();
+  };
+  const forwarding = useMessageForwarding({
+    account: accountApi,
+    source: api.owner,
+    me: profile.data?.displayName?.trim() || t("settings.you"),
+    openPersonal: (forwarded) => {
+      if (!api.owner) return applyForwardDraft(forwarded);
+      const id = keepForwardDraft(forwarded);
+      switchSpace(undefined, () => navigate("/", { state: { forwardDraft: id } }));
+    },
+    sentHere: () => void controller.refresh(),
+    openDestination: (owner) => switchSpace(owner, () => navigate("/")),
+  });
+  const forwardSelecting = forwarding.selecting;
+  const cancelForwarding = forwarding.cancel;
+  useEffect(() => {
+    if (!pageVisit.active) cancelForwarding();
+  }, [pageVisit.active, cancelForwarding]);
+  useEffect(() => {
+    if (!forwardSelecting) return;
+    closeComposerPanels();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const covered = Array.from(document.querySelectorAll('[aria-modal="true"], dialog[open], [role="menu"]'))
+        .some((element) => element.checkVisibility());
+      if (!covered) cancelForwarding();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [forwardSelecting, cancelForwarding]);
+  const sendDisabled = uiDisabled || draftTargetBlocked || uploadFailed || preparingVideo || !hasDraft;
+  const recipient = !isMainChat ? undefined : owner ? t("chat.recipientGroup", { group: groupName })
+    : chatDraft.gadget ? t("chat.recipientGadget", { gadget: chatDraft.gadget.label })
+    : t("chat.recipientPrivate", { agent: name });
+  const sendLabel = recipient ? `${t("chat.sendMessage")} · ${recipient}` : t("chat.sendMessage");
+  const sendButton = (
+    <Button
+      className="composer-send"
+      label={sendLabel}
+      tooltip={sendLabel}
+      isIconOnly
+      icon={<ArrowUp className="composer-icon" strokeWidth={2.5} />}
+      variant="composer-send"
+      isLoading={keepingFiles}
+      isDisabled={sendDisabled}
+      onClick={() => send()}
+    />
+  );
   const working = state.working;
   const showStop = working && !draft.trim() && !files.length;
+  const sendControl = familyIM && !askOn ? (
+    <ContextMenu
+      label={sendLabel}
+      isDisabled={sendDisabled}
+      items={[{ label: t("groupAsk.askOnce"), onClick: () => send(true) }]}
+      onKeyDown={(event) => {
+        if (sendDisabled || (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))) return;
+        event.preventDefault();
+        const button = event.currentTarget.getBoundingClientRect();
+        event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", {
+          bubbles: true, cancelable: true, clientX: button.left, clientY: button.top,
+        }));
+      }}
+    >
+      {sendButton}
+    </ContextMenu>
+  ) : sendButton;
+  const stopButton = (
+    <Button
+      className="composer-stop"
+      label={t("chat.stopReply")}
+      tooltip={t("chat.stopReply")}
+      isIconOnly
+      icon={<Square className="composer-icon" strokeWidth={1.5} />}
+      variant="composer-voice"
+      onClick={() => controller.cancel().catch(setError)}
+    />
+  );
+  const cancelMicrophone = (
+    <Button
+      label={t("chat.cancelMicrophoneRequest")}
+      tooltip={t("chat.cancelMicrophoneRequest")}
+      icon={<X className="composer-icon" />}
+      isIconOnly
+      variant="composer-voice"
+      onClick={voice.cancel}
+    />
+  );
+  const desktopControls = desktopComposer
+    ? desktopComposerControls({ hasText, files: files.length, working, microphoneStarting: voiceStarting, holding: hold.holding })
+    : [];
+  const micTip = uploading || uploadFailed ? holdLabel : t("chat.micHint");
   const deviceRecoveries = useDeviceRecoveries({
-    enabled: !newTask && !taskId,
-    progressKey: state.active,
+    enabled: !locked && !newTask && !taskId,
     onContinue: (submissionId) => controller.resumeSubmission(submissionId),
     onEnded: () => void controller.refresh(),
   });
   const title = newTask
-    ? "New conversation"
+    ? t("chat.newTask")
     : taskId
-      ? state.title || "Conversation"
-      : familyIM ? 'Group chat' : name;
+      ? state.title || t("gadgets.task")
+      : familyIM ? t("chat.groupChat") : name;
+  const hasHistory = state.hasMessages || outgoing.length > 0;
+  const newBoosted = !hasHistory && newCircle?.boosted === true;
+  const circleOpening = useMemo<HistoryOpening | undefined>(() => soloGroup ? {
+    whole: <CircleWelcome key={sceneId(circleScene)} scene={circleScene} feed={feed} boosted={newBoosted} ask={askImpo}
+      change={() => setChangingScene(true)} invite={() => setSoloInvite(true)} />,
+    partial: <HStack className="chat-content-width" padding={3}>
+      <Button label={t("groupInvite.invitePeople")} icon={<UserPlus />} variant="secondary"
+        onClick={() => setSoloInvite(true)} data-testid="family-invite" />
+    </HStack>,
+  } : undefined, [soloGroup, circleScene, feed, newBoosted, askImpo]);
+  const { phase } = useMessageSyncState();
+  const listOffline = !!restoringLogin || phase === "offline";
+  const offline = listOffline || state.syncStatus === "offline" || state.connection === "offline";
+  const receiving = useCatchUpNotice(isMainChat && pageVisit.active && !listVisible && !chatBlocked && !offline);
+  const hasVisibleHistory = outgoing.length > 0 || (state.hasMessages && !state.restoring);
+  const reconnecting = !!state.connection || (familyIM && connected === false);
+  const slowReconnect = useSlowRequest(pageVisit.active && reconnecting && !offline && !receiving ? draftKey : undefined);
+  const indicator = slowReconnect ? { slot: "pill", status: "reconnecting" } as const
+    : connectionIndicator({ listVisible: listVisible && (!offline || listOffline), main: isMainChat, history: hasVisibleHistory,
+        disconnected: offline, receiving, reconnecting });
+  const headerSpeaking = useHeaderSpeaking() && pageVisit.active;
+  const reloadChat = useCallback(() => void controller.reconnect(), [controller]);
+  const connectionPill = indicator?.slot === "pill" ? <ChatConnectionLine status={indicator.status} reload={reloadChat} slow={slowReconnect} /> : undefined;
+  const headerStatus = indicator?.slot === "header" ? indicator.status : undefined;
+  const subtitleStatus = headerStatus && isMainChat && groupHeader && pageVisit.active ? headerStatus : undefined;
+  useEffect(() => subtitleStatus ? showChatHeaderStatus({ status: subtitleStatus, reload: reloadChat }) : undefined,
+    [subtitleStatus, reloadChat]);
+  const firstLoad = !hasVisibleHistory && !offline && (state.loading || state.recoveringEmpty) && !indicator;
+  const noTopBar = phone || (isMainChat && groupHeader);
   return (
     <VStack
       className="chat-page"
       gap={0}
       data-conversation={taskId || newTask ? "task" : "main"}
+      onDragOver={desktopComposer ? (event) => {
+        if (event.defaultPrevented || !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = attachable && !chatBlocked && !attachDisabled ? "copy" : "none";
+      } : undefined}
+      onDrop={desktopComposer ? (event) => {
+        if (event.defaultPrevented || !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        if (attachable && !chatBlocked && !attachDisabled && event.dataTransfer.files.length)
+          addFiles(Array.from(event.dataTransfer.files));
+      } : undefined}
     >
-      {!embedded && (
+      {!embedded && isMainChat && groupHeader && !forwardSelecting && <FloatingChatHeader working={working} />}
+      {!embedded && !(isMainChat && groupHeader) && !forwardSelecting && (
         <TopBar
           title={
             <>
-              {isMainChat && !familyIM && <AgentMark profile={profile.data} />}
+              {isMainChat && !familyIM && (headerSpeaking
+                ? <PersonalHeaderFace><AgentMark /></PersonalHeaderFace>
+                : <AgentMark />)}
               <h1 title={title}>{title}</h1>
             </>
           }
@@ -703,79 +1279,99 @@ export default function Chat({
           control={isMainChat && switchShown ? <OwnerSwitch /> : undefined}
           trailing={
             <>
-              {taskId && <Button label="Conversations" href="/app/tasks" icon={<List />} isIconOnly variant="ghost" />}
-              {isMainChat && <AutoReadSwitch />}
-              <ConversationCallButton target={conversationCallTarget({ mainChat: isMainChat, taskId, name: title, family: !callAvailable(owner) })} />
+              {taskId && <Button label={t("app.tasks")} href="/app/tasks" icon={<List />} isIconOnly variant="ghost" />}
+              {pageVisit.active && !isMainChat && <HeaderSpeaking />}
+              {pageVisit.active && isMainChat && familyIM && !phone && <HeaderSpeaking />}
+              {!isMainChat && <ConversationCallButton target={conversationCallTarget({ taskId, name: title, family: !callAvailable(owner) })} />}
             </>
           }
         />
       )}
-      {familyIM && !state.connection && (connected === false || debug) && <HStack hAlign="center">
-        <small className="lede" role="status">
-          {connected === true ? "Connected" : connected === false ? "Reconnecting…" : "Connecting…"}
-        </small>
+      {headerStatus && !(isMainChat && groupHeader) && <HStack className="chat-header-status" data-phone={noTopBar || undefined} hAlign="center">
+        <HStack className="connection-status" gap={2} vAlign="center"><ChatHeaderStatusText status={headerStatus} reload={reloadChat} /></HStack>
       </HStack>}
+      {firstLoad && <HStack className="chat-header-status" data-phone={noTopBar || undefined} hAlign="center">
+        <HStack className="connection-status" gap={2} vAlign="center" role="status">
+          <Spinner size="sm" aria-hidden="true" /><small>{t("chat.loadingMessages")}</small>
+        </HStack>
+      </HStack>}
+      {forwardSelecting && <ForwardSelectionHeader forwarding={forwarding} />}
       <ConversationLayout
-        composer={
+        onHistoryTap={closeComposerPanels}
+        composer={forwardSelecting ? (
+          <ForwardSelectionBar forwarding={forwarding} remove={(id) => controller.deleteMessage(id)} />
+        ) : chatBlocked ? (
+          <VStack className="composer-region" gap={2} hAlign="center">
+            <ComposerNotices status={connectionPill} />
+            <GroupWorkNotice />
+            {isMainChat && owner && <HStack gap={2} wrap="wrap" hAlign="center">
+              <GroupInviteButton family={group ?? { id: owner, name: keptGroup?.name ?? t("settings.group") }} />
+            </HStack>}
+          </VStack>
+        ) : (
           <VStack className="composer-region" gap={2}>
-            {state.connection && (
-              <HStack
-                className="connection-status"
-                gap={2}
-                vAlign="center"
-                hAlign="center"
-                role="status"
-              >
-                <small>
-                  {state.connection === "offline"
-                    ? "Can’t reach Impo"
-                    : "Reconnecting…"}
-                </small>
-                {state.connection === "offline" && (
+            <ComposerNotices status={connectionPill} summonHint={familyIM && ask.hint}>
+              <OutgoingRecoveryNotice message={storageRecovery} reload={reloadSavedMessages} />
+              <ForwardNotice forwarding={forwarding} />
+              {!!error && <ErrorNotice error={error} />}
+              {liveNotice && (
+                <HStack className="notice" gap={2} wrap="wrap" vAlign="center">
+                  <p role="status">{liveNotice}</p>
                   <Button
-                    label="Reload"
+                    label={t("desktop.main.dismiss")}
                     variant="ghost"
                     size="sm"
-                    onClick={() => void controller.reconnect()}
+                    onClick={() => setLiveNotice(undefined)}
                   />
-                )}
-              </HStack>
-            )}
-            {offeredDraft && (
-              <HStack className="notice" gap={2} wrap="wrap">
-                <p>
-                  A suggestion is ready. Keep your draft or use the suggestion.
+                </HStack>
+              )}
+              {voice.error && (
+                <VoiceInputNotice
+                  key={voice.error.kind}
+                  error={voice.error}
+                  onRetry={() => void voice.retry()}
+                  onPermissionRestored={voice.permissionRestored}
+                  disabled={keepingFiles || voiceBusy || recording || rewindMicrophone}
+                />
+              )}
+              {rewindMicrophone && !hasVoiceText && <p className="notice" role="status">{t("chat.rewindMicrophoneBusy")}</p>}
+              {(gadgetNotice ?? holdNotice) && (
+                <HStack className="notice" gap={2} wrap="wrap" vAlign="center">
+                  <p role="status">{gadgetNotice ?? holdNotice}</p>
+                  {!gadgetNotice && <Button label={t("desktop.main.dismiss")} variant="ghost" size="sm" onClick={() => setHoldNotice(undefined)} />}
+                </HStack>
+              )}
+              {voice.permissionReady && (
+                <p className="notice" role="status">
+                  {t("chat.microphoneAccessReadyHoldTalk")}
                 </p>
-                <Button
-                  label="Keep draft"
-                  onClick={() => setOfferedDraft(undefined)}
-                />
-                <Button
-                  label="Use suggestion"
-                  onClick={() => {
-                    setDraft(offeredDraft);
-                    setOfferedDraft(undefined);
-                    focusDraft();
-                  }}
-                />
-              </HStack>
-            )}
-            <OutgoingRecoveryNotice message={storageRecovery} reload={reloadSavedMessages} />
-            {!!error && <ErrorNotice error={error} />}
-            {liveNotice && (
-              <HStack className="notice" gap={2} wrap="wrap" vAlign="center">
-                <p role="status">{liveNotice}</p>
-                <Button
-                  label="Dismiss"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setLiveNotice(undefined)}
-                />
-              </HStack>
+              )}
+              {!unsavedVoice && <VoiceRecoveryNotice api={api} scope={voiceScope} onInsert={insertVoice} />}
+              {familyIM && ask.intro && <GroupAgentIntro dismiss={ask.dismissIntro} />}
+              {voiceBusy && !holdOpen && !hold.holding && (
+                <p className="notice" role="status">{voiceStarting ? t("chat.waitingMicrophone") : t("chat.transcribing")}</p>
+              )}
+            </ComposerNotices>
+            {offeredDraft && (
+              <Dialog isOpen width={420} purpose="form" onOpenChange={(open) => !open && setOfferedDraft(undefined)}>
+                <DialogHeader title={t(taskId ? "chat.useSuggestionFromMoments" : "chat.useThisSuggestion")}
+                  onOpenChange={(open) => !open && setOfferedDraft(undefined)} />
+                <DialogBody gap={3}>
+                  <p>{t("chat.messageAlreadyInProgress")}</p>
+                  <HStack hAlign="end" gap={2} wrap="wrap">
+                    <Button label={t("chat.keepCurrentDraft")} onClick={() => setOfferedDraft(undefined)} />
+                    <Button label={t("chat.replaceDraft")} variant="primary" onClick={() => {
+                      setChatDraft({ text: offeredDraft });
+                      setOfferedDraft(undefined);
+                      focusDraft();
+                    }} />
+                  </HStack>
+                </DialogBody>
+              </Dialog>
             )}
             {livePicker && (
               <Dialog isOpen width={420} purpose="info" onOpenChange={(open) => !open && setLivePicker(undefined)}>
-                <DialogHeader title="Go Live with" onOpenChange={(open) => !open && setLivePicker(undefined)} />
+                <DialogHeader title={t("chat.goLiveWith")} onOpenChange={(open) => !open && setLivePicker(undefined)} />
                 <DialogBody>
                   <ul className="gadget-list live-picker">
                     {livePicker.map((gadget) => (
@@ -783,10 +1379,11 @@ export default function Chat({
                         <Row
                           icon={Waypoints}
                           title={gadget.name}
-                          detail={gadget.live ? "In Live · Join" : "Online"}
+                          detail={gadget.live ? <span className="live-now">{t("chat.liveNow")}</span> : t("chat.online")}
+                          end={<AudioLines className="row-chevron" strokeWidth={1.5} aria-hidden="true" />}
                           onClick={() => {
                             setLivePicker(undefined);
-                            navigate(livePath(gadget));
+                            navigate(livePath(gadget, "chat"), { state: { liveReturnTo: location.pathname + location.search } });
                           }}
                         />
                       </li>
@@ -795,64 +1392,48 @@ export default function Chat({
                 </DialogBody>
               </Dialog>
             )}
-            {voice.error && (
-              <VoiceInputNotice
-                key={voice.error.kind}
-                error={voice.error}
-                onRetry={() => void voice.retry()}
-                onPermissionRestored={voice.permissionRestored}
-                disabled={busy || !!pending || voiceBusy || recording}
-              />
-            )}
-            {holdNotice && (
-              <HStack className="notice" gap={2} wrap="wrap" vAlign="center">
-                <p role="status">{holdNotice}</p>
-                <Button label="Dismiss" variant="ghost" size="sm" onClick={() => setHoldNotice(undefined)} />
-              </HStack>
-            )}
-            {voice.permissionReady && (
-              <p role="status">
-                Microphone access is ready. Hold to talk when you’re ready.
-              </p>
-            )}
-            <VoiceRecoveryNotice api={api} scope={voiceScope} onInsert={insertVoice} />
-            <VoicePanel voice={voice} anchor={composerArea} />
-            {inputMode === "text" && <ChatMentionChoices menu={mentions} profile={profile.data} />}
-            <div ref={composerArea} className="composer-hold-area" data-mode={inputMode} {...hold.area}>
+            <VoiceHoldScreen hold={voice.hold} from={composerArea} />
+            {!showsHoldBar && <ChatMentionChoices menu={mentions} />}
+            <div ref={holdArea} className="composer-hold-area" data-mode={showsHoldBar ? "voice" : "text"} {...hold.area}>
+            <SkillCommandChoices menu={skillCommands} />
             <MessageComposer
-              className={`message-composer${recording || hold.holding ? " is-recording" : ""}${hold.cancelled ? " is-cancelling" : ""}`}
+              className={`message-composer${agentStyle ? " is-asking-agent" : ""}${agentStyle && showsHoldBar ? " is-hold-button" : ""}${recording || hold.holding ? " is-recording" : ""}`}
               handleRef={composerInput}
-              inputHint={inputMode === "text" && keyHint ? <ComposerKeyHint /> : undefined}
-              quote={quoted.quote === null ? undefined : { text: quoted.quote, remove: () => setDraft(quoted.body), disabled: busy || !!pending || recording || voiceBusy }}
+              inputHint={!showsHoldBar && keyHint && !familyIM && !personalComposer ? <ComposerKeyHint /> : undefined}
+              quote={quoted.quote === null ? undefined : { text: quoted.quote, remove: () => setDraft(quoted.body), disabled: keepingFiles || recording || voiceBusy }}
               input={
-                inputMode === "voice" ? (
+                showsHoldBar ? (
                   <Button
                     className="composer-hold"
-                    label={uploading ? "Uploading…" : voice.handsFree ? "Tap to stop" : familyIM && voiceToAgent ? `Hold to ask ${name}` : "Hold to talk"}
+                    label={holdLabel}
                     variant="composer-hold"
                     width="100%"
-                    isDisabled={!hold.holding && !voice.handsFree && (groupModeLoading || hasText || uploading || busy || !!pending || voiceBusy)}
+                    style={agentStyle ? { paddingInline: "var(--spacing-1)" } : undefined}
+                    isDisabled={!hold.holding && !canHold}
                     {...hold.bar}
                   >
-                    {keyHint && !(familyIM && voiceToAgent) ? <ComposerKeyHint /> : undefined}
+                    {agentStyle ? <span className="composer-ask-label">{holdLabel}</span> : keyHint ? <ComposerKeyHint /> : undefined}
                   </Button>
                 ) : (
                 <MessageComposerInput
                   handleRef={composerInput}
                   value={quoted.body}
-                  onChange={mentions.changed}
+                  onChange={(value) => { skillCommands.changed(); mentions.changed(value); }}
                   placeholder={
-                    keyHint
-                      ? ""
-                      : newTask
-                        ? "What would you like to talk about?"
-                        : familyIM ? `Message or @${name}` : "Chat or hold to speak…"
+                    familyIM
+                      ? askOn ? t("groupAsk.placeholder") : t("groupAsk.memberPlaceholder")
+                      : personalComposer ? t("chat.saySomethingToImpo")
+                      : keyHint ? "" : desktopComposer ? t("chat.typeMessage") : t("chat.chatOrHoldSpeak")
                   }
                   isDisabled={recording || voiceBusy}
-                  isReadOnly={busy || !!pending}
+                  isReadOnly={keepingFiles}
                   onFiles={addFiles}
-                  onFocus={() => setPanelOpen(false)}
+                  onFocus={() => { skillCommands.focus(); setPanelOpen(false); setStickersOpen(false); }}
+                  onBlur={skillCommands.blur}
+                  onSelect={() => { skillCommands.select(); mentions.select(); }}
+                  suggestions={skillCommands.suggestions}
                   onKeyDown={(event) => {
+                    if (skillCommands.key(event)) return;
                     if (mentions.key(event)) return;
                     if (
                       event.key !== "Enter" ||
@@ -870,35 +1451,41 @@ export default function Chat({
               }
               headerActions={
                 <>
+                {file && <DriveChatFile file={file} readOnly={attachDisabled}
+                  remove={() => setChatDraft(({ text, gadget, members }) => ({ text, gadget, ...(members ? { members } : {}) }))} />}
                 {files.length ? (
                   <HStack className="composer-attachments composer-attachment-row" gap={2} vAlign="center">
                     {files.map((f) => (
                       <ComposerAttachment
                         key={f.id}
                         attachment={f}
-                        removeDisabled={!!pending}
+                        removeDisabled={keepingFiles}
                         onRetry={() => {
+                          const again = needsVideoPreparation(f) || needsSendCopy(f.file);
                           setFiles((v) =>
                             v.map((x) =>
                               x.id === f.id
-                                ? { ...x, status: "uploading" }
+                                ? { ...x, status: again ? "preparing" : "uploading", error: undefined, progress: undefined }
                                 : x,
                             ),
                           );
-                          void upload(f);
+                          void (again ? prepare(f) : upload(f));
                         }}
-                        onRemove={() =>
-                          setFiles((v) => v.filter((x) => x.id !== f.id))
-                        }
+                        onRemove={() => {
+                          cancelComposerVideo(f.id);
+                          cancelChatUpload(sendApi, f.id);
+                          setFiles((v) => v.filter((x) => x.id !== f.id));
+                        }}
                       />
                     ))}
                   </HStack>
                 ) : undefined}
+                <ComposerVideoStatus files={files} />
                 </>
               }
               leadingActions={
-                attachable && (
                 <>
+                {attachable && <>
                   <input
                     ref={input}
                     hidden
@@ -913,7 +1500,7 @@ export default function Chat({
                     ref={photoInput}
                     hidden
                     type="file"
-                    accept="image/*"
+                    accept="image/*,video/*"
                     multiple
                     onChange={(e) => {
                       addFiles(Array.from(e.target.files || []));
@@ -921,117 +1508,96 @@ export default function Chat({
                     }}
                   />
                   {camera.element}
-                  <Button
+                  {!desktopComposer && !familyIM && !personalComposer && <Button
                     className="composer-camera"
-                    label="Take a photo"
-                    tooltip="Take a photo"
+                    label={t("chat.takePhoto")}
+                    tooltip={t("chat.takePhoto")}
                     isIconOnly
                     icon={<Camera className="composer-icon" strokeWidth={1.5} />}
                     variant="composer-attach"
                     isDisabled={attachDisabled}
-                    onClick={() => {
-                      setPanelOpen(false);
-                      camera.start();
-                    }}
-                  />
-                </>
-                )
-              }
-              footerActions={
-                // While a hold lasts the overlay above says what is happening.
-                (recording && !hold.holding) || voiceBusy ? (
-                  <HStack
-                    className="composer-tools"
-                    gap={1}
-                    vAlign="center"
-                    wrap="wrap"
-                  >
-                    <small
-                      className="composer-mode"
-                      data-active
-                      role="status"
-                      style={
-                        recording
-                          ? { color: "var(--impo-recording-ink)" }
-                          : undefined
-                      }
-                    >
-                      {recording
-                        ? "Listening…"
-                        : voiceStarting
-                          ? "Waiting for microphone…"
-                          : "Transcribing…"}
-                    </small>
-                    {voiceStarting && (
-                      <Button
-                        label="Cancel microphone request"
-                        size="sm"
-                        variant="secondary"
-                        onClick={voice.cancel}
-                      >
-                        Cancel
-                      </Button>
-                    )}
-                  </HStack>
-                ) : undefined
-              }
-              sendButton={
-                <>
-                  {familyIM && <Button
-                    label={inputMode === "text" ? `Mention ${name}` : voiceToAgent
-                      ? `Next voice message goes to ${name}` : `Send the next voice message to ${name}`}
-                    tooltip={`Mention ${name}`}
-                    isIconOnly
-                    icon={<PersonalAgentAvatar size={32} />}
-                    className="composer-agent-button"
-                    variant="composer-attach"
-                    aria-pressed={inputMode === "voice" ? voiceToAgent : undefined}
-                    isDisabled={recording || voiceBusy || hold.holding || busy || !!pending}
-                    onClick={() => {
-                      if (inputMode === "voice") setVoiceToAgent((value) => !value);
-                      else {
-                        insertAgentMention();
-                        focusDraft();
-                      }
-                    }}
+                    onClick={openCamera}
                   />}
-                  {showStop && (
-                    <Button
-                      className="composer-send"
-                      label="Stop reply"
-                      tooltip="Stop reply"
-                      isIconOnly
-                      icon={<Square className="composer-icon" />}
-                      variant="composer-send"
-                      onClick={() => controller.cancel().catch(setError)}
+                </>}
+                {personalComposer && <span className="summon-mark-static" role="img" aria-label={t("app.name")}>
+                  <SummonMark state="personal" />
+                </span>}
+                {familyIM && <Button
+                  label={askToggleLabel}
+                  tooltip={askToggleLabel}
+                  isIconOnly
+                  icon={<SummonMark state={askOn ? "on" : "off"} />}
+                  variant="composer-attach"
+                  role="switch"
+                  aria-checked={askOn}
+                  isDisabled={recording || voiceBusy || hold.holding || keepingFiles}
+                  onClick={() => {
+                    setAskMode(!targetsAgent());
+                    if (inputMode === "text") focusDraft();
+                  }}
+                />}
+                {desktopComposer && attachable && (
+                  <AttachmentMenu
+                    open={panelOpen}
+                    onOpenChange={(open) => {
+                      setPanelOpen(open);
+                      if (open) { setStickersOpen(false); mentions.close(); skillCommands.close(); }
+                      else returnFocus();
+                    }}
+                    isDisabled={recording || voiceBusy || hold.holding}
+                    attachDisabled={attachDisabled}
+                    onCamera={openCamera}
+                    onPhotos={() => photoInput.current?.click()}
+                    onFiles={() => input.current?.click()}
+                    onCall={isMainChat && callAvailable(owner) ? () => navigate("/call") : undefined}
+                    onLive={isMainChat ? () => void startLive() : undefined}
+                  />
+                )}
+                </>
+              }
+              sendButton={desktopComposer ? (
+                <>
+                  {familyIM && !askOn && (
+                    <StickerPopover
+                      account={api.account}
+                      open={stickersOpen}
+                      disabled={recording || voiceBusy || hold.holding}
+                      onOpenChange={(open) => {
+                        setStickersOpen(open);
+                        if (open) { setPanelOpen(false); mentions.close(); skillCommands.close(); }
+                        else returnFocus();
+                      }}
+                      onSend={(sticker) => {
+                        const sent = sendSticker(sticker);
+                        if (sent) setStickersOpen(false);
+                        return sent;
+                      }}
                     />
                   )}
-                  {showsSend ? (
+                  {desktopControls.includes("cancel-microphone") && cancelMicrophone}
+                  {desktopControls.includes("mic") && (
                     <Button
-                      className="composer-send"
-                      label="Send message"
-                      tooltip="Send message"
+                      className="composer-mic"
+                      label={holdLabel}
+                      tooltip={micTip}
                       isIconOnly
-                      icon={
-                        <ArrowUp className="composer-icon" strokeWidth={2.5} />
-                      }
-                      variant="composer-send"
-                      isLoading={busy}
-                      isDisabled={
-                        state.loading || groupModeLoading ||
-                        !!pending ||
-                        recording ||
-                        voiceBusy ||
-                        files.some((f) => f.status !== "ready") ||
-                        !hasDraft
-                      }
-                      onClick={send}
+                      icon={<Mic className="composer-icon" strokeWidth={1.5} />}
+                      variant={recording || hold.holding ? "composer-recording" : "composer-voice"}
+                      isDisabled={!hold.holding && !canHold}
+                      {...hold.bar}
                     />
-                  ) : (
+                  )}
+                  {desktopControls.includes("stop") && stopButton}
+                  {desktopControls.includes("send") && sendControl}
+                </>
+              ) : (
+                <>
+                  {familyIM && !askOn && <StickerToggle open={stickersOpen} disabled={recording || voiceBusy || hold.holding} onClick={toggleStickers} />}
+                  {voiceStarting ? cancelMicrophone : showStop ? stopButton : showsSend ? sendControl : (
                     <Button
                       className="composer-mode-toggle"
-                      label={inputMode === "voice" ? "Switch to keyboard" : "Switch to voice"}
-                      tooltip={inputMode === "voice" ? "Switch to keyboard" : "Switch to voice"}
+                      label={inputMode === "voice" ? t("chat.switchKeyboard") : t("chat.switchVoice")}
+                      tooltip={inputMode === "voice" ? t("chat.switchKeyboard") : t("chat.switchVoice")}
                       isIconOnly
                       icon={
                         inputMode === "voice" ? (
@@ -1047,8 +1613,8 @@ export default function Chat({
                   )}
                   {attachable && (
                   <Button
-                    label={panelOpen ? "Close attachments" : "Attach"}
-                    tooltip={panelOpen ? "Close attachments" : "Attach"}
+                    label={panelOpen ? t("chat.closeAttachments") : t("chat.attach")}
+                    tooltip={panelOpen ? t("chat.closeAttachments") : t("chat.attach")}
                     isIconOnly
                     icon={
                       panelOpen ? (
@@ -1061,22 +1627,22 @@ export default function Chat({
                     aria-expanded={panelOpen}
                     isDisabled={attachDisabled && !panelOpen}
                     onClick={() => {
-                      if (!panelOpen) composerInput.current?.blur();
+                      if (!panelOpen) { composerInput.current?.blur(); setStickersOpen(false); }
                       setPanelOpen(!panelOpen);
                     }}
                   />
                   )}
                 </>
-              }
+              )}
             />
             </div>
-            {panelOpen && attachable && (
+            {!desktopComposer && stickersOpen && familyIM && (
+              <StickerPanel account={api.account} onSend={sendSticker} onEscape={() => setStickersOpen(false)} />
+            )}
+            {!desktopComposer && panelOpen && attachable && (
               <AttachmentPanel
                 disabled={attachDisabled}
-                onCamera={() => {
-                  setPanelOpen(false);
-                  camera.start();
-                }}
+                onCamera={openCamera}
                 onPhotos={() => {
                   setPanelOpen(false);
                   photoInput.current?.click();
@@ -1098,107 +1664,81 @@ export default function Chat({
               />
             )}
           </VStack>
-        }
+        )}
       >
-        {state.loading || state.recoveringEmpty ? (
-          <Loading label="Picking up where you left off…" />
-        ) : state.restoring ? (
+        {circleOpening && !hasHistory && <VStack className="chat-welcome">{circleOpening.whole}</VStack>}
+        {!hasHistory && offline ? null
+          : (state.loading || state.recoveringEmpty) && !hasVisibleHistory ? null
+        : state.restoring && !outgoing.length ? (
           <VStack gap={3} padding={4} role="status">
-            <p>Your conversation is still being restored.</p>
-            {state.connection !== "offline" && (
-              <Button
-                label="Load conversation"
-                onClick={() => void controller.reconnect()}
-              />
-            )}
+            <p>{t("chat.yourMessagesAreStillBeing")}</p>
+            <Button label={t("chat.loadMessages")} onClick={() => void controller.reconnect()} />
           </VStack>
-        ) : state.hasMessages || outgoing.length > 0 ? (
+        ) : hasHistory ? (
           <DeviceRecoveryProvider value={deviceRecoveries}>
             <ConversationHistory
-              key={`${api.scope}:${key}`}
+              key={`${api.scope}:${key}:${pageVisit.entry}`}
               feed={feed}
-              outgoing={outgoing}
-              retryOutgoing={(row) => { setPending(row.command); void dispatch(row.command); }}
-              dismissOutgoing={deliveryRecovery ? undefined : (row) => { deliveries.dismiss(row.delivery.clientId); setPending(null); setError(undefined); void controller.refresh(); }}
+              retryOutgoing={retryRow}
+              sendWithoutFile={deliveryRecovery ? undefined : sendRowWithoutFile}
+              canRetryOutgoing={canRetryRow}
+              dismissOutgoing={deliveryRecovery ? undefined : dismissRow}
               controller={controller}
               name={name}
               gadgetName={gadgetName ?? gadget?.name}
               uiDisabled={uiDisabled}
               onUIAction={sendUIAction}
-              onReply={quoteReply}
-              readPosition={readPosition}
-              onRead={newTask ? undefined : markRead}
-              branchable={isMainChat}
-              familyIM={familyIM ? { profile: profile.data } : undefined}
+              onReply={chatBlocked ? undefined : quoteReply}
+              readPosition={isMainChat ? readPosition : undefined}
+              branchable={isMainChat && !locked}
+              familyIM={historyGroup}
               branch={taskId ? state.branch : undefined}
+              opening={circleOpening}
+              forward={isMainChat ? forwarding.host : undefined}
+              usageNote={usageNoteHost}
             />
           </DeviceRecoveryProvider>
         ) : taskId && state.branch ? (
           <BranchHeader branch={state.branch} />
         ) : taskId ? (
-          <ChatWelcome
-            title="How would you like to handle this?"
-            body="Add your instructions below to continue this conversation."
-          />
-        ) : newTask ? (
-          <ChatWelcome title="New conversation" />
-        ) : familyIM ? (
-          <VStack gap={2} className="chat-welcome">
-            <h2 className="page-title">Group chat</h2>
-            <p className="lede">Send a message or mention @{name} or a gadget.</p>
-            <Row title={groupStarter.title} detail={groupStarter.detail} icon={groupStarter.icon}
-              onClick={() => { if (!uiDisabled) offerDraft(groupStarter.prompt); }} />
+          <VStack className="chat-welcome" hAlign="center">
+            <p className="muted">{t("chat.sendMessageToContinue")}</p>
           </VStack>
-        ) : (
-          <ChatWelcome
-            title="What's on your mind today?"
-            body={`${profile.data?.displayName?.trim() ? `Hey ${profile.data.displayName.trim()}` : "Hey"}! I’m ${name}, your agent.`}
-          >
-            <VStack gap={2}>
-              <Eyebrow>What should we start with?</Eyebrow>
-              {/* contracts/main-chat-opening.md: what the account still needs first, then the scenarios. */}
-              {setup.map((row, index) => (
-                <Row
+        ) : newTask ? null : owner ? !locked && (
+          <VStack gap={2} className="chat-welcome">
+            <h2 className="page-title">{t("chat.sendFirstMessage")}</h2>
+          </VStack>
+        ) : !state.conversationId && state.keptReadSequence === undefined ? null : (
+          <VStack gap={3} className="chat-welcome">
+            <h2 className="page-title">{t("smartGroup.personalTitle")}</h2>
+            <p className="muted">{t("smartGroup.personalWelcome")}</p>
+            <ActionList density="spacious">
+              {setupRows({
+                connectors: connectorList.data?.connectors,
+                canRecord: !!recorder?.rewindStart,
+                canCreate: familyShown && canCreateGroup,
+              }).map((row) => (
+                <ListItem
                   key={row.id}
-                  title={row.title}
-                  detail={row.detail}
-                  icon={row.id === "connect" ? Plug : AudioLines}
-                  end={<small className="row-detail">{String(index + 1).padStart(2, "0")}</small>}
-                  onClick={() =>
-                    row.id === "connect"
-                      ? navigate("/connections")
-                      : window.impoDesktop?.rewindStart
-                        ? void startRewind()
-                        : setPhoneApps(true)
-                  }
+                  label={row.title}
+                  description={row.detail}
+                  startContent={row.toolkits ? <HStack gap={1}>
+                    {row.toolkits.map((toolkit) => <ConnectorLogo key={toolkit}
+                      app={connectorList.data?.connectors.find((app) => app.toolkit === toolkit) ?? { toolkit, name: toolkit }} />)}
+                  </HStack> : openingActions[row.id].icon}
+                  endContent={<ChevronRight size={16} />}
+                  onClick={openingActions[row.id].run}
                 />
               ))}
-              {(owner ? [groupStarter] : personalStarters).map((starter, index) => (
-                <Row key={starter.title} title={starter.title} detail={starter.detail} icon={starter.icon}
-                  end={<small className="row-detail">{String(setup.length + index + 1).padStart(2, "0")}</small>}
-                  onClick={() => { if (!uiDisabled) offerDraft(starter.prompt); }} />
-              ))}
-              {scenarios.map(([title, subtitle], index) => (
-                <Row
-                  key={title}
-                  title={title}
-                  detail={subtitle}
-                  end={<small className="row-detail">{String(setup.length + (owner ? 1 : personalStarters.length) + index + 1).padStart(2, "0")}</small>}
-                  onClick={() => {
-                    if (!uiDisabled)
-                      submit(
-                        title === "Something else"
-                          ? "I have something else in mind"
-                          : `Let's start with ${title.toLowerCase()}.`,
-                      );
-                  }}
-                />
-              ))}
-            </VStack>
+            </ActionList>
             {phoneApps && <MobileDownloadDialog onClose={() => setPhoneApps(false)} />}
-          </ChatWelcome>
+          </VStack>
         )}
       </ConversationLayout>
+      {soloInvite && soloInviteGroup && <GroupInviteDialog family={soloInviteGroup} close={() => setSoloInvite(false)} />}
+      {soloGroup && changingScene && soloInviteGroup && <CircleSceneDialog owner={soloInviteGroup.id} name={soloInviteGroup.name}
+        current={circleScene} close={() => setChangingScene(false)} />}
+      <ForwardDialog forwarding={forwarding} />
     </VStack>
   );
 }

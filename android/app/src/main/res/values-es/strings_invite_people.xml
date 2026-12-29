@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invite_not_on_impo_yet">Aún no está en Impo</string>
+    <string name="invite_not_on_impo_yet_contact">%1$s · Aún no está en Impo</string>
+    <string name="invite_people_invited">Invitado</string>
+    <string name="invite_short_text">Descarga o abre Impo\n%1$s\nÚnete a «%2$s» con el código %3$s</string>
+    <string name="invite_which_number">¿Cuál debe usar Impo?</string>
+    <string name="invite_no_one_found">No se encontró a nadie. Escribe un teléfono o correo completo para invitar.</string>
+    <string name="invite_group_full">Este grupo está lleno.</string>
+    <string name="invite_search">Buscar nombre, teléfono o correo</string>
+    <string name="invite_typed">Invitar a %1$s</string>
+    <string name="invite_typed_detail">Invitar directamente a este teléfono o correo</string>
+    <string name="invite_people_you_know">Personas que conoces</string>
+    <string name="invite_show_all">Ver todo (%1$d)</string>
+    <string name="invite_choose_from_contacts">Elegir de los contactos</string>
+    <string name="invite_contacts_stay">Tu lista de contactos se queda en este dispositivo. Solo se envían los contactos que invitas.</string>
+    <string name="invite_contacts_denied">Impo no puede leer tus contactos.</string>
+    <string name="invite_choose_once">Elegir solo esta vez</string>
+    <string name="invite_no_contacts">No hay contactos con teléfono o correo.</string>
+    <string name="invite_unusable_number">No se puede invitar a este número</string>
+    <string name="invite_none_chosen">Aún no has elegido a nadie</string>
+    <string name="invite_chosen">Elegidas: %1$d</string>
+    <string name="invite_join_after_accept">Se unen cuando aceptan.</string>
+    <string name="invite_inviting">Invitando…</string>
+    <string name="invite_send">Invitar</string>
+    <string name="invite_send_count">Invitar (%1$d)</string>
+    <string name="invite_couldnt_send">No se pudieron enviar las invitaciones. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="invite_contacts_explain">Impo lee los nombres, teléfonos y correos de este teléfono para que encuentres a las personas aquí.</string>
+    <string name="invite_contacts_sent_only">Solo se envía a Impo el teléfono o correo de las personas que eliges e invitas, para enviar la invitación.</string>
+    <string name="invite_contacts_never">Impo nunca envía mensajes por ti ni cambia tus contactos.</string>
+    <string name="invite_results_title">Invitaciones enviadas</string>
+    <string name="invite_results_not_sent">No enviado</string>
+    <string name="invite_results_next">Próximo: %1$s</string>
+    <string name="invite_result_invited">Recibe una invitación en Impo</string>
+    <string name="invite_result_text_sent">Mensaje enviado. Esperando a que se una.</string>
+    <string name="invite_result_withdrawn">Invitación retirada</string>
+    <string name="invite_undo">Deshacer</string>
+    <string name="invite_known_more">%1$d más</string>
+    <string name="invite_known_groups">Contigo en %1$s</string>
+    <string name="invite_known_footer">Reciben una invitación en Impo y se unen cuando la aceptan.</string>
+    <string name="invite_choose_people">Elegir personas</string>
+    <string name="invite_expires">Vence el %1$s</string>
+    <string name="invite_more_people">Invitar a más personas</string>
+    <plurals name="invite_places_left">
+        <item quantity="one">Lugares libres: %1$d</item>
+        <item quantity="other">Lugares libres: %1$d</item>
+    </plurals>
+    <string name="group_invite_copy">Copiar invitación</string>
+    <string name="group_invite_copied">Invitación copiada.</string>
+    <string name="group_invite_reset_warning">El código y el enlace de invitación actuales dejarán de funcionar.</string>
+    <string name="group_invite_choose_recipient">Elige un destinatario en Mensajes.</string>
+    <string name="group_invite_share_detail">Copia el enlace o envíalo con otra aplicación.</string>
+    <string name="group_invite_code_title">Código de invitación</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_mute_mute">Mute notifications</string>
+    <string name="group_mute_unmute">Unmute notifications</string>
+    <string name="group_mute_detail">No notifications for messages here. Mentions of you and replies to your own questions still notify you.</string>
+    <string name="group_mute_failed">Couldn\'t change notifications for this group. Please try again.</string>
+    <string name="group_mute_muted">Notifications muted</string>
+    <string name="group_row_mentioned">[Mentioned]</string>
+    <string name="group_row_draft">[Draft]</string>
+    <string name="chat_mention_jump">Mentioned</string>
+    <string name="chat_mention_jump_label">Go to the message that mentions you</string>
+    <string name="chat_mention_person">Mention %1$s</string>
+</resources>

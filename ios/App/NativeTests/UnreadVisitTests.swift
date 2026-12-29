@@ -1,10 +1,67 @@
 import XCTest
+import UIKit
 import InstantClient
 @testable import Instant
 
 final class UnreadVisitTests: XCTestCase {
+    @MainActor func testUnreadScrollLeavesHorizontalSwipesToNavigation() {
+        final class Pan: UIPanGestureRecognizer {
+            var motion = CGPoint.zero
+            override func velocity(in view: UIView?) -> CGPoint { motion }
+        }
+        let delegate = UnreadScrollGesture.Coordinator()
+        let pan = Pan()
+        for velocity in [CGPoint.zero, CGPoint(x: 40, y: 2), CGPoint(x: -40, y: 2), CGPoint(x: 10, y: 10)] {
+            pan.motion = velocity
+            XCTAssertFalse(delegate.gestureRecognizerShouldBegin(pan))
+        }
+        for velocity in [CGPoint(x: 2, y: 40), CGPoint(x: 2, y: -40)] {
+            pan.motion = velocity
+            XCTAssertTrue(delegate.gestureRecognizerShouldBegin(pan))
+        }
+        XCTAssertTrue(delegate.gestureRecognizer(pan, shouldRecognizeSimultaneouslyWith: UIScrollView().panGestureRecognizer))
+    }
+
+    func testOnlyPendingUnreadPositionCanBeInterruptedByScrolling() {
+        var visit = ChatUnreadVisit()
+        let unread = MainChatReadState(conversationId: "c", lastReadSequence: 80, hasUnread: true)
+        visit.begin(nil)
+        XCTAssertTrue(visit.canInterruptOpening)
+        visit.keepReadingPosition()
+        visit.snapshot(unread)
+        XCTAssertFalse(visit.canInterruptOpening)
+        XCTAssertTrue(visit.preservesViewport)
+        visit.begin(unread)
+        XCTAssertTrue(visit.canInterruptOpening)
+        visit.revealed = true
+        XCTAssertFalse(visit.canInterruptOpening)
+        visit.begin(unread, preservingViewport: true)
+        XCTAssertFalse(visit.canInterruptOpening)
+        visit.begin(MainChatReadState(conversationId: "c", lastReadSequence: 500, hasUnread: false))
+        XCTAssertFalse(visit.canInterruptOpening)
+    }
+
     private func messages(_ range: ClosedRange<Int>) -> [ChatMessage] {
         range.map { ChatMessage(id: "m\($0)", role: $0.isMultiple(of: 2) ? "assistant" : "user", text: "\($0)", sequence: $0, status: "completed") }
+    }
+
+    func testOnlyTheScheduledDeliveryMarksMainChatUnread() throws {
+        let run = UUID().uuidString, schedule = UUID().uuidString
+        func result(_ sequence: Int, scheduled: Bool, followUp: Bool = false) throws -> ChatMessage {
+            var data: [String: Any] = ["taskId": scheduled ? run : UUID().uuidString, "messageId": UUID().uuidString, "title": "Report"]
+            if scheduled { data["scheduleId"] = schedule }
+            if followUp { data["followUp"] = true }
+            let json: [String: Any] = ["id": "result-\(sequence)", "role": "assistant", "sequence": sequence,
+                "status": "completed", "text": "Report", "parts": [["type": "data-impo-task-result", "data": data]]]
+            return ChatMessage(try JSONDecoder().decode(ConversationMessage.self, from: JSONSerialization.data(withJSONObject: json)))
+        }
+        let rows = try [result(1, scheduled: false), result(2, scheduled: true), result(3, scheduled: true, followUp: true)]
+        XCTAssertEqual(ConversationUnreadMessages(rows).agentReplies, ["result-2"])
+        var visit = ChatUnreadVisit()
+        visit.begin(MainChatReadState(conversationId: "c", lastReadSequence: 0, hasUnread: true))
+        XCTAssertEqual(visit.firstUnread(in: rows, hasOlder: false), "result-2")
+        visit.begin(MainChatReadState(conversationId: "c", lastReadSequence: 2, hasUnread: false))
+        XCTAssertNil(visit.firstUnread(in: rows, hasOlder: false))
     }
 
     func testVisitKeepsThePositionItOpenedWith() {
@@ -21,7 +78,24 @@ final class UnreadVisitTests: XCTestCase {
         XCTAssertNil(visit.firstUnread(in: messages(1...6), hasOlder: false), "a visit that opened read shows none")
     }
 
-    func testUnreadOlderThanTheLoadedPageLoadsAtMostThreePages() {
+    func testOpeningSeeksTheReadPositionEvenWhenTheBadgeIsCapped() {
+        var visit = ChatUnreadVisit()
+        visit.begin(MainChatReadState(conversationId: "c", lastReadSequence: 80, hasUnread: true))
+        visit.olderLoads = 3
+        let tail = messages(451...500)
+        let gap = MessageSyncGap(afterSequence: 0, beforeSequence: 451)
+        XCTAssertEqual(visit.opening(in: tail, hasOlder: true, gaps: [gap], othersCount: true),
+                       .history(after: 80, gap: gap))
+        XCTAssertEqual(visit.opening(in: tail, hasOlder: true, gaps: [], othersCount: true),
+                       .history(after: 80, gap: nil))
+        let gaps = [MessageSyncGap(afterSequence: 0, beforeSequence: 81), .init(afterSequence: 130, beforeSequence: 451)]
+        visit.snapshot(MainChatReadState(conversationId: "c", lastReadSequence: 500, hasUnread: false))
+        XCTAssertEqual(visit.opening(in: messages(81...130) + tail, hasOlder: true, gaps: gaps, othersCount: true), .message("m82"))
+        XCTAssertEqual(visit.opening(in: messages(81...81) + tail, hasOlder: true, gaps: [.init(afterSequence: 81, beforeSequence: 451)], othersCount: true),
+                       .history(after: 81, gap: .init(afterSequence: 81, beforeSequence: 451)))
+    }
+
+    func testLegacyHistoryLoadsAtMostThreePages() {
         var visit = ChatUnreadVisit()
         visit.begin(MainChatReadState(conversationId: "c", lastReadSequence: 10, hasUnread: true))
         let page = messages(51...100)

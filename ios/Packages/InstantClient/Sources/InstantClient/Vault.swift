@@ -7,6 +7,7 @@ public struct VaultLogin: Codable, Equatable, Sendable, Identifiable {
     public let username: String
     public let websites: [String]
     public let updatedAt: String
+    public let author: FamilyAuthor?
 }
 /// One login with its password, read only for the owner's edit screen. Callers keep it in memory only.
 public struct VaultLoginDetail: Decodable, Equatable, Sendable, Identifiable {
@@ -64,7 +65,7 @@ public enum VaultSignIn {
         logins.first { $0.websites.contains { website == $0 || website.hasSuffix(".\($0)") } }
     }
     /// The follow-up the form sends; it names the website, never the login.
-    public static func message(_ website: String) -> String { "I saved my login for \(website). Please sign in." }
+    public static func message(_ website: String) -> String { String(localized: "I saved my login for \(website). Please sign in.", bundle: .module) }
 }
 public extension InstantClient {
     func vault() async throws -> VaultSummary { try await send("GET", ["vault"]) }

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_template_name_example">예: 주말 게임 모임</string>
+    <string name="smart_group_cover_slogan">곁에 있는 에이전트</string>
+    <string name="smart_group_personal_title">나만의 Impo예요.</string>
+    <string name="smart_group_personal_body">여기에는 나와 Impo만 있어요. 할 일을 이야기하거나 Rewind를 시작해 하루를 기록해 보세요.</string>
+    <string name="smart_group_start_rewind">Rewind 시작</string>
+    <string name="smart_group_who_is_it_for">누구와 함께 쓰나요?</string>
+    <string name="smart_group_audience_family">가족</string>
+    <string name="smart_group_audience_friends">친구</string>
+    <string name="smart_group_audience_work">동료</string>
+    <string name="smart_group_audience_club">동호회</string>
+    <string name="smart_group_example_family">스미스 가족</string>
+    <string name="smart_group_example_friends">우리 친구들</string>
+    <string name="smart_group_example_work">우리 팀</string>
+    <string name="smart_group_example_club">우리 동호회</string>
+    <string name="smart_group_create_and_invite">만들고 초대하기</string>
+    <string name="smart_group_invited_by">%1$s님이 초대했어요</string>
+    <string name="smart_group_invited">초대를 받았어요</string>
+    <string name="smart_group_moments_title">이 그룹의 모먼트</string>
+    <string name="group_rules_shared_chat">서클 멤버 모두가 서클의 메시지와 파일을 볼 수 있어요</string>
+    <string name="group_rules_private_join">개인 채팅, 사진, Rewind는 나만 볼 수 있어요</string>
+    <string name="group_rules_location_private">위치는 내가 공유할 때만 표시돼요</string>
+    <string name="group_rules_ask_logo">Impo 로고를 누르면 Impo에게 물어볼 수 있어요</string>
+    <string name="group_rules_ask_visible">질문과 답변은 모두가 볼 수 있어요</string>
+    <string name="group_rules_ask_return">한 번 더 누르면 그룹 채팅으로 돌아가요</string>
+    <string name="group_rules_move_use">그룹 멤버 모두 쓸 수 있어요</string>
+    <string name="group_rules_move_shares">전에 공유한 사람은 더 이상 쓸 수 없어요</string>
+    <string name="group_rules_move_back">옮긴 뒤에는 다시 돌려놓을 수 없어요</string>
+    <string name="group_rules_photos_visible">공유한 사진은 그룹 멤버 모두 볼 수 있어요</string>
+    <string name="group_rules_photos_ask">멤버들이 Impo에게 사진에 대해 물어볼 수 있어요</string>
+    <string name="group_rules_photos_originals">원본은 내 휴대폰에 남아요</string>
+    <string name="group_rules_moments_empty">그룹에서 중요한 일이 여기에 표시돼요.</string>
+    <string name="group_rules_moments_connect">캘린더 또는 메일 연결</string>
+    <string name="group_rules_managers_only">소유자와 관리자만 변경할 수 있어요</string>
+    <string name="group_rules_connections">그룹 멤버 모두 Impo로 이 앱들을 쓸 수 있어요</string>
+    <string name="group_rules_logins">그룹 멤버 모두 Impo에 이 계정으로 로그인을 요청할 수 있어요</string>
+    <string name="group_rules_language">이 그룹에서만 사용해요</string>
+    <string name="group_rules_knowledge">그룹 멤버 모두 읽고 수정할 수 있어요</string>
+    <string name="group_rules_location_on">그룹 멤버 모두 지도에서 내 위치를 볼 수 있어요</string>
+    <string name="group_rules_location_off">그룹에서 아무도 내 위치를 볼 수 없어요</string>
+    <string name="group_rules_delete">모든 멤버의 그룹 콘텐츠가 삭제돼요. 되돌릴 수 없어요.</string>
+    <string name="group_rules_invite_access">코드가 있으면 %1$s까지 참여할 수 있어요.</string>
+</resources>

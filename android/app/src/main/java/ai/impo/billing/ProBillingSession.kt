@@ -1,5 +1,8 @@
 package ai.impo.billing
 
+import ai.impo.userText
+import ai.impo.appString
+import ai.impo.R
 import ai.impo.client.AccountChangedException
 import ai.impo.client.AccountPlan
 import ai.impo.client.GoogleBillingStatus
@@ -19,6 +22,7 @@ data class ProBillingState(
     val manageGoogle: Boolean = false, val message: String? = null, val error: String? = null,
 )
 internal data class PlayPurchase(val token: String, val accountId: String?, val pending: Boolean, val suspended: Boolean = false)
+private val shownAsIs = setOf("subscription_owned_elsewhere", "sandbox_purchase_not_allowed")
 internal interface PlayStore {
     suspend fun offer(): ProOffer
     suspend fun purchases(): List<PlayPurchase>
@@ -31,16 +35,18 @@ internal interface ProAccount {
 }
 
 /** An instance belongs to one Impo login. Store ownership alone never grants Pro. */
-internal class ProBillingSession(private val store: PlayStore, private val account: ProAccount, private val isCurrent: () -> Boolean) {
+internal class ProBillingSession(private val store: PlayStore, private val account: ProAccount, kept: AccountPlan? = null, private val isCurrent: () -> Boolean) {
     private val lock = Mutex()
-    private val mutable = MutableStateFlow(ProBillingState())
+    private val mutable = MutableStateFlow(ProBillingState(plan = kept))
     val state = mutable.asStateFlow()
     private var serverAccountId: String? = null
+    private var accepted = 0
 
-    suspend fun open() = operation {
+    fun accept(plan: AccountPlan) { if (isCurrent()) { accepted++; update { it.copy(plan = plan) } } }
+    suspend fun open() = operation(silent = true, fresh = true) {
         val status = status()
         if (!status.plan.isPro) {
-            if (!status.available) { update { it.copy(error = "Google Play subscriptions are not available yet. Please try again later.") }; return@operation }
+            if (!status.available) { update { it.copy(error = appString(R.string.pro_billing_session_google_play_subscriptions_are_not)) }; return@operation }
             val purchases = store.purchases(); checkCurrent()
             reconcile(purchases, explicit = false)
             val offer = store.offer(); checkCurrent(); update { it.copy(offer = offer) }
@@ -49,17 +55,17 @@ internal class ProBillingSession(private val store: PlayStore, private val accou
     suspend fun refresh(explicit: Boolean = false) = operation(silent = !explicit) {
         val status = status()
         if (!status.available) {
-            if (explicit) update { it.copy(message = "Google Play subscriptions are not available yet.") }
+            if (explicit) update { it.copy(message = appString(R.string.pro_billing_session_google_play_subscriptions_are_not_available)) }
             return@operation
         }
         val purchases = store.purchases(); checkCurrent()
         val restored = reconcile(purchases, explicit)
-        if (explicit && !restored && !mutable.value.pending && !mutable.value.manageGoogle) update { it.copy(message = "No Google Play subscription was found for this Impo account.") }
+        if (explicit && !restored && !mutable.value.pending && !mutable.value.manageGoogle) update { it.copy(message = appString(R.string.pro_billing_session_no_google_play_subscription_was)) }
     }
     suspend fun purchase(launch: suspend (String) -> Unit) = operation {
         val status = status()
-        if (status.plan.isPro) { update { it.copy(message = "You're already on Impo Pro. Your plan applies on every device.") }; return@operation }
-        if (!status.available) { update { it.copy(error = "Google Play subscriptions are not available yet.") }; return@operation }
+        if (status.plan.isPro) { update { it.copy(message = appString(R.string.pro_billing_session_youre_already_on_impo_pro)) }; return@operation }
+        if (!status.available) { update { it.copy(error = appString(R.string.pro_billing_session_google_play_subscriptions_are_not_available)) }; return@operation }
         val purchases = store.purchases(); checkCurrent()
         if (reconcile(purchases, explicit = true) || mutable.value.pending || mutable.value.manageGoogle) return@operation
         // Refresh product details immediately before launch; cached offer tokens can become invalid.
@@ -72,12 +78,14 @@ internal class ProBillingSession(private val store: PlayStore, private val accou
     }
     fun storeResult(cancelled: Boolean, alreadyOwned: Boolean = false) {
         if (!isCurrent()) return
-        update { it.copy(error = if (cancelled || alreadyOwned) null else "Google Play couldn't complete the purchase. Please try again.",
-            message = if (alreadyOwned) "This Google Play account already has a subscription. Use Restore purchases or Manage subscription." else null,
+        update { it.copy(error = if (cancelled || alreadyOwned) null else appString(R.string.pro_billing_session_google_play_couldnt_complete_the),
+            message = if (alreadyOwned) appString(R.string.pro_billing_session_this_google_play_account_already) else null,
             manageGoogle = alreadyOwned || it.manageGoogle) }
     }
     private suspend fun status(): GoogleBillingStatus {
-        val value = account.status(); checkCurrent()
+        val mark = accepted
+        val read = account.status(); checkCurrent()
+        val value = mutable.value.plan?.takeIf { mark != accepted }?.let { read.copy(plan = it) } ?: read
         serverAccountId = value.accountId
         account.apply(value.plan); checkCurrent(); update { it.copy(plan = value.plan, error = null) }
         return value
@@ -101,23 +109,22 @@ internal class ProBillingSession(private val store: PlayStore, private val accou
             manage = purchase.suspended || !plan.isPro || manage
         }
         update { it.copy(pending = pending, manageGoogle = manage,
-            message = when { pending -> "Waiting for approval. Pro starts as soon as the purchase completes."
-                found -> "Your Impo Pro subscription is ready on every device."
-                manage -> it.message ?: "Manage your Google Play subscription to resume Pro."
+            message = when { pending -> appString(R.string.pro_billing_session_waiting_for_approval_pro_starts)
+                found -> appString(R.string.pro_billing_session_your_impo_pro_subscription_is)
+                manage -> it.message ?: appString(R.string.pro_billing_session_manage_your_google_play_subscription)
                 else -> it.message }) }
         return found
     }
-    private suspend fun operation(silent: Boolean = false, block: suspend () -> Unit) = lock.withLock {
+    private suspend fun operation(silent: Boolean = false, fresh: Boolean = !silent, block: suspend () -> Unit) = lock.withLock {
         checkCurrent()
-        if (!silent) update { it.copy(busy = true, error = null, message = null) }
+        if (fresh) update { it.copy(busy = !silent, error = null, message = null) }
         try { block() }
-        catch (timeout: kotlinx.coroutines.TimeoutCancellationException) { if (!silent || mutable.value.plan == null) update { it.copy(error = "Google Play took too long to respond. Please try again.") } }
+        catch (timeout: kotlinx.coroutines.TimeoutCancellationException) { if (!silent || mutable.value.plan == null) update { it.copy(error = appString(R.string.pro_billing_session_google_play_took_too_long)) } }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
             if (!silent || mutable.value.plan == null) update { it.copy(error = when (error) {
-                // The server names the account that holds this Google Play subscription, masked, and what to do (contracts/subscriptions.md).
-                is ai.impo.client.ApiException -> if (error.code == "subscription_owned_elsewhere") error.message else "Couldn't confirm your subscription with Impo. Please try Restore purchases."
-                else -> error.message ?: "Google Play is unavailable. Please try again."
+                is ai.impo.client.ApiException -> if (error.code in shownAsIs) error.message else appString(R.string.pro_billing_session_couldnt_confirm_your_subscription_with)
+                else -> error.userText(appString(R.string.pro_billing_session_google_play_is_unavailable_please))
             }) }
         } finally { if (!silent) update { it.copy(busy = false) } }
     }
@@ -127,7 +134,7 @@ internal class ProBillingSession(private val store: PlayStore, private val accou
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { (error as? ai.impo.client.ApiException)?.takeIf { it.code == "subscription_owned_elsewhere" }?.message }
         checkCurrent()
-        return refused ?: "Impo Pro on this Google Play account belongs to another Impo account. Sign in with the account that subscribed to use it, or subscribe with a different Google Play account."
+        return refused ?: appString(R.string.pro_billing_session_impo_pro_on_this_google)
     }
     private suspend fun checkCurrent() { currentCoroutineContext().ensureActive(); if (!isCurrent()) throw AccountChangedException() }
     private fun update(change: (ProBillingState) -> ProBillingState) { if (isCurrent()) mutable.value = change(mutable.value) }

@@ -1,3 +1,4 @@
+import { useInterfaceLanguage } from "./i18n/react";
 import {
   createContext,
   useContext,
@@ -6,13 +7,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { useSession } from "./session";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useAccountRequests, useSession } from "./session";
 import { SyncStream } from "./api/sync";
+import { useMessageSync, useMessageSyncState } from "./message-sync-view";
 import type { ImpoClient } from "./api/client";
 import { openConversationControllers } from "./api/conversation";
 import {
   invalidateChangedQueries,
+  membershipQueryKeys,
   queryKeysFor,
   refetchResources,
   type PersonEvent,
@@ -46,6 +49,7 @@ class SyncListeners {
 }
 const SyncContext = createContext<SyncListeners | null>(null);
 const SyncConnected = createContext<boolean | undefined>(undefined);
+const keptVersions = new WeakMap<QueryClient, number>();
 
 export const streamDevice = () =>
   deviceId(deviceStorage(!!window.impoDesktop));
@@ -57,43 +61,77 @@ export const streamDevice = () =>
  */
 export function AccountSync({ children }: { children: ReactNode }) {
   const { api } = useSession();
+  const { language } = useInterfaceLanguage();
   const cache = useQueryClient();
+  const account = useAccountRequests();
+  const messageSync = useMessageSync();
+  const { complete } = useMessageSyncState();
+  useEffect(() => {
+    if (!complete) return;
+    void account.cache.invalidateQueries({ queryKey: ["family", "contexts"] });
+    void cache.invalidateQueries({ queryKey: ["read-state"] });
+  }, [account.cache, cache, complete]);
   const [listeners] = useState(() => new SyncListeners());
   const [connection, setConnection] = useState<{ client: ImpoClient; connected: boolean }>();
   useEffect(() => {
     let active = true;
-    const apply = (refetch: Refetch) => {
+    let connectedOnce = false;
+    const pull = () => { if (active) messageSync?.wake(); };
+    const apply = (refetch: Refetch, named: ReadonlySet<string>) => {
       const { resources, allConversations, conversations } =
         refetchResources(refetch);
       for (const resource of resources)
         for (const queryKey of queryKeysFor(resource))
           void invalidateChangedQueries(cache, queryKey, api.controller.signal);
+      if (account.cache !== cache)
+        for (const key of membershipQueryKeys(refetch, named, !!api.owner))
+          void invalidateChangedQueries(account.cache, key, account.api.controller.signal);
       for (const controller of openConversationControllers(api))
         if (
-          allConversations ||
-          conversations.has(controller.historyPath.toLowerCase())
+          (allConversations || conversations.has(controller.historyPath.toLowerCase())) &&
+          (controller.historyPath !== "/conversation" || !messageSync?.getSnapshot().complete)
         )
           controller.changed();
+      if (refetch === "all" || resources.includes("family") || resources.includes("readState")) pull();
       listeners.emit(resources);
     };
     const stream = new SyncStream(api, apply, {
+      lastVersion: keptVersions.get(cache),
       device: streamDevice(),
       client: window.impoDesktop ? "desktop" : "web",
+      onMessageSync: !api.owner && messageSync ? pull : undefined,
       onPersonEvent: (event) => {
-        if (active) listeners.emitPerson(event);
+        if (active) {
+          if (event.kind === "readState") pull();
+          listeners.emitPerson(event);
+        }
       },
       onConnected: (connected) => {
         if (!active) return;
         if (connected) {
+          if (!api.owner) messageSync?.wakeIfIdle();
           sweepNoticesOnNextRead();
-          apply(["readState"]);
+          if (connectedOnce) apply(["readState"], new Set());
+          connectedOnce = true;
         }
         setConnection({ client: api, connected });
       },
     });
+    const personal = api.owner && messageSync ? new SyncStream(account.api, (refetch, names) => {
+      if (refetch === "all" || names.has("family")) pull();
+    }, {
+      onMessageSync: pull,
+      onConnected: (connected) => { if (connected) messageSync?.wakeIfIdle(); },
+    }) : undefined;
     stream.start();
-    return () => { active = false; stream.close(); };
-  }, [api, cache, listeners]);
+    personal?.start();
+    return () => {
+      active = false;
+      personal?.close();
+      if (stream.appliedVersion !== undefined) keptVersions.set(cache, stream.appliedVersion);
+      stream.close();
+    };
+  }, [api, cache, account.api, account.cache, language, listeners, messageSync]);
   return (
     <SyncContext.Provider value={listeners}>
       <SyncConnected.Provider value={connection?.client === api ? connection.connected : undefined}>{children}</SyncConnected.Provider>

@@ -9,6 +9,7 @@ import org.junit.Test
 
 /** The active context on this device (contracts/family.md, Active context). */
 class FamilyContextTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private val family = ActiveContext("7b0f4d36-5b8a-4f53-9d1e-0c4c2b8b9a11", "The Smiths", "member")
     private val account = Account("user_1", "Alice", "a@example.com", "https://api.impo.ai", false, "sess_1")
 
@@ -65,19 +66,19 @@ class FamilyContextTest {
 
     @Test fun phonePoliciesStayThePersonsInEveryContext() = runBlocking {
         val base = Preferences()
-        base.values["user_1"] = ProfileCache(UserSettings(avatar = 2, calendarEnabled = true, wifiOnly = true))
-        base.values["user_1|owner:f"] = ProfileCache(UserSettings(avatar = 4))
+        base.values["user_1"] = ProfileCache(UserSettings(customInstructions = "Personal", calendarEnabled = true, recordingLocation = true))
+        base.values["user_1|owner:f"] = ProfileCache(UserSettings(customInstructions = "Group"))
         val preferences = ContextProfilePreferences(base, "user_1")
         val read = preferences.read("user_1|owner:f")
-        assertEquals(4, read.settings.avatar)
-        assertTrue(read.settings.calendarEnabled); assertTrue(read.settings.wifiOnly)
+        assertEquals("Group", read.settings.customInstructions)
+        assertTrue(read.settings.calendarEnabled); assertTrue(read.settings.recordingLocation)
         // Turning Health on in the Family turns it on for the person; the Family's own fields stay apart.
-        preferences.update("user_1|owner:f") { it.copy(settings = it.settings.copy(healthEnabled = true, avatar = 1)) }
+        preferences.update("user_1|owner:f") { it.copy(settings = it.settings.copy(healthEnabled = true, customInstructions = "Updated")) }
         assertTrue(base.values["user_1"]!!.settings.healthEnabled)
-        assertEquals(2, base.values["user_1"]!!.settings.avatar)
-        assertEquals(1, base.values["user_1|owner:f"]!!.settings.avatar)
+        assertEquals("Personal", base.values["user_1"]!!.settings.customInstructions)
+        assertEquals("Updated", base.values["user_1|owner:f"]!!.settings.customInstructions)
         // Personal passes straight through.
-        assertEquals(2, preferences.read("user_1").settings.avatar)
+        assertEquals("Personal", preferences.read("user_1").settings.customInstructions)
     }
 
     @Test fun powerChoiceAndPendingResetStayInTheirOwnerCache() = runBlocking {

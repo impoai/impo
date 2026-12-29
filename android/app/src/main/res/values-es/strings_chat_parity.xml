@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_parity_ask_impo">Llamar a Impo</string>
+    <string name="chat_parity_capture_day">Captura tu día con Rewind</string>
+    <string name="chat_parity_clear_gadget">Quitar el gadget seleccionado</string>
+    <string name="chat_parity_delete_local_confirm">Es posible que el mensaje ya haya llegado a Impo. Eliminarlo aquí no cancela el trabajo en el servidor.</string>
+    <string name="chat_parity_gadget_unavailable">Este gadget no está disponible. Elige un gadget de nuevo o quita el seleccionado.</string>
+    <string name="chat_parity_join_code">Unirse con código de invitación</string>
+    <string name="chat_parity_no_speech">No se detectó voz.</string>
+    <string name="chat_parity_not_sent">No enviado</string>
+    <string name="chat_parity_quoted">Cita: %1$s</string>
+    <string name="chat_parity_retry_earlier">Reintentar mensajes anteriores</string>
+    <string name="chat_parity_size_b">%1$s B</string>
+    <string name="chat_parity_size_eb">%1$s EB</string>
+    <string name="chat_parity_size_gb">%1$s GB</string>
+    <string name="chat_parity_size_kb">%1$s kB</string>
+    <string name="chat_parity_size_mb">%1$s MB</string>
+    <string name="chat_parity_size_pb">%1$s PB</string>
+    <string name="chat_parity_size_tb">%1$s TB</string>
+    <string name="chat_parity_task_empty_detail">Agrega tus instrucciones abajo para continuar.</string>
+    <string name="chat_parity_task_empty_title">¿Cómo quieres manejar esto?</string>
+    <string name="chat_parity_unsaved_message">No se pudo guardar tu mensaje en este dispositivo.</string>
+    <string name="chat_parity_waiting_device">Esperando a que tu teléfono lea los datos solicitados…</string>
+    <string name="device_read_calendar">Leyendo tu calendario…</string>
+    <string name="device_read_health">Leyendo tus datos de salud…</string>
+    <string name="device_read_contacts">Buscando tus contactos…</string>
+    <string name="chat_parity_not_sent_file_gone">No se envió. El archivo ya no está en este dispositivo.</string>
+    <string name="chat_parity_delete_unsent_confirm">¿Eliminar este mensaje sin enviar?</string>
+    <string name="chat_parity_not_confirmed">No se pudo confirmar este mensaje.</string>
+    <string name="chat_parity_delete_unsent_body">Esto quita de este dispositivo el mensaje no enviado.</string>
+    <string name="chat_parity_gadget_named_unavailable">%1$s no está disponible. Elige un gadget de la lista de @ o elimina su mención.</string>
+</resources>

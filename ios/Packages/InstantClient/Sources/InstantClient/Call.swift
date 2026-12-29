@@ -14,9 +14,9 @@ public struct CallTicket: Decodable, Equatable, Sendable {
     public let expiresIn: Int
     public let call: CallState?
 
-    public var socketURL: URL? {
+    public func socketURL(client: String) -> URL? {
         guard var components = URLComponents(string: url) else { return nil }
-        components.queryItems = [URLQueryItem(name: "ticket", value: ticket)]
+        components.queryItems = [URLQueryItem(name: "ticket", value: ticket), URLQueryItem(name: "client", value: client)]
         return components.url
     }
 }
@@ -64,14 +64,14 @@ public extension GadgetLiveState {
     /// Why a Call ended, in the person's terms.
     static func callEndedLabel(_ reason: String?) -> String {
         switch reason {
-        case "voice": return "Ended by voice"
-        case "app", "ended", "unavailable", nil: return "Call ended"
-        case "max_duration": return "Reached the 15 minute limit"
-        case "no_app": return "Ended: nobody was listening"
-        case "brain_lost", "brain_unavailable": return "Calls are unavailable right now"
-        case "connection_lost", "live_lost": return "The call dropped. Check your connection and call again."
-        case "admin": return "Ended by Impo"
-        case let other?: return "Ended: \(other.replacingOccurrences(of: "_", with: " "))"
+        case "voice": return String(localized: "Ended by voice", bundle: .module)
+        case "app", "ended", "unavailable", nil: return String(localized: "Call ended", bundle: .module)
+        case "max_duration": return String(localized: "Reached the 15 minute limit", bundle: .module)
+        case "no_app": return String(localized: "Ended: nobody was listening", bundle: .module)
+        case "brain_lost", "brain_unavailable": return String(localized: "Calls are unavailable right now", bundle: .module)
+        case "connection_lost", "live_lost": return String(localized: "The call dropped. Check your connection and call again.", bundle: .module)
+        case "admin": return String(localized: "Ended by Impo", bundle: .module)
+        case let other?: return String(localized: "Ended: \(String(describing: other.replacingOccurrences(of: "_", with: " ")))", bundle: .module)
         }
     }
 }

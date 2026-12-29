@@ -1,8 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-// Debug mode (contracts/internal/debug.md): a switch any user can turn on, seven taps on the
-// version line in Settings (also shown in About Impo). It belongs to this browser or desktop app, not the account, so it
-// survives sign-out (clearAccountStorage only removes account-scoped keys).
 const enabledKey = "impo:debug";
 const overlayKey = "impo:debug:overlay";
 const changeEvent = "impo:debug-change";
@@ -23,7 +20,7 @@ function write(key: string, value: boolean) {
   }
   window.dispatchEvent(new Event(changeEvent));
 }
-function subscribe(listener: () => void) {
+export function subscribeDebugMode(listener: () => void) {
   window.addEventListener(changeEvent, listener);
   window.addEventListener("storage", listener);
   return () => {
@@ -41,24 +38,8 @@ export const debugMode = {
 };
 
 export function useDebugMode() {
-  return useSyncExternalStore(subscribe, debugMode.enabled);
+  return useSyncExternalStore(subscribeDebugMode, debugMode.enabled);
 }
 export function useDebugOverlay() {
-  return useSyncExternalStore(subscribe, debugMode.overlay);
-}
-
-/** Seven taps, each within two seconds of the last, switch Debug mode; answers the new state then. */
-export function debugTapCounter() {
-  let taps = 0;
-  let last = 0;
-  return (): boolean | undefined => {
-    const now = Date.now();
-    taps = now - last <= 2000 ? taps + 1 : 1;
-    last = now;
-    if (taps < 7) return undefined;
-    taps = 0;
-    const on = !debugMode.enabled();
-    debugMode.setEnabled(on);
-    return on;
-  };
+  return useSyncExternalStore(subscribeDebugMode, debugMode.overlay);
 }

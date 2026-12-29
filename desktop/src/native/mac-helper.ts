@@ -1,4 +1,5 @@
 // Adapted from nanoMuse (GPL-3.0); see desktop/NOTICE.
+import { t } from "../language";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -49,7 +50,7 @@ import { join } from "node:path";
 export const HELPER_NAME = "Impo Computer Use";
 export const HELPER_BUNDLE_ID = "ai.impo.desktop.computer-use";
 /** The permission text when the helper is the one that needs the switch (no app restart involved). */
-export const HELPER_SCREEN_PERMISSION_TEXT = "macOS: switch on Impo Computer Use under System Settings → Privacy & Security → Screen Recording. Then return to Impo → Settings → This computer and choose Retry Computer Use.";
+export const helperScreenPermissionText = () => t("desktop.permission.screenHelp");
 
 export type HelperScreenState = "granted" | "denied" | "unknown";
 
@@ -163,7 +164,7 @@ export interface QuarantineOutcome {
 }
 
 /** Recovery after a failed OS launch; a quarantine attribute alone does not mean blocked. */
-export const QUARANTINE_KEPT_TEXT = "If macOS blocked Impo Computer Use, review System Settings → Privacy & Security, then return to Impo and choose Retry Computer Use. Keep Impo in Applications.";
+export const quarantineKeptText = () => t("desktop.permission.quarantine");
 
 /** A path under Gatekeeper's App Translocation: a read-only copy with a random name, different on every launch. */
 export function translocated(path: string): boolean {
@@ -178,7 +179,7 @@ export function checkQuarantine(appPath: string, run: typeof spawnSync = spawnSy
     return !probe.error && probe.status === 0;
   };
   if (!flagged()) return { result: "none", detail: "" };
-  return { result: "kept", detail: "Quarantine metadata is present; macOS decides whether this app can launch." };
+  return { result: "kept", detail: t("desktop.permission.quarantineStatus") };
 }
 
 export class MacHelperError extends Error {
@@ -201,7 +202,7 @@ function openApp(appPath: string, args: string[]): Promise<void> {
     let detail = "";
     child.stderr?.setEncoding("utf8").on("data", chunk => { detail = (detail + String(chunk)).slice(0, 2000); });
     child.once("error", reject);
-    child.once("close", (code, signal) => code === 0 ? resolve() : reject(new Error(`macOS could not launch Impo Computer Use (${signal ?? code})${detail.trim() ? `: ${detail.trim()}` : ""}`)));
+    child.once("close", (code, signal) => code === 0 ? resolve() : reject(new Error(t("desktop.macHelper.macosCouldNotLaunchImpo", { value: signal ?? code, otherValue: detail.trim() ? `: ${detail.trim()}` : "" }))));
   });
 }
 
@@ -339,7 +340,7 @@ export class MacHelper {
       // the app itself under App Translocation: the helper inside it is read-only and
       // quarantined too, and would start translocated in turn — grants to a path that changes
       // every launch are no grants; better the plain reason than a helper that half works
-      if (translocated(appPath)) throw new Error("Impo is running from a temporary copy macOS made of it (App Translocation); move it to the Applications folder and open it again");
+      if (translocated(appPath)) throw new Error(t("desktop.macHelper.impoRunningFromTemporaryCopy"));
       const quarantine = (this.options.quarantine ?? checkQuarantine)(appPath);
       quarantined = quarantine.result === "kept";
       if (quarantined) this.log("quarantine metadata retained; LaunchServices will apply macOS trust checks");
@@ -355,7 +356,7 @@ export class MacHelper {
       try {
         await Promise.race([
           launch(appPath, ["--token-file", tokenFile, "--port-file", portFile, "--parent-pid", String(process.pid)]),
-          new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("macOS helper launch timed out")), startTimeout); }),
+          new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error(t("desktop.macHelper.macosHelperLaunchTimedOut"))), startTimeout); }),
         ]);
       } finally { if (timeout) clearTimeout(timeout); }
       let port = 0;
@@ -364,7 +365,7 @@ export class MacHelper {
         if (port) break;
         await sleep(100);
       }
-      if (!port) throw new Error(`no port after ${Math.round((this.options.startTimeoutMs ?? 10_000) / 1000)} s`);
+      if (!port) throw new Error(t("desktop.macHelper.noPortAfterValueS", { value: Math.round((this.options.startTimeoutMs ?? 10_000) / 1000) }));
       this.base = `http://127.0.0.1:${port}`;
       this.token = token;
       // the token file stays (0600, in the app's own data dir) until stop(): a shell that
@@ -380,7 +381,7 @@ export class MacHelper {
       this.token = "";
       this.lastStatus = null;
       this.lastFailure = String((exc as Error).message ?? exc);
-      if (quarantined) this.lastFailure += ` ${QUARANTINE_KEPT_TEXT}`;
+      if (quarantined) this.lastFailure += ` ${quarantineKeptText()}`;
       this.lastFailureAt = Date.now();
       this.log(`${HELPER_NAME} did not start (${this.lastFailure}) — screenshots and actions are refused with this reason until it does`);
       return false;

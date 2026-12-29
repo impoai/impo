@@ -1,20 +1,15 @@
+import { t } from "./i18n/runtime";
 import { Avatar } from "@astryxdesign/core/Avatar";
-import type { Profile } from "./api/types";
 import { avatarURL, personalAgentName } from "./personal-agent";
+import { useAppearance } from "./appearance";
 
-export function PersonalAgentAvatar({
-  profile,
-  size = "md",
-}: {
-  profile?: Pick<Profile, "assistantName" | "avatarIndex">;
-  size?: "sm" | "md" | 32 | 40;
-}) {
-  const image = avatarURL(profile?.avatarIndex ?? 3);
+export function PersonalAgentAvatar({ size = "md" }: { size?: "sm" | "md" | 32 | 40 | 48 | 72 }) {
+  const { resolved } = useAppearance();
   return (
     <Avatar
-      src={image}
+      src={avatarURL(resolved)}
       name={personalAgentName()}
-      alt={`${personalAgentName()} avatar`}
+      alt={t("personalAgentAvatar.valueAvatar", { value: personalAgentName() })}
       size={size}
       shape="rounded"
       tooltip={false}

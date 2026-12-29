@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import {
   createContext,
   useContext,
@@ -44,12 +45,10 @@ const message = (error: unknown) =>
  */
 export function useDeviceRecoveries({
   enabled,
-  progressKey,
   onContinue,
   onEnded,
 }: {
   enabled: boolean;
-  progressKey: string;
   onContinue: (submissionId: string) => void;
   /** An unacknowledged Continue ended unseen; its reply is only in history. */
   onEnded: () => void;
@@ -78,7 +77,7 @@ export function useDeviceRecoveries({
     queryKey,
     queryFn: ({ signal }) =>
       api.get<{ recoveries: DeviceRecovery[] }>("/device-recoveries", signal),
-    enabled,
+    enabled, staleTime: Infinity, refetchOnWindowFocus: "always",
   });
   const refresh = query.refetch;
   useEffect(() => {
@@ -88,9 +87,6 @@ export function useDeviceRecoveries({
       alive.current = false;
     };
   }, [enabled]);
-  useEffect(() => {
-    if (enabled) void refresh();
-  }, [enabled, progressKey, refresh]);
   useEffect(() => {
     if (api.controller.signal.aborted || !query.data) return;
     const recoveries = query.data.recoveries;
@@ -219,21 +215,21 @@ export function MessageDeviceRequests({ messageId }: { messageId: string }) {
               className={`status${recovery.status === "running" ? "" : " attention"}`}
             >
               {recovery.status === "running"
-                ? "Continuing…"
+                ? t("deviceRecoveries.continuing")
                 : availability.canContinue
-                  ? "Needs this computer"
-                  : "Needs your device"}
+                  ? t("deviceRecoveries.needsThisComputer")
+                  : t("deviceRecoveries.needsYourDevice")}
             </span>
             <h3 className="device-request-title">{recovery.title}</h3>
             <p>
               {availability.guidance ||
                 (recovery.status === "running"
-                  ? "Impo is reading it now. The result arrives in this conversation."
-                  : "This read timed out on this computer. Click Continue to run it now.")}
+                  ? t("deviceRecoveries.impoReadingNowResultAppears")
+                  : t("deviceRecoveries.thisReadTimedOutThis"))}
             </p>
             {retrying && (
               <small role="status">
-                Continue wasn’t confirmed. Retry sends it once.
+                {t("deviceRecoveries.continueWasnTConfirmedRetry")}
               </small>
             )}
             {errors[recovery.id] && (
@@ -242,7 +238,7 @@ export function MessageDeviceRequests({ messageId }: { messageId: string }) {
             <VStack gap={2}>
               {availability.canContinue && (
                 <Button
-                  label={retrying ? "Retry Continue" : "Continue"}
+                  label={retrying ? t("deviceRecoveries.retryContinue") : t("settings.continue")}
                   variant="primary"
                   width="100%"
                   isDisabled={!!busy}
@@ -254,14 +250,14 @@ export function MessageDeviceRequests({ messageId }: { messageId: string }) {
                 (recovery.status === "pending" || retrying) &&
                 !availability.canContinue && (
                   <Button
-                    label="Computer access settings"
+                    label={t("deviceRecoveries.computerAccessSettings")}
                     href="/app/settings#computer"
                     variant="secondary"
                     width="100%"
                   />
                 )}
               <Button
-                label="Cancel"
+                label={t("settings.cancel")}
                 variant="ghost"
                 width="100%"
                 isDisabled={!!busy}

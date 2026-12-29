@@ -144,7 +144,7 @@ class PersonalBrowserTest {
             fake.controller = session.controllerId
             fake.failNext = "resume"
             assertFalse(session.control("resume"))
-            assertEquals("Try again.", session.state.value.error)
+            assertEquals(ClientNotice.Server("Try again."), session.state.value.error)
             assertTrue(session.control("resume"))
             assertTrue(session.control("resume"))
             val ids = fake.bodies.filter { it.first == "resume" }.map { it.second["clientMessageId"]!!.jsonPrimitive.content }

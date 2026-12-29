@@ -50,14 +50,18 @@ public struct SessionReadState: Codable, Equatable, Sendable, Identifiable {
     /// How many unread items the session holds for the person, 1…100 (more count as 100), whoever they are addressed
     /// to (contracts/read-state.md, Unread count). The session's row and the Main Chat entry show this number.
     public var unreadCount: Int
+    /// The sequence of the session's newest unread item: a read up to it clears the session. Nil from a server before
+    /// this field (contracts/read-state.md, API).
+    public var newestUnreadSeq: Int?
     public var id: String { sessionId }
     public init(sessionId: String, ownerId: String? = nil, taskId: String? = nil, place: SessionPlace? = nil, lastReadSeq: Int, unread: Bool = true,
-                unreadCount: Int? = nil) {
+                unreadCount: Int? = nil, newestUnreadSeq: Int? = nil) {
         self.sessionId = sessionId; self.ownerId = ownerId; self.taskId = taskId; self.place = place ?? .of(taskId: taskId)
         self.lastReadSeq = lastReadSeq
         self.unread = unread; self.unreadCount = ReadStateRules.sessionCount(unreadCount, unread: unread)
+        self.newestUnreadSeq = newestUnreadSeq
     }
-    private enum CodingKeys: String, CodingKey { case sessionId, ownerId, taskId, place, lastReadSeq, unread, unreadCount }
+    private enum CodingKeys: String, CodingKey { case sessionId, ownerId, taskId, place, lastReadSeq, unread, unreadCount, newestUnreadSeq }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         sessionId = try c.decode(String.self, forKey: .sessionId)
@@ -67,6 +71,7 @@ public struct SessionReadState: Codable, Equatable, Sendable, Identifiable {
         lastReadSeq = try c.decode(Int.self, forKey: .lastReadSeq)
         unread = try c.decodeIfPresent(Bool.self, forKey: .unread) ?? true
         unreadCount = ReadStateRules.sessionCount(try c.decodeIfPresent(Int.self, forKey: .unreadCount), unread: unread)
+        newestUnreadSeq = try c.decodeIfPresent(Int.self, forKey: .newestUnreadSeq)
     }
 }
 
@@ -92,14 +97,18 @@ public struct ReadMarks: Equatable, Sendable {
     public var conversations = 0
     /// Every session of another space: "Other spaces" in the sidebar's header.
     public var otherSpaces = 0
+    /// Another space in `spaces` has new Today posts: the dot of "Other spaces" and of the sidebar button while their
+    /// counts are 0 (contracts/read-state.md, Paths).
+    public var otherSpacesNew = false
     /// Each space's count (the switch menu's rows), keyed by the lowercased owner id; every listed space has one.
     public var spaces: [String: Int] = [:]
     /// Each row's count, keyed by the lowercased session id; a session with nothing to show has none.
     public var sessions: [String: Int] = [:]
+    public var mutedOpen = 0
     /// The sidebar button's count: everything the sidebar leads to.
     public var sidebar: Int { gadgets + conversations + otherSpaces }
     /// The app icon badge: the Main Chat entry and the sidebar button together.
-    public var total: Int { mainChat + sidebar }
+    public var total: Int { mainChat + sidebar - mutedOpen }
     public init() {}
     /// The count of the space `ownerId` names, 0 for a space not listed.
     public func space(_ ownerId: String?) -> Int { ownerId.flatMap { spaces[$0.lowercased()] } ?? 0 }
@@ -119,6 +128,49 @@ public struct SessionReadAnswer: Decodable, Equatable, Sendable {
     }
 }
 
+public struct SpaceLastMessage: Codable, Hashable, Sendable {
+    public struct Sender: Codable, Hashable, Sendable {
+        public let kind: String
+        public let id: String?
+        public let name: String
+
+        public init(kind: String, id: String? = nil, name: String) {
+            self.kind = kind; self.id = id; self.name = name
+        }
+    }
+
+    public let id: String
+    public let seq: Int
+    public let sender: Sender
+    public let kind: String
+    public let text: String
+    public let addressedTo: String?
+    public let createdAt: String
+
+    public init(id: String, seq: Int, sender: Sender, kind: String, text: String, addressedTo: String? = nil, createdAt: String) {
+        self.id = id; self.seq = seq; self.sender = sender; self.kind = kind; self.text = text
+        self.addressedTo = addressedTo; self.createdAt = createdAt
+    }
+}
+
+public enum SpaceLastMessageState: Codable, Hashable, Sendable {
+    case empty
+    case message(SpaceLastMessage)
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self = container.decodeNil() ? .empty : .message(try container.decode(SpaceLastMessage.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .empty: try container.encodeNil()
+        case .message(let message): try container.encode(message)
+        }
+    }
+}
+
 /// One space's unread for the reading person, from their own positions there (contracts/read-state.md, Spaces).
 public struct SpaceReadState: Codable, Equatable, Sendable {
     /// The space's owner: the person's own id for Personal, a Family's id.
@@ -127,16 +179,27 @@ public struct SpaceReadState: Codable, Equatable, Sendable {
     public var chatUnread: Int
     /// Today has a post after the person's position there: the menu row's dot when nothing is unread in chat.
     public var todayNew: Bool
+    public var lastActivityAt: String?
+    public var lastMessage: SpaceLastMessageState?
+    public var muted: Bool
+    public var mentioned: Bool
     public var isUnread: Bool { chatUnread > 0 || todayNew }
-    public init(ownerId: String, chatUnread: Int = 0, todayNew: Bool = false) {
+    public init(ownerId: String, chatUnread: Int = 0, todayNew: Bool = false, lastActivityAt: String? = nil, lastMessage: SpaceLastMessageState? = nil,
+                muted: Bool = false, mentioned: Bool = false) {
         self.ownerId = ownerId; self.chatUnread = max(0, chatUnread); self.todayNew = todayNew
+        self.lastActivityAt = lastActivityAt; self.lastMessage = lastMessage
+        self.muted = muted; self.mentioned = mentioned
     }
-    private enum CodingKeys: String, CodingKey { case ownerId, chatUnread, todayNew }
+    private enum CodingKeys: String, CodingKey { case ownerId, chatUnread, todayNew, lastActivityAt, lastMessage, muted, mentioned }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         ownerId = try c.decode(String.self, forKey: .ownerId)
         chatUnread = max(0, try c.decodeIfPresent(Int.self, forKey: .chatUnread) ?? 0)
         todayNew = try c.decodeIfPresent(Bool.self, forKey: .todayNew) ?? false
+        lastActivityAt = try c.decodeIfPresent(String.self, forKey: .lastActivityAt)
+        lastMessage = c.contains(.lastMessage) ? try c.decode(SpaceLastMessageState.self, forKey: .lastMessage) : nil
+        muted = (try? c.decodeIfPresent(Bool.self, forKey: .muted)) ?? false
+        mentioned = (try? c.decodeIfPresent(Bool.self, forKey: .mentioned)) ?? false
     }
 }
 
@@ -204,6 +267,32 @@ public enum ReadStateRules {
     /// first unread item.
     public static func returnKeepsViewport(lastRead: Int?, separatorShown: Bool) -> Bool {
         lastRead == .max || separatorShown
+    }
+
+    /// Where opening a session reads to (contracts/read-state.md, Reading a session): the newest finished item it
+    /// holds or knows to be unread, or nil when that is nothing or would not move the cursor.
+    public static func openTarget(messages: [(sequence: Int?, status: String?)], newestUnread: Int?, known: Int?) -> Int? {
+        let newest = max(newestFinished(messages), newestUnread ?? 0)
+        guard newest > 0 else { return nil }
+        return cursorWrite(requested: newest, known: known)
+    }
+
+    /// A session's count while this device has read up to `pending` and the server has not answered: counted from
+    /// the higher position, at most `newestUnread - pending` items, and the server's count when it did not say its
+    /// newest unread item (contracts/read-state.md, Reads wait on the device).
+    public static func pendingCount(lastRead: Int, unreadCount: Int, newestUnread: Int?, pending: Int?) -> Int {
+        guard let pending, pending > lastRead, let newestUnread else { return unreadCount }
+        return newestUnread <= pending ? 0 : min(unreadCount, newestUnread - pending)
+    }
+
+    /// A listed session after this device's own read up to `pending`: nil when nothing is left unread.
+    public static func sessionAfterPending(_ session: SessionReadState, pending: Int?) -> SessionReadState? {
+        guard let pending, pending > session.lastReadSeq else { return session }
+        let count = pendingCount(lastRead: session.lastReadSeq, unreadCount: session.unreadCount, newestUnread: session.newestUnreadSeq, pending: pending)
+        guard count > 0 else { return nil }
+        var next = session
+        next.lastReadSeq = pending; next.unreadCount = count
+        return next
     }
 
     /// The position to send after these messages were on screen, or nil when it would not move.
@@ -297,7 +386,7 @@ public enum ReadStateRules {
     /// A menu row's accessibility label: "Personal, 42 unread messages", "The Smiths, New posts in Moments", or the title.
     public static func spaceLabel(_ title: String, _ space: SpaceReadState?) -> String {
         guard let space, space.isUnread else { return title }
-        return space.chatUnread > 0 ? countLabel(title, count: space.chatUnread) : "\(title), New posts in \(FeatureNames.moments)"
+        return space.chatUnread > 0 ? countLabel(title, count: space.chatUnread) : String(localized: "\(String(describing: title)), New posts in \(String(describing: FeatureNames.moments))", bundle: .module)
     }
 
     /// The space `owner` names (nil is Personal) after this device read its Today: its dot is `todayNew`. Chat counts
@@ -317,13 +406,19 @@ public enum ReadStateRules {
         var marks = ReadMarks()
         for space in spaces { marks.spaces[space.ownerId.lowercased()] = 0 }
         guard let opened = open?.lowercased() ?? spaces.first?.ownerId.lowercased() else { return marks }
+        let muted = Set(spaces.filter(\.muted).map { $0.ownerId.lowercased() })
+        marks.otherSpacesNew = spaces.contains { $0.todayNew && !$0.muted && $0.ownerId.lowercased() != opened }
         for session in sessions {
             let count = session.unread ? min(sessionCountCap, max(0, session.unreadCount)) : 0
             let owner = session.ownerId?.lowercased() ?? opened
             guard count > 0, let held = marks.spaces[owner] else { continue }
             marks.spaces[owner] = held + count
             marks.sessions[session.sessionId.lowercased(), default: 0] += count
-            if owner != opened { marks.otherSpaces += count; continue }
+            if owner != opened {
+                if !muted.contains(owner) { marks.otherSpaces += count }
+                continue
+            }
+            if muted.contains(owner) { marks.mutedOpen += count }
             switch session.place {
             case .mainChat: marks.mainChat += count
             case .gadget: marks.gadgets += count
@@ -333,9 +428,37 @@ public enum ReadStateRules {
         return marks
     }
 
-    /// The accessibility label of "Other spaces" in the sidebar's header: "3 unread messages in other spaces".
-    public static func otherSpacesLabel(count: Int) -> String {
-        "\(count > 99 ? "99+" : String(count)) unread \(count == 1 ? "message" : "messages") in other spaces"
+    /// The accessibility label of "Other spaces" in the sidebar's header: "3 unread messages in other spaces", or
+    /// "New posts in other spaces" with only the dot.
+    public static func otherSpacesLabel(count: Int, new: Bool = false) -> String {
+        if count <= 0 && new { return String(localized: "New posts in other spaces", bundle: .module) }
+        if count > 99 { return String(localized: "99+ unread messages in other spaces", bundle: .module) }
+        return String(localized: "\(count) unread messages in other spaces", bundle: .module)
+    }
+
+    /// What "Other spaces" shows (contracts/read-state.md, Paths): the count of other spaces' unread chat, else a dot
+    /// while another space has new posts, else nothing, and then it is hidden.
+    public static func otherSpacesMark(_ marks: ReadMarks) -> SpaceMark {
+        if let text = badgeText(count: marks.otherSpaces) { return .count(text) }
+        return marks.otherSpacesNew ? .dot : .none
+    }
+
+    /// What the sidebar button shows (contracts/read-state.md, Paths): nothing while the sidebar is open; else its
+    /// count, else a dot while another space has new posts or the sidebar's More row shows its dot (`SidebarMore.dot`).
+    public static func sidebarButtonMark(_ marks: ReadMarks, moreDot: Bool, sidebarOpen: Bool) -> SpaceMark {
+        if sidebarOpen { return .none }
+        if let text = badgeText(count: marks.sidebar) { return .count(text) }
+        return marks.otherSpacesNew || moreDot ? .dot : .none
+    }
+
+    /// The sidebar button's accessibility label: "Open sidebar", "Open sidebar, 3 unread messages", or "Open sidebar,
+    /// new items" with only the dot.
+    public static func sidebarButtonLabel(_ marks: ReadMarks, moreDot: Bool, sidebarOpen: Bool) -> String {
+        switch sidebarButtonMark(marks, moreDot: moreDot, sidebarOpen: sidebarOpen) {
+        case .none: String(localized: "Open sidebar", bundle: .module)
+        case .dot: String(localized: "Open sidebar, new items", bundle: .module)
+        case .count: countLabel(String(localized: "Open sidebar", bundle: .module), count: marks.sidebar)
+        }
     }
 
     /// What a session's row ends with in a session list (contracts/read-state.md, Session list): its unread count, or
@@ -420,15 +543,16 @@ public enum ReadStateRules {
     /// A count mark's accessibility label: "Main Chat, 3 unread messages", "…, 1 unread message", or the title.
     public static func countLabel(_ title: String, count: Int) -> String {
         guard count > 0 else { return title }
-        return "\(title), \(count > 99 ? "99+" : String(count)) unread \(count == 1 ? "message" : "messages")"
+        if count > 99 { return String(localized: "\(title), 99+ unread messages", bundle: .module) }
+        return String(localized: "\(title), \(count) unread messages", bundle: .module)
     }
 
     /// The Moments entry's accessibility label: "Moments, New posts" while it shows its dot, or the title.
     public static func todayLabel(_ title: String, new: Bool) -> String {
-        new ? "\(title), New posts" : title
+        new ? String(localized: "\(String(describing: title)), New posts", bundle: .module) : title
     }
 
-    static func date(_ value: String) -> Date? {
+    public static func date(_ value: String) -> Date? {
         serverFractional.date(from: value) ?? serverWhole.date(from: value)
     }
     // Built once: creating a formatter is expensive. ISO8601DateFormatter is thread-safe; these are never mutated.

@@ -6,6 +6,110 @@ import InstantClient
 @MainActor final class ComposerTextViewTests: XCTestCase {
     private let chineseDraft = "\u{9644}\u{8FD1}\u{7684}\u{5496}\u{5561}\u{9986}"
 
+    func testMentionCompletionReplacesOnlyTheTokenAtTheCaret() throws {
+        let draft = "📎 Ask @Impo, then @Kitchn tomorrow"
+        let range = (draft as NSString).range(of: "@Kit")
+        let edit = try XCTUnwrap(ComposerMentionEdit(text: draft, caret: NSRange(location: NSMaxRange(range), length: 0)))
+        XCTAssertEqual(edit.query, "Kit")
+        let gadget = ComposerMention(name: "Kitchen", detail: "", target: GadgetMentionTarget(pairingId: "p1", scope: "family"))
+        let result = try XCTUnwrap(edit.completing(gadget))
+        XCTAssertEqual(result.text, "📎 Ask @Impo, then @Kitchen tomorrow")
+        XCTAssertEqual(result.offset, "📎 Ask @Impo, then @Kitchen ".utf16.count)
+    }
+
+    func testAgentChoiceConsumesOnlyTheQueryAndKeepsTheCaretInTheBody() throws {
+        let agent = ComposerMention(name: "impo", detail: "", target: nil)
+        for (before, after, expected, prefix) in [
+            ("@", "", "", ""),
+            ("@im", " tomorrow", "tomorrow", ""),
+            ("📎 @Kim @im", "po tomorrow", "📎 @Kim tomorrow", "📎 @Kim "),
+            ("@en", "o, @Lamp", ", @Lamp", ""),
+            ("@impo said\n@", "keep this", "@impo said\nkeep this", "@impo said\n"),
+        ] {
+            let edit = try XCTUnwrap(ComposerMentionEdit(text: before + after, caret: NSRange(location: before.utf16.count, length: 0)))
+            XCTAssertEqual(edit.completing(agent), ComposerMentionCaret(text: expected, offset: prefix.utf16.count))
+        }
+        let member = ComposerMention(name: "impo", detail: "", target: nil, userId: "p1")
+        let edit = try XCTUnwrap(ComposerMentionEdit(text: "@", caret: NSRange(location: 1, length: 0)))
+        XCTAssertEqual(edit.completing(member)?.text, "@impo ")
+    }
+
+    func testAcceptedSendStartsNextDraftBeforeAnotherKeyboardEdit() async throws {
+        let fixture = try await ComposerFixture()
+        defer { fixture.close() }
+        fixture.input.insertText("First")
+        XCTAssertEqual(fixture.state.text, "First")
+        fixture.send()
+        XCTAssertEqual(fixture.state.sent, ["First"])
+        XCTAssertEqual(fixture.state.text, "")
+        XCTAssertEqual(fixture.input.text, "")
+        fixture.input.insertText("Next")
+        XCTAssertEqual(fixture.input.text, "Next")
+        XCTAssertEqual(fixture.state.text, "Next")
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(fixture.input.text, "Next")
+        XCTAssertEqual(fixture.state.text, "Next")
+        XCTAssertTrue(fixture.input.isFirstResponder)
+    }
+
+    func testLateKeyboardCallbacksCannotRestoreTheSentDraftOrSubmitItsSuccessor() async throws {
+        let fixture = try await ComposerFixture()
+        defer { fixture.close() }
+        let old = fixture.input
+        let change = try XCTUnwrap(old.onTextChange)
+        let delegate = try XCTUnwrap(old.delegate)
+        fixture.compose(chineseDraft)
+        fixture.send()
+        XCTAssertEqual(fixture.state.sent, [chineseDraft])
+        XCTAssertNil(old.window)
+        XCTAssertNil(old.delegate)
+        XCTAssertNil(old.onTextChange)
+        XCTAssertTrue(fixture.input.window === fixture.window)
+        XCTAssertTrue(fixture.input.isFirstResponder)
+        old.insertText("!")
+        change(chineseDraft + "!")
+        XCTAssertEqual(fixture.state.text, "")
+        XCTAssertEqual(fixture.input.text, "")
+        fixture.compose("Next")
+        change(chineseDraft)
+        delegate.textViewDidEndEditing?(old)
+        XCTAssertEqual(delegate.textView?(old, shouldChangeTextIn: old.selectedRange, replacementText: "\n"), false)
+        XCTAssertEqual(fixture.state.sent, [chineseDraft])
+        XCTAssertTrue(fixture.state.focused)
+        XCTAssertEqual(fixture.state.text, "Next")
+        XCTAssertEqual(fixture.input.text, "Next")
+        XCTAssertNotNil(fixture.input.markedTextRange)
+    }
+
+    func testConsecutiveIdenticalMessagesAreSeparateDrafts() async throws {
+        let fixture = try await ComposerFixture()
+        defer { fixture.close() }
+        for _ in 0..<3 {
+            fixture.input.insertText("Again")
+            fixture.send()
+            XCTAssertEqual(fixture.input.text, "")
+            XCTAssertEqual(fixture.state.text, "")
+            XCTAssertTrue(fixture.input.isFirstResponder)
+        }
+        XCTAssertEqual(fixture.state.sent, ["Again", "Again", "Again"])
+    }
+
+    func testNextDraftDoesNotInheritAQuoteOrAnOldAcceptance() async throws {
+        let fixture = try await ComposerFixture()
+        defer { fixture.close() }
+        let reply = "> A question\n\nMy answer"
+        fixture.state.text = reply
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(fixture.input.text, "My answer")
+        let oldAcceptance = fixture.acceptance()
+        fixture.send()
+        fixture.input.insertText("New topic")
+        oldAcceptance()
+        XCTAssertEqual(fixture.state.sent, [reply])
+        XCTAssertEqual(fixture.input.text, "New topic")
+        XCTAssertEqual(fixture.state.text, "New topic")
+    }
+
     func testAcceptedSendClearsMarkedTextWithAndWithoutKeyboardDismissal() async throws {
         for dismiss in [true, false] {
             let fixture = try await ComposerFixture(dismissOnSend: dismiss)
@@ -14,24 +118,83 @@ import InstantClient
             XCTAssertNotNil(fixture.input.markedTextRange)
             XCTAssertEqual(fixture.state.text, chineseDraft)
 
-            // Both the Send button and native Send key use this accepted-send binding update.
-            if dismiss { fixture.state.send() }
-            else {
-                XCTAssertEqual(fixture.input.delegate?.textView?(fixture.input,
-                    shouldChangeTextIn: fixture.input.selectedRange, replacementText: "\n"), false)
-            }
+            fixture.send()
+            XCTAssertEqual(fixture.input.text, "")
             try await Task.sleep(for: .milliseconds(250))
             XCTAssertEqual(fixture.state.sent, [chineseDraft])
             XCTAssertEqual(fixture.state.text, "")
             XCTAssertEqual(fixture.input.text, "", "The placeholder must never cover a stale native draft.")
+            XCTAssertTrue(fixture.input.showsPlaceholder)
             XCTAssertNil(fixture.input.markedTextRange)
             XCTAssertEqual(fixture.input.isFirstResponder, !dismiss)
             attach(fixture.window, name: dismiss ? "Cleared Chat composer" : "Cleared Conversation composer")
 
             fixture.input.insertText("Next message")
-            fixture.input.delegate?.textViewDidChange?(fixture.input)
             XCTAssertEqual(fixture.state.text, "Next message", "The next message must not restore sent composition.")
+            XCTAssertFalse(fixture.input.showsPlaceholder)
         }
+    }
+
+    func testKeyboardTextAfterAcceptedSendReachesTheDraftAndHidesThePlaceholder() async throws {
+        let late = "\u{8FD9}\u{4F60}\u{5F97}\u{559D} 5 \u{5E74}"
+        let fixture = try await ComposerFixture()
+        defer { fixture.close() }
+        fixture.compose(chineseDraft)
+        XCTAssertEqual(fixture.input.delegate?.textView?(fixture.input,
+            shouldChangeTextIn: fixture.input.selectedRange, replacementText: "\n"), false)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(fixture.state.sent, [chineseDraft])
+        XCTAssertEqual(fixture.input.text, "")
+        XCTAssertTrue(fixture.input.showsPlaceholder)
+
+        fixture.input.setMarkedText(late, selectedRange: NSRange(location: late.utf16.count, length: 0))
+        XCTAssertEqual(fixture.state.text, late, "Text a keyboard delivers after Send must reach the draft without a delegate call.")
+        XCTAssertFalse(fixture.input.showsPlaceholder, "The placeholder must never cover text in the field.")
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(fixture.input.text, late)
+        XCTAssertNotNil(fixture.input.markedTextRange)
+        XCTAssertFalse(fixture.input.showsPlaceholder)
+        attach(fixture.window, name: "Keyboard text after Send")
+    }
+
+    func testDraftViewShowsPlaceholderOnlyWhileItsOwnTextIsEmpty() throws {
+        let view = DraftTextView(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        var reported: [String] = []
+        view.onTextChange = { reported.append($0) }
+        view.placeholder = "Message the group\u{2026}"
+        XCTAssertTrue(view.showsPlaceholder)
+
+        let all = try XCTUnwrap(view.textRange(from: view.beginningOfDocument, to: view.endOfDocument))
+        view.replace(all, withText: chineseDraft)
+        XCTAssertEqual(reported, [chineseDraft])
+        XCTAssertFalse(view.showsPlaceholder)
+
+        XCTAssertTrue(view.show(""))
+        XCTAssertEqual(view.text, "")
+        XCTAssertTrue(view.showsPlaceholder)
+        XCTAssertEqual(reported, [chineseDraft], "A change the screen made is not reported back to it.")
+        XCTAssertFalse(view.show(""), "A draft the field already shows leaves the native buffer alone.")
+
+        XCTAssertTrue(view.show("Use this suggestion"))
+        XCTAssertFalse(view.showsPlaceholder)
+        view.layoutIfNeeded()
+        XCTAssertFalse(view.showsPlaceholder)
+    }
+
+    func testInputAppliedDuringAClearDoesNotSurviveIt() throws {
+        let view = FlushingDraftView(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        var reported: [String] = []
+        view.onTextChange = { reported.append($0) }
+        view.placeholder = "Message the group\u{2026}"
+        let all = try XCTUnwrap(view.textRange(from: view.beginningOfDocument, to: view.endOfDocument))
+        view.replace(all, withText: chineseDraft)
+        view.pending = "\u{8FD9}\u{4F60}\u{5F97}\u{559D} 5 \u{5E74}"
+
+        XCTAssertTrue(view.show(""))
+        XCTAssertNil(view.pending)
+        XCTAssertEqual(view.text, "", "Keyboard input queued before Send belongs to the sent draft, not the next one.")
+        XCTAssertTrue(view.showsPlaceholder)
+        XCTAssertEqual(reported, [chineseDraft])
     }
 
     func testBackgroundUpdatePreservesMarkedTextAndSelection() async throws {
@@ -53,8 +216,9 @@ import InstantClient
         defer { fixture.close() }
         fixture.compose(chineseDraft)
         fixture.state.acceptsSend = false
-        _ = fixture.input.delegate?.textView?(fixture.input,
-            shouldChangeTextIn: fixture.input.selectedRange, replacementText: "\n")
+        let original = fixture.input
+        fixture.send()
+        XCTAssertTrue(fixture.input === original)
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertTrue(fixture.state.sent.isEmpty)
         XCTAssertEqual(fixture.input.text, chineseDraft)
@@ -116,6 +280,20 @@ import InstantClient
     }
 }
 
+private final class FlushingDraftView: DraftTextView {
+    var pending: String?
+    override var text: String! {
+        get { super.text }
+        set {
+            super.text = newValue
+            if let pending {
+                self.pending = nil
+                insertText(pending)
+            }
+        }
+    }
+}
+
 @MainActor @Observable private final class ComposerDraft {
     var text = ""
     var focused = true
@@ -125,11 +303,12 @@ import InstantClient
     var sent: [String] = []
     let dismissOnSend: Bool
     init(dismissOnSend: Bool) { self.dismissOnSend = dismissOnSend }
-    func send() {
-        guard acceptsSend else { return }
+    func send() -> Bool {
+        guard acceptsSend else { return false }
         sent.append(text)
         text = ""
         if dismissOnSend { focused = false }
+        return true
     }
 }
 
@@ -137,12 +316,15 @@ import InstantClient
     @Bindable var state: ComposerDraft
     let voice = VoiceInput()
     var body: some View {
+        let action: ChatComposer.SendAction = state.dismissOnSend
+            ? .direct { accepted in if state.send() { accepted() } }
+            : .queued { _ in state.send() }
         VStack {
             Text(state.status)
             Spacer()
             ChatComposer(text: $state.text, focused: $state.focused, attachments: $state.attachments,
                 placeholder: "Chat or hold to speak...", identifier: "composer", voice: voice,
-                onSend: { state.send() }, onSpoken: { _ in })
+                onSend: action, onSpoken: { _, _ in })
         }.padding(16).background(InstantStyle.paper)
     }
 }
@@ -150,7 +332,8 @@ import InstantClient
 @MainActor private final class ComposerFixture {
     let state: ComposerDraft
     let window: UIWindow
-    let input: UITextView
+    private let coordinator: ComposerTextView.Coordinator
+    var input: DraftTextView { coordinator.input }
     private let previousWindow: UIWindow?
 
     init(dismissOnSend: Bool = false) async throws {
@@ -170,7 +353,8 @@ import InstantClient
         window.makeKeyAndVisible()
         host.view.layoutIfNeeded()
         func descendants(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(descendants) }
-        input = try XCTUnwrap(descendants(host.view).first { $0.accessibilityIdentifier == "composer.input" } as? UITextView)
+        let initial = try XCTUnwrap(descendants(host.view).first { $0.accessibilityIdentifier == "composer.input" } as? DraftTextView)
+        coordinator = try XCTUnwrap(initial.delegate as? ComposerTextView.Coordinator)
         for _ in 0..<50 where !input.isFirstResponder {
             state.focused = true
             window.makeKey()
@@ -182,9 +366,13 @@ import InstantClient
 
     func compose(_ text: String) {
         input.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
-        // Programmatic UITextInput calls do not provide the keyboard's change callback.
-        input.delegate?.textViewDidChange?(input)
     }
+
+    func send() {
+        XCTAssertEqual(input.delegate?.textView?(input, shouldChangeTextIn: input.selectedRange, replacementText: "\n"), false)
+    }
+
+    func acceptance() -> () -> Void { coordinator.parent.session.onAcceptance() }
 
     func attachmentFrame() -> CGRect? {
         func scrollView(in view: UIView) -> UIScrollView? {

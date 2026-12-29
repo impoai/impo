@@ -67,8 +67,8 @@ import XCTest
         XCTAssertNil(index.failure)
         fake.fail(IndexFailure(kind: .cellularNotAllowed, code: "network.restricted.cellular", detail: "This download may not use the current connection (cellular)."))
         await waitUntil(index.failure?.kind == .cellularNotAllowed, "the reason arrives with the failed state")
-        XCTAssertEqual(PhotoLifeProgress(index.state), .failed)
-        XCTAssertTrue(PhotoFailureNotice(index.failure).offersCellular)
+        XCTAssertEqual(PhotoLifeProgress(index.state, device: "iPhone"), .failed)
+        XCTAssertTrue(PhotoFailureNotice(index.failure, device: "iPhone").offersCellular)
         // The package drops its reason when a retry starts, a moment before its state changes: the words stay until then.
         fake.failure = nil
         await index.resume()
@@ -79,7 +79,7 @@ import XCTest
         XCTAssertTrue(fake.options.allowsCellular, "the instance may use cellular data for the packs now")
         XCTAssertEqual(fake.enables, 2, "and the download starts again")
         XCTAssertTrue(index.options.cellular)
-        await waitUntil(index.failure == nil && PhotoLifeProgress(index.state) == .downloading(percent: 50), "the reason goes when a run works again")
+        await waitUntil(index.failure == nil && PhotoLifeProgress(index.state, device: "iPhone") == .downloading(percent: 50), "the reason goes when a run works again")
 
         // The choice is the account's: the next start of the app begins with it, and another account does not.
         let again = self.index()
@@ -131,7 +131,7 @@ import XCTest
     }
 
     func testEachFailureHasItsOwnWords() {
-        func notice(_ kind: IndexFailure.Kind, _ code: String = "code") -> PhotoFailureNotice { PhotoFailureNotice(IndexFailure(kind: kind, code: code, detail: "detail")) }
+        func notice(_ kind: IndexFailure.Kind, _ code: String = "code", device: String = "iPhone") -> PhotoFailureNotice { PhotoFailureNotice(IndexFailure(kind: kind, code: code, detail: "detail"), device: device) }
         let kinds: [IndexFailure.Kind] = [.cellularNotAllowed, .offline, .network, .server, .attestation, .verification, .storage, .models, .other]
         XCTAssertEqual(Set(kinds.map { notice($0).title }).count, kinds.count, "no two kinds share a title")
         XCTAssertEqual(kinds.filter { notice($0).offersCellular }, [.cellularNotAllowed])
@@ -139,12 +139,15 @@ import XCTest
         XCTAssertTrue(notice(.cellularNotAllowed).detail.contains("about 160 MB"))
         XCTAssertEqual(notice(.offline).title, "This iPhone is offline")
         XCTAssertEqual(notice(.attestation).title, "This iPhone couldn't be verified")
+        XCTAssertEqual(notice(.offline, device: "iPad").title, "This iPad is offline")
+        XCTAssertEqual(notice(.attestation, device: "iPad").title, "This iPad couldn't be verified")
+        for kind in kinds { XCTAssertFalse((notice(kind, device: "iPad").title + notice(kind, device: "iPad").detail).contains("iPhone"), "\(kind) names another device on iPad") }
         XCTAssertEqual(notice(.server, "server.503.photo_intelligence_unavailable").title, "Photo models aren't available right now")
         XCTAssertEqual(notice(.server, "server.404.unknown_asset").title, "Impo's server refused the download")
         XCTAssertEqual(notice(.network, "transport.-1001").code, "transport.-1001")
         // Without a reason (an instance that gives none) the words claim nothing about a download.
-        XCTAssertEqual(PhotoFailureNotice(nil), PhotoFailureNotice(IndexFailure(kind: .other, code: "x", detail: "")).with(code: nil))
-        XCTAssertNil(PhotoFailureNotice(nil).code)
+        XCTAssertEqual(PhotoFailureNotice(nil, device: "iPhone"), PhotoFailureNotice(IndexFailure(kind: .other, code: "x", detail: ""), device: "iPhone").with(code: nil))
+        XCTAssertNil(PhotoFailureNotice(nil, device: "iPhone").code)
         for kind in kinds { XCTAssertFalse(notice(kind).detail.contains("Downloading the photo models or reading your photos failed"), "\(kind) still has the catch-all sentence") }
     }
 
@@ -509,6 +512,25 @@ import XCTest
         app.resetDemo()
         XCTAssertFalse(app.myPhotosOpened, "the next sign-in starts again")
     }
+
+    /// The one choice is how far back; places are always on (only cell numbers leave the iPhone), events always off.
+    func testRangeIsTheChoiceAndPlacesAreOn() {
+        XCTAssertEqual(MyPhotosOptions().index.window, .growing(from: .months(3)))
+        XCTAssertEqual(MyPhotosOptions(range: .year).index.window, .growing(from: .years(1)))
+        XCTAssertEqual(MyPhotosOptions(range: .all).index.window, .everything)
+        // Chosen photos are a fixed window of exactly the picked ids (photo-life D-34).
+        XCTAssertEqual(MyPhotosOptions(range: .chosen, chosen: ["A/1", "B/1"]).index.window, .chosen(["A/1", "B/1"]))
+        XCTAssertFalse(MyPhotosOptions(range: .chosen).allPhotos)
+        for range in MyPhotosRange.allCases {
+            let options = MyPhotosOptions(range: range).index
+            XCTAssertTrue(options.places)
+            XCTAssertFalse(options.events)
+            XCTAssertFalse(options.people, "people stays the person's choice")
+        }
+        XCTAssertTrue(MyPhotosOptions(people: true).index.people)
+        XCTAssertTrue(MyPhotosOptions(range: .all).allPhotos)
+        XCTAssertFalse(MyPhotosOptions(range: .year).allPhotos)
+    }
 }
 
 
@@ -639,23 +661,4 @@ final class FakePhotoIndex: PhotoIndexInstance, @unchecked Sendable {
 
 private extension PhotoFailureNotice {
     func with(code: String?) -> PhotoFailureNotice { var copy = self; copy.code = code; return copy }
-
-    /// The one choice is how far back; places are always on (only cell numbers leave the iPhone), events always off.
-    func testRangeIsTheChoiceAndPlacesAreOn() {
-        XCTAssertEqual(MyPhotosOptions().index.window, .growing(from: .months(3)))
-        XCTAssertEqual(MyPhotosOptions(range: .year).index.window, .growing(from: .years(1)))
-        XCTAssertEqual(MyPhotosOptions(range: .all).index.window, .everything)
-        // Chosen photos are a fixed window of exactly the picked ids (photo-life D-34).
-        XCTAssertEqual(MyPhotosOptions(range: .chosen, chosen: ["A/1", "B/1"]).index.window, .chosen(["A/1", "B/1"]))
-        XCTAssertFalse(MyPhotosOptions(range: .chosen).allPhotos)
-        for range in MyPhotosRange.allCases {
-            let options = MyPhotosOptions(range: range).index
-            XCTAssertTrue(options.places)
-            XCTAssertFalse(options.events)
-            XCTAssertFalse(options.people, "people stays the person's choice")
-        }
-        XCTAssertTrue(MyPhotosOptions(people: true).index.people)
-        XCTAssertTrue(MyPhotosOptions(range: .all).allPhotos)
-        XCTAssertFalse(MyPhotosOptions(range: .year).allPhotos)
-    }
 }

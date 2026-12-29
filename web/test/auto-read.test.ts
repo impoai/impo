@@ -334,6 +334,7 @@ type Answer = string | InstanceType<typeof ApiError>;
 function speechApi(answers: Answer[]) {
   const asked: string[] = [];
   const api = {
+    media: async () => new Blob(),
     async speech(messageId: string, signal?: AbortSignal) {
       asked.push(messageId);
       signal?.throwIfAborted();
@@ -381,7 +382,8 @@ test("every reply plays through that one element; starting another stops the fir
   await first;
   await settle();
   assert.equal(readingMessage()?.messageId, "two");
-  assert.deepEqual(element.plays.slice(plays), ["/api/v1/speech/one", "/api/v1/speech/two"]);
+  assert.equal(element.plays.slice(plays).length, 2);
+  assert.ok(element.plays.slice(plays).every((src) => src.startsWith("blob:")));
   assert.equal(FakeAudio.made, before, "no new element per reply");
   element.onended?.();
   await settle();
@@ -412,7 +414,7 @@ test("Auto read asks again after 1 s and 3 s when the link trails the finish, th
     t.mock.timers.tick(1);
     await settle();
     assert.equal(asked.length, 3);
-    assert.equal(audio!.plays.at(-1), "/api/v1/speech/late");
+    assert.match(audio!.plays.at(-1) ?? "", /^blob:/);
     audio!.onplaying?.();
     assert.equal(readingMessage()?.phase, "playing");
     audio!.onended?.();
@@ -509,6 +511,7 @@ test("a tap while the first request is out means no retry; a playing reply keeps
   const failed = failures();
   let answer!: (url: string | Error) => void;
   const api = {
+    media: async () => new Blob(),
     speech: () =>
       new Promise<string>((resolve, reject) => {
         answer = (value) => (typeof value === "string" ? resolve(value) : reject(value));

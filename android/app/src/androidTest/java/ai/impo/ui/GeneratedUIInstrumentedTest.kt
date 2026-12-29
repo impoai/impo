@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import ai.impo.client.GeneratedUI
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class) class GeneratedUIInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private fun descendants(view: View): List<View> = listOf(view) + if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
 
     @Test fun nativeFormRendersAndButtonReturnsBoundData() {

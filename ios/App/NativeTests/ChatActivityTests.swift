@@ -4,6 +4,32 @@ import InstantClient
 import XCTest
 @testable import Instant
 
+enum MainChatSyncFixture {
+    static let personal = "11111111-1111-4111-8111-111111111111"
+    static let group = "7d0c2a8e-4a51-4d0e-9a55-0d7c7f1b2a10"
+
+    static func page(_ request: URLRequest, personal history: [String: Any], group: [String: Any]? = nil,
+                     version: Int? = nil,
+                     gap: [String: Int]? = nil, groupGap: [String: Int]? = nil) -> [String: Any] {
+        let since = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "since" }?.value.flatMap(Int.init) ?? 0
+        let conversations = [(personal, history, gap)] + (group.map { [(Self.group, $0, groupGap)] } ?? [])
+        let spaces: [[String: Any]] = conversations.map { owner, history, _ in
+            ["ownerId": owner, "kind": owner == personal ? "personal" : "family", "conversationId": history["conversationId"] ?? NSNull(),
+             "membershipId": owner == personal ? NSNull() as Any : "grant", "lastReadSequence": 0, "unreadCount": 0]
+        }
+        let changes: [[String: Any]] = conversations.map { owner, history, gap in
+            let rows = history["messages"] as? [[String: Any]] ?? []
+            var change: [String: Any] = ["ownerId": owner, "conversationId": history["conversationId"] ?? "conversation",
+                "messages": rows.sorted { ($0["sequence"] as? Int ?? 0) > ($1["sequence"] as? Int ?? 0) },
+                "activeSubmissions": history["activeSubmissions"] ?? [], "deleted": []]
+            if let gap { change["gap"] = gap }
+            return change
+        }
+        return ["version": version ?? since + 1, "nextCursor": NSNull(), "spaces": spaces, "changes": changes]
+    }
+}
+
 @MainActor final class ChatActivityTests: XCTestCase {
     func testUnreadableThreadPendingAndMixedDeliveryRecordsStillLoadHistoryWithoutPosting() async throws {
         let fixture = ActivityFixture(self)
@@ -115,6 +141,26 @@ import XCTest
         XCTAssertNil(fixture.model.connection)
     }
 
+    func testAnAheadOfServerCheckpointRebootsWithoutHidingTheCachedConversation() async throws {
+        let fixture = ActivityFixture(self)
+        let first = Task { await fixture.model.restoreConversation() }
+        try await wait { ActivityProtocol.state(fixture.host).syncSince == [0] }
+        ActivityProtocol.history(fixture.host, active: false, version: 17)
+        await first.value
+        XCTAssertEqual(fixture.model.mainChatSync.version, 17)
+
+        fixture.model.retry()
+        try await wait { ActivityProtocol.state(fixture.host).syncSince == [0, 17] }
+        ActivityProtocol.serverBehind(fixture.host)
+        try await wait { ActivityProtocol.state(fixture.host).syncSince == [0, 17, 0] }
+        XCTAssertEqual(fixture.model.messages.last?.text, "Finished reply")
+        ActivityProtocol.history(fixture.host, active: false, empty: true, version: 3)
+        await fixture.model.restoreConversation()
+        XCTAssertEqual(fixture.model.mainChatSync.version, 3)
+        XCTAssertEqual(fixture.model.messages.last?.text, "Finished reply")
+        XCTAssertEqual(ActivityProtocol.state(fixture.host).posts, 0)
+    }
+
     func testIdentityChangeDuringInitialHistoryCannotStrandFutureRestoration() async throws {
         let fixture = ActivityFixture(self)
         let old = Task { await fixture.model.restoreConversation() }
@@ -210,11 +256,10 @@ import XCTest
         let restore = Task { await fixture.model.restoreConversation() }
         try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         XCTAssertTrue(fixture.model.send("New request"))
-        XCTAssertTrue(fixture.model.isThinking)
-        XCTAssertFalse(fixture.model.send("Duplicate request"))
+        XCTAssertTrue(fixture.model.hasSendingChatInput)
         try await wait { ActivityProtocol.state(fixture.host).reads == 2 }
         await restore.value
-        XCTAssertTrue(fixture.model.isThinking, "Cancelled restoration must not clear the new send's state")
+        XCTAssertEqual(fixture.model.activeSubmission, "run", "Cancelled restoration must not clear the new send's state")
         XCTAssertEqual(ActivityProtocol.state(fixture.host).posts, 1)
         ActivityProtocol.history(fixture.host, active: true)
         try await wait { ActivityProtocol.state(fixture.host).streams == 1 }
@@ -256,14 +301,13 @@ import XCTest
         ActivityProtocol.history(fixture.host, active: true)
         try await wait { ActivityProtocol.state(fixture.host).streams == 1 }
         XCTAssertTrue(fixture.model.isThinking)
-        XCTAssertFalse(fixture.model.isSending)
+        XCTAssertFalse(fixture.model.hasSendingChatInput)
         XCTAssertTrue(fixture.model.send("Updated request"))
-        XCTAssertFalse(fixture.model.send("Duplicate admission"))
         try await wait { ActivityProtocol.state(fixture.host).posts == 1 }
         XCTAssertEqual(ActivityProtocol.state(fixture.host).bodies.last?["steer"] as? Bool, true)
         try await wait { ActivityProtocol.state(fixture.host).reads == 2 }
         await old.value
-        XCTAssertFalse(fixture.model.isSending)
+        XCTAssertFalse(fixture.model.hasSendingChatInput)
         ActivityProtocol.history(fixture.host, active: true)
         try await wait { ActivityProtocol.state(fixture.host).streams == 2 }
         ActivityProtocol.finish(fixture.host)
@@ -275,36 +319,93 @@ import XCTest
 
     func testTaskSteeringRestoresTheExactUnconfirmedRequestAndAcceptsAnotherWhileRunning() async throws {
         let fixture = ActivityFixture(self)
-        let scope = "task-steering-" + fixture.host
+        let scope = try XCTUnwrap(fixture.model.listeningScope)
+        let outbox = scope + "|task|task"
         let api = InstantClient(baseURL: URL(string: "http://\(fixture.host)")!, bearerToken: "test", session: fixture.session)
-        let first = fixture.adopt(ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope))
-        defer { first.stop(); ConversationStore(scope: "\(scope)|task|task").reset() }
+        let unsent = { fixture.model.chatOutbox.entries(outbox).filter { $0.delivery.phase != .accepted } }
+        let first = fixture.adopt(ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope, app: fixture.model))
+        defer { first.stop(); ConversationStore(scope: outbox).reset() }
         ActivityProtocol.failNextTaskPost(fixture.host)
         XCTAssertTrue(first.send("Original task correction"))
-        try await wait { first.hasPendingInput && !first.isSending }
-        XCTAssertTrue(first.hasPendingInput)
-        XCTAssertFalse(first.send("Must not replace an unconfirmed message"))
+        try await wait { unsent().first?.delivery.phase == .failed }
+        let original = try XCTUnwrap(unsent().first?.id)
+        XCTAssertTrue(first.send("A later correction is not held back"))
+        try await wait { ActivityProtocol.state(fixture.host).posts == 2 && unsent().map(\.id) == [original] }
         first.stop()
         // Recreate after the first command was saved, as on a cold return to the task.
-        let retry = fixture.adopt(ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope))
+        let retry = fixture.adopt(ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope, app: fixture.model))
         defer { retry.stop() }
-        XCTAssertTrue(retry.hasPendingInput)
-        retry.retryPending()
-        try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
+        XCTAssertTrue(retry.isQueued(original))
+        retry.handleQueuedMessage(original)
+        XCTAssertEqual(fixture.model.chatOutbox.entries(outbox).last?.id, original, "Retry moves the message to the end")
+        try await wait { ActivityProtocol.state(fixture.host).posts == 3 && unsent().isEmpty }
         let posts = ActivityProtocol.state(fixture.host).bodies
-        XCTAssertEqual(posts.count, 2)
-        XCTAssertEqual(posts[0] as NSDictionary, posts[1] as NSDictionary)
-        XCTAssertEqual(posts[1]["steer"] as? Bool, true)
-        XCTAssertFalse(retry.isSending); XCTAssertFalse(retry.hasPendingInput)
+        XCTAssertEqual(posts[0] as NSDictionary, posts[2] as NSDictionary)
+        XCTAssertEqual(posts[2]["steer"] as? Bool, true)
+        retry.start()
+        try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
         ActivityProtocol.history(fixture.host, active: true)
         try await wait { ActivityProtocol.state(fixture.host).streams == 1 }
         XCTAssertTrue(retry.isRunning)
         XCTAssertTrue(retry.send("Another correction during the reply"))
         try await wait { ActivityProtocol.state(fixture.host).reads == 2 }
-        XCTAssertNotEqual(ActivityProtocol.state(fixture.host).bodies[2]["clientMessageId"] as? String, posts[1]["clientMessageId"] as? String)
+        XCTAssertNotEqual(ActivityProtocol.state(fixture.host).bodies[3]["clientMessageId"] as? String, posts[2]["clientMessageId"] as? String)
         ActivityProtocol.history(fixture.host, active: false)
         try await wait { !retry.isRunning }
         XCTAssertNil(retry.connection)
+    }
+
+    func testAnOldSavedTaskMessageMovesToTheQueueAndKeepsItsIdentity() async throws {
+        let fixture = ActivityFixture(self)
+        let scope = try XCTUnwrap(fixture.model.listeningScope)
+        let outbox = scope + "|task|task"
+        let key = "instant.taskInput." + SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined() + ".task"
+        let id = UUID().uuidString
+        var delivery = OutgoingDelivery(scope: key, clientId: id, text: "Saved by the older app")
+        delivery.apply(.attemptStarted, attempt: 1)
+        let saved: [String: Any] = ["id": id, "text": "Saved by the older app", "attachments": [],
+            "context": try XCTUnwrap(OutgoingStoredJSON.encode(MessageClientContext.current())), "delivery": try XCTUnwrap(OutgoingStoredJSON.encode(delivery))]
+        UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: saved), forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key); ConversationStore(scope: outbox).reset() }
+        let api = InstantClient(baseURL: URL(string: "http://\(fixture.host)")!, bearerToken: "test", session: fixture.session)
+        let thread = fixture.adopt(ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope, app: fixture.model))
+        defer { thread.stop() }
+        thread.start()
+        XCTAssertNil(UserDefaults.standard.object(forKey: key))
+        XCTAssertEqual(fixture.model.chatOutbox.entries(outbox).map(\.id), [id])
+        XCTAssertEqual(fixture.model.chatOutbox.entries(outbox).first?.delivery.canRetry, true)
+        XCTAssertEqual(thread.messages.filter { $0.delivery?.clientId == id }.count, 1)
+        XCTAssertEqual(ActivityProtocol.state(fixture.host).posts, 0)
+        thread.handleQueuedMessage(id)
+        try await wait { ActivityProtocol.state(fixture.host).posts == 1 }
+        XCTAssertEqual(ActivityProtocol.state(fixture.host).bodies.first?["clientMessageId"] as? String, id)
+        ActivityProtocol.history(fixture.host, active: false)
+    }
+
+    func testATaskReplyIsOneRowFromThinkingToItsText() async throws {
+        let fixture = ActivityFixture(self)
+        let scope = "task-thinking-" + fixture.host
+        let api = InstantClient(baseURL: URL(string: "http://\(fixture.host)")!, bearerToken: "test", session: fixture.session)
+        let thread = fixture.adopt(ConversationThreadModel(taskId: "task", title: "Task", backend: .live(api), storeScope: scope))
+        defer { thread.stop(); ConversationStore(scope: "\(scope)|task|task").reset() }
+        thread.start()
+        try await wait { ActivityProtocol.state(fixture.host).reads == 1 }
+        ActivityProtocol.history(fixture.host, active: true)
+        try await wait { ActivityProtocol.state(fixture.host).streams == 1 }
+        let rows = ChatRowIdentity.rowIDs(thread.visibleMessages)
+        XCTAssertEqual(rows, ["user", "reply"])
+        XCTAssertEqual(thread.visibleMessages.last?.isReplyPlaceholder, true, "Thinking is the reply row")
+        ActivityProtocol.finish(fixture.host)
+        try await wait { ActivityProtocol.state(fixture.host).reads == 2 }
+        XCTAssertFalse(thread.isRunning, "The run is over")
+        XCTAssertFalse(thread.messages.contains { $0.id == "reply" }, "The reply has nothing to show yet")
+        XCTAssertEqual(ChatRowIdentity.rowIDs(thread.visibleMessages), rows)
+        XCTAssertEqual(thread.visibleMessages.last?.isReplyPlaceholder, true, "The row keeps Thinking until its text is here")
+        ActivityProtocol.history(fixture.host, active: false)
+        try await wait { thread.messages.contains { $0.id == "reply" } }
+        XCTAssertEqual(ChatRowIdentity.rowIDs(thread.visibleMessages), rows, "The text arrives in the same row")
+        XCTAssertEqual(thread.visibleMessages.last?.replyOpen, false)
+        XCTAssertTrue(thread.replySlots.isEmpty)
     }
 
     func testWatchReceiptRefreshesTheSameMainChatWithoutPostingAgain() async throws {
@@ -363,13 +464,13 @@ import XCTest
         config.protocolClasses = [ActivityProtocol.self]
         session = URLSession(configuration: config)
         ActivityProtocol.prepare(host)
-        model = AppModel(defaults: defaults, session: session)
+        model = AppModel(defaults: defaults, session: session, appliesLaunchServerOverrides: false)
         models = [model]
         test.addTeardownBlock { [self] in await close() }
     }
     /// The same account opened again, as after a relaunch.
     func reopen() -> AppModel {
-        let reopened = AppModel(defaults: defaults, session: session)
+        let reopened = AppModel(defaults: defaults, session: session, appliesLaunchServerOverrides: false)
         models.append(reopened)
         return reopened
     }
@@ -390,6 +491,7 @@ import XCTest
 private final class ActivityProtocol: URLProtocol, @unchecked Sendable {
     struct State {
         var reads = 0, posts = 0, streams = 0
+        var syncSince: [Int] = []
         var failTaskPost = false
         var bodies: [[String: Any]] = []
         var registrationIDs: [String] = []
@@ -417,19 +519,26 @@ private final class ActivityProtocol: URLProtocol, @unchecked Sendable {
                 "createdAt": "2026-10-16T00:00:00Z", "expiresAt": "2026-10-23T00:00:00Z", "submissionId": submissionID]]
         }
     }
-    static func history(_ host: String, active: Bool, unhydrated: Bool = false, empty: Bool = false) {
-        let requests = storage.lock.withLock {
+    private static func takeHistory(_ host: String) -> [ActivityProtocol] {
+        storage.lock.withLock {
             let value = storage.hosts[host]?.histories ?? []
             storage.hosts[host]?.histories = []
             return value
         }
+    }
+    static func serverBehind(_ host: String) {
+        for request in takeHistory(host) { request.json(["error": ["code": "invalid_sync_cursor", "message": "Invalid cursor", "retryable": false]], status: 400) }
+    }
+    static func history(_ host: String, active: Bool, unhydrated: Bool = false, empty: Bool = false, version: Int? = nil) {
+        let requests = takeHistory(host)
         let messages: [[String: Any]] = empty ? [] : [
             ["id": "user", "role": "user", "sequence": 1, "text": unhydrated ? "" : "New request", "status": "completed", "createdAt": "2026-10-09T00:00:00Z"],
             ["id": "reply", "role": "assistant", "sequence": 2, "text": active || unhydrated ? "" : "Finished reply", "status": active ? "running" : "completed", "createdAt": "2026-10-09T00:00:00Z"],
         ]
         for request in requests {
-            request.json(["taskId": "task", "title": "Task", "conversationId": "conversation", "messages": messages, "hasMore": false, "nextAfterSequence": 2,
-                          "activeSubmissions": active ? [["submissionId": "run", "messageId": "reply", "status": "running"]] : []])
+            let history: [String: Any] = ["taskId": "task", "title": "Task", "conversationId": "conversation", "messages": messages, "hasMore": false,
+                "nextAfterSequence": 2, "activeSubmissions": active ? [["submissionId": "run", "messageId": "reply", "status": "running"]] : []]
+            request.json(request.request.url?.path == "/api/v1/sync" ? MainChatSyncFixture.page(request.request, personal: history, version: version) : history)
         }
     }
     static func finish(_ host: String) {
@@ -450,8 +559,12 @@ private final class ActivityProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() { lock.withLock { stopped = true } }
     override func startLoading() {
         let host = request.url!.host!, path = request.url!.path
-        if path == "/api/v1/conversation" || path == "/api/v1/tasks/task/conversation" {
-            Self.storage.lock.withLock { Self.storage.hosts[host]?.reads += 1; Self.storage.hosts[host]?.histories.append(self) }
+        if ["/api/v1/sync", "/api/v1/conversation", "/api/v1/tasks/task/conversation"].contains(path) {
+            Self.storage.lock.withLock {
+                Self.storage.hosts[host]?.reads += 1; Self.storage.hosts[host]?.histories.append(self)
+                if path == "/api/v1/sync", let since = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+                    .first(where: { $0.name == "since" })?.value.flatMap(Int.init) { Self.storage.hosts[host]?.syncSince.append(since) }
+            }
         } else if path == "/api/v1/submissions/run/stream" {
             Self.storage.lock.withLock { Self.storage.hosts[host]?.streams += 1; Self.storage.hosts[host]?.subscriptions.append(self) }
         } else if path == "/api/v1/conversation/messages" || path == "/api/v1/tasks/task/messages" {
@@ -484,13 +597,13 @@ private final class ActivityProtocol: URLProtocol, @unchecked Sendable {
         }
         return (try? JSONSerialization.jsonObject(with: body ?? Data())) as? [String: Any] ?? [:]
     }
-    private func json(_ value: [String: Any]) {
-        respond(try! JSONSerialization.data(withJSONObject: value), type: "application/json")
+    private func json(_ value: [String: Any], status: Int = 200) {
+        respond(try! JSONSerialization.data(withJSONObject: value), type: "application/json", status: status)
     }
-    private func respond(_ data: Data, type: String) {
+    private func respond(_ data: Data, type: String, status: Int = 200) {
         lock.withLock {
             guard !stopped else { return }
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
                 headerFields: ["Content-Type": type, "x-vercel-ai-ui-message-stream": "v1"])!, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)

@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import androidx.compose.ui.res.stringResource
+import ai.impo.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -21,7 +23,7 @@ import androidx.compose.ui.unit.sp
 @Composable internal fun LoadFailureCard(message: String, retry: () -> Unit) {
     PaperCard(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         StatusLine(message, attention = true)
-        PrimaryCapsule("Try again", retry)
+        PrimaryCapsule(stringResource(R.string.common_try_again), retry)
     }
 }
 
@@ -51,7 +53,7 @@ import androidx.compose.ui.unit.sp
                     colors = ButtonDefaults.buttonColors(containerColor = colors.destructive, contentColor = colors.onDestructive)) {
                     Text(confirm, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp))
                 }
-                TextButton(onCancel, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { Text("Cancel", color = Ink, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp)) }
+                TextButton(onCancel, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { Text(stringResource(R.string.common_cancel), color = Ink, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp)) }
             }
         }
     }

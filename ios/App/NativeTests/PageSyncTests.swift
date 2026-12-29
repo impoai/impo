@@ -3,6 +3,87 @@ import InstantClient
 @testable import Instant
 
 @MainActor final class PageSyncTests: XCTestCase {
+    func testInitialVersionSkipsResourcesReadOnOpenAndStillAppliesExplicitNotices() {
+        let opened: Set = [SyncResource.family, SyncResource.gadgets, SyncResource.mainChat]
+        let shown = opened.union([SyncResource.readState, SyncResource.tasks])
+        var planner = SyncPlanner()
+        planner.receive(.version(1))
+        planner.receive(.changed(version: 2, resources: [SyncResource.gadgets], deviceId: nil))
+        XCTAssertEqual(planner.flush(shown: shown, openedSeparately: opened),
+                       [SyncResource.gadgets, SyncResource.readState, SyncResource.tasks])
+        planner.receive(.version(3))
+        XCTAssertEqual(planner.flush(shown: shown, openedSeparately: opened), shown)
+    }
+
+    func testAutomaticReadCooldownIsScopedAndExpiresWithoutARetryLoop() {
+        let now = ContinuousClock.now
+        var backoff = ReadBackoff()
+        backoff.failed("Smiths", now: now)
+        XCTAssertNotNil(backoff.deadline(for: "Smiths", now: now + .seconds(29)))
+        XCTAssertNil(backoff.deadline(for: "Cedar", now: now))
+        XCTAssertNil(backoff.deadline(for: "Smiths", now: now + .seconds(30)))
+        backoff.succeeded("Smiths")
+        XCTAssertNil(backoff.deadline(for: "Smiths", now: now))
+    }
+
+    func testSharedRefreshJoinsTheSameScopeAndLeavesOtherScopesIndependent() async throws {
+        let refresh = SharedRefresh<Int>()
+        var release: CheckedContinuation<Int, Never>?
+        var secondEntered = false
+        defer { release?.resume(returning: 0); refresh.cancelAll() }
+        let first = Task {
+            try await refresh.run("Personal") { await withCheckedContinuation { release = $0 } }
+        }
+        try await waitFor { release != nil }
+        let second = Task {
+            secondEntered = true
+            return try await refresh.run("Personal") { XCTFail("The second caller must join"); return 0 }
+        }
+        try await waitFor { secondEntered }
+        let separate = try await refresh.run("Group") { 2 }
+        XCTAssertEqual(separate, 2)
+        first.cancel()
+        let continuation = release; release = nil
+        continuation?.resume(returning: 1)
+        let shared = try await second.value
+        XCTAssertEqual(shared, 1)
+        do { _ = try await first.value; XCTFail("The cancelled caller cannot apply the answer") }
+        catch is CancellationError {}
+        let next = try await refresh.run("Personal") { 3 }
+        XCTAssertEqual(next, 3)
+    }
+
+    func testSharedRefreshCancellationCannotClearTheReplacementRead() async throws {
+        let refresh = SharedRefresh<Int>()
+        var releaseOld: CheckedContinuation<Int, Never>?
+        var releaseNew: CheckedContinuation<Int, Never>?
+        var joined = false
+        defer { releaseOld?.resume(returning: 0); releaseNew?.resume(returning: 0); refresh.cancelAll() }
+        let old = Task {
+            try await refresh.run("Group") { await withCheckedContinuation { releaseOld = $0 } }
+        }
+        try await waitFor { releaseOld != nil }
+        refresh.cancelAll()
+        let replacement = Task {
+            try await refresh.run("Group") { await withCheckedContinuation { releaseNew = $0 } }
+        }
+        try await waitFor { releaseNew != nil }
+        let oldContinuation = releaseOld; releaseOld = nil
+        oldContinuation?.resume(returning: 1)
+        do { _ = try await old.value; XCTFail("The old scope read must be cancelled") }
+        catch is CancellationError {}
+        let waiter = Task {
+            joined = true
+            return try await refresh.run("Group") { XCTFail("The replacement must remain in flight"); return 0 }
+        }
+        try await waitFor { joined }
+        let newContinuation = releaseNew; releaseNew = nil
+        newContinuation?.resume(returning: 2)
+        let values = try await (replacement.value, waiter.value)
+        XCTAssertEqual(values.0, 2)
+        XCTAssertEqual(values.1, 2)
+    }
+
     func testRapidReturnWaitsForCancelledRefreshCleanupBeforeRefetching() async throws {
         let sync = SyncModel(), token = UUID(), probe = DelayedRefreshProbe()
         defer { probe.releaseCleanup(); sync.forget() }
@@ -297,19 +378,24 @@ private final class RewindRefreshProtocol: URLProtocol, @unchecked Sendable {
         var session = try JSONDecoder().decode(EchoSession.self, from: data)
         let time = ListeningSegment.parse(session.startedAt)!.formatted(date: .omitted, time: .shortened)
         let end = ListeningSegment.parse(session.endedAt!)!.formatted(date: .omitted, time: .shortened)
-        XCTAssertEqual(RewindReading.caption(session), "\(time) · 4m 46s · Recorded by jian cai")
+        let duration = Duration.seconds(286).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated)
+            .locale(Locale(identifier: InterfaceLanguage.current)))
+        XCTAssertEqual(RewindReading.caption(session), "\(time) · \(duration) · Recorded by jian cai")
         XCTAssertEqual(RewindReading.span(session.startedAt, session.endedAt, author: session.author), "\(time) – \(end) · Recorded by jian cai")
         XCTAssertEqual(RewindReading.span(session.startedAt, nil, author: session.author), "\(time) · Recorded by jian cai", "a session without its Note yet")
         // The reader's own Family Rewind and a Personal one: no label in either place.
         for author in [MessageAuthor(name: "Ada", isSelf: true, kind: "member", userId: "a"), nil] {
             session.author = author
-            XCTAssertEqual(RewindReading.caption(session), "\(time) · 4m 46s")
+            XCTAssertEqual(RewindReading.caption(session), "\(time) · \(duration)")
             XCTAssertEqual(RewindReading.span(session.startedAt, session.endedAt, author: author), "\(time) – \(end)")
         }
     }
     func testRecordingDurationIsElapsedAndMissingEndIsUnknown() {
-        XCTAssertEqual(RewindReading.duration("2026-11-10T00:00:00Z", "2026-11-10T03:05:00Z"), "3h 5m")
-        XCTAssertEqual(RewindReading.duration("2026-11-10T00:00:00Z", "2026-11-10T00:01:02Z"), "1m 2s")
+        let locale = Locale(identifier: InterfaceLanguage.current)
+        XCTAssertEqual(RewindReading.duration("2026-11-10T00:00:00Z", "2026-11-10T03:05:00Z"),
+                       Duration.seconds(11_100).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated).locale(locale)))
+        XCTAssertEqual(RewindReading.duration("2026-11-10T00:00:00Z", "2026-11-10T00:01:02Z"),
+                       Duration.seconds(62).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated).locale(locale)))
         XCTAssertNil(RewindReading.duration("invalid", "invalid"))
         XCTAssertNil(RewindReading.duration("2026-11-10T00:00:00Z", nil))
         XCTAssertNil(RewindReading.duration("2026-11-10T01:00:00Z", "2026-11-10T00:00:00Z"))

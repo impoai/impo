@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="groups_notifications_off">알림이 꺼져 있어요</string>
+    <string name="groups_notifications_turn_on">켜기</string>
+</resources>

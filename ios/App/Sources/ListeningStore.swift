@@ -8,13 +8,8 @@ struct PendingRecording: Codable, Identifiable, Equatable {
     var id: String
     var startedAt: Date
     var endedAt: Date
-    var hasSpeech: Bool
     var ready: Bool
-    // Missing on pre-VAD recordings: preserve their original retry contract.
-    var requiresVAD: Bool? = nil
-    var speechAnalysis: ListeningSpeechAnalysis? = nil
     var overlapSeconds: Double? = nil
-    var streaming: Bool? = nil
     var listeningSessionId: String? = nil
     var locations: [EchoLocationSpan]? = nil
 }
@@ -67,6 +62,19 @@ struct ListeningStore {
     private static func isMissing(_ error: Error) -> Bool {
         let error = error as NSError
         return error.domain == NSCocoaErrorDomain && [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(error.code)
+    }
+
+    @discardableResult func discard(sessionID: String) -> Int {
+        let items = ((try? recordings()) ?? []).filter { $0.listeningSessionId == sessionID }
+        for item in items { try? remove(item.id) }
+        return items.count
+    }
+
+    func discardAll(except ids: Set<String>) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for url in files where ["m4a", "caf", "json"].contains(url.pathExtension) && !ids.contains(url.deletingPathExtension().lastPathComponent) {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     func remove(_ id: String) throws {

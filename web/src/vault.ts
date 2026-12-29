@@ -1,5 +1,8 @@
+import type { MessageAuthor } from "./api/types";
+import { t } from "./i18n/runtime";
 /** Saved website logins the agent fills in the browser (contracts/vault.md). */
 export interface VaultLogin {
+  author?: MessageAuthor | null;
   id: string;
   name: string;
   username: string;
@@ -66,4 +69,4 @@ export const vaultLoginFor = (logins: VaultLogin[], website: string) =>
 
 /** The follow-up a sign-in form sends; it names the website, never the login. */
 export const signInMessage = (website: string) =>
-  `I saved my login for ${website}. Please sign in.`;
+  t("vault.iSavedMyLoginWebsite", { website });

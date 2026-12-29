@@ -35,19 +35,21 @@ final class FamilyChosenPhotosTests: XCTestCase {
         XCTAssertTrue(defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("instant.familyChosen.") })
     }
 
-    /// Picked photos upload at once, ranges over Wi-Fi; the card says which, and a range after chosen photos warns.
     @MainActor func testTheCardSaysWhatEachChoiceShares() {
-        XCTAssertTrue(FamilyPhotoText.upload("The Lins", chosen: true).contains("each photo you pick"))
-        XCTAssertTrue(FamilyPhotoText.upload("The Lins", chosen: true).contains("upload right away"))
-        XCTAssertTrue(FamilyPhotoText.upload("The Lins", chosen: false).contains("over Wi-Fi"))
+        XCTAssertEqual(FamilyText.photoRules(onPhone: true), [
+            "Everyone in the group sees the photos you share",
+            "They can ask Impo about them",
+            "Originals stay on your phone",
+        ])
+        XCTAssertEqual(FamilyText.photoRules(onPhone: false).last, "Originals stay on your device")
         XCTAssertEqual(FamilyPhotoText.rangeDetail(.chosen), "Only the photos you pick.")
         XCTAssertEqual(FamilyPhotoText.rowDetail(.chosen, .shared(3)), "Chosen photos · 3 photos shared")
         XCTAssertEqual(FamilyPhotoText.chosenLine(.shared(1)), "1 photo shared")
         XCTAssertNil(FamilyPhotoText.chosenLine(.working(done: 0, total: 2)))
         XCTAssertEqual(FamilyPhotoText.automaticAction(.recent), "Share the last 3 months")
         XCTAssertEqual(FamilyPhotoText.automaticWarning(.recent, "The Lins"),
-                       "Impo shares a small copy from the last 3 months with The Lins, then every new photo you take. Chosen photos taken before that are removed.")
-        XCTAssertFalse(FamilyPhotoText.automaticWarning(.all, "The Lins").contains("removed"), "all photos removes nothing")
+                       "Shares the last 3 months and new photos with The Lins. Older shares end.")
+        XCTAssertEqual(FamilyPhotoText.automaticWarning(.all, "The Lins"), "Shares all accessible photos with The Lins, including new ones.")
     }
 
     /// The library id is one id for this iPhone, the same on every read.

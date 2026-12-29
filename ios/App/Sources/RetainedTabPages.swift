@@ -87,6 +87,7 @@ struct RetainedTabPages: UIViewControllerRepresentable {
     let selection: Int?
     let scope: PrimaryPageScope
     var count = 5
+    var topInset: CGFloat = 0
     var resetPageCaches: () -> Void = {}
     let page: (Int) -> AnyView
 
@@ -95,7 +96,8 @@ struct RetainedTabPages: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: RetainedTabController, context: Context) {
-        controller.show(selection, scope: scope, environment: context.environment, resetPageCaches: resetPageCaches, page: page)
+        controller.show(selection, scope: scope, environment: context.environment, topInset: topInset,
+                        resetPageCaches: resetPageCaches, page: page)
     }
 }
 
@@ -165,8 +167,7 @@ struct RetainedTabPages: UIViewControllerRepresentable {
         func load(content: () -> AnyView, environment: PageEnvironment) {
             guard host == nil else { return }
             let host = UIHostingController(rootView: Root(content: content(), activity: activity, environment: environment))
-            // MainView already supplies the page viewport between its header and dock.
-            host.safeAreaRegions = []
+            host.safeAreaRegions = [.container]
             self.host = host
             if isViewLoaded { attach(host) }
         }
@@ -238,7 +239,7 @@ struct RetainedTabPages: UIViewControllerRepresentable {
         view.backgroundColor = .clear
     }
 
-    func show(_ selection: Int?, scope: PrimaryPageScope, environment: EnvironmentValues,
+    func show(_ selection: Int?, scope: PrimaryPageScope, environment: EnvironmentValues, topInset: CGFloat = 0,
               resetPageCaches: () -> Void, page: (Int) -> AnyView) {
         let environment = PageEnvironment(environment)
         if self.scope != scope {
@@ -264,6 +265,9 @@ struct RetainedTabPages: UIViewControllerRepresentable {
             return
         }
         pages[selection].load(content: { page(selection) }, environment: environment)
+        if let host = pages[selection].host, host.additionalSafeAreaInsets.top != topInset {
+            host.additionalSafeAreaInsets.top = topInset
+        }
         display(pages[selection])
     }
 

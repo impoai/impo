@@ -1,25 +1,54 @@
+import { t } from "./i18n/runtime";
 import { webCapture, type CaptureFactory } from "@nomoat/voice-input/client";
-import { englishVoiceStrings, type VoiceStrings } from "@nomoat/voice-input/react";
-import { holdHint, type InputMode } from "./composer-hold";
+import type { VoiceNotice, VoiceStrings } from "@nomoat/voice-input/react";
 import { stopReading } from "./read-aloud";
 
 export const composerVoiceStrings: VoiceStrings = {
-  ...englishVoiceStrings,
-  holdHint: holdHint(false, "voice"),
-  tapHint: "Tap the bar again or Done when you finish",
-  emptyResult: "Didn’t catch that. Hold while you speak, then release.",
-  keyHint: "Hold {space} to speak, press {slash} to type",
-  spaceKey: "Space",
+  get holdHint() { return t("composerHold.releaseSend"); },
+  get keyHint() { return t("voiceInput.holdSpaceSpeakPressSlash", { space: "{space}", slash: "{slash}" }); },
+  unfinished: (minutes) => t("voiceInput.unfinished", { minutes }),
+  get voiceInput() { return t("voiceInput.voiceInput"); },
+  get buttonHint() { return t("chat.holdTalk"); },
+  get stop() { return t("voiceInput.stop"); },
+  get listening() { return t("voiceInput.listening"); },
+  get connecting() { return t("voiceInput.connecting"); },
+  get offline() { return t("voiceInput.offline"); },
+  get paused() { return t("voiceInput.paused"); },
+  get finishing() { return t("voiceInput.finishing"); },
+  get tidying() { return t("voiceInput.tidying"); },
+  get releaseToCancel() { return t("composerHold.releaseCancel"); },
+  get tapHint() { return t("composerHold.releaseSend"); },
+  get done() { return t("voiceInput.done"); },
+  get cancel() { return t("settings.cancel"); },
+  get close() { return t("echoNotes.close"); },
+  get latest() { return t("voiceInput.latest"); },
+  get stillListening() { return t("voiceInput.stillListening"); },
+  get minuteLeft() { return t("voiceInput.minuteLeft"); },
+  get stoppedAtLimit() { return t("voiceInput.stoppedAtLimit"); },
+  get stoppedBySilence() { return t("voiceInput.stoppedBySilence"); },
+  get savedOffline() { return t("voiceInput.savedOffline"); },
+  get microphoneDenied() { return t("voiceInput.microphoneDenied"); },
+  get signInAgain() { return t("voiceInput.signInAgain"); },
+  get rejected() { return t("voiceInput.rejected"); },
+  get emptyResult() { return t("chat.didnTCatchThatHold"); },
+  get restore() { return t("voiceInput.restore"); },
+  get insert() { return t("voiceInput.insert"); },
+  get discard() { return t("voiceInput.discard"); },
+  get showOriginal() { return t("voiceInput.showOriginal"); },
+  get showTidied() { return t("voiceInput.showTidied"); },
+  get spaceKey() { return t("voiceInput.space"); },
 };
 
-export type VoiceStart = { mode: InputMode; keys: boolean };
-
-export function composerPanelStrings(start: VoiceStart): VoiceStrings {
-  return {
-    ...composerVoiceStrings,
-    holdHint: holdHint(false, start.mode),
-    ...(start.keys ? { tapHint: "Press Space again or tap Done when you finish" } : {}),
-  };
+export function voiceNoticeText(notice: VoiceNotice): string {
+  switch (notice) {
+    case "empty": return composerVoiceStrings.emptyResult;
+    case "microphone": return composerVoiceStrings.microphoneDenied;
+    case "unauthorized": return composerVoiceStrings.signInAgain;
+    case "rejected": return composerVoiceStrings.rejected;
+    case "limit": return composerVoiceStrings.stoppedAtLimit;
+    case "silence": return composerVoiceStrings.stoppedBySilence;
+    case "pending": return composerVoiceStrings.savedOffline;
+  }
 }
 
 export type VoiceFailure =
@@ -51,25 +80,25 @@ export function classifyVoiceError(error: unknown): VoiceInputError {
     name === "PermissionDeniedError" ||
     name === "SecurityError"
   )
-    return new VoiceInputError("denied", "Microphone access is blocked");
+    return new VoiceInputError("denied", t("voiceInput.microphoneAccessBlocked"));
   if (
     name === "NotFoundError" ||
     name === "DevicesNotFoundError" ||
     name === "OverconstrainedError"
   )
-    return new VoiceInputError("no-device", "No microphone was found");
+    return new VoiceInputError("no-device", t("voiceInput.noMicrophoneWasFound"));
   if (
     name === "NotReadableError" ||
     name === "TrackStartError" ||
     name === "AbortError"
   )
-    return new VoiceInputError("busy", "The microphone could not start");
+    return new VoiceInputError("busy", t("voiceInput.microphoneCouldNotStart"));
   if (name === "NotSupportedError")
     return new VoiceInputError(
       "unsupported",
-      "Voice input is unavailable here",
+      t("voiceInput.voiceInputUnavailableHere"),
     );
-  return new VoiceInputError("capture", "Voice recording stopped unexpectedly");
+  return new VoiceInputError("capture", t("voiceInput.voiceRecordingStoppedUnexpectedly"));
 }
 
 export function voiceRecoveryDescription(
@@ -80,26 +109,26 @@ export function voiceRecoveryDescription(
   switch (error.kind) {
     case "denied":
       if (restricted)
-        return "Microphone access is restricted on this Mac. Check with your device administrator. You can keep typing here.";
+        return t("voiceInput.microphoneAccessRestrictedThisMac");
       return desktop
-        ? "In System Settings → Privacy & Security → Microphone, allow Impo. If macOS asks, quit and reopen Impo. Then try again. Your draft is kept."
-        : "Allow the microphone for this site in your browser’s site-permission controls. Also check that your system allows this browser to use the microphone. Then try again. Your draft is kept.";
+        ? t("voiceInput.systemSettingsPrivacySecurityMicrophone")
+        : t("voiceInput.allowMicrophoneThisSiteYour");
     case "no-device":
-      return "Connect or select a microphone in your system’s sound settings, then try again. You can keep typing here.";
+      return t("voiceInput.connectOrSelectMicrophoneYour");
     case "busy":
-      return "Check that your microphone is connected. If another app is using it, stop that recording, then try again.";
+      return t("voiceInput.checkThatYourMicrophoneConnected");
     case "unsupported":
-      return "Use a current browser over HTTPS, or update Impo Desktop. You can type your message instead.";
+      return t("voiceInput.useCurrentBrowserOverHttps");
     case "timeout":
-      return "The microphone permission request is still unanswered. Close or answer the prompt, then try again. No recording has started.";
+      return t("voiceInput.microphonePermissionRequestStillUnanswered");
     case "empty":
-      return "No speech was captured. Try again and speak before stopping the recording.";
+      return t("voiceInput.noSpeechWasCapturedTry");
     case "too-large":
-      return "The voice clip is too large. Try a shorter message. Your draft is kept.";
+      return t("voiceInput.voiceClipTooLargeTry");
     case "transcription":
-      return "The voice clip could not be transcribed. Check your connection and try recording again. Your draft is kept.";
+      return t("voiceInput.voiceClipCouldNotBe");
     case "capture":
-      return "Check your microphone and try recording again. Your draft is kept.";
+      return t("voiceInput.checkYourMicrophoneTryRecording");
   }
 }
 
@@ -115,4 +144,11 @@ export function impoVoiceCapture(onError: (error: VoiceInputError) => void, base
       throw cause;
     }
   };
+}
+
+export function voiceStreamAddress(base: string, owner: string | undefined, href: string): string {
+  const url = new URL(`${base}/voice/stream`, href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  if (owner) url.searchParams.set("owner", owner);
+  return url.toString();
 }

@@ -92,6 +92,7 @@ test("a menu row ends with its chat count (99+ above 99), else a dot for new Tod
   // A count wins over Today's dot.
   assert.deepEqual(spaceMark(space(smiths, 120, true)), { kind: "count", count: 120, text: "99+" });
   assert.deepEqual(spaceMark(space(smiths, 0, true)), { kind: "dot" });
+  assert.equal(spaceMarkLabel(spaceMark(space(smiths, 1))), "1 unread message");
   assert.equal(spaceMarkLabel(spaceMark(space(smiths, 3))), "3 unread messages");
   assert.equal(spaceMarkLabel(spaceMark(space(smiths, 0, true))), "New posts in Moments");
   assert.equal(spaceMarkLabel(undefined), undefined);

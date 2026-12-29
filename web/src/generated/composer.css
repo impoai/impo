@@ -344,6 +344,13 @@
     --impo-status: light-dark(#975424, #F0B689);
     --impo-record: light-dark(#B44034, #F19C8E);
     --impo-sidebar-padding: 25px 16px;
+    --impo-sidebar-frost: light-dark(#FCFBF8C7, #1E2622C7);
+    --impo-sidebar-blur: blur(28px) saturate(1.4);
+    --impo-sidebar-page-height: 52px;
+    --impo-sidebar-page-size: var(--font-size-xl);
+    --impo-sidebar-page-icon: 24px;
+    --impo-sidebar-task-height: 36px;
+    --impo-sidebar-task-size: 15px;
     --impo-eyebrow-size: 10px;
     --impo-page-title-size: 36px;
     --impo-toolbar-height: 64px;
@@ -356,8 +363,8 @@
     --impo-loader-size: 48px;
     --impo-loader-compact-size: 24px;
     --impo-loader-duration: 1800ms;
-    --impo-loader-dot-travel: -80px;
-    --impo-loader-body-travel: 24px;
+    --impo-loader-dot-travel: -45%;
+    --impo-loader-body-travel: 10%;
     --impo-sage: light-dark(#E2EAE0, #35463A);
     --impo-own-bubble: light-dark(#264D3D, #5BA57A);
     --impo-on-own-bubble: light-dark(#F9FBF6, #0E1F16);
@@ -385,6 +392,9 @@
     --impo-message-action-size: 28px;
     --impo-message-radius: 21px;
     --impo-message-text-size: 16px;
+    --impo-chat-text-size: 17px;
+    --impo-chat-leading: 26px;
+    --impo-chat-reply-leading: 1.6;
     --impo-message-leading: 24px;
     --impo-message-outline: 0px;
     --impo-message-border: light-dark(#00000000, #00000000);
@@ -419,10 +429,12 @@
     --impo-theme-choice-height: 64px;
     --impo-onboarding-width: 560px;
     --impo-focus-width: 2px;
-    --impo-composer-text-size: 16px;
+    --impo-composer-text-size: var(--impo-chat-text-size);
+    --impo-composer-hold-size: 16px;
     --impo-composer-leading: 24px;
     --impo-composer-editor-height: 44px;
     --impo-composer-button-size: 44px;
+    --impo-composer-mark-size: 34px;
     --impo-composer-icon-size: 20px;
     --impo-composer-border: var(--impo-edge);
     --impo-composer-focus-border: var(--color-accent);
@@ -560,15 +572,22 @@
   .astryx-button {
     min-height: var(--impo-control-height);
     min-width: var(--impo-control-height);
-    border-radius: 999px;
+    border-radius: var(--radius-element);
     font-weight: var(--font-weight-medium);
-    --_button-radius: 999px;
+    --_button-radius: var(--radius-element);
   }
 
-  .astryx-button:is(.settings-row,.settings-account-card,.settings-link-row) > :first-child > :first-child {
+  .astryx-button:is(.settings-row,.settings-account-card,.settings-link-row,.sidebar-row) > :first-child > :first-child {
     width: 100%;
     flex: 1 1 auto;
     min-width: 0;
+  }
+
+  .astryx-button:is(.impo-text-button) {
+    height: auto;
+    padding-block: 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .astryx-button:is(.settings-signout) {
@@ -690,9 +709,9 @@
     background-color: transparent;
     color: var(--color-icon-secondary);
     border-width: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-element);
     box-shadow: none;
-    --_button-radius: 999px;
+    --_button-radius: var(--radius-element);
   }
 
   .astryx-button[data-variant="toolbar"]:is(.top-bar *, .mobile-header *) {
@@ -706,7 +725,7 @@
     color: var(--color-icon-primary);
   }
 
-  .astryx-button[data-variant="toolbar"]:is([aria-pressed="true"],[aria-expanded="true"]) {
+  .astryx-button[data-variant="toolbar"]:is([aria-pressed="true"],[aria-expanded="true"],[aria-current="page"]) {
     color: var(--color-icon-primary);
     background-color: var(--color-accent-muted);
   }
@@ -742,7 +761,9 @@
   }
 
   .astryx-button[data-variant="sidebar-update"] {
-    height: var(--impo-small-control-height);
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
     min-height: var(--impo-small-control-height);
     width: 100%;
     gap: var(--spacing-2);
@@ -761,6 +782,60 @@
 
   .astryx-button[data-variant="sidebar-update"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
     background-color: var(--color-background-card);
+  }
+
+  .astryx-button[data-variant="sidebar-page"] {
+    width: 100%;
+    height: auto;
+    min-height: var(--impo-sidebar-page-height);
+    justify-content: flex-start;
+    text-align: start;
+    white-space: normal;
+    padding: 0 var(--spacing-3);
+    border-width: 0;
+    border-radius: var(--impo-nav-radius);
+    font-size: var(--impo-sidebar-page-size);
+    line-height: 1.2;
+    font-weight: var(--font-weight-medium);
+    letter-spacing: -0.015em;
+    background-color: transparent;
+    color: var(--color-text-primary);
+    box-shadow: none;
+    --_button-radius: var(--impo-nav-radius);
+  }
+
+  .astryx-button[data-variant="sidebar-page"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: var(--impo-nav-hover);
+  }
+
+  .astryx-button[data-variant="sidebar-page"]:is([aria-current="page"]) {
+    background-color: var(--color-accent-muted);
+  }
+
+  .astryx-button[data-variant="sidebar-task"] {
+    width: 100%;
+    height: auto;
+    min-height: var(--impo-sidebar-task-height);
+    justify-content: flex-start;
+    text-align: start;
+    padding: 0 var(--spacing-3);
+    border-width: 0;
+    border-radius: var(--spacing-2);
+    font-size: var(--impo-sidebar-task-size);
+    line-height: var(--impo-label-leading);
+    font-weight: var(--font-weight-normal);
+    background-color: transparent;
+    color: var(--color-text-primary);
+    box-shadow: none;
+    --_button-radius: var(--spacing-2);
+  }
+
+  .astryx-button[data-variant="sidebar-task"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: var(--impo-nav-hover);
+  }
+
+  .astryx-button[data-variant="sidebar-task"]:is([aria-current="page"]) {
+    background-color: var(--color-accent-muted);
   }
 
   .astryx-button[data-variant="chat-toolbar"] {
@@ -840,7 +915,7 @@
     color: var(--color-text-primary);
     border-width: 0;
     border-radius: var(--radius-full);
-    font-size: var(--impo-composer-text-size);
+    font-size: var(--impo-composer-hold-size);
     font-weight: 600;
     user-select: none;
     touch-action: none;
@@ -985,18 +1060,28 @@
 
   .astryx-segmented-control-item[data-size="sm"] {
     height: calc(var(--size-element-sm) - 8px);
+    min-height: calc(var(--size-element-sm) - 4px);
   }
 
   .astryx-segmented-control-item[data-size="md"] {
     height: calc(var(--size-element-md) - 8px);
+    min-height: calc(var(--size-element-md) - 4px);
   }
 
   .astryx-segmented-control-item[data-size="lg"] {
     height: calc(var(--size-element-lg) - 8px);
+    min-height: calc(var(--size-element-lg) - 4px);
   }
 
   .astryx-segmented-control-item[data-selected="selected"] {
     box-shadow: none;
+  }
+
+  .astryx-segmented-control-item {
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
   }
 
   .astryx-banner {
@@ -1060,7 +1145,7 @@
   }
 
   .astryx-progress-bar[data-variant="accent"] {
-    --color-accent: var(--astryx-theme-neutral-color-status-fill-accent);
+    --color-accent: light-dark(#264D3D,#C3D8C6);
   }
 
   .astryx-progress-bar[data-variant="success"] {
@@ -1135,6 +1220,19 @@
     color: var(--color-text-primary);
     --impo-navigation-icon: var(--color-icon-primary);
     background-color: var(--color-accent-muted);
+  }
+
+  .astryx-tab:is(.memory-tab) {
+    height: auto;
+    min-height: var(--size-element-md);
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .astryx-tooltip {
+    max-width: calc(100vw - var(--spacing-4));
+    white-space: normal;
   }
 
   .astryx-radio-list-item:is(.model-options *) {
@@ -1223,7 +1321,7 @@
     min-height: var(--impo-composer-editor-height);
     max-height: calc(var(--impo-composer-leading) * 9);
     width: 100%;
-    padding-block: 10px;
+    padding-block: calc((var(--impo-composer-editor-height) - var(--impo-composer-leading)) / 2);
     padding-inline: var(--spacing-1);
     font-size: var(--impo-composer-text-size);
     line-height: var(--impo-composer-leading);
@@ -1300,7 +1398,7 @@
 @media (width < 640px) {
   @scope ([data-astryx-theme="impo-composer"]) to ([data-astryx-theme]) {
     :scope {
-    --impo-composer-text-size: 15px;
+    --impo-composer-hold-size: 15px;
   }
   }
 }
@@ -1308,7 +1406,7 @@
 @media (pointer: coarse) {
   @scope ([data-astryx-theme="impo-composer"]) to ([data-astryx-theme]) {
     :scope {
-    --impo-composer-text-size: 16px;
+    --impo-composer-hold-size: 16px;
   }
   }
 }

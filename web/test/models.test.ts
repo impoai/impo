@@ -9,6 +9,7 @@ import {
 } from "../src/models";
 
 const models: ModelCatalog = {
+  admin: true,
   power: [
     { id: "sonnet", name: "Claude Sonnet", maker: "anthropic" },
     { id: "sol", name: "GPT Sol", maker: "openai" },
@@ -40,7 +41,7 @@ test("Power uses the server's first choice as default; the saved choice waits in
   assert.equal(modelSummary({ mode: "Power" }), "Power");
 });
 
-test("The default clears the override; Debug applies mode and model together", () => {
+test("The default clears the override; the admin catalog applies mode and model together", () => {
   assert.deepEqual(modelChoicePatch("sonnet", models), { model: null });
   assert.deepEqual(modelChoicePatch("sol", models), { model: "sol" });
   assert.deepEqual(modelChoicePatch("other", models, true), {
@@ -52,21 +53,19 @@ test("The default clears the override; Debug applies mode and model together", (
     model: "sonnet",
   });
   assert.throws(() => modelChoicePatch("other", models), /no longer available/);
+  const legacy = { power: models.power, catalog: models.catalog };
+  assert.throws(() => modelChoicePatch("other", legacy, true), /no longer available/);
+  assert.equal(modelSummary({ mode: "Power", model: "other" }, legacy), "Power");
   assert.throws(
     () => modelChoicePatch("unlisted", models, true),
     /no longer available/,
   );
 });
 
-test("An empty catalog has no invented model and the footer names the active owner", () => {
+test("An empty catalog has no invented model and the footer explains the scope or owner restriction", () => {
   assert.equal(selectedPowerModel({}, { power: [], catalog: [] }), undefined);
   assert.throws(() => modelChoicePatch("sonnet", { power: [], catalog: [] }));
-  assert.equal(
-    modelFooter(),
-    "Applies to the next reply and Moments post on all your devices. Work already running keeps its model.",
-  );
-  assert.equal(
-    modelFooter("The Smiths"),
-    "Applies to the next reply and Moments post for everyone in The Smiths. Work already running keeps its model.",
-  );
+  assert.equal(modelFooter(false, true), "Only for your own chats");
+  assert.equal(modelFooter(true, true), "Only for this group");
+  assert.equal(modelFooter(true, false), "Only the group owner and admins can change these settings.");
 });

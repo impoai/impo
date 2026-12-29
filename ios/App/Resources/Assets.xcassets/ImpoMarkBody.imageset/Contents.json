@@ -1,1 +1,15 @@
-{"images":[{"filename":"ImpoMarkBody.svg","idiom":"universal"}],"info":{"author":"xcode","version":1},"properties":{"preserves-vector-representation":true,"template-rendering-intent":"original"}}
+{
+  "images": [
+    {
+      "filename": "ImpoMarkBody.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "properties": {
+    "template-rendering-intent": "original"
+  }
+}

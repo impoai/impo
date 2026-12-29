@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 /** A saved website login (contracts/vault.md). The list never carries a password. */
-@Serializable data class VaultLogin(val id: String, val name: String, val username: String, val websites: List<String>, val updatedAt: String)
+@Serializable data class VaultLogin(val id: String, val name: String, val username: String, val websites: List<String>, val updatedAt: String, val author: MessageAuthor? = null)
 @Serializable data class VaultOverview(val enabled: Boolean, val logins: List<VaultLogin>)
 /** One login with its password, for the owner's edit screen only; never log, cache or persist it. */
 @Serializable data class VaultLoginDetail(
@@ -34,5 +34,3 @@ data class VaultLoginDraft(val name: String = "", val username: String = "", val
 fun vaultLoginFor(logins: List<VaultLogin>, website: String): VaultLogin? =
     logins.firstOrNull { login -> login.websites.any { site -> website == site || website.endsWith(".$site") } }
 
-/** The follow-up a sign-in form sends; it names the website, never the login. */
-fun signInMessage(website: String) = "I saved my login for $website. Please sign in."

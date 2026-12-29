@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { replyDraft, usageLine } from "../src/reply-text.ts";
+import { IMPO_AGENT_NAME } from "../../contracts/main-chat-mentions";
+import { replyDraft, traceLine, usageLine } from "../src/reply-text.ts";
 
 const usage = {
   model: "gpt-5.6-luna",
@@ -44,4 +45,21 @@ test("Reply quotes up to 1,500 characters ahead of the draft", () => {
   assert.equal(replyDraft("Hi", ""), "> Hi\n\n");
   const long = "👋🏽".repeat(1501);
   assert.equal(replyDraft(long, "x"), `> ${"👋🏽".repeat(1500)}\n> …\n\nx`);
+});
+
+test("An agent reply adds the mention before the original draft", () => {
+  assert.equal(replyDraft("One\ntwo", "  Draft\nAnother line", IMPO_AGENT_NAME),
+    "> One\n> two\n\n@impo   Draft\nAnother line");
+  assert.equal(replyDraft("Hi", "", IMPO_AGENT_NAME), "> Hi\n\n@impo ");
+});
+
+test("the trace line shows the Rebyte Turn id, or the run when Rebyte never accepted it", () => {
+  assert.deepEqual(traceLine({ turnId: "turn_abc", submissionId: "sub_1" }), {
+    text: "turn_abc",
+    copy: "turn_abc",
+  });
+  assert.deepEqual(traceLine({ turnId: null, submissionId: "sub_1" }), {
+    text: "Not sent to Rebyte · sub_1",
+    copy: "sub_1",
+  });
 });

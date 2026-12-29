@@ -7,6 +7,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 class GadgetConversationViewsTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private val live = GadgetOrigin.LiveSession(Instant.parse("2026-10-24T10:00:00Z"), Instant.parse("2026-10-24T10:06:10Z"), emptyList())
 
     @Test fun copyNamesTheGadgetOrFallsBack() {
@@ -28,11 +29,12 @@ class GadgetConversationViewsTest {
     }
 
     @Test fun eventRowShowsLocalTimeAndLabel() {
-        val time = gadgetEventTime("2026-10-24T09:05:00Z", ZoneId.of("Asia/Shanghai"))
+        val time = gadgetEventTime("2026-10-24T09:05:00Z", hour24 = true, ZoneId.of("Asia/Shanghai"))
         assertEquals("17:05", time)
+        assertEquals("5:05 PM", gadgetEventTime("2026-10-24T09:05:00Z", hour24 = false, ZoneId.of("Asia/Shanghai")))
         assertEquals("17:05 · Lifted from the desk.", eventRowLabel(time, "Lifted from the desk."))
         assertEquals("Desk companion: Lifted from the desk., 17:05", eventContentDescription("Desk companion", "Lifted from the desk.", time))
-        assertEquals("Your gadget: Shaken", eventContentDescription(null, "Shaken", gadgetEventTime(null)))
-        assertEquals("Shaken", eventRowLabel(gadgetEventTime("not a time"), "Shaken"))
+        assertEquals("Your gadget: Shaken", eventContentDescription(null, "Shaken", gadgetEventTime(null, hour24 = true)))
+        assertEquals("Shaken", eventRowLabel(gadgetEventTime("not a time", hour24 = false), "Shaken"))
     }
 }

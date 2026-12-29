@@ -1,14 +1,15 @@
+import { t } from "./i18n/runtime";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Check, Search, User } from "lucide-react";
+import { Search, User } from "lucide-react";
 import {
   FamilyMark,
-  SpaceMarkView,
   SpacePicture,
   useSpaceChoices,
   useSwitchSpace,
   type SpaceChoice,
 } from "./FamilyContext";
-import { spaceMarkLabel } from "./read-state-logic";
+import { SpaceRowLines, spaceRowLabel } from "./SpaceRowLines";
+import { BoostedPicture } from "./BoostBadge";
 
 export function CommandPalette() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -39,7 +40,7 @@ export function CommandPalette() {
     <dialog
       ref={dialog}
       className="command-palette"
-      aria-label="Command menu"
+      aria-label={t("commandPalette.commandMenu")}
       onClose={() => setOpen(false)}
       onMouseDown={(event) => {
         const box = event.currentTarget.getBoundingClientRect();
@@ -89,12 +90,12 @@ function CommandList({ close }: { close: () => void }) {
         <input
           className="command-input"
           role="combobox"
-          aria-label="Search spaces"
+          aria-label={t("commandPalette.searchSpaces")}
           aria-expanded="true"
           aria-controls="command-list"
           aria-autocomplete="list"
           aria-activedescendant={shown.length ? `command-option-${active}` : undefined}
-          placeholder="Switch to a space…"
+          placeholder={t("commandPalette.switchSpace")}
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -108,7 +109,7 @@ function CommandList({ close }: { close: () => void }) {
       <div className="command-body">
         {shown.length ? (
           <>
-            <p className="command-group" id="command-group-spaces">Spaces</p>
+            <p className="command-group" id="command-group-spaces">{t("app.spaces")}</p>
             <ul className="command-list" id="command-list" role="listbox" aria-labelledby="command-group-spaces">
               {shown.map((choice, index) => (
                 <li
@@ -117,32 +118,27 @@ function CommandList({ close }: { close: () => void }) {
                   className="command-option"
                   role="option"
                   aria-selected={index === active}
-                  aria-label={[choice.title, choice.detail, choice.open ? "open now" : "", spaceMarkLabel(choice.mark)]
-                    .filter(Boolean).join(", ")}
+                  aria-label={spaceRowLabel(choice)}
+                  aria-current={choice.open || undefined}
                   data-active={index === active || undefined}
                   onMouseMove={() => index !== active && setMoved(index)}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => choose(choice)}
                 >
                   <ChoicePicture choice={choice} />
-                  <span className="command-option-title">{choice.title}</span>
-                  <span className="command-option-detail">{choice.detail}</span>
-                  <span className="command-option-end">
-                    <SpaceMarkView mark={choice.mark} />
-                    {choice.open && <Check className="command-option-check" strokeWidth={2} aria-hidden="true" />}
-                  </span>
+                  <SpaceRowLines choice={choice} />
                 </li>
               ))}
             </ul>
           </>
         ) : (
-          <p className="command-empty">No matching spaces</p>
+          <p className="command-empty">{t("commandPalette.noMatchingSpaces")}</p>
         )}
       </div>
       <div className="command-footer" aria-hidden="true">
-        <span><kbd>↑</kbd><kbd>↓</kbd>Move</span>
-        <span><kbd>↵</kbd>Switch</span>
-        <span><kbd>esc</kbd>Close</span>
+        <span><kbd>↑</kbd><kbd>↓</kbd>{t("commandPalette.move")}</span>
+        <span><kbd>↵</kbd>{t("commandPalette.switch")}</span>
+        <span><kbd>{t("commandPalette.esc")}</kbd>{t("echoNotes.close")}</span>
       </div>
     </>
   );
@@ -151,14 +147,17 @@ function CommandList({ close }: { close: () => void }) {
 function ChoicePicture({ choice }: { choice: SpaceChoice }) {
   const { look } = choice;
   const drawn = look.kind === "personal" ? look.known : look.people.length > 0;
+  const boosted = look.kind === "family" ? choice.boosted : undefined;
   return (
     <span className="command-picture" aria-hidden="true">
       {drawn ? (
-        <SpacePicture look={look} />
+        <SpacePicture look={look} boosted={boosted} />
       ) : (
-        <span className="command-picture-mark">
-          {look.kind === "family" ? <FamilyMark size={15} /> : <User width={15} height={15} strokeWidth={1.75} />}
-        </span>
+        <BoostedPicture boosted={boosted} size={28} shape="circle">
+          <span className={look.kind === "family" ? "command-picture-mark" : "command-picture-mark personal-mark"}>
+            {look.kind === "family" ? <FamilyMark size={15} /> : <User width={15} height={15} strokeWidth={1.75} />}
+          </span>
+        </BoostedPicture>
       )}
     </span>
   );

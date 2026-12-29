@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="web_plan_auto_renews">订阅每月自动续订，直到取消。付款使用银行卡，在浏览器的安全页面中完成。你可以随时在这里管理或取消订阅。</string>
+    <string name="web_plan_billed_by_card">通过银行卡扣款。订阅适用于你的所有设备。</string>
+    <string name="web_plan_billing_link_invalid">账单链接无效。请重试。</string>
+    <string name="web_plan_could_not_open_billing">无法打开账单页面。请重试。</string>
+    <string name="web_plan_manage_other">管理 impo.ai 订阅</string>
+    <string name="web_plan_needs_attention">你的订阅需要处理。请点「管理订阅」检查付款。</string>
+    <string name="web_plan_no_subscription_found">没有找到此应诺账户的订阅。如果你刚刚付款，请稍后点「恢复购买」。</string>
+    <string name="web_plan_opening_billing">正在打开账单页面…</string>
+    <string name="web_plan_opening_checkout">正在打开付款页面…</string>
+</resources>

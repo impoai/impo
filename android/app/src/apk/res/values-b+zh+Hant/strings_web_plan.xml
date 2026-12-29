@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="web_plan_auto_renews">訂閱每月自動續訂，直到取消。付款使用信用卡或金融卡，在瀏覽器的安全頁面中完成。你可以隨時在這裡管理或取消訂閱。</string>
+    <string name="web_plan_billed_by_card">透過卡片扣款。訂閱適用於你的所有裝置。</string>
+    <string name="web_plan_billing_link_invalid">帳單連結無效。請再試一次。</string>
+    <string name="web_plan_could_not_open_billing">無法開啟帳單頁面。請再試一次。</string>
+    <string name="web_plan_manage_other">管理 impo.ai 訂閱</string>
+    <string name="web_plan_needs_attention">你的訂閱需要處理。請點「管理訂閱」檢查付款。</string>
+    <string name="web_plan_no_subscription_found">沒有找到此應諾帳號的訂閱。如果你剛剛付款，請稍後點「恢復購買」。</string>
+    <string name="web_plan_opening_billing">正在開啟帳單頁面…</string>
+    <string name="web_plan_opening_checkout">正在開啟付款頁面…</string>
+</resources>

@@ -8,6 +8,7 @@ import ai.impo.data.PasswordSignInService
 import com.clerk.api.network.model.factor.Factor
 import com.clerk.api.signin.SignIn
 import org.junit.Assert.*
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +16,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PasswordSignInInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
 
     @Test fun formHandlesWrongPasswordVerificationAndResetNavigation() {
         val service = FormPasswordService()

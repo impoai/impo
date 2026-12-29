@@ -1,8 +1,14 @@
 package ai.impo.ui
 
+import ai.impo.appString
+import ai.impo.R
+import ai.impo.text
+import ai.impo.AppLocale
 import ai.impo.client.ApiException
 import ai.impo.client.GadgetLiveState
+import ai.impo.client.LiveTicket
 import ai.impo.client.ProtocolJson
+import ai.impo.nativebridge.LiveCallService
 import android.content.Context
 import android.util.Base64
 import kotlinx.coroutines.CancellationException
@@ -11,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -33,8 +40,8 @@ import java.util.concurrent.TimeUnit
  * speaker, and folds every message into [state] (contracts/client-protocol.md, Gadget Live and Call).
  * Audio frames never reach the state.
  */
-internal class GadgetLiveModel(context: Context, private val socket: suspend () -> String?,
-    private val viewerNotice: String = "Microphone unavailable: you can type, and you will hear the gadget.",
+internal class GadgetLiveModel(context: Context, private val socket: suspend () -> LiveTicket, private val serviceName: String,
+    private val viewerNotice: String = appString(R.string.gadget_live_model_microphone_unavailable_you_can_type),
     private val describe: (Exception?) -> String = ::describeLiveFailure) {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -46,15 +53,25 @@ internal class GadgetLiveModel(context: Context, private val socket: suspend () 
     private val mutableMicError = MutableStateFlow<String?>(null)
     /** The phone is a viewer only: the person can type and will hear the gadget. */
     val micError: StateFlow<String?> = mutableMicError
+    private val mutableMicStopped = MutableStateFlow(false)
+    val micStopped: StateFlow<Boolean> = mutableMicStopped
     private val mutableMuted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = mutableMuted
+    private val mutableReconnecting = MutableStateFlow(false)
+    val reconnecting: StateFlow<Boolean> = mutableReconnecting
     @Volatile private var webSocket: WebSocket? = null
     @Volatile private var audio: GadgetLiveAudio? = null
     @Volatile private var stopped = false
     private var microphone: Boolean? = null
     private var opened = false
     private var starting: Job? = null
-    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(20, TimeUnit.SECONDS).build()
+    private var rejoining: Job? = null
+    private var rejoinLimit: Job? = null
+    private var rejoinAttempt = 0
+    private var joined = false
+    private var audioRestarts = 0
+    private var heard = false
+    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(10, TimeUnit.SECONDS).build()
 
     val micLevel: Float get() = audio?.micLevel ?: 0f
     val voiceLevel: Float get() = audio?.voiceLevel ?: 0f
@@ -65,7 +82,7 @@ internal class GadgetLiveModel(context: Context, private val socket: suspend () 
         if (starting != null) return
         ReplySpeech.stop()
         starting = scope.launch {
-            val url = try { socket() } catch (cancelled: CancellationException) { throw cancelled } catch (cause: Exception) {
+            val url = try { socket().socketUrl(processClient) } catch (cancelled: CancellationException) { throw cancelled } catch (cause: Exception) {
                 if (stopped) return@launch
                 mutableError.value = describe(cause)
                 mutableState.update { it.apply(GadgetLiveState.ended("unavailable")) }
@@ -88,38 +105,116 @@ internal class GadgetLiveModel(context: Context, private val socket: suspend () 
 
     private fun startAudio() {
         if (audio != null || stopped || mutableState.value.phase == GadgetLiveState.Phase.ENDED) return
-        val live = GadgetLiveAudio(app) { frame -> sendFrame(frame) }
+        lateinit var live: GadgetLiveAudio
+        live = GadgetLiveAudio(app, onLost = { scope.launch { microphoneLost(live) } },
+            onSilenced = { silenced -> scope.launch { if (audio === live) mutableMicStopped.value = silenced } }) { frame -> sendFrame(frame) }
         live.muted = mutableMuted.value
-        try { live.start(); audio = live } catch (_: Exception) {
-            live.stop()
-            mutableMicError.value = viewerNotice
+        audio = live
+        mutableMicStopped.value = false
+        try {
+            live.start(); heard = true
+            LiveCallService.start(app, this, state.value.name.ifEmpty { serviceName }) { scope.launch { end() } }
+        } catch (_: Exception) {
+            live.stop(); audio = null
+            LiveCallService.stop(app, this)
+            if (heard) mutableMicStopped.value = true else mutableMicError.value = viewerNotice
         }
+    }
+
+    private suspend fun microphoneLost(lost: GadgetLiveAudio) {
+        if (audio !== lost) return
+        lost.stop(); audio = null
+        if (++audioRestarts > AUDIO_RESTARTS) {
+            LiveCallService.stop(app, this)
+            mutableMicStopped.value = true
+            return
+        }
+        delay(500)
+        startAudio()
+    }
+
+    fun restartMicrophone() {
+        if (stopped || microphone != true) return
+        audio?.stop(); audio = null
+        audioRestarts = 0
+        startAudio()
+    }
+
+    private fun stopAudio() {
+        audio?.stop(); audio = null
+        LiveCallService.stop(app, this)
     }
 
     private fun open(url: String) {
         val listener = object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val message = runCatching { ProtocolJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
-                receive(message)
+                receive(webSocket, message)
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { lost(webSocket, if (code == 1000) "ended" else if (code == 1011) "live_lost" else "connection_lost") }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                lost(webSocket, if (code == 1000) "ended" else if (code == 1011) "live_lost" else "connection_lost", replaced = code == REPLACED)
+            }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { lost(webSocket, "connection_lost") }
         }
-        webSocket = http.newWebSocket(Request.Builder().url(url).build(), listener)
+        webSocket = ai.impo.client.NetworkTraffic.shared.webSocket(http, Request.Builder().url(url).header("Accept-Language", AppLocale.language(app)).build(), listener)
     }
 
-    private fun lost(webSocket: WebSocket, reason: String) {
-        if (this.webSocket !== webSocket || stopped) return
+    private fun lost(webSocket: WebSocket, reason: String, replaced: Boolean = false) {
         scope.launch {
-            if (mutableState.value.phase == GadgetLiveState.Phase.ENDED) return@launch
-            mutableState.update { it.apply(GadgetLiveState.ended(reason)) }
-            audio?.stop(); audio = null
+            if (!live(webSocket)) return@launch
+            this@GadgetLiveModel.webSocket = null
+            if (joined && !replaced) rejoin(reason) else finish(reason)
         }
     }
 
-    private fun receive(message: JsonObject) {
-        when ((message["type"] as? JsonPrimitive)?.contentOrNull) {
+    private fun live(webSocket: WebSocket): Boolean =
+        this.webSocket === webSocket && !stopped && mutableState.value.phase != GadgetLiveState.Phase.ENDED
+
+    private fun rejoin(reason: String) {
+        mutableReconnecting.value = true
+        if (rejoinLimit == null) rejoinLimit = scope.launch { delay(GadgetLiveState.REJOIN_MS); finish(reason) }
+        rejoining?.cancel()
+        rejoining = scope.launch {
+            while (true) {
+                delay(GadgetLiveState.rejoinPause(rejoinAttempt++))
+                val next = try { socket() } catch (cancelled: CancellationException) { throw cancelled } catch (cause: Exception) {
+                    if (GadgetLiveState.rejoinable(cause)) continue
+                    finish(reason); return@launch
+                }
+                val url = next.socketUrl(processClient)
+                if (!next.running || url == null) finish(reason) else open(url)
+                return@launch
+            }
+        }
+    }
+
+    private fun rejoined() {
+        joined = true
+        rejoinLimit?.cancel(); rejoinLimit = null
+        rejoinAttempt = 0
+        mutableReconnecting.value = false
+    }
+
+    private fun finish(reason: String) {
+        if (stopped || mutableState.value.phase == GadgetLiveState.Phase.ENDED) return
+        mutableState.update { it.apply(GadgetLiveState.ended(reason)) }
+        over()
+    }
+
+    private fun over() {
+        mutableReconnecting.value = false
+        stopAudio()
+        starting?.cancel(); rejoinLimit?.cancel(); rejoinLimit = null
+        val left = webSocket; webSocket = null
+        left?.close(1000, "ended")
+        rejoining?.cancel()
+    }
+
+    private fun receive(webSocket: WebSocket, message: JsonObject) {
+        if (!live(webSocket)) return
+        val type = (message["type"] as? JsonPrimitive)?.contentOrNull
+        when (type) {
             "audio" -> {
                 val data = (message["data"] as? JsonPrimitive)?.contentOrNull ?: return
                 val pcm = runCatching { Base64.decode(data, Base64.DEFAULT) }.getOrNull() ?: return
@@ -129,8 +224,10 @@ internal class GadgetLiveModel(context: Context, private val socket: suspend () 
             "interrupted" -> audio?.interrupt()
         }
         scope.launch {
+            if (!live(webSocket)) return@launch
+            if (type == "snapshot") rejoined()
             val next = mutableState.updateAndGet { it.apply(message) }
-            if (next.phase == GadgetLiveState.Phase.ENDED) { audio?.stop(); audio = null }
+            if (next.phase == GadgetLiveState.Phase.ENDED) over()
         }
     }
 
@@ -140,15 +237,19 @@ internal class GadgetLiveModel(context: Context, private val socket: suspend () 
         live.send("""{"type":"audio","data":"${Base64.encodeToString(frame, Base64.NO_WRAP)}"}""")
     }
 
-    /** Typed to the gadget; at most 2,000 characters. */
-    fun send(text: String) {
-        val trimmed = text.trim().take(2000)
-        if (trimmed.isEmpty() || mutableState.value.phase == GadgetLiveState.Phase.ENDED) return
-        webSocket?.send(JsonObject(mapOf("type" to JsonPrimitive("text"), "text" to JsonPrimitive(trimmed))).toString())
+    fun send(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > TEXT_LIMIT || mutableState.value.phase == GadgetLiveState.Phase.ENDED) return false
+        return webSocket?.send(JsonObject(mapOf("type" to JsonPrimitive("text"), "text" to JsonPrimitive(trimmed))).toString()) == true
     }
 
     /** Ends the Live for everyone. */
-    fun end() { webSocket?.send("""{"type":"exit"}""") }
+    fun end() {
+        if (stopped || mutableState.value.phase == GadgetLiveState.Phase.ENDED) return
+        stopAudio()
+        webSocket?.send("""{"type":"exit"}""")
+        finish("app")
+    }
 
     fun setMuted(value: Boolean) { mutableMuted.value = value; audio?.muted = value }
 
@@ -156,20 +257,27 @@ internal class GadgetLiveModel(context: Context, private val socket: suspend () 
     fun stop() {
         stopped = true
         webSocket?.close(1000, "left"); webSocket = null
-        audio?.stop(); audio = null
+        stopAudio()
         scope.cancel()
+    }
+
+    companion object {
+        const val TEXT_LIMIT = 2_000
+        private const val AUDIO_RESTARTS = 3
+        private const val REPLACED = 4000
+        private val processClient = java.util.UUID.randomUUID().toString()
     }
 }
 
 private fun describeLiveFailure(cause: Exception?): String = when ((cause as? ApiException)?.code) {
-    "gadget_offline", "gadget_not_connected" -> "This gadget is offline. Live needs it online."
-    "live_unavailable", "live_not_configured" -> "Live is not available right now."
-    else -> "Couldn't start Live. Check your connection and try again."
+    "gadget_offline", "gadget_not_connected" -> appString(R.string.gadget_live_model_this_gadget_is_offline_live)
+    "live_unavailable", "live_not_configured" -> appString(R.string.gadget_live_model_live_is_not_available_right)
+    else -> appString(R.string.gadget_live_model_couldnt_start_live_check_your)
 }
 
 /** Why a Call could not start, in the person's terms. */
 internal fun describeCallFailure(cause: Exception?): String = when ((cause as? ApiException)?.code) {
-    "call_in_progress" -> "Another Call is already running. End it before starting this Call."
-    "live_unavailable", "calls_unavailable" -> "Calls are not available right now."
-    else -> "Couldn't start the call. Check your connection and try again."
+    "call_in_progress" -> appString(R.string.gadget_live_model_another_call_is_already_running)
+    "live_unavailable", "calls_unavailable" -> appString(R.string.gadget_live_model_calls_are_not_available_right)
+    else -> appString(R.string.gadget_live_model_couldnt_start_the_call_check)
 }

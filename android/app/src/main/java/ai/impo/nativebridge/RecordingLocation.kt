@@ -1,5 +1,7 @@
 package ai.impo.nativebridge
 
+import ai.impo.appString
+import ai.impo.R
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -99,13 +101,13 @@ internal class RecordingLocation(private val context: Context, val history: Echo
 object BriefCityReader {
     @Suppress("MissingPermission", "DEPRECATION")
     suspend fun read(context: Context): BriefLocation = withTimeout(20_000) {
-        check(RecordingLocation.hasPermission(context)) { "Location permission is needed to find your city." }
-        check(Geocoder.isPresent()) { "Place lookup is unavailable on this device. Enter a city manually." }
+        check(RecordingLocation.hasPermission(context)) { appString(R.string.recording_location_location_permission_is_needed_to) }
+        check(Geocoder.isPresent()) { appString(R.string.recording_location_place_lookup_is_unavailable_on) }
         val manager = context.getSystemService(LocationManager::class.java)
         val provider = when {
             manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
             manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            else -> error("Location is off in Android. Enter a city or enable location.")
+            else -> error(appString(R.string.recording_location_location_is_off_in_android))
         }
         val known = manager.getLastKnownLocation(provider)?.takeIf { fix ->
             fix.time <= System.currentTimeMillis() && System.currentTimeMillis() - fix.time <= 60_000 && fix.hasAccuracy() && fix.accuracy in 0f..5000f
@@ -121,15 +123,15 @@ object BriefCityReader {
             continuation.invokeOnCancellation { runCatching { manager.removeUpdates(listener) } }
         }
         check(fix.hasAccuracy() && fix.accuracy in 0f..5000f && fix.time <= System.currentTimeMillis() && System.currentTimeMillis() - fix.time <= 60_000) {
-            "A recent location wasn't available. You can enter your city manually."
+            appString(R.string.recording_location_a_recent_location_wasnt_available)
         }
         val place = withContext(Dispatchers.IO) {
             Geocoder(context, Locale.ENGLISH).getFromLocation(fix.latitude, fix.longitude, 1)?.firstOrNull()
         }
-        check(RecordingLocation.hasPermission(context)) { "Location permission was removed." }
+        check(RecordingLocation.hasPermission(context)) { appString(R.string.recording_location_location_permission_was_removed) }
         val city = (place?.locality ?: place?.adminArea)?.filterNot { it.isISOControl() }?.take(100)
         val country = place?.countryName?.filterNot { it.isISOControl() }?.take(100)
-        check(!city.isNullOrBlank() && !country.isNullOrBlank()) { "Your city couldn't be resolved. Enter it manually." }
+        check(!city.isNullOrBlank() && !country.isNullOrBlank()) { appString(R.string.recording_location_your_city_couldnt_be_resolved) }
         BriefLocation(city, country, wireTimestamp(Instant.ofEpochMilli(fix.time)), "device")
     }
 }

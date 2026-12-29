@@ -11,22 +11,23 @@ import ai.impo.ImpoApplication
 import ai.impo.data.Appearance
 import ai.impo.data.AppearanceStore
 import org.junit.Assert.*
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class) class AppearanceInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     @Test fun appearanceChangesInSettingsAndSurvivesActivityRecreation() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = (context.applicationContext as ImpoApplication).appearance
         val original = store.appearance.value
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use { scenario ->
-                compose.waitUntil(20_000) { compose.onAllNodesWithTag("settings.open").fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithTag("settings.open").performClick()
-                compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.appearanceMode"))
-                compose.onNodeWithTag("settings.appearanceMode").performClick()
+                compose.openSettings()
+                compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.appearance"))
+                compose.onNodeWithTag("settings.appearance").performClick()
                 compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.appearance.dark"))
                 compose.onNodeWithTag("settings.appearance.dark").performClick().assertIsSelected()
                 compose.runOnIdle { assertEquals(Appearance.Dark, AppearanceStore(context).appearance.value) }

@@ -1,3 +1,6 @@
+import { t } from "../i18n/runtime";
+import { deliveredFileIds } from "../delivered-images";
+import { removeDownloads } from "./download-cache";
 import {
   hasMessageContent,
   terminal,
@@ -28,6 +31,8 @@ export interface ConversationCache {
   store(messages: Message[]): Promise<void>;
   reachedStart(): Promise<boolean>;
   setReachedStart(value: boolean): Promise<void>;
+  confirmedEmpty(): Promise<boolean>;
+  setConfirmedEmpty(value: boolean): Promise<void>;
   /** Drops this conversation; the next read starts from the server again. */
   reset(): Promise<void>;
 }
@@ -64,6 +69,7 @@ interface Meta {
   conversationId?: string;
   title?: string;
   reachedStart: boolean;
+  confirmedEmpty?: boolean;
 }
 
 /** In-memory cache for tests and for browsers without IndexedDB. */
@@ -112,6 +118,12 @@ export class MemoryConversationCache implements ConversationCache {
   }
   async setReachedStart(value: boolean) {
     this.meta.reachedStart = value;
+  }
+  async confirmedEmpty() {
+    return this.meta.confirmedEmpty === true;
+  }
+  async setConfirmedEmpty(value: boolean) {
+    this.meta.confirmedEmpty = value;
   }
   async reset() {
     this.messages.clear();
@@ -162,7 +174,7 @@ function openVersion(version?: number): Promise<IDBDatabase> {
     };
     opening.onerror = () => reject(opening.error);
     opening.onblocked = () =>
-      reject(new Error("Conversation cache is open in another window."));
+      reject(new Error(t("conversationCache.conversationCacheOpenAnotherWindow")));
   });
 }
 const complete = (db: IDBDatabase) =>
@@ -180,7 +192,7 @@ function open(): Promise<IDBDatabase> {
     const upgraded = await openVersion(next);
     if (!complete(upgraded)) {
       upgraded.close();
-      throw new Error("Conversation cache could not be initialised.");
+      throw new Error(t("conversationCache.conversationCacheCouldNotBe"));
     }
     return upgraded;
   })().catch((error) => {
@@ -288,6 +300,12 @@ export class IndexedDBConversationCache implements ConversationCache {
   async setReachedStart(value: boolean) {
     await this.patchMeta({ reachedStart: value });
   }
+  async confirmedEmpty() {
+    return (await this.meta()).confirmedEmpty === true;
+  }
+  async setConfirmedEmpty(value: boolean) {
+    await this.patchMeta({ confirmedEmpty: value });
+  }
   async reset() {
     const db = await open();
     const transaction = db.transaction(["messages", "meta"], "readwrite");
@@ -314,7 +332,7 @@ export class TolerantConversationCache implements ConversationCache {
         read(),
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(
-            () => reject(new Error("Conversation cache timed out.")),
+            () => reject(new Error(t("conversationCache.conversationCacheTimedOut"))),
             this.timeoutMs,
           );
         }),
@@ -359,6 +377,12 @@ export class TolerantConversationCache implements ConversationCache {
   setReachedStart(value: boolean) {
     return this.attempt(undefined, () => this.inner.setReachedStart(value));
   }
+  confirmedEmpty() {
+    return this.attempt(false, () => this.inner.confirmedEmpty());
+  }
+  setConfirmedEmpty(value: boolean) {
+    return this.attempt(undefined, () => this.inner.setConfirmedEmpty(value));
+  }
   reset() {
     return this.attempt(undefined, () => this.inner.reset());
   }
@@ -372,6 +396,101 @@ export function openConversationCache(
   const scope = `${encodeURIComponent(account)}|${historyPath}`;
   if (typeof indexedDB === "undefined") return new MemoryConversationCache();
   return new TolerantConversationCache(new IndexedDBConversationCache(scope));
+}
+
+function accountRanges(account: string, compound: boolean) {
+  return ["|", "~"].map((separator) => {
+    const prefix = encodeURIComponent(account) + separator;
+    const upper = prefix + "\uffff";
+    return IDBKeyRange.bound(compound ? [prefix] : prefix, compound ? [upper] : upper);
+  });
+}
+
+export async function chatStorageBytes(account: string): Promise<number> {
+  if (typeof indexedDB === "undefined") return 0;
+  const db = await open();
+  const tx = db.transaction(["messages", "meta"]);
+  const encoder = new TextEncoder();
+  const counts = await Promise.all(["messages", "meta"].flatMap((name) =>
+    accountRanges(account, name === "messages").map((range) => new Promise<number>((resolve, reject) => {
+      let bytes = 0;
+      const cursor = tx.objectStore(name).openCursor(range);
+      cursor.onerror = () => reject(cursor.error);
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (!row) { resolve(bytes); return; }
+        bytes += encoder.encode(JSON.stringify(row.value)).byteLength;
+        row.continue();
+      };
+    })),
+  ));
+  return counts.reduce((sum, bytes) => sum + bytes, 0);
+}
+
+export async function resetAccountChatStorage(account: string): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+  const db = await open();
+  const tx = db.transaction(["messages", "meta"], "readwrite");
+  const completion = done(tx);
+  for (const name of ["messages", "meta"])
+    for (const range of accountRanges(account, name === "messages"))
+      tx.objectStore(name).delete(range);
+  await completion;
+}
+
+export async function removeCachedChatMessages(
+  ownerScope: string,
+  conversationId: string | undefined,
+  deleted: readonly { id: string; sequence: number }[],
+): Promise<void> {
+  if (typeof indexedDB === "undefined" || !deleted.length) return;
+  const db = await open();
+  const scope = `${encodeURIComponent(ownerScope)}|/conversation`;
+  const transaction = db.transaction(["messages", "meta"], "readwrite");
+  const completion = done(transaction);
+  const fileIds = new Set<string>();
+  const meta = await request(transaction.objectStore("meta").get(scope)) as Meta | undefined;
+  if (!conversationId || !meta?.conversationId || meta.conversationId === conversationId) {
+    const store = transaction.objectStore("messages");
+    for (const item of deleted) {
+      const key = [scope, item.sequence];
+      const row = await request(store.get(key)) as Row | undefined;
+      if (row?.message.id === item.id) {
+        for (const id of deliveredFileIds(row.message)) fileIds.add(id);
+        store.delete(key);
+      }
+    }
+  }
+  await completion;
+  await removeDownloads(ownerScope, fileIds).catch(() => {});
+}
+
+export async function discardUnlistedFamilyChats(account: string, allowed: ReadonlySet<string>, replaced: ReadonlySet<string>) {
+  if (typeof indexedDB === "undefined") return;
+  const db = await open();
+  const transaction = db.transaction(["messages", "meta"], "readwrite");
+  const completion = done(transaction);
+  const prefix = `${encodeURIComponent(account)}~`;
+  const meta = transaction.objectStore("meta");
+  const messages = transaction.objectStore("messages");
+  const discard = (scope: string) => {
+    if (!scope.endsWith("|/conversation")) return;
+    const owner = scope.slice(prefix.length).split("|")[0].toLowerCase();
+    if (allowed.has(owner) && !replaced.has(owner)) return;
+    meta.delete(scope);
+    messages.delete(IDBKeyRange.bound([scope, 0], [scope, Number.MAX_SAFE_INTEGER]));
+  };
+  const from = messages.openKeyCursor(IDBKeyRange.bound([prefix], [prefix + "\uffff"]));
+  from.onsuccess = () => {
+    const cursor = from.result;
+    if (!cursor) return;
+    const [scope] = cursor.key as [string, number];
+    discard(scope);
+    cursor.continue([scope, Number.MAX_SAFE_INTEGER + 1]);
+  };
+  const keys = await request(meta.getAllKeys(IDBKeyRange.bound(prefix, prefix + "\uffff")));
+  keys.forEach((scope) => discard(String(scope)));
+  await completion;
 }
 
 /** Every stored conversation on this device; used when the account changes. */

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_mute_mute">消息免打扰</string>
+    <string name="group_mute_unmute">关闭消息免打扰</string>
+    <string name="group_mute_detail">这里的消息不再通知你。有人@你，或回复你自己的提问时，仍会通知。</string>
+    <string name="group_mute_failed">无法更改这个群的通知设置，请重试。</string>
+    <string name="group_mute_muted">消息免打扰</string>
+    <string name="group_row_mentioned">[有人@我]</string>
+    <string name="group_row_draft">[草稿]</string>
+    <string name="chat_mention_jump">有人@我</string>
+    <string name="chat_mention_jump_label">跳到@你的消息</string>
+    <string name="chat_mention_person">提及 %1$s</string>
+</resources>

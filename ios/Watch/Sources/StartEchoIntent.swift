@@ -12,8 +12,9 @@ struct StartEchoIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let length = EchoDeepLink.allowedHours.contains(hours) ? hours : 1
-        WatchSessionModel.shared.start(length: TimeInterval(length * 3600))
-        return .result(dialog: "Rewind is on for \(length == 1 ? "one hour" : "\(length) hours").")
+        if let failure = await WatchSessionModel.shared.begin(length: TimeInterval(length * 3600)) { return .result(dialog: IntentDialog(stringLiteral: failure)) }
+        let duration = String(localized: "\(length) hours")
+        return .result(dialog: "Rewind is on for \(duration).")
     }
 }
 

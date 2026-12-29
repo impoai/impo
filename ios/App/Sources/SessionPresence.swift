@@ -10,6 +10,19 @@ final class SessionViewing {
 
     private var conversations: [Entry] = []
     var mainChatOnScreen = false
+    @ObservationIgnored private var mainChatUnshown = false
+
+    func mainChatSynced(running: Bool) -> Bool {
+        mainChatUnshown = !(running || mainChatOnScreen)
+        return !mainChatUnshown
+    }
+
+    func showMainChat(_ shown: Bool) -> Bool {
+        let missed = shown && !mainChatOnScreen && mainChatUnshown
+        mainChatOnScreen = shown
+        if missed { mainChatUnshown = false }
+        return missed
+    }
 
     var conversationOnScreen: String? { conversations.last?.sessionId }
 
@@ -40,6 +53,7 @@ struct PresenceInput: Equatable {
     var connection: Int
     var active: Bool
     var viewing: String?
+    var scope: String? = nil
 }
 
 struct PresenceReport: Equatable {
@@ -60,43 +74,61 @@ struct PresenceReport: Equatable {
 
 @MainActor
 final class PresenceReporter {
-    static let attempts = 3
-    private var wanted: (report: PresenceReport, client: InstantClient)?
+    private var latest: (report: PresenceReport, client: InstantClient)?
     private(set) var delivered: PresenceReport?
     private var sending: Task<Void, Never>?
+    private var settling: Task<Void, Never>?
+    private var inFlight: PresenceReport?
     private var run = 0
-    var retryDelay: Duration = .seconds(1)
+    private var scope: String?
+    private let settleDelay: Duration
+
+    init(settleDelay: Duration = .seconds(2)) { self.settleDelay = settleDelay }
 
     func update(_ input: PresenceInput, client: InstantClient?) {
-        let last = wanted?.report ?? delivered
-        guard let client, let report = PresenceReport.next(input, last: last), report != last else { return }
-        wanted = (report, client)
-        guard sending == nil else { return }
-        let id = run
-        sending = Task { [weak self] in await self?.send(id) }
+        if scope != input.scope { forget(); scope = input.scope }
+        let lastActive = inFlight ?? delivered
+        let report = client.flatMap { _ in PresenceReport.next(input, last: lastActive) }
+        guard report != latest?.report else { return }
+        settling?.cancel(); settling = nil
+        latest = nil
+        guard let client, let report else { return }
+        latest = (report, client)
+        guard report != delivered || inFlight != nil else { return }
+        if report.presence.active && report.presence.viewing == nil {
+            settling = Task { [weak self, settleDelay] in
+                do { try await Task.sleep(for: settleDelay) } catch { return }
+                self?.settling = nil
+                self?.flush()
+            }
+        } else { flush() }
     }
 
     func forget() {
         run += 1
         sending?.cancel(); sending = nil
-        wanted = nil; delivered = nil
+        settling?.cancel(); settling = nil
+        latest = nil; delivered = nil; inFlight = nil
+    }
+
+    private func flush() {
+        guard sending == nil, settling == nil, let latest, latest.report != delivered else { return }
+        let id = run
+        sending = Task { [weak self] in await self?.send(id) }
     }
 
     private func send(_ id: Int) async {
-        defer { if run == id { sending = nil } }
-        var failures = 0
-        while let next = wanted, !Task.isCancelled {
+        defer { if run == id { sending = nil; inFlight = nil } }
+        while settling == nil, let next = latest, next.report != delivered, !Task.isCancelled {
+            inFlight = next.report
             do {
                 try await next.client.reportPresence(deviceId: next.report.device, next.report.presence)
-                guard !Task.isCancelled else { return }
-                delivered = next.report; failures = 0
-                if wanted?.report == next.report { wanted = nil }
+                guard run == id, !Task.isCancelled else { return }
+                delivered = next.report
             } catch {
-                guard !Task.isCancelled else { return }
-                if wanted?.report != next.report { failures = 0; continue }
-                failures += 1
-                if failures >= Self.attempts { wanted = nil; delivered = nil; return }
-                do { try await Task.sleep(for: retryDelay * (1 << (failures - 1))) } catch { return }
+                guard run == id, !Task.isCancelled else { return }
+                delivered = nil
+                if latest?.report == next.report { return }
             }
         }
     }
@@ -109,11 +141,10 @@ struct SessionPresenceHost: View {
     @State private var presence = PresenceReporter()
 
     var body: some View {
-        let input = PresenceInput(device: push.presenceDevice, connected: model.sync.connected, connection: model.sync.connections,
-                                  active: phase == .active, viewing: model.viewedSession)
+        let input = PresenceInput(device: push.presenceDevice, connected: model.sync.accountConnected, connection: model.sync.accountConnections,
+                                  active: phase == .active, viewing: model.viewedSession, scope: model.accountScope)
         Color.clear
             .accessibilityHidden(true)
             .onChange(of: input, initial: true) { _, input in presence.update(input, client: model.accountClient()) }
-            .onChange(of: model.accountScope) { _, _ in presence.forget() }
     }
 }

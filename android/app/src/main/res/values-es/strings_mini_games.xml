@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_games_title">Minijuegos</string>
+    <string name="mini_game_open_failed">No se pudo abrir el juego.</string>
+    <string name="mini_game_score">Puntuación</string>
+    <string name="mini_game_downloading">Descargando juego…</string>
+    <string name="mini_game_unavailable">Este juego no está disponible.</string>
+    <string name="mini_game_play_again">Jugar de nuevo</string>
+    <string name="mini_game_sent_to">Enviado a %1$s</string>
+    <string name="mini_game_send_score_to">Enviar puntuación a %1$s</string>
+    <string name="mini_game_send_score_to_group">Enviar puntuación a un grupo</string>
+    <string name="mini_game_webview_fps">WebView %1$d fps</string>
+    <string name="mini_game_send_failed">No se pudo enviar la puntuación. Inténtalo de nuevo.</string>
+    <string name="mini_game_join">Unirme a la partida</string>
+    <string name="mini_game_play_now">Jugar</string>
+    <string name="mini_game_play">Jugar</string>
+    <string name="moments_update_suggestion">Actualiza Impo para abrir esta sugerencia.</string>
+    <string name="mini_game_start_group">Iniciar partida en grupo</string>
+    <string name="mini_game_new_round_notice">Al iniciar una partida se invita a «%1$s». El resultado se publica allí automáticamente.</string>
+    <string name="mini_game_join_notice">El resultado se publica automáticamente en «%1$s».</string>
+    <string name="mini_game_no_auto_share">Tu puntuación no se compartirá automáticamente.</string>
+    <string name="mini_game_skip">No compartir</string>
+    <string name="mini_game_camera_title">“%1$s” quiere usar la cámara</string>
+    <string name="mini_game_camera_body">El juego ve la imagen mientras juegas. La imagen se queda en este teléfono y no se guarda. No se usa el sonido.</string>
+    <string name="mini_game_camera_use">Usar la cámara</string>
+    <string name="mini_game_camera_off">La cámara está desactivada para Impo</string>
+    <string name="mini_game_camera_off_body">“%1$s” quiere usar la cámara. Puedes activarla para Impo en Configuración.</string>
+</resources>

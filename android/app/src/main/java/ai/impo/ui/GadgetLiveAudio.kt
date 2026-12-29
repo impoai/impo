@@ -3,11 +3,11 @@ package ai.impo.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
@@ -26,14 +26,18 @@ import kotlin.math.max
  * The voice-communication source and mode give the system's own echo cancellation and noise
  * suppression where the device has them; echo towards the brain is gated on the gateway.
  */
-internal class GadgetLiveAudio(context: Context, private val onFrame: (ByteArray) -> Unit) {
-    private val manager = context.applicationContext.getSystemService(AudioManager::class.java)
+internal class GadgetLiveAudio(context: Context, private val onLost: () -> Unit = {}, private val onSilenced: (Boolean) -> Unit = {},
+    private val onFrame: (ByteArray) -> Unit) {
+    private val app = context.applicationContext
+    private val manager = app.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    private val route = CallAudioRoute(context)
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
     private var echo: AcousticEchoCanceler? = null
     private var noise: NoiseSuppressor? = null
     private var focus: AudioFocusRequest? = null
+    private var recordings: AudioManager.AudioRecordingCallback? = null
     private var captureThread: Thread? = null
     private var playbackThread: Thread? = null
     private val queue = LinkedBlockingQueue<ByteArray>()
@@ -69,7 +73,7 @@ internal class GadgetLiveAudio(context: Context, private val onFrame: (ByteArray
         focus = request
         previousMode = manager.mode
         manager.mode = AudioManager.MODE_IN_COMMUNICATION
-        routeToSpeaker()
+        route.start()
 
         val playback = AudioTrack.Builder().setAudioAttributes(attributes)
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(PLAYBACK_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -81,18 +85,24 @@ internal class GadgetLiveAudio(context: Context, private val onFrame: (ByteArray
         running = true
         recorder.startRecording()
         check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone is unavailable" }
+        watchSilence(recorder)
         captureThread = Thread({ capture(recorder) }, "gadget-live-capture").apply { priority = Thread.MAX_PRIORITY; start() }
         playbackThread = Thread({ drain(playback) }, "gadget-live-playback").apply { priority = Thread.MAX_PRIORITY; start() }
     }
 
-    /** The phone speaker, like the iOS Live: a voice-communication stream would otherwise go to the earpiece. */
-    private fun routeToSpeaker() {
-        if (Build.VERSION.SDK_INT >= 31) {
-            val speaker = manager.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            if (speaker != null && runCatching { manager.setCommunicationDevice(speaker) }.getOrDefault(false)) return
+    private fun watchSilence(recorder: AudioRecord) {
+        if (Build.VERSION.SDK_INT < 29) return
+        val session = recorder.audioSessionId
+        val callback = object : AudioManager.AudioRecordingCallback() {
+            private var silenced = false
+            override fun onRecordingConfigChanged(configurations: MutableList<AudioRecordingConfiguration>) {
+                val now = configurations.firstOrNull { it.clientAudioSessionId == session }?.isClientSilenced ?: return
+                if (now != silenced) { silenced = now; onSilenced(now) }
+            }
         }
-        @Suppress("DEPRECATION")
-        manager.isSpeakerphoneOn = true
+        recorder.registerAudioRecordingCallback(app.mainExecutor, callback)
+        recordings = callback
+        recorder.activeRecordingConfiguration?.let { callback.onRecordingConfigChanged(mutableListOf(it)) }
     }
 
     private fun capture(recorder: AudioRecord) {
@@ -102,7 +112,7 @@ internal class GadgetLiveAudio(context: Context, private val onFrame: (ByteArray
             var count = 0
             while (running && count < FRAME_BYTES) {
                 val read = recorder.read(frame, count, FRAME_BYTES - count, AudioRecord.READ_BLOCKING)
-                if (read < 0) { running = false; return }
+                if (read < 0) { if (running) { running = false; onLost() }; return }
                 count += read
             }
             if (!running) return
@@ -159,14 +169,18 @@ internal class GadgetLiveAudio(context: Context, private val onFrame: (ByteArray
         queue.clear()
         captureThread?.let { runCatching { it.join(500) } }; captureThread = null
         playbackThread?.let { runCatching { it.join(500) } }; playbackThread = null
+        if (Build.VERSION.SDK_INT >= 29) recordings?.let { callback -> runCatching { record?.unregisterAudioRecordingCallback(callback) } }
+        recordings = null
         record?.let { runCatching { it.stop() }; it.release() }; record = null
         track?.let { runCatching { it.pause(); it.flush() }; it.release() }; track = null
         echo?.release(); echo = null
         noise?.release(); noise = null
-        if (Build.VERSION.SDK_INT >= 31) runCatching { manager.clearCommunicationDevice() }
-        else @Suppress("DEPRECATION") { manager.isSpeakerphoneOn = false }
-        manager.mode = previousMode
-        focus?.let { manager.abandonAudioFocusRequest(it) }; focus = null
+        focus?.let {
+            route.stop()
+            manager.mode = previousMode
+            manager.abandonAudioFocusRequest(it)
+        }
+        focus = null
         micLevel = 0f
     }
 

@@ -18,6 +18,7 @@
 // stalled source) is cut back to one second; a FIFO that runs dry contributes zeros.
 
 import AVFoundation
+import CoreAudio
 import CoreMedia
 import Foundation
 import ScreenCaptureKit
@@ -75,9 +76,16 @@ final class AudioRecorder: NSObject {
     private var engine: AVAudioEngine?
     private var microphoneState = "off"
     private var microphoneConverter: AVAudioConverter?
+    private var microphoneWanted = false
+    private var microphoneSince = Date()
+    private var ticksWithoutSource = 0
+    private var microphoneRetryAt = Date()
+    private var microphoneAttempts = 0
+    private var microphoneQuiet = false
+    private var microphoneRestart: DispatchWorkItem?
+    private var watch: DispatchSourceTimer?
     // the mix
     private var systemFIFO: [Float] = []
-    private var microphoneFIFO: [Float] = []
     private var level: Float = 0
     private var lastAudioAt: Date?
     private var lastSystemAt: Date?
@@ -90,7 +98,20 @@ final class AudioRecorder: NSObject {
     private var parts: [Part] = []
     private var error = ""
 
-    private override init() { super.init() }
+    private override init() {
+        super.init()
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { [weak self] note in
+            guard let self = self, let changed = note.object as? AVAudioEngine else { return }
+            self.queue.async { self.engineChanged(changed) }
+        }
+        var defaultInput = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultInput, queue) { [weak self] _, _ in
+            self?.restartMicrophone()
+        }
+    }
 
 
     /// Starts a recording into `directory` (made if needed, emptied of earlier parts); `microphone`
@@ -108,7 +129,6 @@ final class AudioRecorder: NSObject {
             self.pending = pendingDirectory
             partFrames = AVAudioFramePosition((max(10, min(300, partSeconds)) * AudioRecorder.sampleRate).rounded())
             systemFIFO = []
-            microphoneFIFO = []
             level = 0
             lastAudioAt = nil
             lastSystemAt = nil
@@ -120,6 +140,10 @@ final class AudioRecorder: NSObject {
             parts = []
             error = ""
             running = true
+            microphoneWanted = microphone
+            ticksWithoutSource = 0
+            microphoneAttempts = 0
+            microphoneQuiet = false
             var microphoneFailure = ""
             if microphone {
                 do {
@@ -127,7 +151,7 @@ final class AudioRecorder: NSObject {
                     microphoneState = "on"
                 } catch {
                     microphoneFailure = "\(error)"
-                    microphoneState = "error: \(error)"
+                    loseMicrophone(microphoneFailure)
                 }
             } else {
                 microphoneState = "off"
@@ -146,6 +170,7 @@ final class AudioRecorder: NSObject {
                 stopSources()
                 throw Failure.message("no audio source: system audio — \(systemFailure); microphone — \(microphone ? microphoneFailure : "off")")
             }
+            if microphone { startWatch() }
         }
     }
 
@@ -166,11 +191,12 @@ final class AudioRecorder: NSObject {
             let manager = FileManager.default
             // only the parts still on disk: the shell deletes each one after its receipt
             parts = parts.filter { manager.fileExists(atPath: $0.url.path) }
+            let heard = lastAudioAt.map { Date().timeIntervalSince($0) < 2 } ?? false
             var body: [String: Any] = [
                 "recording": running,
                 "parts": parts.map { $0.json },
                 "sequence": sequence,
-                "level": Double(level),
+                "level": heard ? Double(level) : 0,
                 "system_audio": systemState,
                 "microphone": microphoneState,
                 "error": error,
@@ -261,10 +287,11 @@ final class AudioRecorder: NSObject {
         guard let converter = AVAudioConverter(from: format, to: AudioRecorder.format) else {
             throw Failure.message("the microphone format \(format) cannot be converted")
         }
-        microphoneConverter = converter
-        input.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak self] buffer, _ in
-            guard let self = self, let copy = AudioRecorder.copy(buffer) else { return }
-            self.queue.async { self.receiveMicrophone(copy) }
+        input.installTap(onBus: 0, bufferSize: 1_024, format: nil) { [weak self, weak engine] buffer, _ in
+            guard let self = self, let engine = engine, let copy = AudioRecorder.copy(buffer) else { return }
+            self.queue.async {
+                if self.engine === engine { self.receiveMicrophone(copy) }
+            }
         }
         engine.prepare()
         do {
@@ -273,16 +300,107 @@ final class AudioRecorder: NSObject {
             input.removeTap(onBus: 0)
             throw Failure.message("the microphone engine did not start: \(error.localizedDescription)")
         }
+        microphoneConverter = converter
+        microphoneSince = Date()
         self.engine = engine
     }
 
-    private func stopSources() {
-        if let engine = engine {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
-            self.engine = nil
-        }
+    private func closeMicrophone() {
+        guard let engine = engine else { return }
+        self.engine = nil
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
         microphoneConverter = nil
+    }
+
+    private func engineChanged(_ changed: AVAudioEngine) {
+        guard running, changed === engine else { return }
+        if changed.isRunning && changed.inputNode.outputFormat(forBus: 0) == microphoneConverter?.inputFormat { return }
+        restartMicrophone()
+    }
+
+    private func restartMicrophone() {
+        guard running, microphoneWanted else { return }
+        paceWithSystem()
+        guard running else { return }
+        if microphoneRestart == nil { microphoneAttempts += 1 }
+        if microphoneAttempts > 3 { microphoneState = "error: the input device keeps changing" }
+        microphoneRestart?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.microphoneRestart = nil
+            self.reopenMicrophone()
+        }
+        microphoneRestart = work
+        queue.asyncAfter(deadline: .now() + min(8, 0.125 * pow(2, Double(microphoneAttempts))), execute: work)
+    }
+
+    private func reopenMicrophone() {
+        guard running, microphoneWanted else { return }
+        closeMicrophone()
+        do {
+            try startMicrophone()
+        } catch {
+            loseMicrophone("\(error)")
+        }
+    }
+
+    private func loseMicrophone(_ reason: String) {
+        closeMicrophone()
+        paceWithSystem()
+        guard running else { return }
+        microphoneState = "error: \(reason)"
+        microphoneQuiet = false
+        microphoneRetryAt = Date().addingTimeInterval(min(10, Double(microphoneAttempts * microphoneAttempts)))
+        microphoneAttempts += 1
+    }
+
+    private func paceWithSystem() {
+        clock = .system
+        guard !systemFIFO.isEmpty else { return }
+        let waiting = systemFIFO
+        systemFIFO = []
+        mix(waiting)
+    }
+
+    private func startWatch() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .milliseconds(500), repeating: .milliseconds(500))
+        timer.setEventHandler { [weak self] in self?.checkMicrophone() }
+        watch = timer
+        timer.resume()
+    }
+
+    private func checkMicrophone() {
+        guard running, microphoneWanted, microphoneRestart == nil else { return }
+        ticksWithoutSource = systemState == "on" || microphoneState == "on" ? 0 : ticksWithoutSource + 1
+        if ticksWithoutSource > 20 { return endWithoutSource("no audio source is left: \(microphoneState)") }
+        let now = Date()
+        if engine == nil {
+            if now >= microphoneRetryAt { reopenMicrophone() }
+        } else if now.timeIntervalSince(max(microphoneSince, lastMicrophoneAt ?? microphoneSince)) > 1.5 {
+            if microphoneQuiet { loseMicrophone("no audio arrives from the microphone") } else { microphoneQuiet = true }
+        } else {
+            microphoneQuiet = false
+        }
+    }
+
+    private func closePartAfterGap() {
+        if microphoneWanted, let at = lastAudioAt, Date().timeIntervalSince(at) > 4 { closePart() }
+    }
+
+    private func endWithoutSource(_ message: String) {
+        closePart()
+        if running { fail(message) }
+    }
+
+    private func stopSources() {
+        watch?.cancel()
+        watch = nil
+        microphoneRestart?.cancel()
+        microphoneRestart = nil
+        microphoneWanted = false
+        closeMicrophone()
         if let stream = stream {
             let done = DispatchSemaphore(value: 0)
             stream.stopCapture { _ in done.signal() }
@@ -294,15 +412,20 @@ final class AudioRecorder: NSObject {
 
 
     private func receiveMicrophone(_ buffer: AVAudioPCMBuffer) {
-        guard running, let converter = microphoneConverter else { return }
+        guard running else { return }
+        if microphoneConverter?.inputFormat != buffer.format {
+            microphoneConverter = AVAudioConverter(from: buffer.format, to: AudioRecorder.format)
+        }
+        guard let converter = microphoneConverter else { return }
         let samples = AudioRecorder.convert(buffer, with: converter)
         guard !samples.isEmpty else { return }
         lastMicrophoneAt = Date()
-        if clock == .microphone {
-            mix(samples, with: &systemFIFO)
-        } else {
-            enqueue(samples, into: &microphoneFIFO)
-        }
+        if microphoneRestart != nil { return }
+        microphoneState = "on"
+        if Date().timeIntervalSince(microphoneSince) > 3 { microphoneAttempts = 0 }
+        clock = .microphone
+        closePartAfterGap()
+        mix(samples)
     }
 
     private func receiveSystem(_ buffer: AVAudioPCMBuffer) {
@@ -315,25 +438,22 @@ final class AudioRecorder: NSObject {
         guard !samples.isEmpty else { return }
         lastSystemAt = Date()
         if clock == .system {
-            mix(samples, with: &microphoneFIFO)
+            closePartAfterGap()
+            mix(samples)
         } else {
-            enqueue(samples, into: &systemFIFO)
+            systemFIFO.append(contentsOf: samples)
+            let ceiling = Int(AudioRecorder.sampleRate * 3), floor = Int(AudioRecorder.sampleRate)
+            if systemFIFO.count > ceiling { systemFIFO.removeFirst(systemFIFO.count - floor) }
         }
     }
 
-    private func enqueue(_ samples: [Float], into fifo: inout [Float]) {
-        fifo.append(contentsOf: samples)
-        let ceiling = Int(AudioRecorder.sampleRate * 3), floor = Int(AudioRecorder.sampleRate)
-        if fifo.count > ceiling { fifo.removeFirst(fifo.count - floor) }
-    }
-
     /// The pacing source's samples plus as many of the other's as are waiting; zeros where it ran dry.
-    private func mix(_ pacing: [Float], with fifo: inout [Float]) {
+    private func mix(_ pacing: [Float]) {
         var mixed = pacing
-        let available = min(fifo.count, mixed.count)
+        let available = min(systemFIFO.count, mixed.count)
         if available > 0 {
-            for index in 0..<available { mixed[index] += fifo[index] }
-            fifo.removeFirst(available)
+            for index in 0..<available { mixed[index] += systemFIFO[index] }
+            systemFIFO.removeFirst(available)
         }
         var energy: Float = 0
         for index in mixed.indices {
@@ -481,8 +601,8 @@ extension AudioRecorder: SCStreamOutput, SCStreamDelegate {
             guard self.running else { return }
             self.systemState = "error: \(ScreenCapture.describe(error))"
             self.stream = nil
-            if self.microphoneState != "on" {
-                self.fail("the system audio stream stopped: \(ScreenCapture.describe(error))")
+            if !self.microphoneWanted {
+                self.endWithoutSource("the system audio stream stopped: \(ScreenCapture.describe(error))")
             }
         }
     }

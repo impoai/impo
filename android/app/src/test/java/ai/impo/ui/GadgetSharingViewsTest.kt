@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GadgetSharingViewsTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private val owned = Gadget("p", "desk", "Desk", share = GadgetShare("owner", members = 1))
     private val shared = Gadget("p", "desk", "Desk", share = GadgetShare("member", owner = GadgetShareOwner("Ana"), membershipId = "m"))
 

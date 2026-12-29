@@ -20,11 +20,18 @@ struct InstantApp: App {
     @State private var quickActions = RewindQuickActionInbox.shared
     @State private var listeningReady: String?
     @State private var photos = MyPhotosIndex.shared
-    /// Where this iPhone is, for the person's Family (contracts/family-everyday.md, Map).
-    @State private var familyLocation = FamilyLocationReporter()
+    @State private var linkNeedsUpdate = false
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--reset-group-agent-intro") {
+            UserDefaults.standard.removeObject(forKey: GroupAgentIntroVisit.seenKey)
+        }
+        if ProcessInfo.processInfo.arguments.contains("--reset-boost-intro") {
+            BoostIntro.reset()
+        }
+        #endif
         #if targetEnvironment(macCatalyst)
         if ProcessInfo.processInfo.arguments.contains("--check-catalyst-keychain") {
             exit(ClerkConfig.checkKeychain() ? EXIT_SUCCESS : EXIT_FAILURE)
@@ -33,7 +40,7 @@ struct InstantApp: App {
         #if targetEnvironment(macCatalyst)
         CrashReporting.start()
         #endif
-        MarkdownMenuIcons.imageProvider = { ImpoIcon.image(named: $0) }
+        MarkdownMenuIcons.imageProvider = { ImpoIcon.menuImage(named: $0) }
         PushNotifications.shared.start()
         #if !targetEnvironment(macCatalyst)
         CrashReporting.start()
@@ -52,6 +59,8 @@ struct InstantApp: App {
             #endif
         }
         let model = AppModel(), listening = ListeningModel(), watch = WatchBridge()
+        model.finishLocalSignOut()
+        InstantNetworkMeter.shared.setEnabled(model.debugMode)
         model.observeAIConsent()
         model.observeOwnerAvailability()
         model.readState.sessionRead = { session in Task { await PushNotifications.shared.alerts.clear(session: session) } }
@@ -68,32 +77,41 @@ struct InstantApp: App {
         // WatchConnectivity may launch the phone in the background without mounting
         // a SwiftUI scene. Install the receiver and restore authentication at launch.
         watch.attach(listening, model: model)
+        PushNotifications.shared.syncMessages = { [weak model] in
+            guard let model else { return false }
+            if model.accountClient() == nil { await model.syncRealAuthFromClerkSession(retry: true) }
+            let version = model.mainChatSync.version
+            await model.syncAccountMessages(followUpIfRunning: true)?.value
+            return model.mainChatSync.version != version
+        }
         Task {
             await model.recoverAccountDeletion(listening: listening)
-            if model.savedDeletion != nil { model.showDeletionReceipt = true }
-            await model.syncRealAuthFromClerkSession()
+            await model.syncRealAuthFromClerkSession(retry: true)
             ListeningDiagnostics.shared.record("auth.launch_route", ["route": model.requiresAccountSession ? "account" : "local",
                 "reason": model.usesRealAuth ? "clerk" : "fixture", "status": ClerkConfig.isConfigured ? Clerk.shared.session.map { "\($0.status)" } ?? "none" : "none"])
+            #if DEBUG
             if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--sign-in-ticket"),
                ProcessInfo.processInfo.arguments.indices.contains(index + 1) {
                 await model.signIn(launchTicket: ProcessInfo.processInfo.arguments[index + 1])
             }
+            #endif
             watch.authenticationRestored()
         }
     }
     @ViewBuilder private var appContent: some View {
-        if model.requiresAccountSession {
-            switch model.accountAccess.phase {
-            case .ready, .loading where model.isOnboarded, .restoring where model.isOnboarded: signedInMain
-            // A person who joined a Family and never set up Impo for themselves goes straight to the Family.
-            // Also at a cold start, from the kept state, before the profile answers (`AppModel.familyShown`).
-            case .needsSetup where model.useLiveBackend && model.familyShown: signedInMain
-            // A Family that turned out unavailable at a cold start says so over setup.
-            case .signedOut, .needsSetup: OnboardingView().familyNoticeAlert(model)
-            case .loading, .restoring, .failed:
-                AccountAccessView(phase: model.accountAccess.phase,
+        if model.joinSignedIn, model.needsAccountName, model.familyJoin == nil, model.pendingJoin == nil {
+            RequiredAccountNameView().id(model.listeningAuthorizationID)
+        } else if model.requiresAccountSession {
+            let phase = model.accountAccess.phase
+            let keptApp = model.accountAccess.isRecovering && (model.isOnboarded || model.opensKeptFamily)
+            if model.hasKeptAccountSession && (phase == .ready || keptApp || (phase == .needsSetup && model.familyShown)) {
+                signedInMain
+            } else if phase == .signedOut || phase == .needsSetup {
+                OnboardingView().familyNoticeAlert(model)
+            } else {
+                AccountAccessView(phase: phase,
                                   retry: { await model.syncRealAuthFromClerkSession(retry: true) },
-                                  signOut: { try await model.signOut() })
+                                  signOut: model.signOut)
             }
         } else if model.isOnboarded || model.familyOnly { signedInMain } else { OnboardingView().familyNoticeAlert(model) }
     }
@@ -114,15 +132,21 @@ struct InstantApp: App {
     @ViewBuilder private var consentedMain: some View {
         if model.showPersonalSetup {
             OnboardingView().environment(\.closeSetup, CloseSetupAction { model.closePersonalSetup() })
+                .swipeBack { model.closePersonalSetup() }
         } else if model.familyOnly && !model.isFamilyContext {
             // None to enter (no Family, or only ones that refused this launch): setup, with the notice.
-            if model.family.loaded && model.familyOnlyOwner == nil { OnboardingView().familyNoticeAlert(model) }
+            if model.needsPersonalSetupWithoutGroup { OnboardingView().familyNoticeAlert(model) }
             else { FamilyLoadingView() }
         } else {
-            MainView().sheet(isPresented: Binding(get: { model.shouldPromptForPhone }, set: { if !$0 { model.phonePromptClosed = true } })) {
-                AddPhoneView(origin: .prompt) { model.phonePromptClosed = true }
-                    .environment(model)
-            }
+            MainView()
+                .task(id: scenePhase) { if scenePhase == .active { model.appReview.used() } }
+                .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                    if scenePhase == .active { model.appReview.used() }
+                }
+                .sheet(isPresented: Binding(get: { model.shouldPromptForPhone }, set: { if !$0 { model.phonePromptClosed = true } })) {
+                    AddPhoneView(origin: .prompt) { model.phonePromptClosed = true }
+                        .environment(model)
+                }
         }
     }
 
@@ -147,8 +171,10 @@ struct InstantApp: App {
             else if ProcessInfo.processInfo.arguments.contains("--ai-consent-fixture") { AIConsentGate() }
             else if ProcessInfo.processInfo.arguments.contains("--invite-code-fixture") {
                 // The code card can't be reached without making a real invite; this shows it for hand checks.
-                InviteCodeCard(code: InviteCode(value: "ABCD-EF23", expiresAt: "2026-11-30T10:00:00Z"), from: "Lin", family: "The Lins")
-                    .padding(AppLayout.pageInset).frame(maxHeight: .infinity, alignment: .top).background(InstantStyle.paper)
+                if let card = InviteCodeCard(code: GroupCode(value: "ABCD-EF23", link: "https://impo.ai/join/ABCD-EF23",
+                                                            expiresAt: "2026-12-10T10:00:00Z"), family: "The Lins") {
+                    card.padding(AppLayout.pageInset).frame(maxHeight: .infinity, alignment: .top).background(InstantStyle.paper)
+                }
             }
             else if ProcessInfo.processInfo.arguments.contains("--ai-data-sharing-fixture") { AIDataSharingView() }
             else if ProcessInfo.processInfo.arguments.contains("--gadgets-fixture") { GadgetsView(isTab: true).background(InstantBackground()) }
@@ -164,33 +190,36 @@ struct InstantApp: App {
         }
         .background(PerformanceOverlay(active: model.debugMode && model.performanceOverlay))
         // Account-wide data every screen relies on (contracts/sync.md, Resources); screens register the rest.
-        .syncs([SyncResource.tasks]) { await tasks.refresh(using: model) }
+        .syncs([SyncResource.tasks]) {
+            if !model.sync.hasApplied(SyncResource.tasks, through: model.sync.version) { await tasks.refresh(using: model) }
+        }
         .syncs([SyncResource.todaySettings]) { await today.loadSettings() }
-        .syncs([SyncResource.notificationSettings]) { await push.refresh() }
-        // The sidebar's Connections mark follows every connection change, not only the open page.
-        .syncs([SyncResource.connectors]) { model.refreshConnectors() }
-        // The Family, its members, invites and the context list (contracts/family.md, Sync).
-        .syncs([SyncResource.family, SyncResource.familyInvites]) { await model.family.refresh(using: model) }
-        // Again at each switch for a super admin in several Families: the page, its people and the switch's faces
-        // are the active Family's. With one Family they are the same in every space.
-        .task(id: "\(model.accountScope ?? "offline")|\(model.familyEnabled)|\(model.family.familyContexts.count > 1 ? model.activeOwnerID ?? "personal" : "")") {
-            await model.family.refresh(using: model)
+        .syncs([SyncResource.family]) {
+            if model.isFamilyContext, !model.sync.hasApplied(SyncResource.family, through: model.sync.version) {
+                await model.family.refreshGroup(using: model, automatic: true, fromNotice: true)
+            }
         }
-        .task(id: "\(model.accountScope ?? "")|\(model.familyEnabled)|\(model.family.family?.id ?? "")|\(model.family.family?.sharesLocation == true)|\(scenePhase == .active && model.familyHomeOnScreen)") {
-            let familyID = model.familyEnabled && model.family.family?.sharesLocation == true ? model.family.family?.id : nil
-            familyLocation.use(scenePhase == .active && model.familyHomeOnScreen && familyID != nil ? model.accountClient() : nil,
-                               key: familyID.map { "\(model.accountScope ?? "")|\($0)" })
+        .task(id: "\(ownerNetworkScope)|\(model.familyEnabled)") {
+            model.sync.configure(scope: model.listeningScope)
+            if model.isFamilyContext { await model.family.refreshGroup(using: model, automatic: true) }
         }
-        .task(id: "\(model.accountScope ?? "")|\(model.familyEnabled)|\(model.activeOwnerID ?? "")|\(model.family.family?.id ?? "")|\(model.family.family?.sharesLocation == true)|\(scenePhase == .active)") {
-            let family = model.family.family
-            let openID = scenePhase == .active && model.familyEnabled && family?.sharesLocation == true
-                && family?.id.lowercased() == model.activeOwnerID?.lowercased() ? family?.id : nil
-            familyLocation.checkIn(openID == nil ? nil : model.accountClient(), key: openID.map { "\(model.accountScope ?? "")|\($0)" })
+        .task(id: "\(model.listeningAuthorizationID ?? "")|\(model.familyEnabled)|\(scenePhase == .active)") {
+            guard model.familyEnabled else { model.family.reset(); return }
+            if scenePhase == .active { await model.family.refreshAccount(using: model) }
+        }
+        .task(id: "\(model.accountScope ?? "")|\(model.familyEnabled)|\(model.activeOwnerID ?? "")|\(model.family.family?.id ?? "")|\(model.family.family?.sharesLocation == true)|\(model.groupWorkAccess.allowsWork)|\(scenePhase == .active)|\(model.familyHomeOnScreen)|\(model.needsAccountName)") {
+            let group = model.family.openFamily(model.activeOwnerID)
+            let groupID = scenePhase == .active && model.familyEnabled && !model.needsAccountName && model.groupWorkAccess.allowsWork && group?.sharesLocation == true ? group?.id : nil
+            let client = groupID.flatMap { model.accountClient()?.owner($0) }
+            let key = groupID.map { "\(model.accountScope ?? "")|\($0)" }
+            model.family.locationReporter.use(model.familyHomeOnScreen ? client : nil, key: key)
+            model.family.locationReporter.checkIn(client, key: key)
         }
         // A member who shares their photos keeps the Family's copy current while Impo is open: chosen photos upload,
         // a range follows the library.
-        .task(id: "\(model.accountScope ?? "")|\(model.familyEnabled)|\(model.family.family?.id ?? "")|\(model.family.family?.photoSharing.rawValue ?? "off")|\(scenePhase == .active)") {
-            let familyID = model.familyEnabled && (model.family.family?.photoSharing ?? .off) != .off ? model.family.family?.id : nil
+        .task(id: "\(model.accountScope ?? "")|\(model.familyEnabled)|\(model.family.family?.id ?? "")|\(model.family.family?.photoSharing.rawValue ?? "off")|\(model.family.workAccess(for: model.family.family?.id).allowsWork)|\(scenePhase == .active)") {
+            let group = model.family.family
+            let familyID = model.familyEnabled && (group?.photoSharing ?? .off) != .off && model.family.workAccess(for: group?.id).allowsWork ? group?.id : nil
             model.family.library.use(scenePhase == .active && familyID != nil ? model.accountClient() : nil, familyID: familyID,
                                      key: familyID.map { FamilyLibrarySharer.key(account: model.accountScope, family: $0) })
         }
@@ -209,6 +238,7 @@ struct InstantApp: App {
             pending.resumeAfterSignIn()
             model.familyJoin = pending
         }
+        .modifier(CopiedInviteLookout(model: model))
         .environment(model)
         .environment(tasks)
         .environment(gadgets)
@@ -219,16 +249,54 @@ struct InstantApp: App {
         .environment(photos)
     }
 
-    private var windowContent: some View {
+    private var ownerNetworkScope: String {
+        "\(model.listeningScope ?? "offline")|\(model.listeningAuthorizationID ?? "")"
+    }
+
+    private var sessionContent: some View {
         accountContent
         .onAppear { MobileTelemetry.shared.finishStartup() }
-        // An App Store installation offers a newer App Store release once per cold launch (contracts/app-releases.md).
+        #if targetEnvironment(macCatalyst)
+        .modifier(MacWindowContent())
+        #else
         .modifier(AppUpdatePrompt())
+        #endif
         .task(id: model.accountSessionSnapshot) {
             await model.syncRealAuthFromClerkSession()
         }
+        .task(id: model.restoredSignedOutSessions) {
+            OfflineSignOut.shared.retryRestoredSessions(model.restoredSignedOutSessions)
+        }
+        .onChange(of: listening.networkPathAvailable) { _, available in
+            if available == false { model.mainChatSync.noteOffline() }
+        }
+        .onChange(of: listening.networkPathAvailable, initial: true) { _, available in
+            model.networkChanged(available: available != false)
+        }
+        .task(id: [listening.networkAvailable, OfflineSignOut.shared.hasPendingWork, scenePhase == .active]) {
+            guard listening.networkAvailable else { return }
+            var backoff = SyncBackoff()
+            while !Task.isCancelled, OfflineSignOut.shared.hasPendingWork {
+                await OfflineSignOut.shared.flush()
+                guard OfflineSignOut.shared.hasPendingWork else { return }
+                do { try await Task.sleep(for: .seconds(backoff.next())) } catch { return }
+            }
+        }
+        .task(id: [scenePhase == .active, model.accountAccess.phase == .reconnecting, listening.networkAvailable]) {
+            guard scenePhase == .active else { return }
+            var backoff = SyncBackoff()
+            while !Task.isCancelled, model.accountAccess.phase == .reconnecting {
+                await model.syncRealAuthFromClerkSession(retry: true)
+                guard model.accountAccess.phase == .reconnecting else { return }
+                do { try await Task.sleep(for: .seconds(backoff.next())) }
+                catch { return }
+            }
+        }
+        .task(id: "\(model.listeningAuthorizationID ?? "")|\(scenePhase == .active)|\(model.sync.connected)") {
+            if scenePhase == .active { model.resumeDriveWriting() } else { model.driveWriting.flush() }
+        }
         // Photo Recap follows the signed-in account, whatever the context (contracts/photo-intelligence.md).
-        .task(id: "\(model.accountScope ?? "")|\(scenePhase == .active)") {
+        .task(id: "\(model.listeningAuthorizationID ?? "")|\(scenePhase == .active)") {
             photos.use(model.photosAccount)
             model.photoLife.use(model.photosAccount)
             if scenePhase == .active {
@@ -243,7 +311,7 @@ struct InstantApp: App {
         // rules): evidence goes out when a run ends and each time the indexed count doubled; without the index
         // or the access to Photos, what this iPhone contributed is withdrawn.
         .onChange(of: photos.batchCount) { _, _ in model.photoLife.indexChanged(.batch) }
-        .onChange(of: PhotoLifeProgress(photos.state)) { _, progress in
+        .onChange(of: PhotoLifeProgress(photos.state, device: PhotoRecapPresentation.currentDevice)) { _, progress in
             switch progress {
             case .paused, .unfinished, .upToDate: model.photoLife.indexChanged(.runEnded)
             case .needsAccess: model.photoLife.indexUnavailable()
@@ -252,16 +320,29 @@ struct InstantApp: App {
         }
         .onChange(of: photos.libraryVersion) { _, _ in model.photoLife.indexChanged(.library) }
         // Push installations belong to the person, whatever the context (contracts/family.md).
-        .task(id: model.accountScope) {
+        .task(id: "\(model.listeningAuthorizationID ?? "")|\(scenePhase == .active)") {
             push.configure(scope: model.accountScope, client: model.accountClient())
-            push.setForeground(scenePhase == .active)
+            guard scenePhase == .active, let scope = model.accountScope, let client = model.accountClient() else { return }
+            model.syncAccountMessages()
+            model.startDeviceConnection()
+            model.sync.configure(scope: model.listeningScope)
+            await model.sync.runAccount(scope: scope, client: client, device: push.presenceDevice)
         }
-        .task(id: "\(model.listeningScope ?? "offline")|\(scenePhase == .active)|\(push.presenceDevice ?? "")") {
-            guard scenePhase == .active, let scope = model.listeningScope, let client = model.listeningClient() else { return }
-            await model.sync.run(scope: scope, client: client, device: push.presenceDevice)
+        .task(id: "\(ownerNetworkScope)|\(scenePhase == .active)") {
+            guard scenePhase == .active, model.isFamilyContext,
+                  let scope = model.listeningScope, let client = model.listeningClient() else { return }
+            await model.sync.runGroup(scope: scope, client: client)
         }
+    }
+
+    private var windowContent: some View {
+        sessionContent
         .background(SessionPresenceHost(model: model, push: push))
-        .task(id: model.listeningScope) { await gadgets.refresh(using: model); routePush() }
+        .task(id: ownerNetworkScope) {
+            gadgets.configure(scope: model.listeningScope)
+            if model.isFamilyContext { await gadgets.refresh(using: model, automatic: true) }
+            routePush()
+        }
         #if DEBUG
         .task {
             if ProcessInfo.processInfo.arguments.contains("--watch-notification-test") {
@@ -282,9 +363,16 @@ struct InstantApp: App {
             listening.quickActionAvailable = available
             routeQuickAction()
         }
-        .onChange(of: model.family.contextsLoaded) { _, _ in routePush() }
-        .onChange(of: push.received) { _, _ in Task { await model.readState.refresh() } }
-        .task(id: "\(model.listeningScope ?? "offline")|\(model.isOnboarded)") {
+        .onChange(of: [model.family.contextsLoaded, model.familyGateRead, model.familyEnabled]) { _, _ in routePush() }
+        .onChange(of: push.received) { _, _ in
+            model.syncAccountMessages(followUpIfRunning: true)
+            Task { await model.readState.refresh() }
+        }
+        .onChange(of: push.receivedFamily) { _, _ in Task { await model.family.refreshAccount(using: model, invalidated: true) } }
+        .onChange(of: ReadAloudPlayer.shared.failedMessageID) { _, failed in
+            if failed != nil, scenePhase == .active { model.appReview.showedError() }
+        }
+        .task(id: "\(ownerNetworkScope)|\(model.isOnboarded)") {
             permissions.configure(scope: model.listeningScope)
             tasks.configure(scope: model.listeningScope)
             gadgets.configure(scope: model.listeningScope)
@@ -293,22 +381,31 @@ struct InstantApp: App {
             model.configureReadState()
             memories.configure(scope: model.listeningScope, client: model.listeningClient())
             routePush()
-            // Read state, Today settings, notification settings and the rest come with the stream's first `version`.
-            // The device city is written only over a known profile, so a chosen city is never replaced.
-            if model.isOnboarded, await model.refreshProfile() { await permissions.activate(context: model) }
+            if model.isOnboarded, model.profileLoaded { await permissions.activate(context: model) }
+        }
+        .task(id: model.listeningAuthorizationID ?? "") { model.connectHangProbe() }
+        .task(id: "\(model.listeningAuthorizationID ?? "")|\(model.isOnboarded)") {
+            if model.isOnboarded, await model.refreshAccountProfile(ifKept: true) { await permissions.activate(context: model) }
         }
         .onChange(of: scenePhase) { _, phase in
             push.setForeground(phase == .active)
-            if phase != .active { model.readState.suspend() }
+            HangProbe.shared.setForeground(phase == .active)
+            if phase != .active {
+                ChatOpenMonitor.cancel()
+                model.readState.suspend()
+            }
             if phase == .active { Task {
                 // What changed in the background arrives with the stream's first `version` event.
                 routePush(); listening.flushSessionEnds(); legacyRewind.flushSessionEnds()
-                await model.syncRealAuthFromClerkSession(retry: true)
+                await model.syncRealAuthFromClerkSession()
                 await permissions.refreshStatus()
                 if model.isOnboarded, model.profileLoaded { await permissions.activate(context: model) }
             } }
         }
-        .onChange(of: model.isPro, initial: true) { _, pro in listening.isPro = pro }
+        .onChange(of: model.personalRewindIsPro, initial: true) { _, pro in
+            listening.isPro = pro
+            watch.phoneBecameActive()
+        }
         .task { ProStore.shared.startObserving(model: model) }
         .task(id: model.listeningAuthorizationID) { await syncListening() }
         .task(id: model.legacyRewindAuthorizationID) { await syncLegacyRewind() }
@@ -317,30 +414,55 @@ struct InstantApp: App {
         .tint(InstantStyle.ink)
         .preferredColorScheme(appearance.colorScheme)
         .progressViewStyle(ImpoProgressStyle())
-        .sheet(isPresented: $model.showDeletionReceipt) { AccountDeletionReceiptView().environment(model).environment(listening) }
+        .sheet(item: $model.deletionNotice) { notice in
+            AccountDeletionReceiptView(saved: notice).environment(model).environment(listening)
+        }
+        .alert("You may need to update Impo to open this link.", isPresented: $linkNeedsUpdate) {}
         .onOpenURL(perform: openURL)
     }
 
-    var body: some Scene {
-        WindowGroup { windowContent }
-        #if targetEnvironment(macCatalyst)
-        .defaultSize(width: 1080, height: 780)
-        .commands {
-            CommandGroup(after: .appInfo) {
-                Button("Settings…") { NotificationCenter.default.post(name: .showImpoSettings, object: nil) }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .disabled(!model.isOnboarded && !model.familyOnly)
+    private var windowWithWatchHandoff: some View {
+        windowContent
+            .onChange(of: push.registrationId) { _, _ in watch.phoneBecameActive() }
+            .onContinueUserActivity(WatchMessageHandoff.activityType) { activity in
+                if let message = WatchMessageHandoff(activity) { receiveWatchMessage(message) }
             }
+            .onChange(of: push.watchMessage) { _, message in
+                guard let message else { return }
+                push.watchMessage = nil
+                receiveWatchMessage(message)
+            }
+    }
+
+    private func receiveWatchMessage(_ message: WatchMessageHandoff) {
+        guard !model.familyOnly else { return }
+        model.switchContext(to: nil)
+        if let task = message.taskID {
+            tasks.configure(scope: model.listeningScope)
+            model.openGroupPage(tab: .tasks)
+            tasks.route = .detail(task)
+        } else {
+            tasks.route = nil
+            model.chatMessageRequest = message.messageID
+            model.openGroupPage()
         }
+    }
+
+    var body: some Scene {
+        WindowGroup { windowWithWatchHandoff }
+        #if targetEnvironment(macCatalyst)
+        .defaultSize(MacWindow.sceneSize(onScreen: MacWindow.defaultOnScreen))
+        .commands { ImpoMacCommands(settingsAvailable: model.isOnboarded || model.familyOnly) }
         #endif
     }
 
     private func syncListening() async {
         model.configurePersonalRewind(listening)
+        listening.isPro = model.personalRewindIsPro
         listeningReady = model.listeningAuthorizationID
         routeQuickAction()
         watch.phoneBecameActive()
-        await model.refreshPlan()
+        await ProStore.shared.syncEntitlements(model: model)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--preview-listening-activity") {
             listening.previewListeningActivity()
@@ -349,7 +471,6 @@ struct InstantApp: App {
         #endif
         while !Task.isCancelled {
             watch.retryQuestions()
-            await listening.sync(force: false)
             try? await Task.sleep(for: .seconds(15))
         }
     }
@@ -360,25 +481,36 @@ struct InstantApp: App {
         legacyRewind.configure(scope: authorizationID == nil ? nil : model.listeningScope,
             client: authorizationID == nil ? nil : model.listeningClient(), authorizationID: authorizationID,
             isCurrent: { [weak model] in authorizationID != nil && model?.legacyRewindAuthorizationID == authorizationID })
-        guard authorizationID != nil else { return }
-        while !Task.isCancelled {
-            await legacyRewind.sync(force: false)
-            try? await Task.sleep(for: .seconds(15))
-        }
     }
 
     private func openURL(_ url: URL) {
         // A Family invite link (https://impo.ai/join/…, or the page's ai.impo://join?code=…) opens the join screen.
         if let code = FamilyEverydayRules.inviteCode(in: url) { model.openInvite(code: code) }
-        guard url.scheme == "ai.impo" else { return }
-        switch url.host {
+        guard url.scheme?.lowercased() == "ai.impo" else { return }
+        switch url.host?.lowercased() {
         // Share to Impo: Main Chat delivers the inbox when the app becomes active (MainView.deliverShares).
-        case "share": model.selectedTab = 0
+        case "share": model.sharedInboxRequest = UUID()
+        case "photos":
+            tasks.route = nil
+            model.openGroupPage(tab: .files, page: .photos)
+        case "triggers":
+            let id = url.pathComponents.dropFirst().first
+            openTriggers(id: id)
         case "listening":
-            model.selectedTab = 3
+            guard !model.familyOnly else { return }
+            tasks.route = nil
+            model.switchContext(to: nil)
+            model.openGroupPage(tab: .rewind)
             model.transcriptNavigationID = UUID()
-        default: break
+        default:
+            if ResponseDocument.needsUpdate(url.absoluteString) { linkNeedsUpdate = true }
         }
+    }
+
+    private func openTriggers(id: String?) {
+        tasks.route = nil
+        model.openGroupPage(tab: .tasks)
+        model.notificationScheduleID = id
     }
 
     private func routeQuickAction() {
@@ -388,11 +520,11 @@ struct InstantApp: App {
         switch action {
         case .start:
             guard listening.quickActionAvailable, model.rewindAvailable, !listening.isListening, !listening.isStarting else { return }
-            model.selectedTab = 3
-            if listening.canRecord { listening.start(length: RewindQuickAction.length) } else { listening.toggle() }
+            model.openGroupPage(tab: .rewind)
+            if listening.canRecord { listening.start(length: RewindQuickAction.length) } else { tasks.route = nil; listening.openStartPage() }
         case .stop:
             guard listening.isListening || listening.isStarting else { return }
-            if model.rewindAvailable { model.selectedTab = 3 }
+            if model.rewindAvailable { model.openGroupPage(tab: .rewind) }
             listening.stop()
         }
     }
@@ -406,31 +538,41 @@ struct InstantApp: App {
         // an alert still opens its Family: the routing below switches to it (contracts/family.md, Active context).
         if model.familyOnly, model.isFamilyContext || model.familyOnlyOwner != nil {
             guard model.isFamilyContext else { return }
-            if route.category == .family { push.pendingRoute = nil; tasks.route = nil; model.openFamily = true; return }
-            if route.ownerId?.lowercased() != model.activeOwnerID?.lowercased() { push.pendingRoute = nil; return }
+            let addressedToPersonal = route.ownerId == nil || model.family.contexts.contains {
+                !$0.isFamily && $0.ownerId.lowercased() == route.ownerId?.lowercased()
+            }
+            if route.category == .family && addressedToPersonal {
+                push.pendingRoute = nil; tasks.route = nil
+                model.openGroupPage(page: .invitations(route.targetId))
+                return
+            }
         }
         // An alert of another context switches to it first, if it is still listed; the scope change routes again.
-        switch model.family.contextForPush(route, app: model) {
+        switch model.family.contextForPush(route, app: model, switched: push.switchedRoute == route.id) {
         case .current: break
         case .waiting: return
-        case .switchTo(let owner): model.switchContext(to: owner); return
+        case .switchTo(let owner): push.switchedRoute = route.id; model.switchContext(to: owner); return
         case .unavailable: push.pendingRoute = nil; return
         }
         switch route.category {
-        case .chat: tasks.route = nil; model.selectedTab = 0
+        case .chat: tasks.route = nil; model.openGroupPage()
         case .tasks, .scheduledTasks:
-            tasks.configure(scope: model.listeningScope)
-            if let gadget = gadgets.gadgets.first(where: { $0.conversation?.taskId == route.targetId }) {
-                tasks.route = nil; gadgets.selectedID = gadget.id; model.selectedTab = 2
-            } else { model.selectedTab = 0; tasks.route = .detail(route.targetId) }
-        case .brief: model.selectedTab = 1; model.notificationBriefID = route.targetId
-        case .reminders: tasks.route = nil; model.selectedTab = 0; model.notificationScheduleID = route.targetId
+            tasks.route = nil
+            if let gadget = gadgets.gadgets.first(where: { $0.conversation?.taskId.lowercased() == route.targetId.lowercased() }) {
+                gadgets.selectedID = gadget.id
+                model.openGroupPage(tab: .gadgets)
+            } else { model.openGroupPage() }
+        case .brief: tasks.route = nil; model.openGroupPage(tab: .moments); model.notificationBriefID = route.targetId
+        case .reminders: openTriggers(id: route.targetId)
         // A sharing alert opens the gadget when it is in the list (someone joined it), else Gadgets with its invites.
         case .gadgets:
             tasks.route = nil
             gadgets.selectedID = gadgets.gadgets.contains { $0.id == route.targetId } ? route.targetId : nil
-            model.selectedTab = 2
-        case .family: tasks.route = nil; model.openFamily = true
+            model.openGroupPage(tab: .gadgets)
+        case .family:
+            tasks.route = nil
+            if model.isFamilyContext { model.openFamily = true }
+            else { model.openGroupPage(page: .invitations(route.targetId)) }
         }
         push.pendingRoute = nil
     }

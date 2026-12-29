@@ -1,9 +1,12 @@
 package ai.impo.nativebridge
 
 import android.content.Context
+import android.os.Build
+import android.util.Log
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
@@ -14,6 +17,9 @@ internal class SileroVad(context: Context) : AutoCloseable {
         options.setIntraOpNumThreads(1)
         options.setInterOpNumThreads(1)
         options.addConfigEntry("session.intra_op.allow_spinning", "0")
+        val avoid = SileroKernels.avoidKleidiAi(Build.HARDWARE.orEmpty(), SileroKernels.cpuFeatures())
+        if (avoid) options.addConfigEntry(SileroKernels.DISABLE_KLEIDIAI, "1")
+        Log.i(SileroKernels.LOG_TAG, if (avoid) "kleidiai=off" else "kleidiai=on")
         context.assets.open("SileroVAD/silero_vad.onnx").use { model ->
             environment.createSession(model.readBytes(), options)
         }
@@ -46,4 +52,22 @@ internal class SileroVad(context: Context) : AutoCloseable {
     fun reset() { state.fill(0f); previous.fill(0f) }
 
     override fun close() { session.close() }
+}
+
+internal object SileroKernels {
+    const val DISABLE_KLEIDIAI = "mlas.disable_kleidiai"
+    const val LOG_TAG = "ImpoSileroVad"
+    private val emulators = setOf("ranchu", "goldfish")
+
+    fun avoidKleidiAi(hardware: String, features: Set<String>): Boolean =
+        hardware in emulators || (features.any { it.startsWith("sme") } && "sme" !in features)
+
+    fun features(cpuinfo: String): Set<String> =
+        cpuinfo.lineSequence()
+            .filter { it.substringBefore(':').trim() == "Features" }
+            .flatMap { it.substringAfter(':').trim().split(Regex("\\s+")) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+    fun cpuFeatures(): Set<String> = runCatching { features(File("/proc/cpuinfo").readText()) }.getOrDefault(emptySet())
 }

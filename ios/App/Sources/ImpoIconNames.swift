@@ -204,6 +204,7 @@ enum ImpoIconNames {
         "chevron.left.forwardslash.chevron.right": "code",
         "text-select": "text-select",
         "text.badge.checkmark": "text-select",
+        "case-sensitive": "case-sensitive",
         "text-cursor": "text-cursor",
         "text.cursor": "text-cursor",
         "locate-fixed": "locate-fixed",
@@ -272,5 +273,11 @@ enum ImpoIconNames {
         "git-branch": "git-branch",
         "layers": "layers",
         "user-plus": "user-plus",
+        "file": "file",
+        "file-code": "file-code",
+        "file-spreadsheet": "file-spreadsheet",
+        "file-image": "file-image",
+        "zap": "zap",
+        "zap.fill": "zap-fill",
     ]
 }

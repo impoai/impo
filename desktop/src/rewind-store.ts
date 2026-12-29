@@ -1,41 +1,36 @@
-// Private device outbox. Every upload identity and receipt survives process death.
+import { t } from "./language";
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { lstat, readdir } from 'node:fs/promises';
 
 export interface RewindOwner { origin: string; account: string }
-export interface RewindReceipt { status: 'accepted'; batchId: string; streamId: string; sequence: number }
-export interface RewindPart {
-  name: string; sequence: number; startedAt: string; endedAt: string;
-  batchId: string; segmentId: string; bytes: number; sha256: string;
-  receipt?: RewindReceipt;
-  /** Only the authenticated batch_deleted business response may set this. */
-  deleted?: true;
-}
-export interface RewindManifest {
+export interface RewindPartFile { name: string; sequence: number; startedAt: string; endedAt: string }
+export interface RewindSession {
   version: 1; owner: RewindOwner; id: string; streamId: string;
   startedAt: number; plannedEndAt: number; timeZone: string;
-  registered: boolean; parts: RewindPart[];
+  heardUntil?: number;
   ended?: { at: number; reason: 'manual' | 'duration' };
-  batchIds?: string[]; manifestAccepted?: boolean; endAccepted?: boolean;
-  issue?: string;
+  endAccepted?: boolean;
+  registrationPending?: boolean;
+  recordFirst?: boolean;
+  deferredStart?: boolean;
+  blocked?: 'plan' | 'consent' | 'closed';
+  recovered?: boolean;
+  audioChoice?: 'keep' | 'delete';
   /** The Family the recording belongs to, pinned at start (contracts/family.md); absent for Personal. */
   ownerId?: string;
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const registrationWindowMs = 7 * 86_400_000 - 3_600_000;
+export const partBytesLimit = 786_432;
 export const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 export const sameOwner = (a: RewindOwner, b: RewindOwner) => a.origin === b.origin && a.account === b.account;
-function requireThat(value: unknown): asserts value { if (!value) throw new Error('Saved Rewind metadata is invalid; its files have been retained.'); }
-function directory(path: string) {
-  requireThat(!existsSync(path) || (lstatSync(path).isDirectory() && !lstatSync(path).isSymbolicLink()));
-  mkdirSync(path, { recursive: true, mode: 0o700 });
-  // Persist the namespace before any server call can acknowledge its identity.
-  flushDirectory(join(path, '..'));
-}
+function requireThat(value: unknown): asserts value { if (!value) throw new Error(t("desktop.rewindStore.rewindFilesThisMacAre")); }
 function flushDirectory(path: string) { const fd = openSync(path, 'r'); try { fsyncSync(fd); } finally { closeSync(fd); } }
 
 /** Flush the file before publication. A failed write never authorizes a network request. */
-export function writeRewindManifest(path: string, value: RewindManifest) {
+export function writeRewindSession(path: string, value: RewindSession) {
   const temporary = `${path}.${randomUUID()}.tmp`;
   let fd: number | undefined;
   try {
@@ -55,119 +50,121 @@ export function parsePartName(name: string): { sequence: number; startedAt: stri
   if (!Number.isSafeInteger(sequence) || sequence < 1 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start || !Number.isFinite(new Date(start).getTime()) || !Number.isFinite(new Date(end).getTime())) return;
   return { sequence, startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString() };
 }
-export function matchingReceipt(value: unknown, manifest: RewindManifest, part: RewindPart): value is RewindReceipt {
-  const receipt = value as RewindReceipt | null;
-  return !!receipt && receipt.status === 'accepted' && receipt.batchId === part.batchId && receipt.streamId === manifest.streamId && receipt.sequence === part.sequence;
-}
 
 export class RewindStore {
-  constructor(readonly root: string, private readonly persist = writeRewindManifest) {}
+  constructor(readonly root: string, private readonly persist = writeRewindSession) {}
   ownerDirectory(owner: RewindOwner) {
     requireThat(owner.account && owner.account.length <= 256 && new URL(owner.origin).origin === owner.origin);
     return join(this.root, 'v1', digest(`${owner.origin}\n${owner.account}`));
   }
   path(owner: RewindOwner, id: string) { requireThat(uuid.test(id)); return join(this.ownerDirectory(owner), id); }
-  create(owner: RewindOwner, startedAt: number, plannedEndAt: number, timeZone: string, ownerId?: string): RewindManifest {
-    requireThat(ownerId === undefined || uuid.test(ownerId));
-    const manifest: RewindManifest = { version: 1, owner: { ...owner }, id: randomUUID(), streamId: randomUUID(), startedAt, plannedEndAt, timeZone, registered: false, parts: [], ...(ownerId ? { ownerId } : {}) };
-    for (const path of [this.root, join(this.root, 'v1'), this.ownerDirectory(owner), this.path(owner, manifest.id)]) directory(path);
-    this.save(manifest); return manifest;
+  async localBytes(owner: RewindOwner): Promise<number> {
+    const directory = this.ownerDirectory(owner);
+    let bytes = 0;
+    for (const session of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
+      if (!session.isDirectory() || !uuid.test(session.name)) continue;
+      const path = join(directory, session.name);
+      for (const file of await readdir(path, { withFileTypes: true }).catch(() => [])) {
+        if (!file.isFile()) continue;
+        const info = await lstat(join(path, file.name)).catch(() => undefined);
+        if (info?.isFile()) bytes += info.size;
+      }
+    }
+    return bytes;
   }
-  private save(manifest: RewindManifest) { this.persist(join(this.path(manifest.owner, manifest.id), 'session.json'), manifest); }
-  read(owner: RewindOwner, id: string): RewindManifest {
+  create(owner: RewindOwner, startedAt: number, plannedEndAt: number, timeZone: string,
+    start?: { audioChoice?: 'keep' | 'delete' }): RewindSession {
+    const session: RewindSession = { version: 1, owner: { ...owner }, id: randomUUID(), streamId: randomUUID(), startedAt, plannedEndAt, timeZone,
+      ...(start ? { recordFirst: true, registrationPending: true, audioChoice: start.audioChoice } : {}) };
+    mkdirSync(this.path(owner, session.id), { recursive: true, mode: 0o700 });
+    this.save(session); return session;
+  }
+  private save(session: RewindSession) { this.persist(join(this.path(session.owner, session.id), 'session.json'), session); }
+  read(owner: RewindOwner, id: string): RewindSession {
     const path = this.path(owner, id), file = join(path, 'session.json');
-    requireThat(lstatSync(path).isDirectory() && !lstatSync(path).isSymbolicLink() && lstatSync(file).isFile() && !lstatSync(file).isSymbolicLink() && lstatSync(file).size <= 2_000_000);
-    const m: RewindManifest = JSON.parse(readFileSync(file, 'utf8'));
-    requireThat(m.version === 1 && m.owner && sameOwner(owner, m.owner) && m.id === id && uuid.test(m.streamId) && Number.isFinite(m.startedAt) && Number.isFinite(m.plannedEndAt) && m.plannedEndAt > m.startedAt && typeof m.timeZone === 'string' && typeof m.registered === 'boolean' && Array.isArray(m.parts) && m.parts.length <= 3000);
-    requireThat((m.manifestAccepted === undefined || typeof m.manifestAccepted === 'boolean') && (m.endAccepted === undefined || typeof m.endAccepted === 'boolean') && (m.issue === undefined || typeof m.issue === 'string') && (m.ownerId === undefined || (typeof m.ownerId === 'string' && uuid.test(m.ownerId))));
-    requireThat(!m.ended || (Number.isFinite(m.ended.at) && m.ended.at >= m.startedAt && m.ended.at <= m.plannedEndAt && ['manual', 'duration'].includes(m.ended.reason)));
-    const sequences = new Set<number>(), ids = new Set<string>();
-    for (const p of m.parts) {
-      const parsed = parsePartName(p.name);
-      requireThat(parsed && parsed.sequence === p.sequence && parsed.startedAt === p.startedAt && parsed.endedAt === p.endedAt && uuid.test(p.batchId) && uuid.test(p.segmentId) && Number.isSafeInteger(p.bytes) && p.bytes >= 0 && /^[0-9a-f]{64}$/.test(p.sha256) && !sequences.has(p.sequence) && !ids.has(p.batchId));
-      requireThat((p.receipt === undefined || matchingReceipt(p.receipt, m, p)) && (p.deleted === undefined || p.deleted === true));
-      sequences.add(p.sequence); ids.add(p.batchId);
-    }
-    requireThat(m.batchIds === undefined || (Array.isArray(m.batchIds) && m.batchIds.length === ids.size && new Set(m.batchIds).size === ids.size && m.batchIds.every(id => ids.has(id))));
-    return m;
+    requireThat(lstatSync(path).isDirectory() && lstatSync(file).isFile() && lstatSync(file).size <= 2_000_000);
+    const m = JSON.parse(readFileSync(file, 'utf8'));
+    requireThat(m && m.version === 1 && m.owner && sameOwner(owner, m.owner) && m.id === id && uuid.test(m.streamId) && Number.isFinite(m.startedAt) && Number.isFinite(m.plannedEndAt) && m.plannedEndAt > m.startedAt && typeof m.timeZone === 'string');
+    requireThat(m.ownerId === undefined || (typeof m.ownerId === 'string' && uuid.test(m.ownerId)));
+    requireThat(m.ended === undefined || (m.ended && Number.isFinite(m.ended.at) && ['manual', 'duration'].includes(m.ended.reason)));
+    const within = (at: number) => Math.max(m.startedAt, Math.min(m.plannedEndAt, at));
+    const earlierParts: number[] = Array.isArray(m.parts) ? m.parts.map((part: { endedAt?: unknown } | null) => Date.parse(String(part?.endedAt))).filter(Number.isFinite) : [];
+    return {
+      version: 1, owner: { ...owner }, id, streamId: m.streamId, startedAt: m.startedAt, plannedEndAt: m.plannedEndAt, timeZone: m.timeZone,
+      heardUntil: within(Math.max(Number.isFinite(m.heardUntil) ? m.heardUntil : m.startedAt, ...earlierParts)),
+      ...(m.ended ? { ended: { at: within(m.ended.at), reason: m.ended.reason } } : {}),
+      ...(m.registrationPending === true ? { registrationPending: true } : {}),
+      ...(m.recordFirst === true ? { recordFirst: true } : {}),
+      ...(m.deferredStart === true ? { deferredStart: true } : {}),
+      ...(m.blocked === 'plan' || m.blocked === 'consent' || m.blocked === 'closed' ? { blocked: m.blocked } : {}),
+      ...(m.recovered === true ? { recovered: true } : {}),
+      ...(m.audioChoice === 'keep' || m.audioChoice === 'delete' ? { audioChoice: m.audioChoice } : {}),
+      ...(m.endAccepted === true ? { endAccepted: true } : {}), ...(m.ownerId ? { ownerId: m.ownerId } : {}),
+    };
   }
-  update(owner: RewindOwner, id: string, change: (manifest: RewindManifest) => void) {
-    const manifest = this.read(owner, id); change(manifest); this.save(manifest); return manifest;
+  private update(session: RewindSession, change: (value: RewindSession) => void) {
+    const value = this.read(session.owner, session.id); change(value); this.save(value); return value;
   }
-  list(owner: RewindOwner) {
+  heard(session: RewindSession, at: number) {
+    return this.update(session, value => { value.heardUntil = Math.max(value.heardUntil ?? value.startedAt, Math.min(value.plannedEndAt, at)); });
+  }
+  markRegistered(session: RewindSession) {
+    return this.update(session, (value) => { delete value.registrationPending; delete value.audioChoice; });
+  }
+  defer(session: RewindSession) {
+    return this.update(session, (value) => { value.deferredStart = true; });
+  }
+  splitUnsent(session: RewindSession, audioChoice: 'delete' | undefined, now: number): RewindSession | undefined {
+    const parts = this.parts(session);
+    const startedAt = Math.min(...parts.map(part => Date.parse(part.startedAt))), endedAt = Math.max(...parts.map(part => Date.parse(part.endedAt)));
+    if (!parts.length || session.recovered || now >= endedAt + registrationWindowMs) return;
+    const rest: RewindSession = {
+      version: 1, owner: { ...session.owner }, id: randomUUID(), streamId: randomUUID(), startedAt, plannedEndAt: endedAt, timeZone: session.timeZone,
+      heardUntil: endedAt, ended: { at: endedAt, reason: session.ended?.reason ?? 'manual' }, registrationPending: true, recordFirst: true, deferredStart: true, recovered: true,
+      ...(audioChoice ? { audioChoice } : {}), ...(session.ownerId ? { ownerId: session.ownerId } : {}),
+    };
+    mkdirSync(this.path(rest.owner, rest.id), { recursive: true, mode: 0o700 });
+    this.save(rest);
+    for (const part of parts) renameSync(join(this.path(session.owner, session.id), part.name), join(this.path(rest.owner, rest.id), part.name));
+    this.remove(session.owner, session.id);
+    return rest;
+  }
+  retry(session: RewindSession) {
+    return this.update(session, (value) => { delete value.recovered; });
+  }
+  block(session: RewindSession, reason: NonNullable<RewindSession['blocked']>) {
+    return this.update(session, (value) => { value.blocked = reason; });
+  }
+  end(session: RewindSession, at: number, reason: 'manual' | 'duration') {
+    return this.update(session, value => { value.ended ??= { at: Math.max(value.startedAt, Math.min(value.plannedEndAt, at)), reason }; });
+  }
+  ids(owner: RewindOwner): string[] {
     const path = this.ownerDirectory(owner);
-    if (!existsSync(path)) return { sessions: [] as RewindManifest[], unreadable: 0 };
-    requireThat(lstatSync(path).isDirectory() && !lstatSync(path).isSymbolicLink());
-    const sessions: RewindManifest[] = []; let unreadable = 0;
-    for (const name of readdirSync(path)) {
-      try { sessions.push(this.read(owner, name)); } catch { unreadable++; }
+    if (!existsSync(path)) return [];
+    requireThat(lstatSync(path).isDirectory());
+    return readdirSync(path).filter(name => uuid.test(name));
+  }
+  parts(session: RewindSession): RewindPartFile[] {
+    const found: RewindPartFile[] = [];
+    for (const name of readdirSync(this.path(session.owner, session.id))) {
+      const parsed = parsePartName(name);
+      if (parsed) found.push({ name, ...parsed });
     }
-    return { sessions: sessions.sort((a, b) => a.startedAt - b.startedAt), unreadable };
+    return found.sort((a, b) => a.sequence - b.sequence);
   }
-  legacyCount() { return existsSync(this.root) ? readdirSync(this.root).filter(name => uuid.test(name)).length : 0; }
-  /** Empty helper directories are harmless; every other unrecognized file is preserved. */
-  hasUnknown(manifest: RewindManifest): boolean {
-    const path = this.path(manifest.owner, manifest.id);
-    return readdirSync(path).some(name => {
-      if (name === 'session.json' || manifest.parts.some(p => p.name === name)) return false;
-      const child = join(path, name);
-      return !(name === 'pending' && lstatSync(child).isDirectory() && !lstatSync(child).isSymbolicLink() && readdirSync(child).length === 0);
-    });
+  audio(session: RewindSession, part: RewindPartFile) {
+    const path = join(this.path(session.owner, session.id), part.name), size = lstatSync(path);
+    requireThat(parsePartName(part.name) && size.isFile() && size.size > 0 && size.size <= partBytesLimit);
+    return readFileSync(path);
   }
-  seal(owner: RewindOwner, id: string) {
-    let manifest = this.read(owner, id);
-    const path = this.path(owner, id);
-    for (const name of readdirSync(path).sort()) {
-      const parsed = parsePartName(name); if (!parsed) continue;
-      const file = join(path, name); requireThat(lstatSync(file).isFile() && !lstatSync(file).isSymbolicLink());
-      const existing = manifest.parts.find(p => p.sequence === parsed.sequence);
-      if (existing) { requireThat(existing.name === name); continue; }
-      requireThat(manifest.batchIds === undefined && manifest.parts.length < 3000);
-      requireThat(lstatSync(file).size <= 786_432);
-      const fd = openSync(file, 'r');
-      let bytes: Buffer;
-      try { fsyncSync(fd); bytes = readFileSync(fd); } finally { closeSync(fd); }
-      manifest.parts.push({ name, ...parsed, batchId: randomUUID(), segmentId: randomUUID(), bytes: bytes.length, sha256: digest(bytes) });
-      manifest.parts.sort((a, b) => a.sequence - b.sequence);
-      this.save(manifest);
-    }
-    if (manifest.ended && !manifest.batchIds && !this.hasUnknown(manifest)) {
-      manifest.batchIds = manifest.parts.map(p => p.batchId).sort(); this.save(manifest);
-    }
-    return manifest;
+  removePart(session: RewindSession, part: RewindPartFile) {
+    requireThat(parsePartName(part.name));
+    rmSync(join(this.path(session.owner, session.id), part.name), { force: true });
   }
-  close(owner: RewindOwner, id: string, at?: number, reason: 'manual' | 'duration' = 'manual') {
-    const m = this.seal(owner, id);
-    this.update(owner, id, value => {
-      value.ended ??= { at: Math.max(value.startedAt, Math.min(value.plannedEndAt, at ?? Math.max(value.startedAt, ...m.parts.map(p => Date.parse(p.endedAt))))), reason };
-    });
-    return this.seal(owner, id);
+  dropAudio(session: RewindSession) {
+    const path = this.path(session.owner, session.id);
+    if (!existsSync(path)) return;
+    for (const name of readdirSync(path)) if (name !== 'session.json') rmSync(join(path, name), { recursive: true, force: true });
   }
-  audio(manifest: RewindManifest, part: RewindPart) {
-    const path = join(this.path(manifest.owner, manifest.id), part.name);
-    requireThat(lstatSync(path).isFile() && !lstatSync(path).isSymbolicLink() && lstatSync(path).size === part.bytes && part.bytes <= 786_432);
-    const bytes = readFileSync(path); requireThat(bytes.length === part.bytes && digest(bytes) === part.sha256); return bytes;
-  }
-  acknowledge(manifest: RewindManifest, part: RewindPart, receipt: unknown, deleted = false) {
-    requireThat(deleted || matchingReceipt(receipt, manifest, part));
-    const saved = this.update(manifest.owner, manifest.id, value => {
-      const current = value.parts.find(p => p.batchId === part.batchId); requireThat(current && current.sha256 === part.sha256);
-      if (deleted) current.deleted = true; else current.receipt = receipt as RewindReceipt;
-    });
-    this.cleanup(saved);
-  }
-  /** Replays receipt-before-unlink safely; changed audio is retained even with an old receipt. */
-  cleanup(manifest: RewindManifest) {
-    for (const part of manifest.parts.filter(p => p.receipt || p.deleted)) {
-      const path = join(this.path(manifest.owner, manifest.id), part.name);
-      if (existsSync(path)) { this.audio(manifest, part); unlinkSync(path); }
-    }
-  }
-  prune(manifest: RewindManifest) {
-    if (!manifest.endAccepted || !manifest.batchIds || manifest.parts.some(p => !p.receipt && !p.deleted) || this.hasUnknown(manifest)) return;
-    this.cleanup(manifest);
-    const path = this.path(manifest.owner, manifest.id), pending = join(path, 'pending');
-    if (existsSync(pending)) rmdirSync(pending);
-    unlinkSync(join(path, 'session.json')); rmdirSync(path);
-  }
+  remove(owner: RewindOwner, id: string) { rmSync(this.path(owner, id), { recursive: true, force: true }); }
 }

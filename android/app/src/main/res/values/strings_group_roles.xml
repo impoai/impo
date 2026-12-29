@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_transfer_choose_owner">Choose a new group owner</string>
+    <string name="group_transfer_confirm_title">Make %1$s the group owner?</string>
+    <string name="group_transfer_make_owner">Make owner</string>
+    <string name="group_transfer_and_leave">Transfer and leave</string>
+    <string name="group_transfer_limit">%1$s already owns the maximum of 30 groups.</string>
+    <string name="group_admin_make">Make admin</string>
+    <string name="group_admin_remove">Remove admin</string>
+    <string name="group_admin_confirm_title">Make %1$s an admin?</string>
+    <string name="group_admin_confirm_body">Admins can do everything the group owner can, except transfer or delete the group.</string>
+    <string name="group_set_by_owner_named">Set by the group owner, %1$s.</string>
+    <string name="group_set_by_owner">Set by the group owner.</string>
+    <string name="vault_saved_by">Saved by %1$s</string>
+    <string name="vault_agent_cant_sign_in_with_it">Your agent will no longer be able to sign in with it.</string>
+    <string name="trigger_created_by">Created by %1$s</string>
+    <string name="connector_connected_by">Connected by %1$s</string>
+    <string name="group_start_with">Create a Circle with %1$s</string>
+    <string name="group_pair_name">%1$s &amp; %2$s</string>
+    <string name="group_pro_member">Impo Pro member</string>
+    <string name="group_message_from">From %1$s</string>
+</resources>

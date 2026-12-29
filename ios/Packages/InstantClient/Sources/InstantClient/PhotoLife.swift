@@ -111,8 +111,8 @@ public struct PhotoLife: Decodable, Equatable, Sendable {
 
     /// The profile's fields in the order every client shows them, with their headings.
     public static let fields: [(key: String, title: String)] = [
-        ("home", "Home"), ("places", "Places"), ("travel", "Travel"), ("interests", "Interests"), ("food", "Food"),
-        ("routines", "Routines"), ("pets", "Pets"), ("social", "Company"), ("recent", "Lately"),
+        ("home", String(localized: "Home", bundle: .module)), ("places", String(localized: "Places", bundle: .module)), ("travel", String(localized: "Travel", bundle: .module)), ("interests", String(localized: "Interests", bundle: .module)), ("food", String(localized: "Food", bundle: .module)),
+        ("routines", String(localized: "Routines", bundle: .module)), ("pets", String(localized: "Pets", bundle: .module)), ("social", String(localized: "Company", bundle: .module)), ("recent", String(localized: "Lately", bundle: .module)),
     ]
 
     public func source(device id: String?) -> Source? {

@@ -178,11 +178,18 @@ class VoiceStandby(
         pending = true
         scope.launch {
             val value = try {
-                token?.invoke()
+                token?.let { issue ->
+                    issue()?.takeIf { it.isNotBlank() } ?: error("Voice ticket unavailable")
+                }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                null
+            } catch (e: Throwable) {
+                synchronized(lock) {
+                    if (gen != generation) return@launch
+                    if (e is VoiceEndpointError) refused = true
+                    failed()
+                }
+                return@launch
             }
             synchronized(lock) {
                 if (gen != generation) return@launch

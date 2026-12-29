@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { ImageIcon, ImageOff } from "lucide-react";
+import { t } from "./i18n/runtime";
+import { useRef, useState } from "react";
+import { Dice5, ImageIcon, ImageOff } from "lucide-react";
+import { Grid } from "@astryxdesign/core/Grid";
 import type { FeedMedia } from "./api/types";
 import {
   ImageViewer,
@@ -7,6 +9,7 @@ import {
   useDeliveredImage,
 } from "./DeliveredImageGallery";
 import { mediaDownloadName, mediaRatio } from "./moments";
+import { useNearScreen } from "./near-screen";
 import { Button, VStack } from "./ui";
 
 const loadingRatio = 4 / 5;
@@ -48,48 +51,34 @@ export function MomentsPictureContent({
       ) : (
         <ImageIcon aria-hidden="true" />
       )}
-      <small>{failed ? "View image" : loading ? "Loading…" : "Image"}</small>
+      <small>{failed ? t("momentsMedia.viewImage") : loading ? t("settings.loading") : t("momentsMedia.image")}</small>
     </VStack>
   );
 }
 
 function MomentsPicture({
   media,
+  square,
   open,
 }: {
   media: FeedMedia;
+  square: boolean;
   open: () => void;
 }) {
   const element = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
+  const near = useNearScreen(element, 400);
   const [failedURL, setFailedURL] = useState<string>();
-  useEffect(() => {
-    const node = element.current;
-    if (!node || typeof IntersectionObserver === "undefined") {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "400px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  const image = useDeliveredImage(media, visible);
+  const image = useDeliveredImage(media, near);
   const url = useBlobURL(image.data);
   const failed = !!image.error || (!!url && url === failedURL);
   const shown = !!url && !failed;
-  const ratio = mediaRatio(media) ?? (shown ? undefined : loadingRatio);
+  const ratio = square
+    ? 1
+    : (mediaRatio(media) ?? (shown ? undefined : loadingRatio));
   return (
     <VStack ref={element} gap={0} className="moments-picture">
       <Button
-        label={`Open picture: ${media.alt}`}
+        label={t("momentsMedia.openPictureAlt", { alt: media.alt })}
         variant="ghost"
         width="100%"
         onClick={open}
@@ -109,6 +98,20 @@ function MomentsPicture({
   );
 }
 
+export function MomentsGameCover({ media }: { media?: FeedMedia }) {
+  const element = useRef<HTMLSpanElement>(null);
+  const near = useNearScreen(element, 400);
+  const [failedURL, setFailedURL] = useState<string>();
+  const image = useDeliveredImage(media ?? { fileId: "" }, near && !!media);
+  const url = useBlobURL(image.data);
+  const shown = !!url && url !== failedURL && !image.error;
+  return (
+    <span ref={element} className="moments-game-cover" aria-hidden="true" data-testid="moments-game-cover">
+      {shown ? <img src={url} alt="" draggable={false} onError={() => setFailedURL(url)} /> : <Dice5 />}
+    </span>
+  );
+}
+
 export function MomentsMedia({
   media,
   title,
@@ -118,28 +121,33 @@ export function MomentsMedia({
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   if (!media.length) return null;
+  const columns =
+    media.length === 1 ? 1 : media.length === 2 || media.length === 4 ? 2 : 3;
   const files = media.map((item) => ({
     fileId: item.fileId,
     name: mediaDownloadName(item),
     alt: item.alt,
-    title: title || "Picture",
+    title: title || t("momentsMedia.picture"),
   }));
   return (
     <>
-      <VStack
+      <Grid
+        columns={columns}
         gap={2}
         className="moments-media"
+        data-columns={columns}
         role="group"
-        aria-label={media.length === 1 ? "Picture" : `${media.length} pictures`}
+        aria-label={media.length === 1 ? t("momentsMedia.picture") : t("momentsMedia.imageCount", { count: media.length })}
       >
         {media.map((item, index) => (
           <MomentsPicture
             key={item.fileId}
             media={item}
+            square={columns > 1}
             open={() => setSelected(index)}
           />
         ))}
-      </VStack>
+      </Grid>
       {selected !== null && (
         <ImageViewer
           files={files}

@@ -1,13 +1,14 @@
+import { t } from "./language";
 import { constants } from 'node:fs';
 import { open, readdir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, dirname, basename, join, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 
 export async function scopedPath(path: string, roots: string[], create = false): Promise<string> {
-  if (!isAbsolute(path)) throw new Error('Choose an absolute path within an allowed folder');
+  if (!isAbsolute(path)) throw new Error(t("desktop.files.chooseAbsolutePathWithinAllowed"));
   const resolved = create ? join(await realpath(dirname(path)), basename(path)) : await realpath(path);
   const allowed = await Promise.all(roots.map(root => realpath(root)));
-  if (!allowed.some(root => { const child = relative(root, resolved); return child === '' || (!isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`)); })) throw new Error('This path is outside the chosen folders');
+  if (!allowed.some(root => { const child = relative(root, resolved); return child === '' || (!isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`)); })) throw new Error(t("desktop.files.thisPathOutsideChosenFolders"));
   return resolved;
 }
 export async function readLocal(input: Record<string, unknown>, roots: string[]) {
@@ -20,10 +21,10 @@ export async function readLocal(input: Record<string, unknown>, roots: string[])
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
   try {
     const info = await handle.stat();
-    if (!info.isFile()) throw new Error('Only regular text files can be read');
+    if (!info.isFile()) throw new Error(t("desktop.files.onlyRegularTextFilesCan"));
     const bytes = Buffer.alloc(12000), { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
     const text = bytes.subarray(0, bytesRead).toString('utf8');
-    if (text.includes('\0') || text.includes('\uFFFD')) throw new Error('This file is not supported UTF-8 text');
+    if (text.includes('\0') || text.includes('\uFFFD')) throw new Error(t("desktop.files.thisFileNotSupportedUtf"));
     return { path, text, truncated: info.size > bytesRead };
   } finally { await handle.close(); }
 }
@@ -36,7 +37,7 @@ export async function writeLocal(path: string, content: string, roots: string[])
 /** Commands require exact local approval. cwd scoping is not a shell sandbox. */
 export async function runCommand(command: string, cwd: string, roots: string[], signal: AbortSignal) {
   cwd = await scopedPath(cwd, roots);
-  if (!(await stat(cwd)).isDirectory()) throw new Error('Command folder is not a directory');
+  if (!(await stat(cwd)).isDirectory()) throw new Error(t("desktop.files.commandFolderNotDirectory"));
   signal.throwIfAborted();
   const env: NodeJS.ProcessEnv = {};
   for (const key of ['PATH', 'HOME', 'USER', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'WINDIR', 'LANG']) if (process.env[key]) env[key] = process.env[key];

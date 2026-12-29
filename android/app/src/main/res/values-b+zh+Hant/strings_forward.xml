@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forward_action">轉傳</string>
+    <string name="forward_to">轉傳給</string>
+    <string name="forward_my_impo">我的應諾</string>
+    <string name="forward_selected_count">已選取 %1$d 則</string>
+    <string name="forward_message_count">%1$d 則訊息</string>
+    <string name="forward_delete_title">刪除 %1$d 則訊息？</string>
+    <string name="forward_delete_one_title">刪除這則訊息？</string>
+    <string name="forward_delete_body">刪除後所有人都看不到這些訊息</string>
+    <string name="forward_failed">無法轉傳，請再試一次。</string>
+    <string name="forward_files_dropped">只加入了前 8 個檔案。</string>
+    <string name="forward_limit">一次最多轉傳 30 則訊息。</string>
+    <string name="forward_forwarding">正在轉傳…</string>
+    <string name="forward_opening">正在開啟…</string>
+    <string name="forward_sent_to">已傳送到 %1$s</string>
+    <string name="forward_continue_my_impo">在我的應諾中繼續</string>
+    <string name="group_picture_title">圈子頭像</string>
+    <string name="group_picture_faces">使用成員頭像</string>
+    <string name="group_picture_change">更換圈子頭像</string>
+    <string name="group_picture_invalid">無法使用這張圖片，請換一張。</string>
+    <string name="group_picture_files">瀏覽檔案</string>
+</resources>

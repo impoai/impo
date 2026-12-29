@@ -23,6 +23,8 @@ import kotlinx.serialization.Serializable
     /** `active` or `paused`. */
     val status: String = "active",
     val lastActivityAt: String,
+    val endsAt: String? = null,
+    val goal: Boolean = true,
 )
 @Serializable data class UserModelCommitment(
     val id: String,

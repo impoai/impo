@@ -10,11 +10,21 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(usage, SpaceUsage(percent: 37, resetsAt: "2026-11-30T00:00:00.000Z"))
     }
 
-    func testUsageInAFamilySendsItsOwner() async throws {
+    func testUsageInAFamilySendsItsOwnerAndReadsItsBoosts() async throws {
         let (client, session) = fixture("family", ownerID: "22222222-2222-4222-8222-222222222222")
         defer { session.invalidateAndCancel() }
         let usage = try await client.usage()
-        XCTAssertEqual(usage.percent, 100)
+        XCTAssertEqual(usage, SpaceUsage(percent: 100, resetsAt: "2026-11-29T16:00:00.000Z", boosts: 2))
+        XCTAssertTrue(usage.isBoosted)
+        XCTAssertTrue(usage.usesLighterModel)
+    }
+
+    func testPersonalUsageHasNoBoosts() async throws {
+        let (client, session) = fixture("personal", ownerID: nil)
+        defer { session.invalidateAndCancel() }
+        let usage = try await client.usage()
+        XCTAssertNil(usage.boosts)
+        XCTAssertFalse(usage.isBoosted)
     }
 
     private func fixture(_ scenario: String, ownerID: String?) -> (InstantClient, URLSession) {
@@ -37,7 +47,7 @@ private final class UsageFixtureProtocol: URLProtocol, @unchecked Sendable {
         let body: [String: Any]
         if scenario == "family" {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Impo-Owner"), "22222222-2222-4222-8222-222222222222")
-            body = ["percent": 100, "resetsAt": "2026-11-29T16:00:00.000Z"]
+            body = ["percent": 100, "resetsAt": "2026-11-29T16:00:00.000Z", "boosts": 2]
         } else {
             XCTAssertNil(request.value(forHTTPHeaderField: "Impo-Owner"))
             body = ["percent": 37, "resetsAt": "2026-11-30T00:00:00.000Z"]

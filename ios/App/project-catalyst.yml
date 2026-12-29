@@ -1,9 +1,9 @@
 include:
   - project.yml
 name: ImpoMac
-configFiles:
-  Debug: Catalyst.xcconfig
-  Release: Catalyst.xcconfig
+options:
+  developmentLanguage: en
+  postGenCommand: node project-regions.mjs ImpoMac.xcodeproj en zh-Hans zh-Hant ja ko es
 packages:
   Sentry:
     url: https://github.com/getsentry/sentry-cocoa
@@ -14,16 +14,43 @@ packages:
     path: ../../.local/catalyst-photo-sdk/photo-life
 targets:
   Instant:
+    sources:REPLACE:
+      - path: Sources
+      - path: Resources
+        excludes:
+          - '**/*.md'
+          - README.md
+          - AppIcon.icon
+          - InfoPlist.xcstrings
+      - path: Resources/AppIcon.icon
+        type: file
+        buildPhase: resources
+      - path: ListeningShared
+      - path: EnergyShared
+      - path: ShareShared
+      - path: ../Brand
+        excludes:
+          - '*.md'
+      - path: ../Vendor/AGenUI/AGenUI.bundle
+        buildPhase: resources
+      - path: Mac
+        excludes:
+          - Info.plist
+          - '*.entitlements'
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ai.impo.desktop.catalyst
-        PRODUCT_NAME: Impo Catalyst
+        IMPO_MAC_BUNDLE_IDENTIFIER: ai.impo
+        IMPO_MAC_PRODUCT_NAME: Impo
+        IMPO_MAC_ENTITLEMENTS: Mac/Impo.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: $(IMPO_MAC_BUNDLE_IDENTIFIER)
+        PRODUCT_NAME: $(IMPO_MAC_PRODUCT_NAME)
         SUPPORTS_MACCATALYST: YES
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         TARGETED_DEVICE_FAMILY: '2'
         ARCHS: arm64
         MACOSX_DEPLOYMENT_TARGET: '15.0'
-        CODE_SIGN_ENTITLEMENTS: Catalyst.entitlements
+        INFOPLIST_FILE: Mac/Info.plist
+        CODE_SIGN_ENTITLEMENTS: $(IMPO_MAC_ENTITLEMENTS)
     postBuildScripts:REPLACE:
       - name: Install macOS ONNX Runtime
         script: |
@@ -32,7 +59,7 @@ targets:
           mkdir -p "$destination"
           cp "$SRCROOT/../../.local/catalyst-onnx/libImpoONNXRuntime.dylib" "$destination/"
           cp "$SRCROOT/../../.local/catalyst-onnx/LICENSE" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ONNXRuntime-LICENSE.txt"
-          codesign --force --sign - "$destination/libImpoONNXRuntime.dylib"
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$destination/libImpoONNXRuntime.dylib"
         basedOnDependencyAnalysis: false
     dependencies:REPLACE:
       - package: DGCharts
@@ -58,6 +85,8 @@ targets:
         product: ClerkKit
       - package: PhoneNumberKit
         product: PhoneNumberKit
+      - package: Lottie
+        product: Lottie
       - package: Sentry
         product: Sentry
       - package: ONNXRuntime

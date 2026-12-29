@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="storage_title">Almacenamiento</string>
+    <string name="storage_about_size">Unos %1$s</string>
+    <string name="storage_calculating">Calculando…</string>
+    <string name="storage_footer">Datos de Impo en este dispositivo, sin contar la app.</string>
+    <string name="storage_chat_history">Historial del chat</string>
+    <string name="storage_chat_history_detail">Mensajes guardados aquí para que los chats se abran al instante.</string>
+    <string name="storage_images_files">Imágenes y archivos</string>
+    <string name="storage_images_files_detail">Imágenes y archivos que abriste, y otras descargas.</string>
+    <string name="storage_other">Otros</string>
+    <string name="storage_other_detail">Modelos de fotos, índice de fotos, grabaciones de Rewind y configuración.</string>
+    <string name="storage_clear_files">Borrar imágenes y archivos descargados</string>
+    <string name="storage_clear_files_confirm">Las imágenes y los archivos se descargan de nuevo cuando los abres.</string>
+    <string name="storage_reset_chats">Restablecer almacenamiento del chat</string>
+    <string name="storage_reset_chats_confirm">El historial del chat se guarda en el servidor. Después del restablecimiento, los mensajes recientes se descargan de nuevo.</string>
+    <string name="storage_files_cleared">Se borraron las imágenes y los archivos.</string>
+    <string name="storage_chats_reset">Se restableció el almacenamiento del chat. Se están descargando los mensajes recientes.</string>
+</resources>

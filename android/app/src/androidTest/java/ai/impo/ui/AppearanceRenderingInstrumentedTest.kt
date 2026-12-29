@@ -16,12 +16,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import ai.impo.data.Appearance
 import org.junit.Assert.*
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class) class AppearanceRenderingInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     @Test fun nativeMarkdownUpdatesColorsAndLoadingKeepsProgressSemantics() {
         val appearance = mutableStateOf(Appearance.Light)
         var root: android.view.View? = null

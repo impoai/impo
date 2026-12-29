@@ -20,6 +20,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -38,8 +39,11 @@ val ProtocolJson = Json { ignoreUnknownKeys = true; explicitNulls = false; encod
 /** The server's upper bound for `beforeSequence` (JavaScript's largest safe integer): the newest page. */
 const val NEWEST_SEQUENCE = 9007199254740991L
 internal const val SYNC_READ_TIMEOUT_SECONDS = 75L
-/** The Feed card shape this client reads: flat cards (version 4) with `media` (version 5, contracts/moments.md). */
-const val CARD_VERSION = "5"
+/**
+ * The Feed card shape this client reads: flat cards (version 4) with `media` (version 5, contracts/moments.md) and
+ * game cards whose action is `open_game` (version 6, contracts/mini-games.md).
+ */
+const val CARD_VERSION = "6"
 /** The largest delivered file this client downloads. */
 const val MAX_DOWNLOAD_BYTES = 104_857_600L
 
@@ -50,6 +54,11 @@ data class SessionToken(val accountId: String, val value: String) {
 interface TokenProvider {
     suspend fun token(): SessionToken
     suspend fun refresh(rejected: SessionToken): SessionToken
+    /**
+     * The account these tokens are for, from the login this device keeps, so no token and no network are needed; it
+     * throws [AccountChangedException] once that login is no longer the shown one. Null: only [token] can say.
+     */
+    fun keptAccountId(): String? = null
 }
 class StaticTokenProvider(private val value: String, private val accountId: String = "local-development") : TokenProvider {
     override suspend fun token() = SessionToken(accountId, value)
@@ -59,6 +68,8 @@ class AccountChangedException : CancellationException("The signed-in account cha
 class ApiException(
     val statusCode: Int, val code: String, override val message: String, val retryable: Boolean = false,
     val requestId: String? = null, val retryAfter: String? = null,
+    val serverMessage: String? = message,
+    val currentDriveVersion: DriveVersion? = null,
 ) : IOException(message)
 class ProtocolException(message: String) : IOException(message)
 
@@ -73,6 +84,13 @@ class ImpoClient(
      * person's Personal context and sends no header. A client acts for one owner: a switch makes a new client.
      */
     val owner: String? = null,
+    private val language: () -> String = { "en-US" },
+    /**
+     * True while this app shows Main Chat and its previews from its message sync store (contracts/message-sync.md,
+     * Local store and screen reads): `GET /contexts`, `/read-state` and `/conversation` then send `Impo-Message-Sync: 1`,
+     * so the lists leave out `lastMessage` and history marks a body it could not read. Asked at each request.
+     */
+    val localMainChat: () -> Boolean = { false },
 ) {
     private val tokens = tokenProvider
     private val insecureLocalhost = allowInsecureLocalhost
@@ -82,13 +100,13 @@ class ImpoClient(
      * Devices). It has no 403 hook: a refusal there never moves this client's own context.
      */
     fun forOwner(ownerId: String?): ImpoClient = if (ownerId == null || ownerId == owner) this
-        else ImpoClient(base.toString(), tokens, insecureLocalhost, transport, ownerId).also { it.askUsage = askUsage }
+        else ImpoClient(base.toString(), tokens, insecureLocalhost, transport, ownerId, language, localMainChat).also { it.askUsage = askUsage }
     /**
      * The same account without `Impo-Owner`: for what belongs to the person in any space (creating a Family,
      * invites, joining by code, the context list; contracts/family.md, Several Families).
      */
     fun personal(): ImpoClient = if (owner == null) this
-        else ImpoClient(base.toString(), tokens, insecureLocalhost, transport, null).also { it.askUsage = askUsage }
+        else ImpoClient(base.toString(), tokens, insecureLocalhost, transport, null, language, localMainChat).also { it.askUsage = askUsage }
     private val base = baseUrl.toHttpUrl().also { validateBaseUrl(it, allowInsecureLocalhost) }
     init { owner?.let { require(it.isNotBlank() && it.length <= 64 && it.none { c -> c == '\r' || c == '\n' }) { "Invalid owner" } } }
     /** Debug mode: conversation reads ask for each reply's usage (contracts/message-actions.md). */
@@ -99,7 +117,7 @@ class ImpoClient(
     @Volatile var onAiConsentRequired: (() -> Unit)? = null
     /** Called when the server refuses [owner] with 403 `owner_unavailable` (contracts/family.md): fall back to Personal. */
     @Volatile var onOwnerUnavailable: (() -> Unit)? = null
-    private val http = httpClient.newBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+    private val http = NetworkTraffic.shared.install(httpClient.newBuilder()).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     // Browsers/background pauses can outlive server keep-alive. Only reads may
     // transparently recover a stale pooled connection; commands keep their explicit retry policy.
     private val queryHttp = http.newBuilder().retryOnConnectionFailure(true).build()
@@ -108,17 +126,33 @@ class ImpoClient(
      * report sent twice changes nothing. Like a read, each recovers a pooled connection the server has closed.
      */
     private val repeatableReports = setOf("read-state", "presence")
+    /**
+     * `POST /mini-games/games/<id>/play` answers a ticket and changes nothing. Like a read, it recovers a pooled
+     * connection the server has closed, so a game still opens after the app waited on its list.
+     */
+    private fun ticketRead(method: String, path: List<String>): Boolean =
+        method == "POST" && path.size == 4 && path[0] == "mini-games" && path[1] == "games" && path[3] == "play"
     // `GET /events` sends a keepalive every 25 s; a read that waits longer than three of them is a broken stream.
     private val customConnectorHttp = http.newBuilder().readTimeout(160, TimeUnit.SECONDS).build()
     private val eventsHttp = http.newBuilder().readTimeout(SYNC_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+    private val freshConnectionHttp by lazy { http.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build() }
     // Deliberately independent: no application interceptors, cookies, authenticator or credentials.
-    private val uploadHttp = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    private val uploadHttp = NetworkTraffic.shared.install(OkHttpClient.Builder()).followRedirects(false).followSslRedirects(false)
         .connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).build()
     private val insecureLocalUploads = allowInsecureLocalhost
     private val refreshMutex = Mutex()
     private val boundAccount = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
-    suspend fun currentAccountId(): String = checkedSession().accountId
+    /**
+     * The account this client acts for. Asks the kept login first ([TokenProvider.keptAccountId]), so kept state
+     * shows offline and while sign-in is still starting; a token is read only when the provider cannot say.
+     */
+    suspend fun currentAccountId(): String {
+        val kept = tokenProvider.keptAccountId() ?: return checkedSession().accountId
+        boundAccount.compareAndSet(null, kept)
+        if (boundAccount.get() != kept) throw AccountChangedException()
+        return kept
+    }
     suspend fun deviceRecoveries(): List<DeviceRecovery> = get<DeviceRecoveriesResponse>(listOf("device-recoveries")).recoveries
     suspend fun continueDeviceRecovery(id: String, deviceId: String, clientMessageId: String): DeviceRecoveryContinuation =
         send("POST", listOf("device-recoveries", identifier(id), "continue"), buildJsonObject {
@@ -149,6 +183,23 @@ class ImpoClient(
         send("POST", listOf("messages", identifier(messageId), "feedback"), buildJsonObject {
             put("rating", rating); put("clientRequestId", clientRequestId)
         })
+    suspend fun replyMap(messageId: String, places: List<String>, dark: Boolean = false): ByteArray = withContext(Dispatchers.IO) {
+        val session = checkedSession()
+        val body = buildJsonObject { put("places", JsonArray(places.map(::JsonPrimitive))) }
+        val call = request("POST", listOf("messages", identifier(messageId), "map"), body, emptyMap())
+            .newBuilder().header("Impo-Map-Appearance", if (dark) "dark" else "light").build()
+        val bytes = authorizedResponse(call, session).response.use { response ->
+            if (response.code != 200) throw decodeError(response)
+            val source = response.body ?: throw ProtocolException("Missing map")
+            val limit = 2L * 1024 * 1024
+            if (source.contentType()?.let { it.type == "image" && it.subtype == "png" } != true ||
+                source.contentLength() > limit || source.source().request(limit + 1)) throw ProtocolException("Invalid map")
+            source.bytes()
+        }
+        assertAccount(session)
+        bytes
+    }
+
     suspend fun messageSpeech(messageId: String): MessageSpeech = send("POST", listOf("messages", identifier(messageId), "speech"), buildJsonObject {})
     /** The absolute address of a [MessageSpeech.url]; only this API's own speech links are accepted. */
     fun speechUrl(speech: MessageSpeech): String {
@@ -194,10 +245,10 @@ class ImpoClient(
         require(category in NotificationPreferences.categories)
         return send("PATCH", listOf("notifications", "settings"), buildJsonObject { put(category, enabled) })
     }
-    suspend fun registerPush(installationId: String, installationSecret: String, revision: Long, registrationId: String, token: String?, enabled: Boolean): PushRegistrationReceipt =
+    suspend fun registerPush(installationId: String, installationSecret: String, revision: Long, registrationId: String, token: String?, enabled: Boolean, language: String = this.language()): PushRegistrationReceipt =
         send("PUT", listOf("notifications", "installations", identifier(installationId)), buildJsonObject {
             put("installationSecret", installationSecret); put("revision", revision); put("registrationId", registrationId); put("platform", "android")
-            put("token", token?.let(::JsonPrimitive) ?: JsonNull); put("enabled", enabled)
+            put("token", token?.let(::JsonPrimitive) ?: JsonNull); put("enabled", enabled); put("language", interfaceLanguageTag(language))
         })
     suspend fun revokePush(installationId: String, installationSecret: String, revision: Long, registrationId: String): PushRevocationReceipt =
         send("DELETE", listOf("notifications", "installations", identifier(installationId)), buildJsonObject {
@@ -208,15 +259,45 @@ class ImpoClient(
     suspend fun googleBillingStatus(): GoogleBillingStatus = get(listOf("subscription", "google"))
     suspend fun submitGooglePurchase(token: String): AccountPlan =
         send<SubscriptionReceipt>("POST", listOf("subscription", "google"), buildJsonObject { put("purchaseToken", token) }).plan
+    /** Hosted billing outside the app stores (contracts/subscriptions.md); [provider] names the server's route. */
+    suspend fun webBillingStatus(provider: String): WebBillingStatus = get(listOf("subscription", identifier(provider)))
+    /** A short-lived hosted page of [kind] (`checkout` or `portal`) for the signed-in account; never stored. */
+    suspend fun webBillingLink(provider: String, kind: String, body: JsonObject): String =
+        send<BillingLink>("POST", listOf("subscription", identifier(provider), identifier(kind)), body).url
 
     // Family (contracts/family.md). These routes always act for the person; the header is checked but changes nothing.
     /** The contexts the person can switch to: Personal first, then the Family if any. */
     suspend fun contexts(): List<OwnerContext> = get<ContextsResponse>(listOf("contexts")).contexts
     suspend fun family(): FamilyStatus = get<FamilyResponse>(listOf("family")).let { FamilyStatus(it.family, it.canCreate, it.creationRequiresPro) }
-    suspend fun createFamily(name: String): Family =
-        requireNotNull(send<FamilyResponse>("POST", listOf("family"), buildJsonObject { put("name", name.trim()) }, expected = 201).family) { "No Group in the answer" }
+    suspend fun createFamily(name: String): Family = createFamily(GroupCreateRequest(name))
+    suspend fun createFamily(request: GroupCreateRequest): Family =
+        personal().send<FamilyResponse>("POST", listOf("family"), ProtocolJson.encodeToJsonElement(request.copy(name = request.name.trim())), expected = 201)
+            .family ?: throw ProtocolException("No Group in the answer")
+    suspend fun groupTemplates(): List<GroupTemplate> = personal().get<GroupTemplateCatalog>(listOf("group-templates")).templates
     suspend fun renameFamily(name: String): Family =
-        requireNotNull(send<FamilyResponse>("PATCH", listOf("family"), buildJsonObject { put("name", name.trim()) }).family) { "No Group in the answer" }
+        send<FamilyResponse>("PATCH", listOf("family"), buildJsonObject { put("name", name.trim()) }).family ?: throw ProtocolException("No Group in the answer")
+    /** The Group's own picture (contracts/group-templates.md, Group picture); null draws its members' faces again. */
+    suspend fun setGroupPicture(picture: GroupPicture?): Family =
+        send<FamilyResponse>("PATCH", listOf("family"), buildJsonObject {
+            put("picture", picture?.let { ProtocolJson.encodeToJsonElement(GroupPicture.serializer(), it) } ?: JsonNull)
+        }).family ?: throw ProtocolException("No Group in the answer")
+    /** Applies a template's role, Triggers, skills, picture and name to the active Group (contracts/group-templates.md). */
+    suspend fun setUpGroup(request: GroupSetupRequest): GroupSetupResult = send("POST", listOf("family", "setup"), request.json())
+    /**
+     * Copies uploads of the space [from] (a Group id; null is the person's own space) into this client's space, without
+     * downloading them (contracts/attachments.md, Copying into another space). The copies answer in the order asked.
+     */
+    suspend fun copyAttachments(ids: List<String>, from: String?): List<CopiedAttachment> {
+        require(ids.isNotEmpty() && ids.size <= ForwardRules.MAX_COMPOSER_FILES && ids.distinct().size == ids.size)
+        val body = buildJsonObject {
+            from?.let { put("from", it) }
+            put("attachmentIds", JsonArray(ids.map(::JsonPrimitive)))
+        }
+        val copies = send<CopiedAttachmentsResponse>("POST", listOf("attachments", "copies"), body).copies
+        if (copies.map { it.sourceId.lowercase() } != ids.map { it.lowercase() } || copies.any { it.attachment.status != "ready" })
+            throw ProtocolException("The copies do not match the request")
+        return copies
+    }
     /**
      * Deletes the Family and all its data for every member; only after the person confirmed. A repeated request
      * answers 202 while the dissolve is unfinished and 404 `not_found` once it is complete: both mean it is done.
@@ -226,18 +307,62 @@ class ImpoClient(
             catch (error: ApiException) { if (error.statusCode == 404 && error.code == "not_found") return else throw error }
         if (result.status != "dissolving") throw ProtocolException("Unknown dissolve acknowledgment")
     }
+    suspend fun deleteMessage(id: String) = sendNoContent("DELETE", listOf("messages", identifier(id)))
+    suspend fun report(reason: ContentReportReason, note: String, messageId: String?): ContentReportReceipt =
+        send("POST", listOf("reports"), contentReportBody(reason, note, messageId), expected = 201)
+    suspend fun transferFamily(memberId: String): Family? =
+        send<FamilyResponse>("POST", listOf("family", "transfer"), buildJsonObject { put("memberId", memberId) }).family
     suspend fun leaveFamily() {
         val result = send<StatusResponse>("POST", listOf("family", "leave"), buildJsonObject {})
         if (result.status != "left") throw ProtocolException("Unknown leave acknowledgment")
     }
-    suspend fun familyMembers(): List<FamilyMember> = get<FamilyMembersResponse>(listOf("family", "members")).members
-    /** Makes an invite that is only a code, for one person; whoever enters it joins, signed in any way. */
-    suspend fun createFamilyInvite(): FamilyMemberWithCode = send("POST", listOf("family", "members"), buildJsonObject {}, expected = 201)
-    /** Removes a member or cancels an invite. */
+    /** The Boosts on the Family the header names and the reader's own (contracts/family.md, Boost). */
+    suspend fun familyBoosts(): FamilyBoosts = get(listOf("family", "boosts"))
+    /**
+     * Puts one free Boost on the Family the header names; only after the person confirmed it. With [seen] the server
+     * refuses with `boost_changed` when the Group no longer has these numbers; an older server takes no such field.
+     */
+    suspend fun boostFamily(seen: ExpectedBoosts? = null): FamilyBoosts = send("POST", listOf("family", "boosts"),
+        buildJsonObject { seen?.let { put("expected", ProtocolJson.encodeToJsonElement(it)) } }, expected = 201)
+    suspend fun moveBoost(boostId: String): FamilyBoosts = send("POST", listOf("family", "boosts", "move"),
+        buildJsonObject { put("boostId", boostId) }, expected = 200)
+    /** The person's own Boosts, whichever space is open. */
+    suspend fun myBoosts(): MyBoosts = personal().get<MyBoostsResponse>(listOf("boosts")).mine
+    /** Stop: the Boost keeps counting until its Group's next weekly reset, then it is free again. */
+    suspend fun stopBoost(boostId: String): MyBoosts = personal().send<MyBoostsResponse>("DELETE", listOf("boosts", identifier(boostId)), null).mine
+    suspend fun familyMembers(): List<FamilyMember> = familyRoster().filterNot { it.isPending }
+    suspend fun groupPresence(): List<MemberPresence> {
+        require(!owner.isNullOrBlank())
+        return get<GroupPresence>(listOf("family", "presence")).people
+    }
+    /** Members and, for the Group owner, the invites still waiting, from one read (contracts/family.md, Members). */
+    suspend fun familyRoster(): List<FamilyMember> = get<FamilyMembersResponse>(listOf("family", "members")).members
+    /** The Group owner invites a person by email or by an E.164 phone number (contracts/family.md, Inviting). */
+    suspend fun inviteFamilyMember(contact: InviteContact, awaitAccount: Boolean = false): FamilyMember =
+        send<FamilyMemberResponse>("POST", listOf("family", "members"), buildJsonObject {
+            when (contact) {
+                is InviteContact.Email -> put("email", contact.value)
+                is InviteContact.Phone -> { put("phone", contact.value); if (awaitAccount) put("awaitAccount", true) }
+            }
+        }, expected = 201).member
+    suspend fun inviteKnownPerson(userId: String): FamilyMember =
+        send<FamilyMemberResponse>("POST", listOf("family", "members"), buildJsonObject { put("userId", userId) }, expected = 201).member
+    suspend fun knownPeople(): List<KnownPerson> = get<KnownPeopleResponse>(listOf("family", "people")).people
+    suspend fun familyCode(): GroupCode? = get<ActiveGroupCodeResponse>(listOf("family", "code")).code
+    suspend fun ensureFamilyCode(): GroupCode = send<GroupCodeResponse>("POST", listOf("family", "code")).code
+    suspend fun resetFamilyCode(): GroupCode = send<GroupCodeResponse>("POST", listOf("family", "code", "reset")).code
     suspend fun removeFamilyMember(memberId: String) = delete(listOf("family", "members", identifier(memberId)), "removed")
+    /**
+     * A Group manager makes another active member an admin ([role] "admin") or a member again ("member"), and gets the
+     * changed member back (contracts/family.md, Roles and rules).
+     */
+    suspend fun setMemberRole(memberId: String, role: String): FamilyMember {
+        require(role == FAMILY_ADMIN_ROLE || role == FAMILY_MEMBER_ROLE)
+        return send<FamilyMemberResponse>("PATCH", listOf("family", "members", identifier(memberId)), buildJsonObject { put("role", role) }).member
+    }
     suspend fun familyInvites(): List<FamilyInvite> = get<FamilyInvitesResponse>(listOf("family", "invites")).invites
     suspend fun acceptFamilyInvite(inviteId: String): Family =
-        requireNotNull(send<FamilyResponse>("POST", listOf("family", "invites", identifier(inviteId), "accept"), buildJsonObject {}).family) { "No Group in the answer" }
+        send<FamilyResponse>("POST", listOf("family", "invites", identifier(inviteId), "accept"), buildJsonObject {}).family ?: throw ProtocolException("No Group in the answer")
     suspend fun declineFamilyInvite(inviteId: String) {
         val result = send<StatusResponse>("POST", listOf("family", "invites", identifier(inviteId), "decline"), buildJsonObject {})
         if (result.status != "declined") throw ProtocolException("Unknown decline acknowledgment")
@@ -249,9 +374,8 @@ class ImpoClient(
     /** The reader's own location sharing with the Family the header names (contracts/family-everyday.md, Map). */
     suspend fun setFamilyLocationSharing(sharing: Boolean): Boolean =
         send<FamilySharingResponse>("PUT", listOf("family", "locations", "sharing"), buildJsonObject { put("sharing", sharing) }).sharing
-    /** A new code for a pending invite; the old one stops working. */
-    suspend fun newInviteCode(memberId: String): InviteCode = send<InviteCodeResponse>("POST", listOf("family", "members", identifier(memberId), "code")).code
-    /** Joins with a code as the signed-in account. A retry after a lost answer returns the same Family. */
+    suspend fun setGroupMuted(muted: Boolean): Boolean =
+        send<GroupMuteResponse>("PUT", listOf("family", "mute"), buildJsonObject { put("muted", muted) }).muted
     suspend fun redeemInviteCode(code: String): Family = send<JoinedFamilyResponse>("POST", listOf("family", "codes", "redeem"), buildJsonObject { put("code", code) }).family
     /** The bytes of a Family file such as a shared photo's thumbnail (`upload_<id>`); this client must be pinned to the Family. */
     suspend fun familyFile(fileId: String): ByteArray = withContext(Dispatchers.IO) {
@@ -290,12 +414,17 @@ class ImpoClient(
         require(value in SpeechInput.all)
         return send("PATCH", listOf("profile"), buildJsonObject { put("speechInput", value) })
     }
+    /** Keeps ([RewindAudio.KEEP]) or deletes ([RewindAudio.DELETE]) the audio of Rewinds started from now on. */
+    suspend fun setRewindAudio(value: String): AccountProfile {
+        require(value in RewindAudio.all)
+        return send("PATCH", listOf("profile"), buildJsonObject { put("rewindAudio", value) })
+    }
     /** The user model (contracts/user-model.md). Reading never creates anything. */
     suspend fun userModel(): UserModel = get(listOf("user-model"))
     /** `GET /photo-life`: the person's photo evidence sources and the profile written from them (contracts/photo-life.md). Always Personal. */
     suspend fun photoLife(): PhotoLife = get(listOf("photo-life"))
     /** Delete profile: withdraws each source that is still open in the epoch [view] shows; answers the view after it. */
-    suspend fun erasePhotoLife(view: PhotoLife): PhotoLife = send("POST", listOf("photo-life", "erase"), PhotoLifeText.eraseBody(view))
+    suspend fun erasePhotoLife(view: PhotoLife): PhotoLife = send("POST", listOf("photo-life", "erase"), buildJsonObject { putJsonObject("epochs") { view.sources.filter { it.isOpen }.forEach { put(it.id, it.epoch) } } })
     /**
      * Delete profile with the epochs the person saw, kept by a phone until the server took it: each named source still open
      * in its epoch is withdrawn. Sent again as it is, it changes nothing, also after a source was turned on again.
@@ -331,6 +460,9 @@ class ImpoClient(
     /** Closes an open commitment; answers the whole model again, or 404 when it is not open. */
     suspend fun closeCommitment(id: String, closing: CommitmentClosing): UserModel =
         send("PATCH", listOf("user-model", "commitments", identifier(id)), buildJsonObject { put("status", closing.wire) })
+    /** Checks a goal (thread) off; answers the whole model again. */
+    suspend fun finishGoal(id: String): UserModel =
+        send("PATCH", listOf("user-model", "threads", identifier(id)), buildJsonObject { put("status", "done") })
     /** Removes one row from the model; the agent no longer sees it. */
     suspend fun forgetUserModel(entity: UserModelEntity, id: String) { delete(listOf("user-model", entity.path, identifier(id)), "deleted") }
     /** What Impo found from the account's links (contracts/client-protocol.md, Profile links and research). */
@@ -344,6 +476,31 @@ class ImpoClient(
     /** Reads forward: messages after `afterSequence`, oldest first. `hasMore` points forward. */
     suspend fun conversation(afterSequence: Int = 0, limit: Int = CONVERSATION_PAGE_SIZE): ConversationPage =
         get(listOf("conversation"), historyQuery(afterSequence, limit))
+    /**
+     * One page of the account's message sync (contracts/message-sync.md, Versions and paging): the Personal connection
+     * only. Pass the same [since] with each [cursor] of one batch.
+     */
+    suspend fun messageSync(since: Long, cursor: String? = null, usage: Boolean = false): MessageSyncPage {
+        require(owner == null && since >= 0)
+        return get(listOf("sync"), query("since" to since.toString(), "cursor" to cursor, "usage" to if (usage) "true" else null))
+    }
+    /** A gap's history below [beforeSequence] for message sync, each message's JSON kept whole. `hasMore` points backward. */
+    suspend fun syncedHistoryBefore(beforeSequence: Long, limit: Int = 50, usage: Boolean = false): SyncedHistoryPage {
+        require(beforeSequence in 1..NEWEST_SEQUENCE && limit in 1..100)
+        return syncedGet(listOf("conversation"), query("beforeSequence" to beforeSequence.toString(), "limit" to limit.toString(), "usage" to if (usage) "true" else null))
+    }
+    /** Messages after [afterSequence] for message sync (a body read again), each message's JSON kept whole. */
+    suspend fun syncedHistoryAfter(afterSequence: Int, limit: Int = 1): SyncedHistoryPage {
+        require(afterSequence >= 0 && limit in 1..100)
+        return syncedGet(listOf("conversation"), query("afterSequence" to afterSequence.toString(), "limit" to limit.toString()))
+    }
+    /** The current author of each member message at [sequences] (at most 100) in the open Group's Main Chat. */
+    suspend fun mainChatAuthors(sequences: List<Int>): MainChatAuthorsPage {
+        require(sequences.isNotEmpty() && sequences.size <= 100 && sequences.all { it > 0 })
+        return get(listOf("conversation"), mapOf("authorSequences" to sequences.joinToString(",")))
+    }
+    private suspend fun syncedGet(path: List<String>, query: Map<String, String>): SyncedHistoryPage =
+        ImpoClient(base.toString(), tokens, insecureLocalhost, transport, owner, language, { true }).get(path, query)
     /** Reads the newest page below `beforeSequence` (the newest page of all by default). `hasMore` points backward. */
     suspend fun conversationBefore(beforeSequence: Long = NEWEST_SEQUENCE, limit: Int = CONVERSATION_PAGE_SIZE): ConversationPage =
         get(listOf("conversation"), historyBeforeQuery(beforeSequence, limit))
@@ -351,39 +508,79 @@ class ImpoClient(
         target: GadgetMentionTarget? = null): MessageReceipt {
         require(route != MainChatRoute.Members)
         val body = ProtocolJson.encodeToJsonElement(command).jsonObject.toMutableMap()
+        body.includeDriveFile(command.clientContext?.file)
         deviceId?.let { body["deviceId"] = JsonPrimitive(identifier(it)) }
         target?.let { body["gadgetTarget"] = ProtocolJson.encodeToJsonElement(it) }
-        val path = if (route == MainChatRoute.GroupAgent) listOf("family", "main-chat", "agent") else listOf("conversation", "messages")
+        route.addressedTo?.let { body["addressedTo"] = JsonPrimitive(it) }
+        if (!route.isGroupAgent) body.remove("mentions")
+        val path = if (route.isGroupAgent) listOf("family", "main-chat", "agent") else listOf("conversation", "messages")
         return send("POST", path, JsonObject(body), expected = 202)
     }
     suspend fun sendVoiceMessage(command: VoiceMessageCommand, deviceId: String? = null,
         route: MainChatRoute = MainChatRoute.Agent): VoiceMessageReceipt {
         require(route != MainChatRoute.Members)
+        require(!command.keepAudio) { "Speech to the agent is sent without its recording" }
         val body = ProtocolJson.encodeToJsonElement(command).jsonObject.toMutableMap()
+        body.includeDriveFile(command.clientContext?.file)
         deviceId?.let { body["deviceId"] = JsonPrimitive(identifier(it)) }
-        val path = if (route == MainChatRoute.GroupAgent) listOf("family", "main-chat", "agent", "voice-messages") else listOf("conversation", "voice-messages")
+        route.addressedTo?.let { body["addressedTo"] = JsonPrimitive(it) }
+        val path = if (route.isGroupAgent) listOf("family", "main-chat", "agent", "voice-messages") else listOf("conversation", "voice-messages")
         return send<VoiceMessageReceipt>("POST", path, JsonObject(body), expected = 202).also {
             if (it.messageId.isBlank() || it.submissionId.isBlank()) throw ProtocolException("Voice response is missing its receipt")
             validateVoiceText(it.text)
         }
     }
     suspend fun sendGroupMessage(command: MessageCommand): GroupMessageReceipt = sendGroupMessage(
-        ProtocolJson.encodeToJsonElement(command).jsonObject, "messages", "text",
+        ProtocolJson.encodeToJsonElement(command).jsonObject, "messages", command.clientContext?.file, "text",
     )
 
     suspend fun sendGroupVoiceMessage(command: VoiceMessageCommand): GroupMessageReceipt = sendGroupMessage(
-        ProtocolJson.encodeToJsonElement(command).jsonObject, "voice-messages", "audio", "mimeType",
+        ProtocolJson.encodeToJsonElement(command).jsonObject, "voice-messages", command.clientContext?.file, "audio", "mimeType", "keepAudio", "durationMs", "text",
     ).also { validateVoiceText(it.text) }
 
-    private suspend fun sendGroupMessage(body: JsonObject, endpoint: String, vararg content: String): GroupMessageReceipt {
-        val allowed = setOf("clientMessageId", "attachmentIds", *content)
-        return send<GroupMessageReceipt>("POST", listOf("family", "main-chat", endpoint), JsonObject(body.filterKeys { it in allowed }), expected = 201).also {
+    private fun MutableMap<String, JsonElement>.includeDriveFile(file: DriveFileReference?) {
+        if (file == null) return
+        val context = this["clientContext"] as? JsonObject ?: return
+        this["clientContext"] = JsonObject(context + ("file" to file.request()))
+    }
+
+    private suspend fun sendGroupMessage(body: JsonObject, endpoint: String, file: DriveFileReference?, vararg content: String): GroupMessageReceipt {
+        val allowed = if (body["sticker"] != null && endpoint == "messages") setOf("clientMessageId", "sticker") else setOf("clientMessageId", "attachmentIds", "mentions", *content)
+        val request = body.filterKeys { it in allowed }.toMutableMap()
+        if (file != null && "sticker" !in request) request["driveFile"] = file.request()
+        return send<GroupMessageReceipt>("POST", listOf("family", "main-chat", endpoint), JsonObject(request), expected = 201).also {
             if (it.messageId.isBlank() || it.sequence < 1) throw ProtocolException("Group response is missing its receipt")
         }
     }
+    suspend fun savedStickers(): SavedStickerList = get(listOf("stickers", "saved"))
+    suspend fun saveSticker(id: String) {
+        val result = send<StatusResponse>("PUT", listOf("stickers", "saved") + id.split('/'))
+        if (result.status != "saved") throw ProtocolException("Unknown sticker acknowledgment")
+    }
+    suspend fun removeSavedSticker(id: String) = delete(listOf("stickers", "saved") + id.split('/'), "removed")
+    /** A made sticker's TGS file, checked against the SHA-256 the server names for it in its `ETag`. */
+    suspend fun madeStickerFile(id: String): ByteArray = withContext(Dispatchers.IO) {
+        require(StickerRules.isMade(id)) { "Invalid sticker identifier" }
+        val session = checkedSession()
+        val exchange = authorizedResponse(request("GET", listOf("stickers", "made", id.removePrefix("made/"), "file"), null, emptyMap()), session)
+        val bytes = exchange.response.use {
+            if (it.code != 200) throw decodeError(it)
+            val tag = it.header("ETag").orEmpty().removePrefix("W/").trim('"').lowercase()
+            val source = it.body ?: throw ProtocolException("Response has no body")
+            if (source.contentLength() > StickerRules.MADE_FILE_LIMIT) throw ProtocolException("Sticker file is too large")
+            val data = source.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
+                while (output.size() <= StickerRules.MADE_FILE_LIMIT) { val read = input.read(buffer); if (read < 0) break; output.write(buffer, 0, read) }
+                output.toByteArray()
+            }
+            if (data.size > StickerRules.MADE_FILE_LIMIT || StickerRules.sha256(data) != tag) throw ProtocolException("Sticker file does not match its tag")
+            data
+        }
+        assertAccount(session)
+        bytes
+    }
     suspend fun tasks(echoNoteId: String? = null): List<TaskSummary> = get<TasksResponse>(listOf("tasks"), query("echoNoteId" to echoNoteId?.let(::identifier))).tasks
     suspend fun createTask(command: MessageCommand, echoNoteId: String? = null, feedSource: FeedTaskSource? = null): TaskReceipt {
-        require(command.text.length <= 4000)
         require(echoNoteId == null || feedSource == null)
         val body = ProtocolJson.encodeToJsonElement(command).jsonObject.toMutableMap()
         echoNoteId?.let { body["echoNoteId"] = JsonPrimitive(identifier(it)) }
@@ -442,12 +639,13 @@ class ImpoClient(
     /**
      * The account's change notices (contracts/sync.md). [device] is this phone's device id, its push installation ID:
      * with it the stream also carries the person's own events and keeps the presence this device reports
-     * ([reportPresence]) alive. Ends when the server closes the stream.
+     * ([reportPresence]) alive. With [messageSync] it also carries [SyncEvent.MessageSync] (contracts/message-sync.md).
+     * Ends when the server closes the stream.
      */
-    fun events(device: String? = null): Flow<SyncEvent> = flow {
+    fun events(device: String? = null, messageSync: Boolean = false): Flow<SyncEvent> = flow {
         val session = checkedSession()
         val request = request("GET", listOf("events"), null, query("device" to device, "client" to device?.let { "android" }))
-            .newBuilder().header("Accept", "text/event-stream").build()
+            .newBuilder().header("Accept", "text/event-stream").apply { if (messageSync) header(MESSAGE_SYNC_HEADER, "1").header(SYSTEM_MESSAGES_HEADER, "1") }.build()
         val exchange = authorizedResponse(request, session, eventsHttp)
         exchange.response.use {
             if (it.code != 200) throw decodeError(it)
@@ -482,12 +680,12 @@ class ImpoClient(
     /**
      * Downloads a delivered file once into `directory/<fileId>/<name>`. The caller owns the
      * directory and clears it when the account changes. A file of [DeliveredFile.UNKNOWN_SIZE],
-     * such as a card picture, may be up to 100 MB and must not be empty.
+     * such as a card picture, may be up to 100 MB and must not be empty. A video may be as large as one that can be sent.
      */
     suspend fun downloadFile(file: DeliveredFile, directory: File): File = withContext(Dispatchers.IO) {
         require(file.fileId.matches(Regex("[A-Za-z0-9_-]{1,256}"))) { "Invalid file identifier" }
         val known = file.sizeBytes != DeliveredFile.UNKNOWN_SIZE
-        require(!known || file.sizeBytes in 0..MAX_DOWNLOAD_BYTES) { "File is too large to download" }
+        require(!known || file.sizeBytes in 0..(if (file.isVideo) VideoSendRules.MAX_FILE_BYTES else MAX_DOWNLOAD_BYTES)) { "File is too large to download" }
         val limit = if (known) file.sizeBytes else MAX_DOWNLOAD_BYTES
         val session = checkedSession()
         val destination = deliveredCacheFile(directory, file)
@@ -608,11 +806,37 @@ class ImpoClient(
     suspend fun echoNotes(cursor: String? = null): EchoNotePage = get(listOf("echo", "notes"), query("cursor" to cursor))
     suspend fun echoNote(id: String): EchoNote = get<EchoNoteResponse>(listOf("echo", "notes", identifier(id))).note
     internal suspend fun echoSessionPost(path: List<String>, body: JsonObject): EchoSession = send<EchoSessionResponse>("POST", path.map { identifier(it) }, body).session
+    /** One request on a `/drive/items` route (Drive.kt). With [created] a new item or version answers 201, and a retry of it 200. */
+    internal suspend fun driveRequest(method: String, path: List<String>, body: JsonElement? = null, query: Map<String, String> = emptyMap(), created: Boolean = false): JsonElement =
+        send(method, listOf("drive", "items") + path.map { identifier(it) }, body, query, expected = if (created) 201 else 200, alsoAccepted = if (created) 200 else null)
     /** One request on a `/family/...` route for Family places (FamilyPlaces.kt), answered 200 with JSON. */
     internal suspend fun familyPlacesRequest(method: String, path: List<String>, body: JsonElement? = null, query: Map<String, String> = emptyMap()): JsonElement =
         send(method, listOf("family") + path.map { identifier(it) }, body, query)
+    /** One request on a `/mini-games` route (MiniGames.kt), answered 200 with JSON. */
+    internal suspend fun miniGamesRequest(method: String, path: List<String>, body: JsonElement?, query: Map<String, String> = emptyMap(),
+        runtime: MiniGameRuntime = MiniGameRuntime.Legacy): JsonElement =
+        send(method, listOf("mini-games") + path.map { identifier(it) }, body, query, gameSDK = runtime.sdkVersion)
+    /** Whether the API base is plain HTTP, which only local development allows (MiniGames.kt: a pack address may then be HTTP too). */
+    internal val plainHttp: Boolean get() = !base.isHttps
+    suspend fun driveSkills(): DriveSkills = get(listOf("drive", "skills"))
     suspend fun echoSession(id: String): EchoSession = get<EchoSessionResponse>(listOf("listening", "sessions", identifier(id)), query("usage" to usageFlag())).session
     suspend fun echoSessions(cursor: String? = null): EchoSessionPage = get(listOf("listening", "sessions"), query("cursor" to cursor, "usage" to usageFlag()))
+    /**
+     * The audio of one Rewind with every segment address made absolute. A Rewind with nothing to play
+     * answers [ApiException] 404 `audio_unavailable`. Only this API's own audio links are accepted.
+     */
+    suspend fun echoSessionAudio(id: String): RewindAudioPlaylist {
+        val playlist = get<RewindAudioPlaylist>(listOf("listening", "sessions", identifier(id), "audio"))
+        return playlist.copy(segments = playlist.segments.map { it.copy(url = rewindAudioUrl(it.url)) })
+    }
+    private fun rewindAudioUrl(link: String): String {
+        val path = link.takeIf { it.startsWith("/api/v1/listening/audio/") && !it.contains("..") && !it.contains('?') && !it.contains('#') }
+            ?: throw ProtocolException("Unexpected audio link")
+        return base.newBuilder().apply {
+            if (base.encodedPath.endsWith('/')) removePathSegment(base.pathSegments.lastIndex)
+            addEncodedPathSegments(path.removePrefix("/"))
+        }.build().toString()
+    }
     suspend fun echoSpeakerNames(search: String = ""): List<EchoSpeakerName> = get<EchoSpeakerNamesResponse>(listOf("listening", "speaker-names"), query("q" to search)).names
     /** `reject` answers "no" to the label's suggestion instead of naming it. */
     suspend fun nameEchoSpeaker(id: String, speaker: String, name: String?, revision: Int, passRevision: Int, reject: Boolean = false): EchoSession =
@@ -631,8 +855,8 @@ class ImpoClient(
         return send("PUT", listOf("vault", "logins", identifier(id)), draft.body(savedPassword = savedPassword))
     }
     /** A sign-in form's save: updates the login covering [website] with the entered username and password, or creates one for it. */
-    suspend fun saveSignIn(website: String, username: String, password: String, newId: String = UUID.randomUUID().toString()): VaultLogin {
-        val existing = vaultLoginFor(vault().logins, website)
+    suspend fun saveSignIn(website: String, username: String, password: String, newId: String = UUID.randomUUID().toString(), own: (VaultLogin) -> Boolean = { true }): VaultLogin {
+        val existing = vaultLoginFor(vault().logins.filter(own), website)
         return if (existing != null) updateVaultLogin(existing.id, VaultLoginDraft(existing.name, username, password, existing.websites), "")
         else createVaultLogin(newId, VaultLoginDraft(website, username, password, listOf(website)))
     }
@@ -659,7 +883,13 @@ class ImpoClient(
         })
         if (!receipt.ok) throw ProtocolException("Browser input was not acknowledged")
     }
-    suspend fun gadgets(): List<Gadget> = get<GadgetsResponse>(listOf("gadgets")).gadgets
+    suspend fun gadgetList(): GadgetsResponse = get(listOf("gadgets"))
+    suspend fun gadgets(): List<Gadget> = gadgetList().gadgets
+    suspend fun createGadgetPairing(name: String): GadgetPairingRecord =
+        send("POST", listOf("gadgets", "pairings"), buildJsonObject {
+            val label = name.take(64).trim()
+            if (label.isNotEmpty()) put("name", label)
+        }, expected = 201)
     suspend fun gadgetConversation(pairingId: String): GadgetConversation = send("POST", listOf("gadgets", "pairings", identifier(pairingId), "conversation"))
     suspend fun renameGadget(pairingId: String, name: String): Gadget {
         require(isValidGadgetName(name)) { "Use a name with 1–80 characters and no control characters." }
@@ -712,19 +942,19 @@ class ImpoClient(
         send<SegmentResponse>("PATCH", listOf("listening", "segments", identifier(recordId), "speakers"), ProtocolJson.encodeToJsonElement(review)).segment
     /**
      * Uploads an image with the [preview] the client made of it (contracts/attachments.md, Images): the preview first, as its own
-     * `purpose: "preview"` upload with a new ID on every attempt, then the image, whose `complete` names it.
+     * `purpose: "preview"` upload, then the image, whose `complete` names it. A durably staged upload supplies a stable preview ID.
      */
-    suspend fun uploadImageAttachment(id: String, name: String, mediaType: String, bytes: ByteArray, preview: EncodedImage): UploadedAttachment {
-        val previewId = UUID.randomUUID().toString()
+    suspend fun uploadImageAttachment(id: String, name: String, mediaType: String, bytes: ByteArray, preview: EncodedImage, purpose: String? = null,
+        previewId: String = UUID.randomUUID().toString()): UploadedAttachment {
         uploadAttachment(previewId, DeliveredFile.PREVIEW_NAME, "image/jpeg", preview.bytes, purpose = "preview")
-        return uploadAttachment(id, name, mediaType, bytes, preview = PreviewReference(previewId, preview.width, preview.height))
+        return uploadAttachment(id, name, mediaType, bytes, purpose = purpose, preview = PreviewReference(previewId, preview.width, preview.height))
     }
 
     suspend fun uploadAttachment(id: String, name: String, mediaType: String, bytes: ByteArray, purpose: String? = null, preview: PreviewReference? = null): UploadedAttachment {
         require(bytes.isNotEmpty() && bytes.size <= 10 * 1024 * 1024)
         val owner = currentAccountId()
         val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        val ticket: AttachmentUploadTicket = send("POST", listOf("attachments", "prepare"), ProtocolJson.encodeToJsonElement(AttachmentManifest(id, name, mediaType, bytes.size, hash, purpose)))
+        val ticket: AttachmentUploadTicket = send("POST", listOf("attachments", "prepare"), ProtocolJson.encodeToJsonElement(AttachmentManifest(id, name, mediaType, bytes.size.toLong(), hash, purpose)))
         if (currentAccountId() != owner) throw AccountChangedException()
         when (ticket.status) {
             "upload" -> uploadAudio(UploadTicket("upload", ticket.url, ticket.headers), bytes)
@@ -740,13 +970,49 @@ class ImpoClient(
         return file
     }
 
+    /**
+     * Uploads a prepared video straight from [source], never holding it in memory (contracts/attachments.md, Videos): the
+     * [poster] first as its own `purpose: "preview"` upload, then the video, whose `complete` names the poster and carries
+     * [video]. [progress] hears the share of the video's bytes sent so far.
+     */
+    suspend fun uploadVideoAttachment(id: String, name: String, source: File, video: AttachmentVideo, poster: EncodedImage?,
+        mediaType: String = VideoSendRules.MEDIA_TYPE, previewId: String = UUID.randomUUID().toString(), progress: (Float) -> Unit = {}): UploadedAttachment {
+        val size = withContext(Dispatchers.IO) { source.length() }
+        require(VideoSendRules.isVideo(mediaType) && size in 1..VideoSendRules.MAX_FILE_BYTES)
+        if (poster != null) uploadAttachment(previewId, DeliveredFile.PREVIEW_NAME, "image/jpeg", poster.bytes, purpose = "preview")
+        val reference = poster?.let { PreviewReference(previewId, it.width, it.height) }
+        val owner = currentAccountId()
+        val hash = withContext(Dispatchers.IO) { fileSha256(source) }
+        val ticket: AttachmentUploadTicket = send("POST", listOf("attachments", "prepare"), ProtocolJson.encodeToJsonElement(AttachmentManifest(id, name, mediaType, size, hash)))
+        if (currentAccountId() != owner) throw AccountChangedException()
+        when (ticket.status) {
+            "upload" -> putUpload(UploadTicket("upload", ticket.url, ticket.headers), FileUploadBody(source, size, progress))
+            "uploaded", "ready" -> Unit
+            else -> throw ProtocolException("Invalid file upload status")
+        }
+        progress(1f)
+        if (currentAccountId() != owner) throw AccountChangedException()
+        val completion = buildJsonObject {
+            reference?.let { put("preview", ProtocolJson.encodeToJsonElement(it)) }
+            put("video", ProtocolJson.encodeToJsonElement(video))
+        }
+        val file: UploadedAttachment = send("POST", listOf("attachments", identifier(id), "complete"), completion)
+        if (currentAccountId() != owner) throw AccountChangedException()
+        if (file.id != id || file.status != "ready" || file.sizeBytes != size || file.video != video
+            || file.preview != reference?.let { ImagePreview("upload_${it.id}", it.width, it.height) }) throw ProtocolException("File acknowledgment does not match this upload")
+        return file
+    }
+
+    /** A signed link that plays a ready video of this space for an hour, without this client's credentials. */
+    suspend fun videoStream(fileId: String): VideoStreamLink {
+        val link: VideoStreamLink = get(listOf("files", identifier(fileId), "stream"))
+        if (!link.url.startsWith("https://")) throw ProtocolException("Video link is not secure")
+        return link
+    }
+
     suspend fun prepareAudioUpload(manifest: UploadManifest): UploadTicket = send("POST", listOf("listening", "uploads"), ProtocolJson.encodeToJsonElement(manifest))
     suspend fun completeAudioUpload(batchId: String): BatchReceipt = send("POST", listOf("listening", "uploads", identifier(batchId), "complete"), expected = 202)
     suspend fun batchStatus(batchId: String): BatchStatus = get(listOf("listening", "batches", identifier(batchId)))
-    suspend fun retryBatch(batchId: String) {
-        val status = send<StatusResponse>("POST", listOf("listening", "batches", identifier(batchId), "retry"), expected = 202)
-        if (status.status != "retry_requested") throw ProtocolException("Unknown batch retry acknowledgment")
-    }
     suspend fun registerDevice(installationId: String, tools: List<String> = emptyList()): RegisteredDevice =
         send("POST", listOf("devices", "register"), buildJsonObject { put("installationId", identifier(installationId)); put("tools", JsonArray(tools.map(::JsonPrimitive))) })
     suspend fun pendingDeviceInvocations(deviceId: String): List<DeviceInvocation> =
@@ -754,11 +1020,13 @@ class ImpoClient(
     suspend fun claimDeviceInvocation(invocationId: String, deviceId: String): ToolClaim = send("POST", listOf("device-tool-invocations", identifier(invocationId), "claim"), buildJsonObject { put("deviceId", identifier(deviceId)) })
     suspend fun submitDeviceResult(invocationId: String, result: DeviceResult): ToolResultReceipt = send("POST", listOf("device-tool-invocations", identifier(invocationId), "result"), ProtocolJson.encodeToJsonElement(result))
 
-    suspend fun uploadAudio(ticket: UploadTicket, exactBytes: ByteArray) = withContext(Dispatchers.IO) {
+    suspend fun uploadAudio(ticket: UploadTicket, exactBytes: ByteArray) = putUpload(ticket, exactBytes.toRequestBody())
+
+    private suspend fun putUpload(ticket: UploadTicket, body: okhttp3.RequestBody) = withContext(Dispatchers.IO) {
         require(ticket.status == "upload")
         val url = ticket.url?.toHttpUrl() ?: throw ProtocolException("Upload ticket is missing a URL")
         validateBaseUrl(url, insecureLocalUploads, allowQuery = true)
-        val builder = Request.Builder().url(url).put(exactBytes.toRequestBody())
+        val builder = Request.Builder().url(url).put(body)
         ticket.headers.forEach { (name, value) ->
             if (name.equals("authorization", true) || name.equals("cookie", true) || name.equals("proxy-authorization", true) || name.equals("host", true))
                 throw ProtocolException("Upload ticket attempted to set a credential or routing header")
@@ -768,15 +1036,22 @@ class ImpoClient(
     }
 
     private suspend inline fun <reified T> get(path: List<String>, query: Map<String, String> = emptyMap()): T = send("GET", path, null, query)
-    private suspend inline fun <reified T> send(method: String, path: List<String>, body: JsonElement? = JsonObject(emptyMap()), query: Map<String, String> = emptyMap(), expected: Int = 200): T = withContext(Dispatchers.IO) {
+    private suspend inline fun <reified T> send(method: String, path: List<String>, body: JsonElement? = JsonObject(emptyMap()), query: Map<String, String> = emptyMap(), expected: Int = 200,
+        alsoAccepted: Int? = null, gameSDK: String? = null): T = withContext(Dispatchers.IO) {
         val session = checkedSession()
+        val outgoing = request(method, path, body, query).let {
+            if (gameSDK == null) it else it.newBuilder().header("X-Toymix-SDK", gameSDK).build()
+        }
         val exchange = when {
-            path.take(2) == listOf("connectors", "custom") -> authorizedResponse(request(method, path, body, query), session, customConnectorHttp)
-            method == "PUT" && path.firstOrNull() in repeatableReports -> authorizedResponse(request(method, path, body, query), session, queryHttp)
-            else -> authorizedResponse(request(method, path, body, query), session)
+            path.take(2) == listOf("connectors", "custom") -> authorizedResponse(outgoing, session, customConnectorHttp)
+            method == "PUT" && path.firstOrNull() in repeatableReports -> authorizedResponse(outgoing, session, queryHttp)
+            method == "POST" && path == listOf("family", "code") -> authorizedResponse(outgoing, session, queryHttp)
+            ticketRead(method, path) -> authorizedResponse(outgoing, session, queryHttp)
+            method == "POST" && path == listOf("family") -> authorizedResponse(outgoing, session, freshConnectionHttp)
+            else -> authorizedResponse(outgoing, session)
         }
         exchange.response.use {
-            if (it.code != expected) throw decodeError(it)
+            if (it.code != expected && it.code != alsoAccepted) throw decodeError(it)
             val source = it.body ?: throw ProtocolException("Response has no body")
             val raw = coroutineScope {
                 val readingJob = currentCoroutineContext().job
@@ -813,7 +1088,8 @@ class ImpoClient(
             path.forEach { addPathSegment(it) }
             query.forEach { (key, value) -> addQueryParameter(key, value) }
         }.build()
-        return Request.Builder().url(url).header("Impo-Group-Chat", "1").apply { owner?.takeIf { ownerHeaderApplies(path) }?.let { header(OWNER_HEADER, it) } }.method(method, if (method == "GET" || (method == "DELETE" && body == null)) null else (body ?: JsonObject(emptyMap())).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        return Request.Builder().url(url).header("Impo-Group-Chat", "1").header("Impo-AI-Disclosure", "2").interfaceLanguage(language()).apply { owner?.takeIf { ownerHeaderApplies(path) }?.let { header(OWNER_HEADER, it) } }
+            .apply { if (messageSyncRead(method, path, query)) header(MESSAGE_SYNC_HEADER, "1").header(SYSTEM_MESSAGES_HEADER, "1") }.method(method, if (method == "GET" || (method == "DELETE" && body == null)) null else (body ?: JsonObject(emptyMap())).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
     }
     private data class AuthorizedResponse(val call: Call, val response: Response)
     private suspend fun authorizedResponse(request: Request, session: SessionToken, transport: OkHttpClient = if (request.method == "GET") queryHttp else http): AuthorizedResponse {
@@ -848,14 +1124,22 @@ class ImpoClient(
         val code = (error?.get("code") as? JsonPrimitive)?.contentOrNull
         if (code == "ai_consent_required") onAiConsentRequired?.invoke()
         if (response.code == 403 && code == "owner_unavailable" && owner != null) onOwnerUnavailable?.invoke()
+        val message = (error?.get("message") as? JsonPrimitive)?.contentOrNull
+        val currentVersion = if (code == "drive_version_conflict") envelope?.get("currentVersion")?.let {
+            runCatching { ProtocolJson.decodeFromJsonElement<DriveVersion>(it) }.getOrNull()
+        } else null
         return ApiException(response.code, code ?: "http_error",
-            (error?.get("message") as? JsonPrimitive)?.contentOrNull ?: "Request failed (HTTP ${response.code})",
+            message ?: "HTTP ${response.code}",
             (error?.get("retryable") as? JsonPrimitive)?.booleanOrNull ?: (response.code == 429 || response.code >= 500),
-            (envelope?.get("requestId") as? JsonPrimitive)?.contentOrNull ?: response.header("X-Request-Id"), response.header("Retry-After"))
+            (envelope?.get("requestId") as? JsonPrimitive)?.contentOrNull ?: response.header("X-Request-Id"), response.header("Retry-After"),
+            serverMessage = message, currentDriveVersion = currentVersion)
     }
     private fun historyQuery(after: Int, limit: Int): Map<String, String> { require(after >= 0 && limit in 1..100); return query("afterSequence" to after.toString(), "limit" to limit.toString(), "usage" to usageFlag()) }
     private fun historyBeforeQuery(before: Long, limit: Int): Map<String, String> { require(before in 1..NEWEST_SEQUENCE && limit in 1..100); return query("beforeSequence" to before.toString(), "limit" to limit.toString(), "usage" to usageFlag()) }
     private fun usageFlag(): String? = if (askUsage) "true" else null
+    private fun messageSyncRead(method: String, path: List<String>, query: Map<String, String>) = method == "GET" &&
+        (path == listOf("sync") || (path == listOf("conversation") && "authorSequences" in query) || (path in localMainChatReads && localMainChat()))
+    private val localMainChatReads = listOf(listOf("contexts"), listOf("read-state"), listOf("conversation"))
     private fun toolkit(value: String): String { require(Regex("[a-z0-9_]{1,64}").matches(value)); return value }
     private fun identifier(value: String): String { require(value.isNotBlank() && value.length <= 256 && '\u0000' !in value && value != "." && value != ".."); return value }
     private fun query(vararg entries: Pair<String, String?>): Map<String, String> = entries.mapNotNull { (key, value) -> value?.let { key to it } }.toMap()

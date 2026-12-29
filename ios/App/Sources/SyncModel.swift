@@ -1,6 +1,52 @@
 import SwiftUI
 import InstantClient
 
+@MainActor final class SharedRefresh<Value: Sendable> {
+    private var flights: [String: (id: UUID, task: Task<Value, Error>)] = [:]
+
+    func run(_ scope: String, _ operation: @escaping @MainActor () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        let task: Task<Value, Error>
+        if let flight = flights[scope] {
+            task = flight.task
+        } else {
+            let id = UUID()
+            task = Task {
+                defer { if flights[scope]?.id == id { flights[scope] = nil } }
+                try Task.checkCancellation()
+                let value = try await operation()
+                try Task.checkCancellation()
+                return value
+            }
+            flights[scope] = (id, task)
+        }
+        let value = try await task.value
+        try Task.checkCancellation()
+        return value
+    }
+
+    func cancelAll() {
+        for flight in flights.values { flight.task.cancel() }
+        flights.removeAll()
+    }
+}
+
+struct ReadBackoff {
+    private var retryAfter: [String: ContinuousClock.Instant] = [:]
+
+    func deadline(for scope: String, now: ContinuousClock.Instant = .now) -> ContinuousClock.Instant? {
+        guard let deadline = retryAfter[scope], deadline > now else { return nil }
+        return deadline
+    }
+
+    mutating func failed(_ scope: String, now: ContinuousClock.Instant = .now) {
+        retryAfter = retryAfter.filter { $0.value > now }
+        retryAfter[scope] = now + .seconds(30)
+    }
+
+    mutating func succeeded(_ scope: String) { retryAfter[scope] = nil }
+}
+
 /// The one `GET /events` stream (contracts/sync.md). While the app is active it tells each shown
 /// screen when its data changed; nothing in the app fetches data on a timer.
 @MainActor @Observable final class SyncModel {
@@ -14,67 +60,155 @@ import InstantClient
     private var flushTask: Task<Void, Never>?
     private var streamID: UUID?
     private(set) var connected = false
-    private(set) var connections = 0
     private(set) var reconnecting = false
+    private var accountScope: String?
+    private var accountStreamID: UUID?
+    private(set) var accountVersion: Int?
+    private(set) var accountConnectionAvailable: Bool?
+    var accountConnected: Bool { accountConnectionAvailable == true }
+    private(set) var accountConnections = 0
     @ObservationIgnored var onReadState: (@MainActor (SessionReadChange) -> Void)?
-
-    /// This iPhone's registered device, so another device's tool calls are not fetched here.
+    @ObservationIgnored var onResourcesChanged: (@MainActor (Set<String>, Bool, String?) -> Void)?
+    @ObservationIgnored var onAccountConnected: (@MainActor () -> Void)?
+    @ObservationIgnored var onAccountDisconnected: (@MainActor () -> Void)?
+    @ObservationIgnored var onMessageSync: (@MainActor (Int) -> Void)?
+    @ObservationIgnored var onPresence: (@MainActor (PresenceChange) -> Void)?
+    var version: Int? { planner.lastVersion }
     var deviceID: String? {
         get { planner.deviceID }
         set { planner.deviceID = newValue }
     }
 
-    /// Keeps the stream open for `scope` until the calling task is cancelled (the app leaves the
-    /// foreground, signs out or switches account). A broken stream reconnects after 1, 2, 4 … 30 s.
-    func run(scope: String, client: InstantClient, device: String?) async {
-        if self.scope != scope { forget(); self.scope = scope }
+    func runAccount(scope: String, client: InstantClient, device: String?) async {
+        if accountScope != scope {
+            accountScope = scope
+            accountVersion = nil
+            accountConnectionAvailable = nil
+        }
+        let id = UUID()
+        accountStreamID = id
+        if accountConnected { accountConnectionAvailable = nil }
+        defer {
+            if accountStreamID == id {
+                if accountConnected { accountConnectionAvailable = nil }
+                accountStreamID = nil
+                if self.scope == scope { connected = false; reconnecting = false }
+            }
+        }
+        await stream(client: client, device: device, current: { self.accountStreamID == id }, disconnected: {
+            self.accountConnectionAvailable = false
+            self.onAccountDisconnected?()
+            if self.scope == scope { self.connected = false; self.reconnecting = true }
+        }) { notice in
+            switch notice {
+            case .version(let version):
+                let changedWhileAway = self.accountVersion.map { $0 != version } ?? false
+                self.accountVersion = version
+                self.accountConnections += 1; self.accountConnectionAvailable = true
+                self.onAccountConnected?()
+                if self.scope == scope { self.connected = true; self.reconnecting = false; self.receive(notice) }
+                if changedWhileAway {
+                    self.onResourcesChanged?([SyncResource.profile, SyncResource.profileResearch, SyncResource.notificationSettings,
+                                              SyncResource.connectors], true, nil)
+                    if self.scope != scope { self.receiveAccountReadStateChange() }
+                }
+            case .changed(let version, let resources, let deviceID):
+                guard version > (self.accountVersion ?? Int.min) else { return }
+                self.accountVersion = version
+                self.onResourcesChanged?(Set(resources.map(SyncResource.normalize)), true, deviceID)
+                if self.scope == scope { self.receive(notice) }
+                else if resources.isEmpty || resources.contains(SyncResource.readState) { self.receiveAccountReadStateChange() }
+            case .readState(let change):
+                self.onReadState?(change)
+                self.receive(notice)
+            case .messageSync(let version):
+                self.onMessageSync?(version)
+            case .presence(let change):
+                self.onPresence?(change)
+            }
+        }
+    }
+
+    func runGroup(scope: String, client: InstantClient) async {
+        configure(scope: scope)
         let id = UUID()
         streamID = id
-        connected = false
-        reconnecting = false
-        defer {
-            if streamID == id { connected = false; reconnecting = false; streamID = nil }
+        connected = false; reconnecting = false
+        defer { if streamID == id { connected = false; reconnecting = false; streamID = nil } }
+        await stream(client: client, device: nil, current: { self.streamID == id }, disconnected: {
+            self.connected = false; self.reconnecting = true
+        }) { notice in
+            switch notice {
+            case .version:
+                self.connected = true; self.reconnecting = false
+            case .changed(let version, let resources, let deviceID):
+                if version > (self.planner.lastVersion ?? Int.min) {
+                    self.onResourcesChanged?(Set(resources.map(SyncResource.normalize)), false, deviceID)
+                }
+            case .readState(let change): self.onReadState?(change)
+            case .messageSync, .presence: return
+            }
+            self.receive(notice)
         }
+    }
+
+    private func stream(client: InstantClient, device: String?, current: () -> Bool,
+                        disconnected: () -> Void, handle: (SyncNotice) -> Void) async {
         var backoff = SyncBackoff()
-        while !Task.isCancelled {
+        while current() && !Task.isCancelled {
             do {
                 for try await notice in client.events(device: device) {
+                    guard current(), !Task.isCancelled else { return }
                     backoff.reset()
-                    guard streamID == id else { return }
-                    switch notice {
-                    case .version:
-                        connections += 1; connected = true; reconnecting = false
-                        receive(notice)
-                    case .changed: receive(notice)
-                    case .readState(let change):
-                        onReadState?(change)
-                        receive(notice)
-                    }
+                    handle(notice)
                 }
             } catch {
                 if Task.isCancelled { return }
                 ListeningDiagnostics.shared.record("sync.stream_broken", ["status": String((error as? InstantAPIError)?.statusCode ?? 0)])
             }
-            guard streamID == id else { return }
-            connected = false
-            reconnecting = true
+            guard current(), !Task.isCancelled else { return }
+            disconnected()
             do { try await Task.sleep(for: .seconds(backoff.next())) } catch { return }
         }
     }
 
-    /// Sign-out: the next account starts from nothing.
+    func configure(scope: String?) {
+        guard self.scope != scope else { return }
+        resetOwner()
+        self.scope = scope
+        if let scope, scope == accountScope, accountConnected, let accountVersion {
+            connected = true
+            receive(.version(accountVersion))
+        }
+    }
+
     func forget() {
+        resetOwner()
+        planner.deviceID = nil
+        accountStreamID = nil; accountScope = nil; accountVersion = nil; accountConnectionAvailable = nil
+        scope = nil
+    }
+
+    private func resetOwner() {
         let device = planner.deviceID
-        planner.reset(); planner.deviceID = scope == nil ? device : nil
+        planner.reset(); planner.deviceID = device
         flushTask?.cancel(); flushTask = nil
         for run in running.values { run.task.cancel() }
         running = [:]; again = []; interrupted = []
         streamID = nil; connected = false; reconnecting = false
-        scope = nil
+    }
+
+    private func receiveAccountReadStateChange() {
+        planner.requestReadState()
+        scheduleFlush()
     }
 
     /// The answer for `resource` that was just applied carries this `Impo-Data-Version`.
     func applied(_ resource: String, version: Int?) { planner.applied(resource, version: version) }
+
+    func hasApplied(_ resource: String, through version: Int?) -> Bool {
+        version.map { planner.hasApplied(resource, through: $0) } ?? false
+    }
 
     func receive(_ notice: SyncNotice) {
         if planner.receive(notice) { scheduleFlush() }
@@ -111,7 +245,8 @@ import InstantClient
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             guard let self else { return }
             self.flushTask = nil
-            let refetch = self.planner.flush(shown: self.registry.shown)
+            let refetch = self.planner.flush(shown: self.registry.shown,
+                openedSeparately: [SyncResource.mainChat, SyncResource.profile, SyncResource.family, SyncResource.gadgets])
             for token in self.registry.matching(refetch) { self.perform(token) }
         }
     }

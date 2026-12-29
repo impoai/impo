@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_setup_every_day">毎日 %1$s</string>
+    <string name="group_setup_every_weekdays">毎週%1$s %2$s</string>
+    <string name="group_setup_scene_question">みんなで何をしますか？</string>
+    <string name="group_setup_scene_text">サークルのエージェントの役割を選びましょう。タスクやスキルは後から変更できます。</string>
+    <string name="group_setup_role">Impo の役割</string>
+    <string name="group_setup_show_all">すべて表示</string>
+    <string name="group_setup_apps">連携するアプリ</string>
+    <string name="group_setup_after_setup">設定後に連携</string>
+    <string name="group_setup_change_later">後からサークルの設定で変更できます。</string>
+    <string name="group_setup_setting_up">設定中…</string>
+    <string name="group_setup_other_scenes">ほかのシーン</string>
+    <string name="group_setup_apply">まとめて設定</string>
+    <string name="group_setup_unfinished">サークルができました。エージェントの設定をやり直すか、この手順をスキップしてください。</string>
+    <string name="group_setup_skip">設定をスキップ</string>
+    <string name="group_setup_ready">サークルができました</string>
+    <string name="group_setup_done_title">サークルのエージェントの準備ができました</string>
+    <string name="group_setup_done_detail">Impo はこの計画に沿ってタスクを実行し、進捗をサークルに共有します。</string>
+    <string name="group_setup_schedule_limit">このサークルにはすでにトリガーが 10 件あるため、追加できませんでした。</string>
+    <string name="group_setup_schedule_failed">追加されていません。「トリガー」でもう一度お試しください。</string>
+    <string name="group_setup_skill_added">スキルをファイルに追加しました</string>
+    <string name="group_setup_skill_kept">このサークルに追加済み</string>
+    <string name="group_setup_connect_apps">アプリを連携</string>
+    <string name="group_setup_connect_footer">自分のアカウントを接続します。後からサークルの「アプリ」でも接続できます。</string>
+    <string name="group_setup_all_set">準備完了</string>
+    <string name="group_setup_open_chat">サークルを開く</string>
+    <string name="group_setup_with_scene">シーンでまとめて設定</string>
+</resources>

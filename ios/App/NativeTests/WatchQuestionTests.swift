@@ -257,6 +257,62 @@ import XCTest
         try await delivery.drain(owner: "alice", client: f.client, isCurrent: { true }, acknowledge: { XCTAssertEqual($0.id, replacement.id) }, didSend: {})
         XCTAssertNotNil(try f.store.allRecords().first?.acceptedAt)
     }
+
+    func testDirectSendNeedsTheAccountCredentialAndAPhoneThatDoesNotHoldTheClip() throws {
+        let f = try QuestionFixture(); defer { f.close() }
+        let q = WatchQuestion(owner: "alice")
+        try f.receive(q)
+        let record = try XCTUnwrap(f.store.allRecords().first)
+        func allowed(_ owner: String?, reachable: Bool = false, _ phase: WatchQuestionStatus.Phase? = nil, id: String? = nil) -> Bool {
+            WatchQuestionSender.canSend(record, credentialOwner: owner, phoneReachable: reachable,
+                phoneStatus: phase.map { WatchQuestionStatus(id: id ?? q.id, owner: "alice", phase: $0) })
+        }
+        XCTAssertTrue(allowed("alice"))
+        XCTAssertTrue(allowed("alice", .receiving))
+        XCTAssertTrue(allowed("alice", .sending, id: UUID().uuidString.lowercased()))
+        XCTAssertFalse(allowed("alice", reachable: true))
+        XCTAssertFalse(allowed("alice", .sending))
+        XCTAssertFalse(allowed("alice", .waiting))
+        XCTAssertFalse(allowed("bob"))
+        XCTAssertFalse(allowed(nil))
+    }
+
+    func testDirectSendKeepsThePhonePayloadWithoutADeviceAndTreatsAConflictAsSent() async throws {
+        let f = try QuestionFixture(); defer { f.close() }
+        let q = WatchQuestion(owner: "alice", timeZone: "Asia/Shanghai")
+        try await WatchQuestionSender.send(q, audio: Data("clip".utf8), client: f.client)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(QuestionProtocol.bodies(f.host).first)) as? [String: Any])
+        XCTAssertEqual(body["clientMessageId"] as? String, q.id)
+        XCTAssertEqual(body["steer"] as? Bool, true)
+        XCTAssertNil(body["deviceId"])
+        XCTAssertEqual((body["clientContext"] as? [String: String])?["timeZone"], "Asia/Shanghai")
+
+        QuestionProtocol.rejectNext(f.host, status: 409, code: "idempotency_conflict")
+        try await WatchQuestionSender.send(q, audio: Data("clip".utf8), client: f.client)
+
+        let failures: [(Int, String, WatchQuestionFailure)] = [(422, "empty_transcript", .noSpeech), (401, "unauthorized", .signIn), (403, "ai_consent_required", .rejected)]
+        for (status, code, expected) in failures {
+            QuestionProtocol.rejectNext(f.host, status: status, code: code)
+            do { try await WatchQuestionSender.send(q, audio: Data("clip".utf8), client: f.client); XCTFail(code) }
+            catch { XCTAssertEqual(WatchQuestionSender.failure(error), expected, code) }
+        }
+        QuestionProtocol.failNext(f.host)
+        do { try await WatchQuestionSender.send(q, audio: Data("clip".utf8), client: f.client); XCTFail() }
+        catch { XCTAssertEqual(WatchQuestionSender.failure(error), .connection) }
+    }
+
+    func testDirectChoiceSurvivesRelaunchAndDiscardRemovesTheAudio() throws {
+        let f = try QuestionFixture(); defer { f.close() }
+        let q = WatchQuestion(owner: "alice")
+        try f.store.begin(q)
+        try f.receive(q)
+        try f.store.sendDirectly(id: q.id)
+        let reopened = try WatchQuestionStore(directory: f.root)
+        XCTAssertEqual(try reopened.allRecords().first?.direct, true)
+        try reopened.discard(id: q.id)
+        XCTAssertTrue(try reopened.allRecords().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: reopened.audio(q.id).path))
+    }
 }
 
 @MainActor private final class QuestionFixture {
@@ -283,13 +339,13 @@ import XCTest
 }
 
 private final class QuestionProtocol: URLProtocol, @unchecked Sendable {
-    private struct State { var fail = false; var reject = false; var bodies: [Data] = []; var afterRequest: (@Sendable () -> Void)? }
+    private struct State { var fail = false; var reject: (status: Int, code: String)?; var bodies: [Data] = []; var afterRequest: (@Sendable () -> Void)? }
     private final class Storage: @unchecked Sendable { let lock = NSLock(); var hosts: [String: State] = [:] }
     private static let storage = Storage()
     static func prepare(_ host: String) { storage.lock.withLock { storage.hosts[host] = State() } }
     static func remove(_ host: String) { _ = storage.lock.withLock { storage.hosts.removeValue(forKey: host) } }
     static func failNext(_ host: String) { storage.lock.withLock { storage.hosts[host]?.fail = true } }
-    static func rejectNext(_ host: String) { storage.lock.withLock { storage.hosts[host]?.reject = true } }
+    static func rejectNext(_ host: String, status: Int = 422, code: String = "empty_transcript") { storage.lock.withLock { storage.hosts[host]?.reject = (status, code) } }
     static func afterRequest(_ host: String, _ action: @escaping @Sendable () -> Void) { storage.lock.withLock { storage.hosts[host]?.afterRequest = action } }
     static func bodies(_ host: String) -> [Data] { storage.lock.withLock { storage.hosts[host]?.bodies ?? [] } }
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasPrefix("watch-question-") == true }
@@ -318,12 +374,12 @@ private final class QuestionProtocol: URLProtocol, @unchecked Sendable {
         action?()
         if fail { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)); return }
         let reject = Self.storage.lock.withLock {
-            let host = request.url!.host!, reject = Self.storage.hosts[host]?.reject == true
-            Self.storage.hosts[host]?.reject = false; return reject
+            let host = request.url!.host!, reject = Self.storage.hosts[host]?.reject
+            Self.storage.hosts[host]?.reject = nil; return reject
         }
-        if reject {
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 422, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(#"{"error":{"code":"empty_transcript","message":"No speech was recognized","retryable":false}}"#.utf8))
+        if let reject {
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: reject.status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"error":{"code":"\#(reject.code)","message":"Refused","retryable":false}}"#.utf8))
             client?.urlProtocolDidFinishLoading(self); return
         }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)

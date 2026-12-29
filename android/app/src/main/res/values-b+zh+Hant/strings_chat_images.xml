@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_images_me">我</string>
+    <string name="chat_images_show_in_chat">在聊天中查看</string>
+    <string name="chat_images_loading_more">正在載入更多照片…</string>
+    <string name="chat_images_couldnt_load_more">無法載入更多照片。</string>
+    <string name="chat_images_load_more">載入更多照片</string>
+</resources>

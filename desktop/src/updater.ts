@@ -1,5 +1,6 @@
 // Squirrel.Mac downloads the newer signed archive in the background; the user chooses when to restart.
 // Squirrel rejects an archive whose code signature does not match this app's designated requirement.
+import { t } from "./language";
 import { app, autoUpdater } from 'electron';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,25 +21,34 @@ export function bundleBuild(plist: string) {
 
 export function startUpdates(onChange: () => void) {
   if (!app.isPackaged || process.platform !== 'darwin') return;
+  changed = onChange;
+  if (update.status !== 'unavailable') return;
   const build = bundleBuild(readFileSync(join(process.resourcesPath, '..', 'Info.plist'), 'utf8'));
   if (!build) return;
-  changed = onChange;
   autoUpdater.setFeedURL({ url: `https://impo.ai/mac/update?build=${build}` });
-  autoUpdater.on('checking-for-update', () => { if (update.status !== 'ready') set({ status: 'checking' }); });
   autoUpdater.on('update-available', () => set({ status: 'downloading' }));
-  autoUpdater.on('update-not-available', () => set({ status: 'idle' }));
+  autoUpdater.on('update-not-available', () => set({ status: 'idle', checked: true }));
   autoUpdater.on('update-downloaded', (_event, _notes, name) => set({ status: 'ready', version: name || undefined }));
-  // A failed check stays quiet in the interface; the next scheduled check tries again.
-  autoUpdater.on('error', error => { console.error('Update check failed:', error.message); if (update.status !== 'ready') set({ status: 'error' }); });
-  const check = () => { if (!['ready', 'checking', 'downloading'].includes(update.status)) autoUpdater.checkForUpdates(); };
+  autoUpdater.on('error', checkFailed);
   set({ status: 'idle' });
-  setTimeout(check, 10_000);
-  setInterval(check, CHECK_INTERVAL);
+  setTimeout(checkForUpdates, 10_000);
+  setInterval(checkForUpdates, CHECK_INTERVAL);
+}
+
+function checkFailed(error: unknown) {
+  console.error('Update check failed:', error);
+  if (update.status !== 'ready' && update.status !== 'installing') set({ status: 'error' });
+}
+
+export function checkForUpdates() {
+  if (update.status !== 'idle' && update.status !== 'error') return;
+  set({ status: 'checking' });
+  try { autoUpdater.checkForUpdates(); } catch (error) { checkFailed(error); }
 }
 
 /** Restarts into the downloaded version. The caller must allow windows to close first. */
 export function installUpdate() {
-  if (update.status !== 'ready') throw new Error('No downloaded update is ready');
+  if (update.status !== 'ready') throw new Error(t("desktop.updater.noDownloadedUpdateReady"));
   set({ ...update, status: 'installing' });
   autoUpdater.quitAndInstall();
 }

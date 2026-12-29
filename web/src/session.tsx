@@ -1,7 +1,12 @@
+import { t } from "./i18n/runtime";
+import { useInterfaceLanguage } from "./i18n/react";
+import { chineseInterface } from "./i18n/languages";
 import { createContext, useContext, useMemo } from "react";
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ImpoClient, personalClient } from "./api/client";
-import type { Gadget, GadgetInvite, GadgetMember, Profile } from "./api/types";
+import type { GadgetInvite, GadgetMember, Profile } from "./api/types";
+import { keepUnreadGadgets, type GadgetList } from "./gadget-list";
+import type { ModelCatalog } from "./models";
 export interface Session {
   api: ImpoClient;
   account: string;
@@ -10,16 +15,28 @@ export interface Session {
   phone: string;
   /** The sign-in provider's first name, empty for phone sign-ups; suggests the user's name. */
   firstName: string;
+  signInName?: string;
   /** Opens the add-phone flow; absent where there is no real sign-in. */
   addPhone?: () => void;
   signOut: () => Promise<void>;
   manageAccount: () => void;
   fixture: boolean;
+  restoring?: boolean;
 }
 export const SessionContext = createContext<Session | null>(null);
+export const AccountRequestsContext = createContext<{ api: ImpoClient; cache: QueryClient } | undefined>(undefined);
+
+export function useAccountRequests() {
+  const account = useContext(AccountRequestsContext);
+  const { api } = useSession();
+  const cache = useQueryClient();
+  return account ?? { api, cache };
+}
+
+export const AccountPhotoContext = createContext<{ url?: string; save: (jpeg: Blob) => Promise<void>; remove: () => Promise<void> } | null>(null);
 export function useSession() {
   const session = useContext(SessionContext);
-  if (!session) throw new Error("Session unavailable");
+  if (!session) throw new Error(t("session.sessionUnavailable"));
   return session;
 }
 export function useApiQuery<T>(path: string, enabled = true) {
@@ -30,12 +47,23 @@ export function useApiQuery<T>(path: string, enabled = true) {
     enabled,
   });
 }
-export function useProfile() {
+export function useModelCatalog(enabled = true) {
+  const { api } = useSession();
+  const { language } = useInterfaceLanguage();
+  return useQuery({
+    queryKey: ["/models", language],
+    queryFn: ({ signal }) => api.get<ModelCatalog>("/models", signal),
+    enabled: enabled && !chineseInterface(language),
+  });
+}
+export function useProfile(client?: ImpoClient, cache?: QueryClient) {
   const { api } = useSession();
   return useQuery({
     queryKey: ["/profile"],
-    queryFn: ({ signal }) => api.get<Profile>("/profile", signal),
-  });
+    queryFn: ({ signal }) => (client ?? api).get<Profile>("/profile", signal),
+    staleTime: Infinity,
+    refetchOnWindowFocus: "always",
+  }, cache);
 }
 /** Identity preferences always use Personal, including while a Family is open. */
 export function usePersonalAPI() {
@@ -43,13 +71,14 @@ export function usePersonalAPI() {
   const personal = useMemo(() => personalClient(api), [api]);
   return personal;
 }
-export function usePersonalProfile() {
+export function usePersonalProfile(enabled = true, personalCache?: QueryClient) {
   const { api } = useSession();
   const personal = usePersonalAPI();
   return useQuery({
-    queryKey: api.owner ? ["personal-profile"] : ["/profile"],
+    queryKey: api.owner && !personalCache ? ["personal-profile"] : ["/profile"],
     queryFn: ({ signal }) => personal.get<Profile>("/profile", signal),
-  });
+    enabled,
+  }, personalCache);
 }
 export async function savePersonalProfile(
   api: ImpoClient,
@@ -75,21 +104,29 @@ export async function saveProfile(
   patch: Record<string, unknown>,
   /** False when the answer no longer belongs in this cache, such as after sign-out. */
   keep: () => boolean = () => !api.controller.signal.aborted,
+  signal?: AbortSignal,
 ) {
   await cache.cancelQueries({ queryKey: ["/profile"] });
-  const saved = await api.mutate<Profile>("/profile", patch, "PATCH");
+  const saved = await api.mutate<Profile>("/profile", patch, "PATCH", signal);
   if (!keep()) return saved;
   await cache.cancelQueries({ queryKey: ["/profile"] });
   if (keep()) cache.setQueryData(["/profile"], saved);
   return saved;
 }
-export function useGadgets(enabled = true) {
+function useGadgetList(enabled: boolean) {
   const { api } = useSession();
   return useQuery({
     queryKey: ["/gadgets"],
-    queryFn: ({ signal }) => api.get<{ gadgets: Gadget[] }>("/gadgets", signal),
+    queryFn: async ({ signal, client, queryKey }) =>
+      keepUnreadGadgets(await api.get<GadgetList>("/gadgets", signal), client.getQueryData<GadgetList>(queryKey)),
     enabled,
   });
+}
+export function useGadgetRefresh() {
+  useGadgetList(true);
+}
+export function useGadgets() {
+  return useGadgetList(false);
 }
 /** Invites to use other people's gadgets (contracts/gadget-sharing.md); `gadgets` notices refresh them. */
 export function useGadgetInvites(enabled = true) {

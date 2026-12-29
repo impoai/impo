@@ -1,5 +1,7 @@
+import { t } from "./i18n/runtime";
 import { isDeliveredImage } from "./delivered-images";
 import { firstFitting, previewSize } from "./image-preview";
+import { videoRules } from "./video-rules";
 
 export const composerThumbnailSide = 64;
 
@@ -55,6 +57,37 @@ async function decoded(file: Blob): Promise<{ image: CanvasImageSource; width: n
   }
 }
 
+const sendCopySide = 2048;
+const sendCopyQuality = 0.8;
+export const maxImageSourceBytes = 100 * 1024 * 1024;
+
+export function needsSendCopy(file: File): boolean {
+  return file.size > videoRules.maxOtherBytes && file.size <= maxImageSourceBytes && isComposerImage(file) &&
+    !/^image\/gif/i.test(file.type) && !/\.gif$/i.test(file.name);
+}
+
+export function makeSendCopy(file: File): Promise<File> {
+  return serially(async () => {
+    const source = await decoded(file);
+    try {
+      const factor = Math.min(1, sendCopySide / Math.max(source.width, source.height, 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(source.width * factor));
+      canvas.height = Math.max(1, Math.round(source.height * factor));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error(t("composerThumbnails.thisBrowserCannotDrawPreview"));
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(source.image, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", sendCopyQuality));
+      if (blob?.type !== "image/jpeg") throw new Error(t("composerThumbnails.thisBrowserCannotDrawPreview"));
+      return new File([blob], `${file.name.replace(/\.[^.]*$/, "") || "image"}.jpg`, { type: "image/jpeg", lastModified: file.lastModified });
+    } finally {
+      source.close();
+    }
+  });
+}
+
 async function drawPreview(file: Blob): Promise<PreparedPreview | undefined> {
   const source = await decoded(file);
   try {
@@ -69,7 +102,7 @@ async function drawPreview(file: Blob): Promise<PreparedPreview | undefined> {
     context.drawImage(source.image, 0, 0, size.width, size.height);
     const blob = await firstFitting((quality) =>
       new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((result) => (result && result.type === "image/jpeg" ? resolve(result) : reject(new Error("This browser cannot draw a preview."))), "image/jpeg", quality),
+        canvas.toBlob((result) => (result && result.type === "image/jpeg" ? resolve(result) : reject(new Error(t("composerThumbnails.thisBrowserCannotDrawPreview")))), "image/jpeg", quality),
       ),
     );
     return blob && { blob, ...size };
@@ -89,10 +122,10 @@ async function draw(file: Blob, pixelRatio: number): Promise<Blob> {
     canvas.width = size.width;
     canvas.height = size.height;
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("This browser cannot draw a preview.");
+    if (!context) throw new Error(t("composerThumbnails.thisBrowserCannotDrawPreview"));
     context.drawImage(image, 0, 0, size.width, size.height);
     return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("This browser cannot draw a preview."))), "image/png"),
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t("composerThumbnails.thisBrowserCannotDrawPreview")))), "image/png"),
     );
   } finally {
     URL.revokeObjectURL(url);

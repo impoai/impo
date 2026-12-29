@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="goals_title">Goals</string>
+    <string name="goals_empty">No goals yet. What you want to do or follow appears here as it comes up in chat.</string>
+    <string name="goals_done">Mark “%1$s” as done</string>
+    <string name="goals_remove">Remove goal</string>
+    <string name="goals_remove_question">Remove this goal?</string>
+    <string name="goals_remove_detail">%1$s stops following “%2$s” and posts no more updates about it.</string>
+</resources>

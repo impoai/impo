@@ -1,14 +1,13 @@
-// App icons share the canonical frosted renderer; the tray keeps the original in-app mark.
 import AppKit
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let resources = root.appendingPathComponent("desktop/resources")
 let generator = Process()
 generator.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-generator.arguments = ["python3", "-I", root.appendingPathComponent("scripts/frosted-art.py").path, "--icon"]
+generator.arguments = ["swift", root.appendingPathComponent("scripts/app-icons.swift").path]
 try generator.run(); generator.waitUntilExit()
-guard generator.terminationStatus == 0 else { fatalError("The frosted app icon renderer failed") }
-guard let mark = NSImage(contentsOf: root.appendingPathComponent("web/public/assets/instant-mark.svg")) else {
+guard generator.terminationStatus == 0 else { fatalError("The app icon renderer failed") }
+guard let mark = NSImage(contentsOf: root.appendingPathComponent("ios/Brand/Assets.xcassets/ImpoMark.imageset/ImpoMark.png")) else {
     fatalError("The in-app Impo mark could not be loaded")
 }
 
@@ -27,9 +26,9 @@ func png(size: Int, draw: (NSRect) -> Void) -> Data {
 for scale in [1, 2] {
     let data = png(size: 18 * scale) { bounds in
         let height = bounds.height
-        let width = height * 400 / 1150
+        let width = height * mark.size.width / mark.size.height
         mark.draw(in: NSRect(x: (bounds.width - width) / 2, y: 0, width: width, height: height),
-            from: NSRect(x: 440, y: 44, width: 400, height: 1150), operation: .copy, fraction: 1)
+            from: .zero, operation: .copy, fraction: 1)
     }
     try data.write(to: resources.appendingPathComponent("tray-icon\(scale == 2 ? "@2x" : "").png"))
 }
@@ -39,9 +38,9 @@ for scale in [1, 2] {
     let data = png(size: 18 * scale) { bounds in
         let unit = bounds.height / 18
         let height = bounds.height
-        let width = height * 400 / 1150
-        mark.draw(in: NSRect(x: 2 * unit, y: 0, width: width, height: height),
-            from: NSRect(x: 440, y: 44, width: 400, height: 1150), operation: .copy, fraction: 1)
+        let width = height * mark.size.width / mark.size.height
+        mark.draw(in: NSRect(x: unit, y: 0, width: width, height: height),
+            from: .zero, operation: .copy, fraction: 1)
         let circle = NSRect(x: 9 * unit, y: 1 * unit, width: 9 * unit, height: 9 * unit)
         badge.setFill(); NSBezierPath(ovalIn: circle).fill()
         let arrow = NSBezierPath()
@@ -54,5 +53,17 @@ for scale in [1, 2] {
         NSColor.white.setStroke(); arrow.stroke()
     }
     try data.write(to: resources.appendingPathComponent("tray-icon-update\(scale == 2 ? "@2x" : "").png"))
+}
+let unreadRed = NSColor(srgbRed: 0xFF / 255.0, green: 0x3B / 255.0, blue: 0x30 / 255.0, alpha: 1)
+for scale in [1, 2] {
+    let data = png(size: 18 * scale) { bounds in
+        let unit = bounds.height / 18
+        let height = bounds.height
+        let width = height * mark.size.width / mark.size.height
+        mark.draw(in: NSRect(x: unit, y: 0, width: width, height: height),
+            from: .zero, operation: .copy, fraction: 1)
+        unreadRed.setFill(); NSBezierPath(ovalIn: NSRect(x: 10 * unit, y: 10 * unit, width: 7 * unit, height: 7 * unit)).fill()
+    }
+    try data.write(to: resources.appendingPathComponent("tray-icon-unread\(scale == 2 ? "@2x" : "").png"))
 }
 print("Generated Mac app and full-color menu-bar icons from the shared Impo artwork.")

@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { ApiError } from "./api/client";
 import type {
   ConversationAccess,
@@ -15,11 +16,9 @@ export const isGadgetMember = (gadget?: Gadget) =>
 /** The list subtitle: who shared a member's gadget, or how many people use an owner's. */
 export function gadgetShareLabel(gadget: Gadget): string | undefined {
   const share = gadget.share;
-  if (share?.role === "member") return `Shared by ${share.owner.name}`;
+  if (share?.role === "member") return t("gadgetSharing.sharedByName", { name: share.owner.name });
   if (share?.role === "owner" && share.members > 0)
-    return share.members === 1
-      ? "Shared with 1 person"
-      : `Shared with ${share.members} people`;
+    return t("gadgetSharing.sharedCount", { count: share.members });
   return undefined;
 }
 
@@ -29,26 +28,26 @@ export const inviteLine = (invite: GadgetInvite) =>
 /** An active member by name, else the contact; a pending invite by its contact. */
 export const memberTitle = (member: GadgetMember) =>
   member.status === "pending"
-    ? `Invited · ${member.contact}`
+    ? t("gadgetSharing.invitedContact", { contact: member.contact })
     : member.name?.trim() || member.contact;
 
 export const memberAction = (member: GadgetMember) =>
-  member.status === "pending" ? "Cancel invite" : "Remove";
+  member.status === "pending" ? t("gadgetSharing.cancelInvite") : t("familySettings.remove");
 
 export const removeMemberTitle = (member: GadgetMember) =>
-  `Remove ${member.name?.trim() || member.contact}?`;
+  t("gadgetSharing.removeValue", { value: member.name?.trim() || member.contact });
 
 export const removeMemberDescription = (gadgetName: string) =>
-  `They lose access to ${gadgetName} and its conversation.`;
+  t("gadgetSharing.theyLoseAccessGadgetnameIts", { gadgetName });
 
-export const leaveTitle = (gadgetName: string) => `Leave ${gadgetName}?`;
+export const leaveTitle = (gadgetName: string) => t("gadgetSharing.leaveGadgetname", { gadgetName });
 
-export const leaveDescription = "You lose access to it and its conversation.";
+export const leaveDescription = () => t("gadgetSharing.youLoseAccessItsTask");
 
-export const shareTitle = (gadgetName: string) => `Share ${gadgetName}`;
+export const shareTitle = (gadgetName: string) => t("gadgetSharing.shareGadgetname", { gadgetName });
 
 export const shareHelp = (gadgetName: string) =>
-  `They can talk to ${gadgetName}, use Live and control it. Only you can rename, share or remove it.`;
+  t("gadgetSharing.theyCanTalkGadgetnameUse", { gadgetName });
 
 /** What the invite field sends: an email when it has "@", else a phone number without spaces. */
 export function inviteBody(
@@ -62,12 +61,11 @@ export function inviteBody(
 }
 
 const inviteErrors: Record<string, string> = {
-  invalid_contact:
-    "Enter an email address or a phone number with its country code.",
-  account_not_found: "No Impo account uses this phone number yet.",
-  already_member: "They already use this gadget or have an invite.",
-  member_limit: "A gadget can be shared with at most 10 people.",
-  cannot_invite_self: "You already own this gadget.",
+  get invalid_contact() { return t("gadgetSharing.enterEmailAddressOrPhone"); },
+  get account_not_found() { return t("gadgetSharing.noImpoAccountUsesThis"); },
+  get already_member() { return t("gadgetSharing.theyAlreadyUseThisGadget"); },
+  get member_limit() { return t("gadgetSharing.gadgetCanBeSharedWith"); },
+  get cannot_invite_self() { return t("gadgetSharing.youAlreadyOwnThisGadget"); },
 };
 
 /** The invite error by its code; any other error shows the server's message. */

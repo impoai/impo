@@ -1,7 +1,7 @@
 import Foundation
 
 /// A city inferred from the connection IP. The map circle communicates approximation, not measured accuracy.
-public struct GadgetLocation: Decodable, Equatable, Sendable {
+public struct GadgetLocation: Codable, Equatable, Sendable {
     public let source: String
     public let city: String
     public let region: String?
@@ -12,7 +12,7 @@ public struct GadgetLocation: Decodable, Equatable, Sendable {
     public static let mapRadius: Double = 25_000
     public var label: String? {
         guard source == "ip", !city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, country.count == 2 else { return nil }
-        return "Near \(city), \(country)"
+        return String(localized: "Near \(String(describing: city)), \(String(describing: country))", bundle: .module)
     }
     public var showsPin: Bool {
         label != nil && latitude.isFinite && longitude.isFinite && abs(latitude) <= 90 && abs(longitude) <= 180
@@ -20,7 +20,7 @@ public struct GadgetLocation: Decodable, Equatable, Sendable {
 }
 
 /// A gadget paired to the signed-in account, as the gadget gateway last saw it.
-public struct Gadget: Decodable, Equatable, Identifiable, Sendable {
+public struct Gadget: Codable, Equatable, Identifiable, Sendable {
     public let pairingId: String
     /// Empty until the gadget has connected once.
     public let nodeId: String
@@ -52,11 +52,11 @@ public struct Gadget: Decodable, Equatable, Identifiable, Sendable {
     public var isSetUp: Bool { product != nil && (origin == "official" || origin == "custom") }
     /// "Impo Desk · Official · Dev", "Impo Desk · Official", "Lamp · Custom" or "Custom · Not set up".
     public var originLabel: String {
-        guard isSetUp, let product else { return "Custom · Not set up" }
+        guard isSetUp, let product else { return String(localized: "Custom · Not set up", bundle: .module) }
         guard isOfficial else { return "\(product.name) · Custom" }
-        return ([product.name, "Official", environment == "dev" ? "Dev" : nil] as [String?]).compactMap { $0 }.joined(separator: " · ")
+        return ([product.name, String(localized: "Official", bundle: .module), environment == "dev" ? String(localized: "Dev", bundle: .module) : nil] as [String?]).compactMap { $0 }.joined(separator: " · ")
     }
-    public var connectionLabel: String { online ? "Connected" : hasConnected ? "Offline" : "Awaiting connection" }
+    public var connectionLabel: String { online ? String(localized: "Connected", bundle: .module) : hasConnected ? String(localized: "Offline", bundle: .module) : String(localized: "Awaiting connection", bundle: .module) }
     public var id: String { pairingId }
     /// Whether the gadget has ever reached Impo with this pairing.
     public var hasConnected: Bool { !nodeId.isEmpty }
@@ -70,24 +70,24 @@ public struct Gadget: Decodable, Equatable, Identifiable, Sendable {
 }
 
 /// The server keeps the existing route identifier so older installed clients still work.
-public struct GadgetConversation: Decodable, Equatable, Sendable {
+public struct GadgetConversation: Codable, Equatable, Sendable {
     public let taskId: String
 }
 
-public struct GadgetProduct: Decodable, Equatable, Sendable {
+public struct GadgetProduct: Codable, Equatable, Sendable {
     public let id: String
     public let name: String
 }
 
 /// One command a gadget accepts. `prototype` is the server's monospace text
 /// (`head.move(\n  yaw?: number -120…120,\n  …\n) → {yaw: number, pitch: number}`): shown as given.
-public struct GadgetCommandInfo: Decodable, Equatable, Sendable {
+public struct GadgetCommandInfo: Codable, Equatable, Sendable {
     public let name: String
     public let description: String
     public let prototype: String
 }
 
-public struct GadgetEvent: Decodable, Equatable, Sendable {
+public struct GadgetEvent: Codable, Equatable, Sendable {
     public let name: String
     public let description: String
 }
@@ -114,13 +114,19 @@ public struct GadgetNetwork: Decodable, Equatable, Identifiable, Sendable {
     public var id: String { ssid }
 }
 
-private struct GadgetList: Decodable { let gadgets: [Gadget] }
+public struct GadgetList: Decodable, Sendable {
+    public let gadgets: [Gadget]
+    public let incomplete: Bool?
+}
 private struct GadgetRemoval: Decodable {}
 
 public extension InstantClient {
     func gadgets() async throws -> [Gadget] {
-        let list: GadgetList = try await send("GET", ["gadgets"])
-        return list.gadgets
+        try await gadgetList().gadgets
+    }
+
+    func gadgetList() async throws -> GadgetList {
+        try await send("GET", ["gadgets"])
     }
 
     /// Opens or resumes the same conversation used by this gadget's messages and events.
@@ -208,6 +214,6 @@ public enum GadgetLiveChoice: Equatable, Sendable {
         }
     }
 
-    public static let noneOnlineNotice = "None of your gadgets is online."
-    public static let nonePairedNotice = "Pair a gadget to go Live with it."
+    public static let noneOnlineNotice = String(localized: "None of your gadgets is online.", bundle: .module)
+    public static let nonePairedNotice = String(localized: "Pair a gadget to go Live with it.", bundle: .module)
 }

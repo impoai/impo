@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gadget_shop_official">Official gadgets</string>
+    <string name="gadget_shop_build_your_own">Build your own gadget</string>
+    <string name="gadget_shop_offer">You can buy a gadget</string>
+    <string name="gadget_shop_offer_1">You can buy %1$s</string>
+</resources>

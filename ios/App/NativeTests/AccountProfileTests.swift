@@ -5,6 +5,27 @@ import InstantClient
 
 @MainActor
 final class AccountProfileTests: XCTestCase {
+    func testRewindUsesTheKeptPersonalPlanAcrossLaunches() throws {
+        let suite = "AccountProfileTests.RewindPlan.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "instant.live")
+        defaults.set("http://127.0.0.1:39201", forKey: "instant.backend")
+        let model = AppModel(defaults: defaults, appliesLaunchServerOverrides: false)
+        model.applyPlan(AccountPlan(tier: "pro"))
+        XCTAssertFalse(model.personalRewindIsPro, "A space's contextual plan does not grant Personal Rewind Pro")
+        let login = try XCTUnwrap(model.listeningAuthorizationID)
+        model.applyPersonalPlan(AccountPlan(tier: "pro"), login: login)
+        model.applyPlan(AccountPlan(tier: "free"))
+        XCTAssertTrue(model.personalRewindIsPro)
+
+        let reopened = AppModel(defaults: defaults, appliesLaunchServerOverrides: false)
+        XCTAssertNil(reopened.personalPlan)
+        XCTAssertTrue(reopened.personalRewindIsPro)
+        reopened.backendURL = "http://127.0.0.1:39203"
+        XCTAssertFalse(reopened.personalRewindIsPro)
+    }
+
     func testReturningProfileRestoresAndPersistsAssistantSetup() async throws {
         let suite = "AccountProfileTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -20,19 +41,24 @@ final class AccountProfileTests: XCTestCase {
         let restored = try await model.restoreAccountProfile()
         XCTAssertTrue(restored)
         XCTAssertTrue(model.isOnboarded)
-        XCTAssertEqual(model.assistantName, "Robin")
-        XCTAssertEqual(model.avatarIndex, 2)
+        XCTAssertEqual(model.assistantName, String(localized: "Impo"))
+        XCTAssertEqual(model.switchLook.picture, .agent)
         XCTAssertEqual(model.displayName, "Alex")
         XCTAssertEqual(model.mode, "Power")
-        await model.refreshMode()
-        XCTAssertTrue(model.modeLoaded)
+        XCTAssertEqual(model.personalPlan?.tier, "pro")
+        XCTAssertEqual(model.personalSpeechInput, "gemini")
+        XCTAssertEqual(model.modeAvailable, true)
+        XCTAssertTrue(model.canSelectMode)
         await model.selectMode("Balanced")
         XCTAssertEqual(model.mode, "Balanced")
+        XCTAssertEqual(model.modeAvailable, true)
         XCTAssertNil(model.modeError)
         let reopened = AppModel(defaults: defaults, session: session)
         addTeardownBlock { await reopened.drain() }
         XCTAssertTrue(reopened.isOnboarded)
-        XCTAssertEqual(reopened.assistantName, "Robin")
+        XCTAssertEqual(reopened.assistantName, String(localized: "Impo"))
+        XCTAssertEqual(reopened.switchLook.picture, .agent)
+        XCTAssertEqual(reopened.displayName, "Alex")
         XCTAssertEqual(reopened.mode, "Balanced")
         await model.region.settle()
     }
@@ -51,33 +77,36 @@ final class AccountProfileTests: XCTestCase {
         addTeardownBlock { await model.drain(); await model.region.settle() }
         model.useLiveBackend = true; model.backendURL = "http://127.0.0.1:39231"
         model.applyProfile(AccountProfile(onboarded: true, mode: "Power", plan: AccountPlan(tier: "pro"), languages: ["en-US"], locale: "en-US", localeAuto: false, timeZone: "UTC", timeZoneAuto: false))
-        model.mode = "Power"; model.modeLoaded = true
+        model.mode = "Power"
         XCTAssertEqual(model.assistantName, "Impo")
-        await model.refreshDebugModels()
-        XCTAssertEqual(model.debugModels?.power.count, 2)
-        await model.selectDebugModel("sol")
+        await model.refreshModelCatalog()
+        XCTAssertEqual(model.modelCatalog?.power.count, 2)
+        await model.selectPowerModel("sol")
         XCTAssertEqual(model.agentModel, "sol")
         XCTAssertEqual(model.modelSummary, "Power · Sol")
-        XCTAssertNil(model.debugModelError)
+        XCTAssertNil(model.modelCatalogError)
         PowerModelProtocol.fail = true
-        await model.selectDebugModel(nil)
+        await model.selectPowerModel(nil)
         XCTAssertEqual(model.agentModel, "sol", "a failed clear never changes the selected mark")
-        XCTAssertNotNil(model.debugModelError)
+        XCTAssertNotNil(model.modelCatalogError)
         PowerModelProtocol.fail = false
-        await model.selectDebugModel(nil)
+        await model.selectPowerModel(nil)
         XCTAssertNil(model.agentModel)
         XCTAssertEqual(model.modelSummary, "Power · Sonnet")
+        let patchCount = PowerModelProtocol.patches.count
+        await model.selectPowerModel(nil)
+        XCTAssertEqual(PowerModelProtocol.patches.count, patchCount)
         model.mode = "Balanced"
-        await model.selectDebugModel("sol", debug: true)
+        await model.selectPowerModel("sol", adminChoice: true)
         XCTAssertEqual(model.mode, "Power")
         XCTAssertEqual(PowerModelProtocol.patches.last(where: { $0["model"] != nil }) as? [String: String], ["mode": "Power", "model": "sol"])
         model.applyProfile(AccountProfile(onboarded: true, mode: "Balanced", plan: AccountPlan(tier: "free"), languages: ["en-US"], locale: "en-US", localeAuto: false, timeZone: "UTC", timeZoneAuto: false))
-        await model.selectDebugModel("sol")
+        await model.selectPowerModel("sol")
         XCTAssertNotNil(model.paywall)
         XCTAssertFalse(model.modeBusy)
         model.adoptAccount("clerk:another-owner")
         XCTAssertNil(model.agentModel)
-        XCTAssertNil(model.debugModels)
+        XCTAssertNil(model.modelCatalog)
     }
 
     func testLegacyServerKeepsModesUnavailableAndDoesNotWriteThePreviewChoice() async throws {
@@ -94,7 +123,8 @@ final class AccountProfileTests: XCTestCase {
         model.useLiveBackend = true
         model.backendURL = "http://127.0.0.1:39203"
         await model.refreshMode()
-        XCTAssertFalse(model.modeLoaded)
+        XCTAssertEqual(model.modeAvailable, false)
+        XCTAssertFalse(model.canSelectMode)
         XCTAssertFalse(model.modeBusy)
         XCTAssertEqual(model.modeError, "Mode is not available for this account yet. Your current model stays active.")
         await model.selectMode("Balanced")
@@ -121,7 +151,8 @@ final class AccountProfileTests: XCTestCase {
         } catch { XCTAssertTrue(error is InstantAPIError) }
         XCTAssertFalse(model.isOnboarded)
         await model.refreshMode()
-        XCTAssertFalse(model.modeLoaded)
+        XCTAssertNil(model.modeAvailable)
+        XCTAssertTrue(model.canSelectMode)
         XCTAssertNotNil(model.modeError)
     }
 
@@ -263,11 +294,11 @@ private final class AccountProfileProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let available = [39201, 39203].contains(request.url?.port ?? 0) && request.url?.path == "/api/v1/profile"
+        let mode = request.httpMethod == "PATCH" ? "Balanced" : "Power"
         var body = available
-            ? #"{"onboarded":true,"displayName":"Alex","assistantName":"Robin","avatarIndex":2,"mode":"Power","languages":["en-US"],"localeAuto":false,"timeZoneAuto":false}"#
+            ? #"{"onboarded":true,"displayName":"Alex","assistantName":"Robin","avatarIndex":2,"mode":"\#(mode)","plan":{"tier":"pro"},"speechInput":"gemini","languages":["en-US"],"localeAuto":false,"timeZoneAuto":false}"#
             : #"{"error":{"code":"profile_unavailable","message":"Unavailable","retryable":true}}"#
         if request.url?.port == 39203 { body = #"{"onboarded":true,"assistantName":"Robin"}"# }
-        if available && request.httpMethod == "PATCH" { body = #"{"onboarded":true,"assistantName":"Robin","mode":"Balanced"}"# }
         let response = HTTPURLResponse(url: request.url!, statusCode: available ? 200 : 503, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -290,7 +321,7 @@ private final class PowerModelProtocol: URLProtocol, @unchecked Sendable {
         let body: String
         if request.url?.path == "/api/v1/models" {
             XCTAssertEqual(request.httpMethod, "GET")
-            body = "{\"power\":\(models),\"catalog\":\(models)}"
+            body = "{\"power\":\(models),\"catalog\":\(models),\"admin\":true}"
         } else if request.httpMethod == "PATCH" {
             var bytes = request.httpBody ?? Data()
             if let stream = request.httpBodyStream {

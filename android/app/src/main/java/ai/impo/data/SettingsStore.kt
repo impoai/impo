@@ -1,6 +1,7 @@
 package ai.impo.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -13,19 +14,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.intOrNull
 import java.security.MessageDigest
 
 private val Context.settingsDataStore by preferencesDataStore("impo_settings")
 @Serializable data class UserSettings(
-    val displayName: String = "", val avatar: Int = 3,
+    val displayName: String = "",
     val mode: String = "Balanced",
     /** Pro unlocks Power and Rewinds over an hour (contracts/subscriptions.md); the server decides, this mirrors its last answer. */
     val planPro: Boolean = false, val planExpiresAt: String? = null, val planWillRenew: Boolean = true,
     val planStore: String? = null, val planSince: String? = null, val planEnvironment: String? = null,
-    val onboarded: Boolean = false, val wifiOnly: Boolean = false, val recordingLocation: Boolean = false,
+    val planOtherStores: List<String>? = null,
+    val onboarded: Boolean = false, val recordingLocation: Boolean = false,
     val calendarEnabled: Boolean = false, val healthEnabled: Boolean = false, val contactsEnabled: Boolean = false,
     /** Language and region mirror the account (contracts/client-protocol.md); the server's answer wins. */
     val languages: List<String> = emptyList(), val locale: String? = null, val localeAuto: Boolean = true,
@@ -46,23 +45,28 @@ private val Context.settingsDataStore by preferencesDataStore("impo_settings")
     val model: String? = null,
     val familyChat: Boolean? = null,
     val speechInput: String? = null,
+    val rewindAudio: String? = null,
 ) {
     val assistantName: String get() = ai.impo.client.MainChatMentions.name
+    val agentName: String get() = ai.impo.appString(ai.impo.R.string.impo_agent_name)
 }
-@Serializable data class ProfileCache(val settings: UserSettings = UserSettings(), val pending: ProfileUpdate? = null)
+@Serializable data class ProfileCache(val settings: UserSettings = UserSettings(), val pending: ProfileUpdate? = null, val nameRequired: Boolean? = null)
+@Serializable data class KeptLogin(val id: String, val name: String, val email: String? = null, val baseUrl: String, val sessionId: String)
+@Serializable data class PendingSignOut(val sessionId: String, val accountId: String, val baseUrl: String, val pushRegistration: String? = null)
 @Serializable data class PendingAccountDeletion(val accountId: String, val baseUrl: String, val development: Boolean, val challenge: ai.impo.client.AccountDeletionChallenge)
 @Serializable data class SavedAccountDeletion(val accountId: String, val baseUrl: String, val development: Boolean, val receipt: ai.impo.client.AccountDeletionReceipt, val localCleanupPending: Boolean = true)
+private val deletionKey = stringPreferencesKey("account_deletion_receipt")
+internal fun MutablePreferences.finishDeletionCleanup(requestId: String) {
+    val saved = this[deletionKey]?.let { ProtocolJson.decodeFromString<SavedAccountDeletion>(it) }
+    if (saved?.receipt?.requestId == requestId) remove(deletionKey)
+}
 interface ProfilePreferences {
     suspend fun read(account: String): ProfileCache
     suspend fun update(account: String, change: (ProfileCache) -> ProfileCache): ProfileCache
 }
-/** v1 Android avatar indices differed from the shared iOS/server indices. */
 internal fun decodeProfileCache(current: String?, legacy: String?): ProfileCache = when {
     current != null -> ProtocolJson.decodeFromString<ProfileCache>(current)
-    legacy != null -> ProtocolJson.decodeFromString<UserSettings>(legacy).let { old ->
-        val oldAvatar = ProtocolJson.parseToJsonElement(legacy).jsonObject["avatar"]?.jsonPrimitive?.intOrNull ?: 0
-        ProfileCache(old.copy(avatar = when (oldAvatar) { 0 -> 3; 1 -> 0; 2 -> 1; 3 -> 2; else -> oldAvatar }))
-    }
+    legacy != null -> ProfileCache(ProtocolJson.decodeFromString<UserSettings>(legacy))
     else -> ProfileCache()
 }
 fun accountScope(id: String): String = MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -72,14 +76,14 @@ class SettingsStore(private val context: Context) : ProfilePreferences {
     val deletedAccounts = context.settingsDataStore.data.map { it[deletedKey].orEmpty() }
     suspend fun pendingDeletion(): PendingAccountDeletion? = context.settingsDataStore.data.first()[pendingDeletionKey]?.let { ProtocolJson.decodeFromString<PendingAccountDeletion>(it) }
     suspend fun savePendingDeletion(value: PendingAccountDeletion?) { context.settingsDataStore.edit { if (value == null) it.remove(pendingDeletionKey) else it[pendingDeletionKey] = ProtocolJson.encodeToString(value) } }
-    private val deletionKey = stringPreferencesKey("account_deletion_receipt")
     suspend fun isDeleted(account: String): Boolean = account in context.settingsDataStore.data.first()[deletedKey].orEmpty()
     suspend fun deletionReceipt(): SavedAccountDeletion? = context.settingsDataStore.data.first()[deletionKey]?.let { ProtocolJson.decodeFromString<SavedAccountDeletion>(it) }
+    suspend fun finishDeletionCleanup(requestId: String) { context.settingsDataStore.edit { it.finishDeletionCleanup(requestId) } }
     suspend fun saveDeletion(value: SavedAccountDeletion) { context.settingsDataStore.edit {
         it[deletionKey] = ProtocolJson.encodeToString(value)
         it.remove(pendingDeletionKey)
         it[deletedKey] = it[deletedKey].orEmpty() + value.accountId
-        it.remove(key(value.accountId)); it.remove(legacyKey(value.accountId)); it.remove(contextKey(value.accountId)); it.remove(keptKey(value.accountId))
+        it.remove(key(value.accountId)); it.remove(legacyKey(value.accountId)); it.remove(contextKey(value.accountId)); it.remove(keptKey(value.accountId)); it.remove(toolsKey(value.accountId))
     } }
     private fun key(account: String) = stringPreferencesKey("account_profile_${accountScope(account)}")
     private fun legacyKey(account: String) = stringPreferencesKey("profile_${accountScope(account)}")
@@ -112,6 +116,15 @@ class SettingsStore(private val context: Context) : ProfilePreferences {
     suspend fun saveKeptSpaces(account: String, value: KeptSpaces?) { context.settingsDataStore.edit {
         if (value == null) it.remove(keptKey(account)) else it[keptKey(account)] = ProtocolJson.encodeToString(value)
     } }
+    private fun toolsKey(account: String) = stringPreferencesKey("kept_tools_${accountScope(account)}")
+    suspend fun keptTools(account: String): KeptAccountTools = context.settingsDataStore.data.first()[toolsKey(account)]
+        ?.let { runCatching { ProtocolJson.decodeFromString<KeptAccountTools>(it) }.getOrNull() } ?: KeptAccountTools()
+    suspend fun updateKeptTools(account: String, change: ((KeptAccountTools) -> KeptAccountTools)?) { context.settingsDataStore.edit { values ->
+        if (change == null) { values.remove(toolsKey(account)); return@edit }
+        val current = values[toolsKey(account)]?.let { runCatching { ProtocolJson.decodeFromString<KeptAccountTools>(it) }.getOrNull() } ?: KeptAccountTools()
+        val next = change(current)
+        if (next != current) values[toolsKey(account)] = ProtocolJson.encodeToString(next)
+    } }
     private fun strandedKey(account: String) = stringPreferencesKey("stranded_families_${accountScope(account)}")
     /** Families whose unsynced items wait on this phone for an explicit Retry or Delete. */
     suspend fun strandedFamilies(account: String): List<StrandedFamily> = context.settingsDataStore.data.first()[strandedKey(account)]
@@ -125,6 +138,18 @@ class SettingsStore(private val context: Context) : ProfilePreferences {
         }
         return saved
     }
+    private val keptLoginKey = stringPreferencesKey("kept_login")
+    suspend fun keptLogin(): KeptLogin? = context.settingsDataStore.data.first()[keptLoginKey]
+        ?.let { runCatching { ProtocolJson.decodeFromString<KeptLogin>(it) }.getOrNull() }
+    suspend fun saveKeptLogin(value: KeptLogin?) { context.settingsDataStore.edit {
+        if (value == null) it.remove(keptLoginKey) else it[keptLoginKey] = ProtocolJson.encodeToString(value)
+    } }
+    private val pendingSignOutsKey = stringPreferencesKey("pending_sign_outs")
+    suspend fun pendingSignOuts(): List<PendingSignOut> = context.settingsDataStore.data.first()[pendingSignOutsKey]
+        ?.let { runCatching { ProtocolJson.decodeFromString<List<PendingSignOut>>(it) }.getOrNull() }.orEmpty()
+    suspend fun savePendingSignOuts(value: List<PendingSignOut>) { context.settingsDataStore.edit {
+        if (value.isEmpty()) it.remove(pendingSignOutsKey) else it[pendingSignOutsKey] = ProtocolJson.encodeToString(value)
+    } }
     suspend fun developmentEndpoint(): String? = context.settingsDataStore.data.first()[stringPreferencesKey("development_endpoint")]
     suspend fun developmentUser(): String? = context.settingsDataStore.data.first()[stringPreferencesKey("development_user")]
     suspend fun setDevelopmentUser(value: String) { context.settingsDataStore.edit { it[stringPreferencesKey("development_user")] = value } }

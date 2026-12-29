@@ -1,15 +1,27 @@
+import { debugFetch } from "./network-debug";
+import { t } from "./i18n/runtime";
+import { acceptLanguage } from "./i18n/runtime";
 import { useEffect, useState, type ReactNode } from "react";
 import { useSession } from "./session";
 import { VStack, Button, ErrorNotice } from "./ui";
 import { clearAccountStorage } from "./api/outbox";
+import { deleteGameStorage } from "./mini-game-storage";
+import { showDeletionOnSignOut, takeDeletionNotice, type DeletionReceipt } from "./account-deletion-notice";
 
 /** A lost DELETE response is recovered read-only, even after identity removal. */
 export function AccountRecovery({ children }: { children: ReactNode }) {
   const { account, api, signOut } = useSession();
-  const [checking, setChecking] = useState(true);
+  const [checking, setChecking] = useState(() => {
+    try {
+      return localStorage.getItem(`impo:deletion:${encodeURIComponent(account)}`) !== null;
+    } catch {
+      return true;
+    }
+  });
   const [deleted, setDeleted] = useState(false);
   const [error, setError] = useState<unknown>();
   useEffect(() => {
+    takeDeletionNotice();
     const controller = new AbortController();
     void (async () => {
       try {
@@ -23,10 +35,10 @@ export function AccountRecovery({ children }: { children: ReactNode }) {
           typeof intent.token !== "string"
         )
           return;
-        const response = await fetch(
+        const response = await debugFetch(
           `/api/v1/account/deletions/${encodeURIComponent(intent.challengeId)}`,
           {
-            headers: { Authorization: `Bearer ${intent.token}` },
+            headers: { ...acceptLanguage(), Authorization: `Bearer ${intent.token}` },
             credentials: "omit",
             cache: "no-store",
             signal: controller.signal,
@@ -35,17 +47,15 @@ export function AccountRecovery({ children }: { children: ReactNode }) {
         if (response.status === 404) return;
         if (!response.ok)
           throw new Error(
-            "Couldn't check the status. Your deletion request is still saved; try again when you are online.",
+            t("accountRecovery.couldnTCheckStatusYour"),
           );
         const receipt = await response.json();
         if (controller.signal.aborted) return;
-        localStorage.setItem(
-          "impo:deletion-receipt",
-          JSON.stringify({ ...receipt, receiptToken: intent.token }),
-        );
+        showDeletionOnSignOut({ ...receipt, receiptToken: intent.token });
         localStorage.removeItem(key);
-        clearAccountStorage(account, localStorage);
         api.close();
+        await clearAccountStorage(account, localStorage);
+        await deleteGameStorage(account);
         setDeleted(true);
       } catch (e) {
         if (!controller.signal.aborted) setError(e);
@@ -58,7 +68,7 @@ export function AccountRecovery({ children }: { children: ReactNode }) {
   if (checking)
     return (
       <VStack className="app-opening" role="status" aria-busy="true">
-        <span className="visually-hidden">Checking your account…</span>
+        <span className="visually-hidden">{t("accountRecovery.checkingYourAccount")}</span>
       </VStack>
     );
   if (error)
@@ -73,14 +83,12 @@ export function AccountRecovery({ children }: { children: ReactNode }) {
     return (
       <VStack className="onboarding">
         <VStack className="confirmation" gap={5}>
-          <h1>Your account is closed.</h1>
+          <h1>{t("settings.yourAccountClosed")}</h1>
           <p className="muted">
-            You have been signed out. Your account data is unavailable, and
-            cloud cleanup is running. It normally finishes within 24 hours; you
-            can check here for confirmation.
+            {t("settings.youHaveBeenSignedOut")}
           </p>
           <Button
-            label="Sign out"
+            label={t("settings.signOut")}
             variant="primary"
             width="100%"
             className="settings-action"
@@ -92,53 +100,36 @@ export function AccountRecovery({ children }: { children: ReactNode }) {
   return children;
 }
 
-interface SavedReceipt {
-  requestId: string;
-  receiptToken: string;
-  status: string;
-  appleManualRevocationRequired?: boolean;
-}
 export function DeletionStatus() {
-  const [receipt, setReceipt] = useState<SavedReceipt | null>(() => {
-    try {
-      const value = JSON.parse(
-        localStorage.getItem("impo:deletion-receipt") || "null",
-      );
-      return value &&
-        typeof value.requestId === "string" &&
-        typeof value.receiptToken === "string"
-        ? value
-        : null;
-    } catch {
-      return null;
-    }
-  });
+  const [receipt, setReceipt] = useState<DeletionReceipt | null>(null);
+  useEffect(() => {
+    const notice = takeDeletionNotice();
+    if (notice) setReceipt(notice);
+  }, []);
   const [error, setError] = useState<unknown>();
   if (!receipt) return null;
   return (
     <VStack className="notice" gap={3}>
       <p>
         {receipt.status === "deleted"
-          ? "Your account is deleted. Your account and its cloud cleanup are complete."
-          : "Your account is closed. Cloud cleanup is running and normally finishes within 24 hours; you can check here for confirmation."}
+          ? t("accountRecovery.yourAccountDeletedYourAccount")
+          : t("accountRecovery.yourAccountClosedCloudCleanup")}
       </p>
       {receipt.appleManualRevocationRequired && (
         <p>
-          Apple authorization could not be removed automatically. Remove Impo
-          from Sign in with Apple in your Apple Account settings. This does not
-          delay deletion of your Impo account.
+          {t("settings.appleAuthorizationCouldNotBe")}
         </p>
       )}
       {!!error && <ErrorNotice error={error} />}
       <Button
-        label="Check deletion status"
+        label={t("accountRecovery.checkDeletionStatus")}
         clickAction={async () => {
           setError(undefined);
           try {
-            const response = await fetch(
+            const response = await debugFetch(
               `/api/v1/account/deletions/${encodeURIComponent(receipt.requestId)}`,
               {
-                headers: { Authorization: `Bearer ${receipt.receiptToken}` },
+                headers: { ...acceptLanguage(), Authorization: `Bearer ${receipt.receiptToken}` },
                 credentials: "omit",
                 cache: "no-store",
                 signal: AbortSignal.timeout(20000),
@@ -146,19 +137,11 @@ export function DeletionStatus() {
             );
             if (!response.ok)
               throw new Error(
-                "Couldn't check the status. Your deletion request is still saved; try again when you are online.",
+                t("accountRecovery.couldnTCheckStatusYour"),
               );
-            const updated = { ...receipt, ...(await response.json()) };
-            if (
-              JSON.parse(
-                localStorage.getItem("impo:deletion-receipt") || "null",
-              )?.requestId === receipt.requestId
-            ) {
-              localStorage.setItem(
-                "impo:deletion-receipt",
-                JSON.stringify(updated),
-              );
-              setReceipt(updated);
+            const updated = await response.json();
+            if (updated.requestId === receipt.requestId) {
+              setReceipt((shown) => shown?.requestId === receipt.requestId ? { ...shown, ...updated } : shown);
             }
           } catch (e) {
             setError(e);
@@ -166,12 +149,9 @@ export function DeletionStatus() {
         }}
       />
       <Button
-        label="Dismiss receipt on this browser"
+        label={t("accountRecovery.dismissReceiptThisBrowser")}
         variant="ghost"
-        onClick={() => {
-          localStorage.removeItem("impo:deletion-receipt");
-          setReceipt(null);
-        }}
+        onClick={() => setReceipt(null)}
       />
     </VStack>
   );

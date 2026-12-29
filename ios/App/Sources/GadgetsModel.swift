@@ -6,7 +6,7 @@ import Observation
 struct GadgetNavigation: Equatable {
     let pairingID: String
     var returnTab = 2
-    var backLabel: String { returnTab == 4 ? "Back to Home" : "Back to Gadgets" }
+    var backLabel: String { returnTab == 4 ? String(localized: "Back to Home") : String(localized: "Back to Gadgets") }
 }
 
 /// Shared account-owned device state for navigation, notifications and the sidebar.
@@ -64,8 +64,11 @@ final class GadgetsModel {
 
     func configure(scope: String?) {
         guard self.scope != scope else { return }
+        shelfRefresh.cancelAll()
+        shelfOpenedFor = nil
         self.scope = scope; request = UUID(); generation = UUID(); inviteRequest = UUID(); membersRequest = UUID()
-        gadgets = []; loaded = false; loading = false; error = nil; mutationError = nil; selectedID = nil; changingID = nil
+        let kept = ConversationStore.kept([Gadget].self, named: "gadgets", scope: scope)
+        gadgets = kept ?? []; loaded = kept != nil; loading = false; error = nil; mutationError = nil; selectedID = nil; changingID = nil
         invites = []; invitesLoaded = false; answeringInviteID = nil; inviteError = nil
         members = []; membersFor = nil; membersLoaded = false; removingMemberID = nil; membersError = nil
         #if DEBUG
@@ -73,34 +76,74 @@ final class GadgetsModel {
         #endif
     }
 
-    func refresh(using app: AppModel) async {
+    func refresh(using app: AppModel, automatic: Bool = false, fromNotice: Bool = false) async {
         configure(scope: app.listeningScope)
         #if DEBUG
         if Self.fixture != nil { return }
         #endif
         guard changingID == nil else { return }
         guard let client = app.listeningClient() else { loaded = true; return }
+        guard let scope, let login = app.listeningAuthorizationID else { return }
+        let binding = login + "|" + scope
+        if automatic {
+            if app.isFamilyContext, !fromNotice {
+                guard shelfOpenedFor != binding else { return }
+                shelfOpenedFor = binding
+            }
+            if fromNotice, app.sync.hasApplied(SyncResource.gadgets, through: app.sync.version) { return }
+            while let deadline = shelfBackoff.deadline(for: scope) {
+                guard fromNotice else { return }
+                do { try await Task.sleep(until: deadline) } catch { return }
+                guard app.listeningScope == scope, app.listeningAuthorizationID == login,
+                      !app.sync.hasApplied(SyncResource.gadgets, through: app.sync.version) else { return }
+            }
+        }
+        let version = fromNotice ? app.sync.version : nil
+        let applied = try? await shelfRefresh.run(binding) { await self.refreshShelf(using: app, client: client) }
+        if let version, let applied, applied < version, app.listeningScope == scope,
+           app.listeningAuthorizationID == login, !app.sync.hasApplied(SyncResource.gadgets, through: version) {
+            _ = try? await shelfRefresh.run(binding) { await self.refreshShelf(using: app, client: client) }
+        }
+    }
+
+    @ObservationIgnored private let shelfRefresh = SharedRefresh<Int?>()
+    @ObservationIgnored private var shelfBackoff = ReadBackoff()
+    @ObservationIgnored private var shelfOpenedFor: String?
+
+    private func refreshShelf(using app: AppModel, client: InstantClient) async -> Int? {
         let owner = scope
         let token = UUID(); request = token; loading = true
         defer { if request == token { loading = false } }
         do {
-            let values = try await client.gadgets()
-            guard owner == app.listeningScope, token == request, !Task.isCancelled else { return }
+            let (list, version) = try await DataVersion.read { try await client.gadgetList() }
+            guard owner == app.listeningScope, token == request, !Task.isCancelled else { return nil }
+            let partial = list.incomplete == true
+            let read = Set(list.gadgets.map(\.pairingId))
+            let values = partial ? list.gadgets + gadgets.filter { !read.contains($0.pairingId) } : list.gadgets
             // Only real changes: MainView observes this list, so an equal assignment would redraw the whole page.
-            if gadgets != values { gadgets = values }
+            if !loaded || gadgets != values {
+                ConversationStore.keep(values, named: "gadgets", scope: scope)
+                if gadgets != values { gadgets = values }
+            }
             if !loaded { loaded = true }
-            if error != nil { error = nil }
-            // Keep an open page's Back target when a gadget disappears; the page shows its unavailable state.
+            let problem = partial ? String(localized: "Some gadgets couldn't be loaded, so this list may not be complete.") : nil
+            if error != problem { error = problem }
+            if partial { return nil }
+            if let owner { shelfBackoff.succeeded(owner) }
+            app.sync.applied(SyncResource.gadgets, version: version)
+            return version
         } catch {
-            guard owner == app.listeningScope, token == request, !Task.isCancelled else { return }
-            self.error = "Couldn't refresh your gadgets. Check your connection and try again."
+            guard owner == app.listeningScope, token == request, !Task.isCancelled else { return nil }
+            if let owner { shelfBackoff.failed(owner) }
+            self.error = String(localized: "Couldn't refresh your gadgets. Check your connection and try again.")
+            return nil
         }
     }
 
     func rename(_ gadget: Gadget, name: String, using app: AppModel) async -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.validName(name) else {
-            mutationError = "Use a name with 1–80 characters."
+            mutationError = String(localized: "Use a name with 1–80 characters.")
             return false
         }
         return await change(gadget, using: app) { client in
@@ -131,7 +174,7 @@ final class GadgetsModel {
     }
 
     /// Serializes edits with refreshes so an earlier list response cannot undo an edit.
-    private func change(_ gadget: Gadget, using app: AppModel, failure: String = "Couldn't update this gadget. Check your connection and try again.",
+    private func change(_ gadget: Gadget, using app: AppModel, failure: String = String(localized: "Couldn't update this gadget. Check your connection and try again."),
                         operation: (InstantClient) async throws -> Gadget?) async -> Bool {
         configure(scope: app.listeningScope)
         guard changingID == nil, gadgets.contains(where: { $0.id == gadget.id }), let client = app.listeningClient() else { return false }
@@ -149,6 +192,7 @@ final class GadgetsModel {
                 gadgets.removeAll { $0.id == gadget.id }
                 if selectedID == gadget.id { selectedID = nil }
             }
+            ConversationStore.keep(gadgets, named: "gadgets", scope: scope)
             return true
         } catch {
             guard owner == app.listeningScope, epoch == generation, !Task.isCancelled, !(error is CancellationError) else { return false }
@@ -258,8 +302,8 @@ final class GadgetsModel {
 #if DEBUG
 enum GadgetsFixture {
     static func sample() -> [Gadget] {
-        let rows = [("kitchen", "Kitchen robot", "Desk robot"), ("mei", "Mei's desk robot", "Desk robot"),
-                    ("hallway", "Hallway display", "Touch display"), ("living-room", "Living room speaker", "Speaker")]
+        let rows = [("kitchen", String(localized: "Kitchen robot"), String(localized: "Desk robot")), ("mei", String(localized: "Mei's desk robot"), String(localized: "Desk robot")),
+                    ("hallway", String(localized: "Hallway display"), String(localized: "Touch display")), ("living-room", String(localized: "Living room speaker"), String(localized: "Speaker"))]
         let json = "[" + rows.map { id, name, product in
             #"{"pairingId":"fixture-\#(id)","nodeId":"\#(id)","name":"\#(name)","platform":"esp32","online":true,"origin":"custom","product":{"id":"\#(id)","name":"\#(product)"}}"#
         }.joined(separator: ",") + "]"

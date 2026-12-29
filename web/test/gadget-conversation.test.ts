@@ -105,7 +105,7 @@ test("captions and lines name the gadget, or your gadget when it is not known", 
   assert.equal(voiceCaption(), "Said to your gadget");
   assert.equal(voiceCaption(" "), "Said to your gadget");
   // The reply's label names the gadget, so its caption does not.
-  assert.equal(spokenCaption, "Spoken aloud");
+  assert.equal(spokenCaption(), "Spoken aloud");
   assert.equal(gadgetLabel("Desk companion"), "Desk companion");
   assert.equal(gadgetLabel(), "Your gadget");
   assert.equal(

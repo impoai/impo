@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "about": "contracts/message-actions.md, Message text: every client detects links in a person's message with one function and runs every case. links lists each detected link in order as its exact text, its kind (url, email or phone) and the address a tap opens. quotes checks the leading quote split: quote is null when the text has no leading quote.",
+  "links": [
+    {
+      "name": "A web address with a scheme, query and fragment",
+      "text": "看看 https://impo.ai/app?x=1&y=2#top 吧",
+      "links": [{ "text": "https://impo.ai/app?x=1&y=2#top", "kind": "url", "href": "https://impo.ai/app?x=1&y=2#top" }]
+    },
+    {
+      "name": "Bare domains and www addresses open over https",
+      "text": "官网 impo.ai 和 www.example.com/docs，还有 shop.example.co.uk",
+      "links": [
+        { "text": "impo.ai", "kind": "url", "href": "https://impo.ai" },
+        { "text": "www.example.com/docs", "kind": "url", "href": "https://www.example.com/docs" },
+        { "text": "shop.example.co.uk", "kind": "url", "href": "https://shop.example.co.uk" }
+      ]
+    },
+    {
+      "name": "Chinese punctuation and Chinese text end a link",
+      "text": "链接https://example.com/a，然后example.org。再看https://example.com/路径！",
+      "links": [
+        { "text": "https://example.com/a", "kind": "url", "href": "https://example.com/a" },
+        { "text": "example.org", "kind": "url", "href": "https://example.org" },
+        { "text": "https://example.com/", "kind": "url", "href": "https://example.com/" }
+      ]
+    },
+    {
+      "name": "Trailing ASCII punctuation and unbalanced brackets stay outside",
+      "text": "See https://example.com/a. Or (https://example.com/b)! Wiki https://en.wikipedia.org/wiki/Foo_(bar). Ask \"example.net\"?",
+      "links": [
+        { "text": "https://example.com/a", "kind": "url", "href": "https://example.com/a" },
+        { "text": "https://example.com/b", "kind": "url", "href": "https://example.com/b" },
+        { "text": "https://en.wikipedia.org/wiki/Foo_(bar)", "kind": "url", "href": "https://en.wikipedia.org/wiki/Foo_(bar)" },
+        { "text": "example.net", "kind": "url", "href": "https://example.net" }
+      ]
+    },
+    {
+      "name": "An upper-case scheme becomes lower case; a port and an http scheme stay",
+      "text": "HTTPS://Example.COM/Path and example.com:8080/x and http://localhost:3000/",
+      "links": [
+        { "text": "HTTPS://Example.COM/Path", "kind": "url", "href": "https://Example.COM/Path" },
+        { "text": "example.com:8080/x", "kind": "url", "href": "https://example.com:8080/x" },
+        { "text": "http://localhost:3000/", "kind": "url", "href": "http://localhost:3000/" }
+      ]
+    },
+    {
+      "name": "A www address accepts any top-level domain",
+      "text": "www.example.foo but not example.foo",
+      "links": [{ "text": "www.example.foo", "kind": "url", "href": "https://www.example.foo" }]
+    },
+    {
+      "name": "An address inside a web address stays part of it",
+      "text": "https://a.com/u@b.com?tel=13800138000",
+      "links": [{ "text": "https://a.com/u@b.com?tel=13800138000", "kind": "url", "href": "https://a.com/u@b.com?tel=13800138000" }]
+    },
+    {
+      "name": "Email addresses",
+      "text": "邮箱 cj.test+news@impo.ai，或联系xx@mail.example.cn。",
+      "links": [
+        { "text": "cj.test+news@impo.ai", "kind": "email", "href": "mailto:cj.test+news@impo.ai" },
+        { "text": "xx@mail.example.cn", "kind": "email", "href": "mailto:xx@mail.example.cn" }
+      ]
+    },
+    {
+      "name": "Phone numbers with spaces, hyphens and a country code",
+      "text": "电话 138 0013 8000，或 +86 10 6552 9988；座机010-62345678，热线400-820-8820。手机13900001111",
+      "links": [
+        { "text": "138 0013 8000", "kind": "phone", "href": "tel:13800138000" },
+        { "text": "+86 10 6552 9988", "kind": "phone", "href": "tel:+861065529988" },
+        { "text": "010-62345678", "kind": "phone", "href": "tel:01062345678" },
+        { "text": "400-820-8820", "kind": "phone", "href": "tel:4008208820" },
+        { "text": "13900001111", "kind": "phone", "href": "tel:13900001111" }
+      ]
+    },
+    {
+      "name": "Dates, times, prices, versions and long numbers are not phone numbers",
+      "text": "日期 2026-12-03，时间 12:30，金额 ¥1999999 和 $2500000，版本 1.2.3456789，π 3.1415926535，编号 12345678901234567890，验证码 123456，数量 1234567.89",
+      "links": []
+    },
+    {
+      "name": "File names, versions and unknown schemes are not links",
+      "text": "file.txt main.py readme.md node.js v1.2 e.g. example.comx ftp://example.com javascript:alert(1) javascript://example.com/%0aalert(1)",
+      "links": []
+    },
+    {
+      "name": "Markdown marks stay as text; only the address inside is a link",
+      "text": "**粗体** # 标题\n- 列表\n[说明](https://e.com)",
+      "links": [{ "text": "https://e.com", "kind": "url", "href": "https://e.com" }]
+    },
+    {
+      "name": "Links on separate lines, after a mention, and Chinese domains",
+      "text": "@impo 第一行 a.com\n第二行 b.cn\n例子.中国",
+      "links": [
+        { "text": "a.com", "kind": "url", "href": "https://a.com" },
+        { "text": "b.cn", "kind": "url", "href": "https://b.cn" }
+      ]
+    },
+    {
+      "name": "An area code in parentheses is part of the phone number, an extension is not",
+      "text": "前台 (021) 6512-0008，海外 +1 (415) 555-1234，分机 021-6512 0008 转 8001（括号 138 0013 8000）",
+      "links": [
+        { "text": "(021) 6512-0008", "kind": "phone", "href": "tel:02165120008" },
+        { "text": "+1 (415) 555-1234", "kind": "phone", "href": "tel:+14155551234" },
+        { "text": "021-6512 0008", "kind": "phone", "href": "tel:02165120008" },
+        { "text": "138 0013 8000", "kind": "phone", "href": "tel:13800138000" }
+      ]
+    },
+    {
+      "name": "A plain run of digits is a phone number only in a form people dial",
+      "text": "订单 20261210001，编号 88812345678，单号 1234567，热线 4008208820，座机 02165120008，手机 13900001111",
+      "links": [
+        { "text": "4008208820", "kind": "phone", "href": "tel:4008208820" },
+        { "text": "02165120008", "kind": "phone", "href": "tel:02165120008" },
+        { "text": "13900001111", "kind": "phone", "href": "tel:13900001111" }
+      ]
+    }
+  ],
+  "quotes": [
+    {
+      "name": "A reply's leading quote is split from its words",
+      "text": "> 原消息\n> 第二行\n\n回复 https://a.com",
+      "quote": "原消息\n第二行",
+      "body": "回复 https://a.com"
+    },
+    {
+      "name": "A quote line without the empty line after it is the person's words",
+      "text": "> 没有空行\n正文",
+      "quote": null,
+      "body": "> 没有空行\n正文"
+    }
+  ]
+}

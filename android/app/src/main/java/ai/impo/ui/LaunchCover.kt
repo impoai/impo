@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import androidx.compose.ui.res.stringResource
+import ai.impo.appString
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,7 +18,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -48,16 +49,16 @@ private val CoverForest = Color(0xFF264D3D)
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().safeDrawingPadding().padding(start = 30.dp, end = 24.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text("agent around you", fontSize = 31.sp, lineHeight = 38.sp, letterSpacing = (-0.035).em, color = Ink,
-                modifier = Modifier.clearAndSetSemantics { contentDescription = "agent around you" })
+            Text(stringResource(R.string.smart_group_cover_slogan), fontSize = 31.sp, lineHeight = 38.sp, letterSpacing = (-0.035).em, color = Ink,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = appString(R.string.smart_group_cover_slogan) })
             Box(Modifier.size(36.dp, 2.dp).clip(CircleShape).background(Forest))
             Button(begin, Modifier.padding(top = 28.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("onboarding.begin"), shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = OnWater, contentColor = CoverForest)) {
-                Text("Let's begin", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.launch_cover_lets_begin), style = MaterialTheme.typography.labelLarge)
             }
             // Someone invited by family starts from their code, with no setup of their own.
             if (joinWithCode != null) TextButton(joinWithCode, Modifier.heightIn(min = 44.dp).testTag("onboarding.joinCode"),
-                colors = ButtonDefaults.textButtonColors(contentColor = Ink)) { Text("I have an invite code", style = MaterialTheme.typography.labelLarge) }
+                colors = ButtonDefaults.textButtonColors(contentColor = Ink)) { Text(stringResource(R.string.launch_cover_i_have_an_invite_code), style = MaterialTheme.typography.labelLarge) }
         }
     }
 }

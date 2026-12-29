@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_shell_chat">Chat</string>
+    <string name="nav_shell_more">More</string>
+    <string name="nav_shell_search_groups">Search groups</string>
+    <string name="nav_shell_join_with_code">Join with a code</string>
+    <string name="nav_shell_create_or_join">Create or join a Circle</string>
+    <string name="nav_shell_just_you">Just you</string>
+    <string name="nav_shell_just_you_and_1">Just you and %1$s</string>
+    <string name="nav_shell_people_with_agent_2">%1$s · with %2$s</string>
+    <string name="nav_shell_with_agent_1">With %1$s</string>
+    <string name="nav_shell_me_detail">Account, notifications, language</string>
+    <string name="nav_shell_me_settings">Me, Settings</string>
+    <string name="nav_shell_groups">Groups</string>
+    <string name="nav_shell_clear_search">Clear search</string>
+    <string name="nav_shell_no_matching_groups">No matching groups</string>
+    <string name="nav_shell_group_invitations">Circle invitations</string>
+    <string name="nav_shell_back_to_groups">Back to groups</string>
+    <string name="nav_shell_members_invite">Members &amp; invite</string>
+    <string name="nav_shell_agent_settings">Agent settings</string>
+    <string name="nav_shell_rewind_recording">Rewind recording</string>
+    <string name="nav_shell_agent_working_1">%1$s is working on a task</string>
+    <string name="nav_shell_one_task_running_1">1 task running · %1$s</string>
+    <string name="nav_shell_tasks_running_2">%1$d tasks running · %2$s</string>
+    <string name="nav_shell_new_task_replies_1">New task replies · %1$s</string>
+    <string name="nav_shell_agent_settings_1">%1$s settings</string>
+    <string name="nav_shell_sign_in_failed">Couldn\'t sign in. Please try again.</string>
+    <string name="nav_shell_app_language">App language</string>
+    <string name="nav_shell_app_language_name">English</string>
+    <string name="nav_shell_app_language_footer">Changes the language of Impo\'s screens.</string>
+    <string name="nav_shell_app_language_footer_phone">Impo\'s screens use this phone\'s language. Change it in the phone\'s Settings.</string>
+    <string name="nav_shell_no_invites">No invitations</string>
+    <string name="nav_shell_reply_language">Reply language</string>
+    <string name="nav_shell_reply_language_detail">The language the agent replies in.</string>
+    <string name="nav_shell_also_understands">Also understands</string>
+    <string name="nav_shell_also_understands_detail">Voice input also recognizes these languages.</string>
+    <string name="nav_shell_personal_region_detail">These settings apply to your Personal agent. Region and time zone are used for dates, numbers and Moments.</string>
+    <string name="nav_shell_location_sets_city">Sets your Personal agent\'s city when you ask, and adds places to Rewinds while Rewind is on. Coordinates stay on your phone.</string>
+    <string name="nav_shell_invite_to_start_chatting">Invite someone to start chatting.</string>
+    <string name="nav_shell_agent_speaking">Impo is speaking</string>
+    <string name="nav_shell_minimize_rewind_controls">Minimize Rewind controls</string>
+    <string name="nav_shell_expand_rewind_controls">Expand Rewind controls</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_hold_too_short">メッセージが短すぎます</string>
+    <string name="voice_hold_release_cancel">指を離すとキャンセル</string>
+    <string name="voice_hold_to_text">テキストに変換</string>
+    <string name="voice_hold_release_edit">離してテキストに変換</string>
+    <string name="voice_hold_release_send">離して送信</string>
+    <string name="voice_hold_release_insert">離して入力</string>
+    <string name="voice_hold_countdown">あと%1$d秒で録音終了</string>
+    <string name="voice_hold_no_words">言葉を認識できませんでした</string>
+    <string name="voice_hold_send_original">元の音声を送信</string>
+    <string name="voice_note_text">Text</string>
+    <string name="voice_hold_unsaved">この録音はまだ保存されていません。空き容量を増やして、Impoを閉じる前にもう一度お試しください。</string>
+    <string name="voice_hold_not_prepared">録音を処理できませんでした。もう一度お試しください。</string>
+    <string name="voice_note_label">音声メッセージ、%1$d秒</string>
+    <string name="voice_note_unplayed">未再生</string>
+    <string name="voice_note_unsaved">まだ保存されていません</string>
+    <string name="voice_note_failed">この音声メッセージを再生できませんでした。</string>
+    <string name="voice_note_to_text">テキストに変換</string>
+    <string name="voice_note_hide_text">テキストを隠す</string>
+</resources>

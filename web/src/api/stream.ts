@@ -1,3 +1,6 @@
+import { isMeteredResponse } from "../../../contracts/network-meter";
+import { networkMeter } from "../network-debug";
+import { t } from "../i18n/runtime";
 import { record, type Part } from "./types";
 
 export interface StreamState {
@@ -25,7 +28,7 @@ export class StreamReducer {
   private aborted = false;
   apply(raw: string) {
     const fail = (): never => {
-      throw new Error("The reply stream was interrupted. Reconnecting…");
+      throw new Error(t("stream.replyStreamWasInterruptedReconnecting"));
     };
     if (this.state.done) return fail();
     if (raw === "[DONE]") {
@@ -180,7 +183,7 @@ export class StreamReducer {
   }
   finish() {
     if (!this.state.finished || !this.state.done)
-      throw new Error("The reply stream ended early. Reconnecting…");
+      throw new Error(t("stream.replyStreamEndedEarlyReconnecting"));
   }
 }
 
@@ -194,7 +197,7 @@ export async function consumeStream(
     !response.headers.get("content-type")?.includes("text/event-stream") ||
     !response.body
   )
-    throw new Error("Impo returned an invalid reply stream.");
+    throw new Error(t("stream.impoReturnedInvalidReplyStream"));
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const reducer = new StreamReducer();
@@ -212,7 +215,7 @@ export async function consumeStream(
     } else if (value.startsWith("data:")) {
       data.push(value.slice(5).replace(/^ /, ""));
       size += value.length;
-      if (size > 1_048_576) throw new Error("Reply event is too large.");
+      if (size > 1_048_576) throw new Error(t("stream.replyEventTooLarge"));
     }
   };
   const cancel = () => {
@@ -223,6 +226,8 @@ export async function consumeStream(
     while (true) {
       signal.throwIfAborted();
       const chunk = await reader.read();
+      if (chunk.value && networkMeter.enabled && !isMeteredResponse(response))
+        networkMeter.streamBytes("/submissions/{id}/stream", chunk.value.byteLength);
       buffer += decoder.decode(chunk.value, { stream: !chunk.done });
       let match: RegExpExecArray | null;
       while ((match = /\r\n|\n|\r(?!$)/.exec(buffer))) {
@@ -230,7 +235,7 @@ export async function consumeStream(
         buffer = buffer.slice(match.index + match[0].length);
       }
       if (buffer.length > 1_048_576)
-        throw new Error("Reply event is too large.");
+        throw new Error(t("stream.replyEventTooLarge"));
       if (chunk.done) break;
     }
     signal.throwIfAborted();

@@ -48,9 +48,7 @@ class MomentsPostTest {
     }
 
     @Test fun theAuthorIsTheAgentTheAppKnows() {
-        assertEquals(MomentAuthor("impo", 3), momentAuthor("impo", 3))
-        assertEquals(MomentAuthor("Impo", 5), momentAuthor("  ", 5))
-        assertEquals(MomentAuthor("Nova", 0), momentAuthor(" Nova ", 0))
+        assertEquals(MomentAuthor("Impo"), momentAuthor())
     }
 
     @Test fun theViewerCaptionsACardPictureWithTheTitleAndDescribesItWithItsAlt() {

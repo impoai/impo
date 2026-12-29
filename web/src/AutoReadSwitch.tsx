@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useEffect, useState } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 import { Button } from "./ui";
@@ -20,7 +21,7 @@ export function AutoReadSwitch() {
     <span className="auto-read">
       <Button
         className="auto-read-switch"
-        label="Read replies aloud"
+        label={t("autoReadSwitch.readRepliesAloud")}
         aria-pressed={on}
         icon={on ? <Volume2 /> : <VolumeX />}
         isIconOnly

@@ -17,7 +17,9 @@ object ImageEncoder {
         val head = runCatching { resolver.openInputStream(uri)?.use { read(it, ImageUploadRules.HEAD_BYTES) } }.getOrNull() ?: return null
         if (!ImageUploadRules.mayBeAnimated(head)) return sendCopy(ImageDecoder.createSource(resolver, uri))
         val bytes = runCatching { resolver.openInputStream(uri)?.use { read(it, ImageUploadRules.SEND_BYTES + 1) } }.getOrNull() ?: return null
-        if (bytes.size > ImageUploadRules.SEND_BYTES || ImageUploadRules.isAnimated(bytes)) return null
+        if (bytes.size > ImageUploadRules.SEND_BYTES)
+            return if (ImageUploadRules.mayBeAnimatedWhenLarge(bytes)) null else sendCopy(ImageDecoder.createSource(resolver, uri))
+        if (ImageUploadRules.isAnimated(bytes)) return null
         return sendCopy(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
     }
 

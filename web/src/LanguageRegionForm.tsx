@@ -1,3 +1,5 @@
+import { t } from "./i18n/runtime";
+import { personalAgentName } from "./personal-agent";
 import { useInFamily } from "./FamilyContext";
 import { useState, useRef, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -67,11 +69,12 @@ export function LanguageRegionForm({ profile }: { profile: Profile }) {
   if (v.timeZone && !zones.includes(v.timeZone)) zones.unshift(v.timeZone);
   return (
     <VStack gap={6}>
-      <VStack gap={4} className="settings-group">
+      <VStack gap={4} className="settings-group language-choices">
         <Select
-          label="Language"
+          label={t("settings.agentLanguage")}
+          description={t("settings.agentLanguage.description", { agent: personalAgentName() })}
           width="100%"
-          placeholder="Choose a language"
+          placeholder={t("languageRegionForm.chooseLanguage")}
           value={primary}
           isDisabled={!!draft}
           onChange={(tag) =>
@@ -83,8 +86,8 @@ export function LanguageRegionForm({ profile }: { profile: Profile }) {
           }))}
         />
         <CheckboxList
-          label="Also speak"
-          description="Voice input recognizes these languages."
+          label={t("languageRegionForm.alsoSpeak")}
+          description={t("languageRegionForm.voiceInputRecognizesTheseLanguages")}
           value={also}
           onChange={(values) =>
             void save({ languages: withAlso(v.languages, values) })
@@ -109,8 +112,8 @@ export function LanguageRegionForm({ profile }: { profile: Profile }) {
       <hr className="rule" />
       <VStack gap={4} className="settings-group">
         <Select
-          label="Region format"
-          placeholder="Choose a region"
+          label={t("languageRegionForm.regionFormat")}
+          placeholder={t("languageRegionForm.chooseRegion")}
           width="100%"
           value={v.localeAuto ? "auto" : (v.locale ?? (inFamily ? "" : "auto"))}
           isDisabled={!!draft}
@@ -126,7 +129,7 @@ export function LanguageRegionForm({ profile }: { profile: Profile }) {
               ? [
                   {
                     value: "auto",
-                    label: `Automatic · ${localeName(device.locale)}`,
+                    label: t("languageRegionForm.automaticValue", { value: localeName(device.locale) }),
                   },
                 ]
               : []),
@@ -134,10 +137,10 @@ export function LanguageRegionForm({ profile }: { profile: Profile }) {
           ]}
         />
         <VStack gap={2}>
-          <p className="settings-choice-label">Time zone</p>
+          <p className="settings-choice-label">{t("languageRegionForm.timeZone")}</p>
           {!inFamily && (
             <Switch
-              label="Automatic"
+              label={t("languageRegionForm.automatic")}
               labelPosition="start"
               labelSpacing="spread"
               width="100%"
@@ -161,12 +164,12 @@ export function LanguageRegionForm({ profile }: { profile: Profile }) {
             </p>
           ) : (
             <Select
-              label="Time zone"
-              placeholder="Choose a time zone"
+              label={t("languageRegionForm.timeZone")}
+              placeholder={t("languageRegionForm.chooseTimeZone")}
               isLabelHidden
               width="100%"
               hasSearch
-              searchPlaceholder="Search time zones"
+              searchPlaceholder={t("languageRegionForm.searchTimeZones")}
               value={v.timeZone ?? (inFamily ? "" : device.timeZone)}
               isDisabled={!!draft}
               onChange={(timeZone) =>
@@ -182,7 +185,7 @@ export function LanguageRegionForm({ profile }: { profile: Profile }) {
       </VStack>
       {!!draft && (
         <p role="status" className="muted">
-          Saving…
+          {t("languageRegionForm.saving")}
         </p>
       )}
       {!!error && (
@@ -191,9 +194,9 @@ export function LanguageRegionForm({ profile }: { profile: Profile }) {
         </VStack>
       )}
       <p className="muted settings-help">
-        Language sets how Impo replies, transcribes your voice and writes Briefs
-        and memories. Region sets date and number formats and the time zone for
-        Briefs. The app's own text follows your device.
+        {inFamily
+          ? t("languageRegionForm.theseAreGroupSEveryone")
+          : t("languageRegionForm.languageSetsHowImpoReplies")}
       </p>
     </VStack>
   );

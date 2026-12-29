@@ -1,13 +1,18 @@
 package ai.impo.ui
 
+import ai.impo.appString
+import ai.impo.displayName
+import ai.impo.title
+import ai.impo.detail
+import ai.impo.text
+import ai.impo.span
+import ai.impo.label
+import ai.impo.R
 import ai.impo.client.FamilyDayPlace
-import ai.impo.client.FamilyMapText
+import ai.impo.FamilyMapText
 import ai.impo.client.FamilyPerson
-import ai.impo.client.FamilyRules
-import ai.impo.client.FamilyText
+import ai.impo.FamilyText
 import ai.impo.client.personInitials
-import ai.impo.data.AppState
-import ai.impo.data.AppViewModel
 import ai.impo.data.FaceCache
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -19,15 +24,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +49,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,9 +57,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
-
-// The pieces of the Home tab (contracts/family-everyday.md, Locations, In the iOS app; iOS FamilyMapView.swift Parts):
-// a member's face, pin and stays, the sheet's cards and the invite sheet.
 
 /** A member's face: their picture, or their initials on their colour, in a rounded square (iOS FamilyMemberFace). */
 @Composable internal fun FamilyMemberFace(person: FamilyPerson, tone: Color, size: Dp = 56.dp, modifier: Modifier = Modifier) {
@@ -71,7 +67,7 @@ import java.time.Instant
     val shape = RoundedCornerShape(size * .3f)
     Box(modifier.size(size).clip(shape).background(tone).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         if (face != null) Image(face.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(personInitials(person.displayName), color = LocalImpoColors.current.onForest, fontSize = (size.value * .38f).sp,
+        else Text(remember(person.displayName) { personInitials(person.displayName) }, color = LocalImpoColors.current.onForest, fontSize = (size.value * .38f).sp,
             lineHeight = (size.value * .38f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)))
     }
@@ -88,7 +84,7 @@ import java.time.Instant
     val bubble = RoundedCornerShape(17.dp)
     Layout(content = {
         Column(Modifier.clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = if (person.self) "You" else person.displayName }.testTag("familyMap.pin"),
+            .semantics(mergeDescendants = true) { contentDescription = if (person.self) appString(R.string.common_you) else person.displayName }.testTag("familyMap.pin"),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.shadow(4.dp, bubble, ambientColor = Color.Black.copy(alpha = .25f), spotColor = Color.Black.copy(alpha = .25f))
                 .background(tone, bubble).border(2.dp, Color.White.copy(alpha = .95f), bubble).padding(3.dp)) {
@@ -118,7 +114,7 @@ import java.time.Instant
 /** A card of the sheet (iOS FamilyMapCard): raised paper with a hairline. */
 @Composable internal fun FamilyHomeCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = LocalImpoColors.current.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Border), shadowElevation = 1.dp) {
+        border = androidx.compose.foundation.BorderStroke(1.dp, LocalImpoColors.current.glassEdge)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
@@ -161,12 +157,9 @@ import java.time.Instant
     }
 }
 
-/** The person's own "Share my location" switch, as on their row and in Settings → Family. */
 @Composable internal fun FamilyShareLocationSwitch(sharing: Boolean, saving: Boolean, onChange: (Boolean) -> Unit) {
-    Switch(sharing, onChange, enabled = !saving,
-        colors = SwitchDefaults.colors(checkedTrackColor = Forest, checkedThumbColor = LocalImpoColors.current.onForest),
-        modifier = Modifier.semantics { contentDescription = "Share my location"; stateDescription = if (sharing) "On" else "Off" }
-            .testTag("family.shareLocation"))
+    SettingsToggle(FamilyText.shareLocation, FamilyText.locationSharingDetail(sharing), sharing,
+        "family.shareLocation", enabled = !saving, change = onChange)
 }
 
 /** One stay in a member's day: a dot on a line in their colour, the place and when (iOS FamilyMapStopRow). */
@@ -183,7 +176,7 @@ import java.time.Instant
             Box(Modifier.width(2.dp).weight(1f).background(if (last) Color.Transparent else tone.copy(alpha = .35f)))
         }
         Column(Modifier.weight(1f).padding(bottom = if (last) 0.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stop.place, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+            Text(stop.place ?: appString(R.string.family_location_text_unknown_place), style = MaterialTheme.typography.titleMedium, color = colors.ink)
             Text(FamilyMapText.span(stop.start, stop.end, now).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = colors.muted)
         }
     }
@@ -200,36 +193,4 @@ import java.time.Instant
     Row(modifier.heightIn(min = 44.dp).impoGlass(colors, shape).clip(shape).clickable(role = Role.Button, onClick = onClick)
         .then(if (label != null) Modifier.clearAndSetSemantics { contentDescription = label } else Modifier).padding(start = start, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
-}
-
-/**
- * Inviting from the Home tab: the same one-time code as the Family page (contracts/family-everyday.md, Invite codes;
- * iOS FamilyInviteSheet).
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun FamilyInviteSheet(vm: AppViewModel, state: AppState, familyName: String, dismiss: () -> Unit) {
-    var shown by remember(state.family?.id) { mutableStateOf<ShownCode?>(null) }
-    // The seats left come from the member list, which the Family page reads; Home reads it here.
-    LaunchedEffect(state.family?.id) { if (!state.familyMembersLoaded) vm.refreshFamilyMembers() }
-    val seats = FamilyRules.seatsLeft(state.familyMembers)
-    val busy = "familyInvite" in state.busy
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper, contentColor = Ink,
-        modifier = Modifier.testTag("familyMap.inviteSheet")) {
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Invite to $familyName", style = MaterialTheme.typography.titleLarge, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).semantics { heading() })
-                GlassCircleButton(ImpoIcons.X, "Close", dismiss)
-            }
-            Text(FamilyText.inviteHint, style = MaterialTheme.typography.bodySmall, color = Muted)
-            shown?.let { InviteCodeCard(it.code, state.profile.displayName, familyName) }
-            PrimaryCapsule(when {
-                busy -> "Making a code…"
-                shown == null -> "Make an invite code"
-                else -> "Invite another person"
-            }, { vm.createFamilyInvite { made -> shown = made.code?.let { ShownCode(made.member.id, it) } } }, Modifier.testTag("familyMap.invite.make"),
-                enabled = !busy && (seats > 0 || !state.familyMembersLoaded))
-            state.errors["familyInvite"]?.let { StatusLine(it, attention = true) }
-        }
-    }
 }

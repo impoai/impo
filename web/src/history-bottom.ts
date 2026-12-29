@@ -1,18 +1,21 @@
-export const KEEP_BOTTOM_TOLERANCE = 2;
+import { isAtConversationBottom } from "./chat-message-list/messageListLogic";
 
-export interface HistorySizes {
-  viewport: number;
-  footer: number;
+export function measuredBottomScroll(
+  { scrollHeight, clientHeight, scrollTop }: { scrollHeight: number; clientHeight: number; scrollTop: number },
+  following: boolean,
+): number | undefined {
+  if (!following || !clientHeight) return;
+  const bottom = scrollHeight - clientHeight;
+  if (!isAtConversationBottom(bottom - scrollTop)) return bottom;
 }
 
-export function keepsBottom(
-  scroll: { scrollHeight: number; scrollTop: number },
-  before: HistorySizes,
-  now: HistorySizes,
-): boolean {
-  const footerGrowth = Math.max(now.footer - before.footer, 0);
-  if (!footerGrowth && now.viewport >= before.viewport) return false;
-  const distanceBefore =
-    scroll.scrollHeight - footerGrowth - before.viewport - scroll.scrollTop;
-  return distanceBefore <= KEEP_BOTTOM_TOLERANCE;
+export function followsAfterScroll(following: boolean, distance: number, readerMovedUp: boolean): boolean {
+  if (isAtConversationBottom(distance)) return true;
+  return readerMovedUp ? false : following;
+}
+
+export function scrollsUp(key: string, target: EventTarget | null): boolean {
+  if (key === "ArrowUp" || key === "PageUp" || key === "Home") return true;
+  const closest = (target as Element | null)?.closest;
+  return key === " " && !(typeof closest === "function" && closest.call(target, "button, a, input, textarea, select, [contenteditable]"));
 }

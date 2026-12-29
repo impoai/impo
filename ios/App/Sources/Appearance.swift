@@ -3,7 +3,13 @@ import SwiftUI
 enum ImpoAppearance: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .system: String(localized: "System")
+        case .light: String(localized: "Light")
+        case .dark: String(localized: "Dark")
+        }
+    }
     var colorScheme: ColorScheme? {
         switch self { case .system: nil; case .light: .light; case .dark: .dark }
     }
@@ -14,16 +20,20 @@ struct ImpoBrandMark: View {
     var size: CGFloat = 36
     var lift: CGFloat = 0
     var bodyLift: CGFloat = 0
+    var monochrome: Color? = nil
 
     var body: some View {
         ZStack {
-            Image("ImpoMarkBody").renderingMode(.original).resizable().scaledToFit()
-                .offset(y: bodyLift)
-            Image("ImpoMarkDot").renderingMode(.original).resizable().scaledToFit()
-                .offset(y: lift)
+            layer("ImpoMarkBody").offset(y: bodyLift)
+            layer("ImpoMarkDot").offset(y: lift)
         }
         .frame(width: size * 0.6, height: size)
         .accessibilityHidden(true)
+    }
+
+    private func layer(_ asset: String) -> some View {
+        Image(asset).renderingMode(monochrome == nil ? .original : .template).resizable().scaledToFit()
+            .foregroundStyle(monochrome ?? .primary)
     }
 }
 

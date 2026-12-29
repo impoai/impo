@@ -7,6 +7,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AddPhoneTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     @Test fun skipKeepsOtherMetadataKeys() {
         val merged = skippedMetadata(JsonObject(mapOf("theme" to JsonPrimitive("dark"), PHONE_PROMPT_SKIPPED to JsonPrimitive(false))))
         assertEquals(JsonPrimitive("dark"), merged["theme"])

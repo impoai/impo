@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invite_not_on_impo_yet">還沒用應諾</string>
+    <string name="invite_not_on_impo_yet_contact">%1$s · 還沒用應諾</string>
+    <string name="invite_people_invited">已邀請</string>
+    <string name="invite_short_text">下載或打開應諾\n%1$s\n加入「%2$s」的邀請碼是 %3$s</string>
+    <string name="invite_which_number">應諾該用哪一個？</string>
+    <string name="invite_no_one_found">沒有找到。輸入完整的電話號碼或電子郵件即可邀請。</string>
+    <string name="invite_group_full">這個群組已滿。</string>
+    <string name="invite_search">搜尋姓名、電話或電子郵件</string>
+    <string name="invite_typed">邀請 %1$s</string>
+    <string name="invite_typed_detail">直接邀請這個號碼或電子郵件</string>
+    <string name="invite_people_you_know">認識的人</string>
+    <string name="invite_show_all">顯示全部（%1$d）</string>
+    <string name="invite_choose_from_contacts">從通訊錄選擇</string>
+    <string name="invite_contacts_stay">你的通訊錄留在這台裝置上。只會傳送你邀請的人的聯絡方式。</string>
+    <string name="invite_contacts_denied">應諾無法讀取你的通訊錄。</string>
+    <string name="invite_choose_once">僅這次選擇</string>
+    <string name="invite_no_contacts">沒有含電話號碼或電子郵件的聯絡人。</string>
+    <string name="invite_unusable_number">無法邀請這個號碼</string>
+    <string name="invite_none_chosen">還沒有選擇</string>
+    <string name="invite_chosen">已選 %1$d 人</string>
+    <string name="invite_join_after_accept">對方接受後才會加入。</string>
+    <string name="invite_inviting">正在邀請…</string>
+    <string name="invite_send">邀請</string>
+    <string name="invite_send_count">邀請 %1$d 人</string>
+    <string name="invite_couldnt_send">邀請沒有送出。請檢查網路後再試一次。</string>
+    <string name="invite_contacts_explain">應諾會讀取這支手機上的姓名、電話號碼和電子郵件，方便你在這裡找到要邀請的人。</string>
+    <string name="invite_contacts_sent_only">只有你選中並邀請的人的電話號碼或電子郵件會傳給應諾，用來送出邀請。</string>
+    <string name="invite_contacts_never">應諾不會替你傳訊息，也不會更改你的通訊錄。</string>
+    <string name="invite_results_title">邀請已送出</string>
+    <string name="invite_results_not_sent">未傳送</string>
+    <string name="invite_results_next">下次：%1$s</string>
+    <string name="invite_result_invited">會在應諾裡收到邀請</string>
+    <string name="invite_result_text_sent">簡訊已傳送，等待對方加入。</string>
+    <string name="invite_result_withdrawn">已撤回邀請</string>
+    <string name="invite_undo">撤回</string>
+    <string name="invite_known_more">另外 %1$d 個</string>
+    <string name="invite_known_groups">和你同在 %1$s</string>
+    <string name="invite_known_footer">對方會在應諾裡收到邀請，接受後才會加入。</string>
+    <string name="invite_choose_people">選擇成員</string>
+    <string name="invite_expires">有效期至 %1$s</string>
+    <string name="invite_more_people">邀請更多人</string>
+    <plurals name="invite_places_left">
+        <item quantity="one">還能邀請 %1$d 人</item>
+        <item quantity="other">還能邀請 %1$d 人</item>
+    </plurals>
+    <string name="group_invite_copy">複製邀請</string>
+    <string name="group_invite_copied">已複製邀請。</string>
+    <string name="group_invite_reset_warning">目前的邀請碼和邀請連結將失效。</string>
+    <string name="group_invite_choose_recipient">在「訊息」裡選擇收件人。</string>
+    <string name="group_invite_share_detail">複製連結，或用其他 App 傳送。</string>
+    <string name="group_invite_code_title">邀請碼</string>
+</resources>

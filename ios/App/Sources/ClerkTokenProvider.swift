@@ -58,7 +58,8 @@ struct ClerkTokenProvider: InstantTokenProvider {
     }
 
     @MainActor static func clerkIdentity() -> Identity? {
-        guard ClerkConfig.isConfigured, let session = Clerk.shared.session, let user = Clerk.shared.user else { return nil }
+        guard ClerkConfig.isConfigured, let session = Clerk.shared.session, let user = Clerk.shared.user,
+              !OfflineSignOut.shared.blocks(session.id) else { return nil }
         return Identity(userID: user.id, sessionID: session.id)
     }
     @MainActor static func clerkToken(skipCache: Bool) async throws -> String? {

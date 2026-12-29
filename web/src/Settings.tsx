@@ -1,41 +1,53 @@
+import { groupPermissions } from "./group-permissions";
+import { deleteGameStorage } from "./mini-game-storage";
+import { useOpenGroupRole } from "./FamilyContext";
+import { debugFetch } from "./network-debug";
+import { appLanguageChoices, interfaceLanguages, languageChoice } from "./i18n/languages";
+import { acceptLanguage, selectLanguage, t } from "./i18n/runtime";
+import { useInterfaceLanguage } from "./i18n/react";
 import { ModelSettings } from "./ModelSettings";
-import { modelSummary, type ModelCatalog } from "./models";
+import { modelSummary } from "./models";
+import { BoostPage } from "./BoostPage";
+import { AccountPlan } from "./AccountPlan";
 import { StripePlan } from "./StripePlan";
-import { DesktopSettings, DesktopUpdateButton } from "./Desktop";
-import {
-  AnalyticsSetting,
-  usageAnalyticsDescription,
-} from "./AnalyticsSetting";
+import { DesktopAppUpdates, DesktopSettings, DesktopUpdateButton, useDesktopAppInfo, useDesktopUpdate } from "./Desktop";
+import { AnalyticsSetting } from "./AnalyticsSetting";
 import { AIDataSharingSetting } from "./AIConsent";
+import { RewindAudioSetting } from "./RewindAudioChoice";
 import { useAppearance } from "./appearance";
 import { extensions } from "./extensions";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { showDeletionOnSignOut } from "./account-deletion-notice";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import {
   Gauge,
   ChartPie,
+  Crown,
   Globe,
-  Aperture,
   KeyRound,
   Contrast,
   Lock,
   CircleHelp,
   Info,
   ChevronRight,
-  Sparkles,
+  ArrowLeft,
+  Smile,
   Link2,
+  Plug,
   Bell,
-  Brain,
   ShieldCheck,
   FileText,
+  Folder,
+  Download,
   Mail,
   MessageCircle,
   Smartphone,
   ArrowUpRight,
   Trash2,
   Wrench,
-  Users,
   Mic,
+  Volume2,
+  Check,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -46,30 +58,31 @@ import {
   Loading,
   ErrorNotice,
   TextInput,
+  Select,
   Switch,
-  Dialog,
-  DialogHeader,
-  DialogBody,
   TopBar,
   Eyebrow,
   Text,
+  SegmentedControl,
+  SegmentedControlItem,
 } from "./ui";
 import {
   personalAgentName,
 } from "./personal-agent";
 import {
-  saveProfile,
+  AccountPhotoContext,
   useSession,
   useProfile,
   useApiQuery,
+  useModelCatalog,
   usePersonalAPI,
   usePersonalProfile,
   savePersonalProfile,
 } from "./session";
 import type { Profile, SpeechInput, TodaySettings } from "./api/types";
-import { clearAccountStorage } from "./api/outbox";
+import { validDisplayName } from "./display-name";
 
-import { AvatarChoice } from "./AvatarChoice";
+import { AvatarPhotoPicker } from "./AvatarPhotoPicker";
 import { MobileDownloadDialog } from "./MobileDownloadDialog";
 import { SharedLinks } from "./SharedLinks";
 import { featureNames } from "./feature-names";
@@ -77,73 +90,80 @@ import { MemorySettings, CityForm } from "./AboutYou";
 import { SavedLogins, savedLoginsDescription } from "./SavedLogins";
 import { CustomInstructionsForm } from "./CustomInstructionsForm";
 import { LanguageRegionForm } from "./LanguageRegionForm";
+import { localeName } from "./language-region";
 import { ProfileLinksEditor } from "./ProfileLinks";
-import type { VaultList } from "./vault";
-import type { Share } from "./ShareDialog";
-import { Token } from "@astryxdesign/core/Token";
-import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
+import { circleTab, spaceSettingsRoute } from "./wide-navigation";
+import { BookOpen } from "lucide-react";
 import { useMediaQuery, wideLayoutQuery } from "./AppSidebar";
 import {
+  deletionSubscriptionTexts,
   settingsPanel,
+  settingsParent,
+  planTierLabel,
   spacePanels,
   spaceHeading,
-  spaceFooter,
-  countSummary,
   languageSummary,
   notificationSummary,
-  usageSummary,
   speechInputChoices,
   speechInputFooter,
   speechInputSummary,
   type SettingsPanel,
 } from "./settings-logic";
-import { UsageSettings, useUsage } from "./UsageSettings";
+import { UsageSettings } from "./UsageSettings";
+import { autoRead, useAutoRead } from "./auto-read";
+import { stopReading } from "./read-aloud";
+import { useBrowserLauncher } from "./PersonalBrowser";
+import type { BrowserStatus } from "./api/browser";
+import { ApiError } from "./api/client";
+import { unsentMessages } from "./api/outbox";
+import { keepBrowserAvailability } from "./spaces";
+import { expiredCount, useConnectors } from "./connectors";
 import { disablePush, enablePush, pushState } from "./push";
+import { useNotificationPreferences } from "./notification-preferences";
+import type { AlertCategory, PushSwitch } from "./push-logic";
 import { FamilySettings } from "./FamilySettings";
 import {
   PersonAvatar,
   useActiveFamilyName,
-  useFamily,
-  useFamilyInvites,
+  useActiveOwner,
+  useContexts,
 } from "./FamilyContext";
-import {
-  canCreateFamily,
-  familyEnabled,
-  isFamilyOwnerDeletion,
-  settingsText,
-} from "./family";
+import { familyEnabled, isFamilyOwnerDeletion } from "./family";
 import { DebugSettings } from "./DebugSettings";
-import { debugTapCounter, useDebugMode } from "./debug-mode";
+import { useDebugMode } from "./debug-mode";
+import { useSavedFeedback } from "./use-saved-feedback";
+import { StorageSettings } from "./StorageSettings";
+import { macDesktop, useNativeConfirm } from "./desktop-chrome";
 
-function planSummary(plan: Profile["plan"]) {
-  if (plan?.tier !== "pro")
-    return "Free · Pro adds Power mode, better images and Rewinds up to 8 hours";
-  if (!plan.expiresAt) return "Impo Pro";
-  return `Impo Pro · ${plan.willRenew === false ? "Ends" : "Renews"} ${new Date(plan.expiresAt).toLocaleDateString()}`;
-}
-
-const appearanceLabels = { system: "System", light: "Light", dark: "Dark" };
+const appearanceLabels = { get system() { return t("common.system"); }, get light() { return t("settings.light"); }, get dark() { return t("settings.dark"); } };
 
 const panelLabels = {
-  account: "Account",
-  agent: "Agent",
-  model: "Model",
-  usage: "Usage",
-  language: "Language & region",
-  today: featureNames.moments,
-  memory: "Memory",
-  logins: "Saved logins",
-  shares: "Shared links",
-  notifications: "Notifications",
-  privacy: "Privacy & AI data",
-  voice: "Voice input",
-  family: "Group",
-  appearance: "Appearance",
-  computer: "Computer access",
-  debug: "Debug",
-  support: "Help & support",
-  about: "About Impo",
-  "delete-account": "Delete account",
+  get account() { return t("settings.account"); },
+  get plan() { return t("settings.plan"); },
+  get "plan-usage"() { return t("settings.usage"); },
+  get agent() { return t("settings.agent"); },
+  get instructions() { return t("personality.title"); },
+  get model() { return t("settings.model"); },
+  get boost() { return t("boost.title"); },
+  get usage() { return t("settings.usage"); },
+  get language() { return t("settings.languageRegion"); },
+  get today() { return featureNames.moments; },
+  get memory() { return t("settings.memory"); },
+  get logins() { return t("settings.savedLogins"); },
+  get shares() { return t("settings.sharedLinks"); },
+  get notifications() { return t("settings.notifications"); },
+  get privacy() { return t("settings.privacyAiData"); },
+  get voice() { return t("settings.voiceInput"); },
+  get family() { return t("spaceMore.groupInfo"); },
+  get appearance() { return t("settings.appearance"); },
+  get "device-language"() { return t("settings.deviceLanguage"); },
+  get computer() { return t("settings.computerAccess"); },
+  get storage() { return t("storage.title"); },
+  get "app-updates"() { return t("appUpdates.title"); },
+  get debug() { return t("settings.debug"); },
+  get support() { return t("settings.helpSupport"); },
+  get about() { return t("settings.aboutImpo"); },
+  get "delete-account"() { return t("settings.deleteAccount"); },
 } as const;
 
 function SettingRow({
@@ -180,38 +200,83 @@ function SettingRow({
   );
 }
 
-export default function Settings() {
+const accountPanels: readonly string[] = ["account", "plan", "plan-usage", "notifications", "privacy",
+  "voice", "family", "appearance", "device-language", "computer", "storage", "app-updates", "support", "about", "delete-account"];
+
+export default function Settings({ spaceOnly = false, accountOnly = false, onLeave }: {
+  spaceOnly?: boolean;
+  accountOnly?: boolean;
+  onLeave?: () => void;
+}) {
   const profile = useProfile();
   const personal = usePersonalProfile();
   const { api, account, email, phone, addPhone, signOut, manageAccount } =
     useSession();
-  const models = useApiQuery<ModelCatalog>("/models");
-  const today = useApiQuery<{ settings: TodaySettings | null }>(
-    "/today/settings",
-  );
-  const memories = useApiQuery<{ total: number }>("/memories/summary");
-  const usage = useUsage();
-  const vault = useApiQuery<VaultList>("/vault");
-  const shares = useQuery({
-    queryKey: ["shares"],
-    queryFn: ({ signal }) => api.get<{ shares: Share[] }>("/shares", signal),
-  });
-  const notifications = useApiQuery<Record<string, boolean>>(
-    "/notifications/settings",
-  );
-  const family = useFamily();
-  const invites = useFamilyInvites();
+  const accountPhoto = useContext(AccountPhotoContext);
+  const models = useModelCatalog(!accountOnly);
+  const notifications = useNotificationPreferences();
+  const [browserPush, setBrowserPush] = useState(() => pushState(api.account));
+  const [desktopPush, setDesktopPush] = useState<boolean>();
+  useEffect(() => {
+    const update = () => setBrowserPush(pushState(api.account));
+    update();
+    window.addEventListener("focus", update);
+    void window.impoDesktop?.notificationSupported?.().then(setDesktopPush).catch(() => {});
+    return () => window.removeEventListener("focus", update);
+  }, [api.account]);
   const familyName = useActiveFamilyName();
   const inFamily = !!api.owner;
+  const { editsAgent } = groupPermissions(api.owner, useOpenGroupRole());
+  const ownerSettings = !editsAgent && <p className="muted">{t("groupRules.ownerOnly")}</p>;
   const spaceName = inFamily ? (familyName ?? "Group") : undefined;
   const wide = useMediaQuery(wideLayoutQuery);
   const desktop = !!window.impoDesktop;
-  const device = desktop ? "This Mac" : "This browser";
+  const desktopUpdate = useDesktopUpdate();
+  const { data: desktopAppInfo } = useDesktopAppInfo();
+  const updateDetail = desktopUpdate?.version
+    ? t("appUpdates.available", { version: desktopUpdate.version }) : desktopAppInfo?.version;
+  const device = desktop ? t("settings.thisMac") : t("settings.thisBrowser");
+  const notificationDevice = desktop ? (
+    desktopPush === true ? t("settings.macAlertsAvailable") :
+      desktopPush === false ? t("settings.macAlertsUnavailable") : undefined
+  ) : t("settings.browserAlerts", { state: browserPush });
+  const notificationDetail = [
+    notifications.data ? notificationSummary(notifications.data, familyEnabled(profile.data)) :
+      notifications.isError ? t("settings.unavailable") : t("settings.loading"),
+    notificationDevice,
+  ].filter(Boolean).join(" · ");
   const { appearance } = useAppearance();
+  const { language } = useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const debug = useDebugMode();
-  const active = settingsPanel(location.hash, desktop, debug) || (wide ? "account" : "");
+  const requested = settingsPanel(location.hash, desktop, location.search);
+  const previous = location.state?.fromPanel;
+  const modelParent = previous === "family" ? previous : undefined;
+  const boostParent = previous === "usage" || previous === "family" || previous === "model" ? previous : undefined;
+  const active = requested && (!accountOnly || accountPanels.includes(requested)) ? requested : wide ? "account" : "";
+  const search = new URLSearchParams(location.search);
+  const familyTitle = search.get("received") === "1" ? t("spacesPage.invitations")
+    : t(!accountOnly && search.get("create") === "1" ? "circle.create" : "spaceMore.groupInfo");
+  const activeParent = (active === "model" && modelParent) || (active === "boost" && boostParent) || settingsParent(active, inFamily);
+  const agentSettingsTitle = t(inFamily ? "spaceMore.groupAgentSettings" : "spaceMore.agentSettings");
+  const browserLauncher = useBrowserLauncher();
+  const browser = useQuery({
+    queryKey: ["/browser"],
+    queryFn: ({ signal }) => api.get<BrowserStatus>("/browser", signal),
+    enabled: active === "agent",
+    staleTime: 0,
+  });
+  const { owner, spaces, keep } = useActiveOwner();
+  const browserRefused = browser.error instanceof ApiError && [401, 403].includes(browser.error.status);
+  const verifiedBrowser = browserRefused ? false : browser.isSuccess ? browser.data?.enabled : undefined;
+  const keptBrowser = owner ? spaces.families[owner.toLowerCase()]?.browserEnabled : spaces.personal?.browserEnabled;
+  const browserAvailable = verifiedBrowser ?? browser.data?.enabled ?? keptBrowser;
+  useEffect(() => {
+    if (verifiedBrowser !== undefined) keep((state) => keepBrowserAvailability(state, owner, verifiedBrowser));
+  }, [verifiedBrowser, keep, owner]);
+  const expiredServices = expiredCount(useConnectors(!accountOnly).data);
+  const readAloud = useAutoRead();
   const detailPane = useRef<HTMLDivElement>(null);
   const [phoneDownload, setPhoneDownload] = useState<{
     trigger: HTMLElement | null;
@@ -235,13 +300,39 @@ export default function Settings() {
     if (!wide)
       detailPane.current?.closest("#astryx-app-shell-main")?.scrollTo(0, 0);
   }, [active, wide]);
-  function selectPanel(id: string) {
-    navigate({ ...location, hash: `#${id}` }, { state: { fromIndex: true } });
+  useEffect(() => {
+    if (!onLeave) return;
+    const back = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      const covered = Array.from(document.querySelectorAll('[aria-modal="true"], dialog[open], [role="listbox"], [role="menu"]'))
+        .some((element) => element.checkVisibility());
+      if (covered) return;
+      event.preventDefault();
+      onLeave();
+    };
+    window.addEventListener("keydown", back);
+    return () => window.removeEventListener("keydown", back);
+  }, [onLeave]);
+  function panelLocation(id: SettingsPanel | "") {
+    const search = new URLSearchParams(location.search);
+    search.delete("billing");
+    return { ...location, search: search.toString(), hash: id ? `#${id}` : "" };
+  }
+  function selectPanel(id: SettingsPanel) {
+    navigate(panelLocation(id), { replace: accountOnly, state: { fromPanel: active } });
   }
   function closePanel() {
-    navigate({ ...location, hash: "" }, { replace: true });
+    if ((active === "model" && modelParent) || (active === "boost" && boostParent)) return navigate(-1);
+    if (spaceOnly) return leaveSettings();
+    if (!accountOnly && activeParent && location.state?.fromPanel === activeParent) navigate(-1);
+    else navigate(panelLocation(activeParent), { replace: true });
   }
   function leaveSettings() {
+    if (accountOnly && onLeave) {
+      navigate(panelLocation(""), { replace: true });
+      onLeave();
+      return;
+    }
     if (((history.state as { idx?: number } | null)?.idx ?? 0) > 0)
       navigate(-1);
     else navigate("/");
@@ -264,11 +355,11 @@ export default function Settings() {
       title={panelLabels[id]}
       detail={detail}
       icon={icon}
-      selected={active === id}
+      selected={active === id || activeParent === id}
       onClick={() => selectPanel(id)}
     />
   );
-  const panel = (id: SettingsPanel, content: ReactNode) => (
+  const panel = (id: SettingsPanel, content: ReactNode) => (!accountOnly || accountPanels.includes(id)) && (
     <VStack
       as="section"
       className="settings-panel"
@@ -277,8 +368,11 @@ export default function Settings() {
       gap={6}
     >
       <VStack gap={2} className="page-heading">
+        {((id === "model" && modelParent) || (id === "boost" && boostParent)) && wide && !spaceOnly && (
+          <HStack><Button label={t("ui.back")} icon={<ArrowLeft />} isIconOnly variant="ghost" onClick={closePanel} /></HStack>
+        )}
         <h2 className="page-title" id={`settings-${id}-title`}>
-          {panelLabels[id]}
+          {id === "agent" ? agentSettingsTitle : id === "family" ? familyTitle : panelLabels[id]}
         </h2>
         {(spacePanels as readonly string[]).includes(id) && (
           <Eyebrow>{spaceHeading(spaceName)}</Eyebrow>
@@ -292,7 +386,6 @@ export default function Settings() {
       gap={3}
       as="section"
       aria-label={title}
-      className={title === "Internal" ? "settings-internal-group" : undefined}
     >
       <Eyebrow>{title}</Eyebrow>
       <VStack className="settings-list-group" gap={0}>
@@ -302,26 +395,35 @@ export default function Settings() {
     </VStack>
   );
   const accountName = personal.data?.displayName?.trim() || "Account";
+  const personalPlan = personal.data?.plan;
+  const languageDetail = profile.data ? languageSummary(profile.data.languages)
+    : profile.error ? t("settings.unavailable") : t("settings.loading");
   const agent = personalAgentName();
   return (
     <>
-      <TopBar
-        title={wide || !active ? "Settings" : panelLabels[active]}
-        onBack={!wide && active ? closePanel : leaveSettings}
+      {(!wide || spaceOnly) && !circleTab(location.pathname, location.search, location.hash, inFamily) && <TopBar
+        title={active === "family" ? familyTitle :
+            active === "agent" ? agentSettingsTitle : !active ? t("app.settings") : panelLabels[active]}
+        onBack={active ? closePanel : leaveSettings}
         trailing={null}
-      />
+      />}
       <HStack className="settings-layout" gap={6} vAlign="start">
         <VStack
           as="nav"
-          aria-label="Settings"
+          aria-label={t("app.settings")}
           className="settings-index"
-          hidden={!wide && !!active}
+          hidden={spaceOnly || (!wide && !!active)}
           gap={6}
         >
-          <h2 className="page-title">Settings</h2>
+          {onLeave ? (
+            <HStack gap={2} vAlign="center">
+              <Button label={t("ui.back")} icon={<ArrowLeft />} isIconOnly variant="ghost" onClick={accountOnly ? leaveSettings : onLeave} />
+              <h2 className="page-title">{t("app.settings")}</h2>
+            </HStack>
+          ) : <h2 className="page-title">{t("app.settings")}</h2>}
           <VStack className="settings-list-group" gap={0}>
             <Button
-              label="Account"
+              label={t("settings.account")}
               variant="row"
               width="100%"
               className="settings-account-card"
@@ -329,158 +431,89 @@ export default function Settings() {
               onClick={() => selectPanel("account")}
             >
               <HStack gap={3} vAlign="center" className="row-inner">
-                <PersonAvatar name={accountName.slice(0, 1)} size={44} />
+                <PersonAvatar name={accountName.slice(0, 1)} imageUrl={accountPhoto?.url} size={44} />
                 <VStack className="grow" gap={1}>
-                  <HStack gap={2} vAlign="center" width="100%">
-                    <VStack className="settings-account-name" gap={0}>
-                      <Text maxLines={1}>{accountName}</Text>
-                    </VStack>
-                    {personal.data?.plan?.tier === "pro" && (
-                      <HStack className="settings-account-plan">
-                        <Token label="PRO" size="sm" />
-                      </HStack>
-                    )}
-                  </HStack>
+                  <Text maxLines={1}>{accountName}</Text>
                   <small className="settings-email">{phone || email}</small>
                 </VStack>
-                <ChevronRight className="row-chevron" />
+                <HStack className="settings-account-plan" gap={2} vAlign="center">
+                  {personalPlan?.tier === "pro" && <span className="pro-badge">{t("settings.pro")}</span>}
+                  <ChevronRight className="row-chevron" />
+                </HStack>
               </HStack>
             </Button>
           </VStack>
+          <VStack className="settings-list-group" gap={0}>
+            <SettingRow
+              title={t("settings.impoPro")}
+              detail={planTierLabel(personalPlan)}
+              icon={Crown}
+              selected={active === "plan" || activeParent === "plan"}
+              onClick={() => selectPanel("plan")}
+            />
+          </VStack>
           {group(
-            spaceHeading(spaceName),
-            <>
-              {row("agent", Sparkles, personalAgentName())}
-              {row("model", Gauge, modelSummary(profile.data, models.data))}
-              {row(
-                "usage",
-                ChartPie,
-                usageSummary(usage.data?.percent, !!usage.error),
-              )}
-              {row(
-                "language",
-                Globe,
-                profile.error
-                  ? "Unavailable"
-                  : profile.data
-                    ? languageSummary(profile.data.languages)
-                    : "Loading…",
-              )}
-              {row(
-                "today",
-                Aperture,
-                today.error
-                  ? "Unavailable"
-                  : today.data
-                    ? `Suggestions ${today.data.settings?.enabled === false ? "off" : "on"}`
-                    : "Loading…",
-              )}
-              {row(
-                "memory",
-                Brain,
-                memories.error
-                  ? "Unavailable"
-                  : countSummary(memories.data?.total, true),
-              )}
-              {row(
-                "logins",
-                KeyRound,
-                vault.error || vault.data?.enabled === false
-                  ? "Unavailable"
-                  : countSummary(vault.data?.logins.length),
-              )}
-              {row(
-                "shares",
-                Link2,
-                shares.error
-                  ? "Unavailable"
-                  : countSummary(shares.data?.shares.length),
-              )}
-            </>,
-            spaceFooter(
-              spaceName,
-              inFamily ? family.data?.family?.members : undefined,
-            ),
-          )}
-          {group(
-            "You",
+            t("settings.you"),
             <>
               {row(
                 "notifications",
                 Bell,
-                notifications.error
-                  ? "Unavailable"
-                  : notificationSummary(
-                      notifications.data,
-                      familyEnabled(profile.data),
-                    ),
+                notificationDetail,
               )}
               {row(
                 "privacy",
                 ShieldCheck,
                 personal.isPending
-                  ? "Loading…"
+                  ? t("settings.loading")
                   : personal.error
-                    ? "Unavailable"
+                    ? t("settings.unavailable")
                     : personal.data?.aiConsent
-                      ? "Allowed"
-                      : "Not allowed",
+                      ? t("settings.allowed")
+                      : t("settings.notAllowed"),
               )}
-              {(!personal.data || personal.data.speechInput) &&
-                row(
-                  "voice",
-                  Mic,
-                  personal.isPending
-                    ? "Loading…"
-                    : personal.error
-                      ? "Unavailable"
-                      : speechInputSummary(personal.data?.speechInput),
-                )}
               {row(
-                "family",
-                Users,
-                familyEnabled(profile.data)
-                  ? settingsText.familyDetail(
-                      family.data?.family,
-                      invites.data?.invites.length ?? 0,
-                      canCreateFamily(family.data),
-                    )
-                  : "Enter an invite code",
+                "voice",
+                Mic,
+                personal.data?.speechInput ? speechInputSummary(personal.data.speechInput) : undefined,
               )}
             </>,
-            "Yours in every space and on all your devices.",
+            t("settings.yoursEverySpaceAllYour"),
           )}
           {group(
             device,
             <>
+              {row("device-language", Globe, interfaceLanguages.find(({ tag }) => tag === language)?.name)}
               {row("appearance", Contrast, appearanceLabels[appearance])}
+              <HStack className="settings-switch-row" gap={3} vAlign="center">
+                <Volume2 className="row-icon" strokeWidth={1.5} aria-hidden="true" />
+                <Switch label={t("autoReadSwitch.readRepliesAloud")} value={readAloud} width="100%"
+                  labelPosition="start" labelSpacing="spread" onChange={(enabled) => {
+                    autoRead.setEnabled(enabled);
+                    if (!enabled) stopReading();
+                  }} />
+              </HStack>
               {desktop && row("computer", Lock)}
-              <VStack padding={3} gap={0}>
-                <AnalyticsSetting compact />
-              </VStack>
-              {debug && row("debug", Wrench)}
+              {row("storage", Folder)}
+              {desktop && row("app-updates", Download, updateDetail)}
             </>,
-            `Only ${desktop ? "this Mac" : "this browser"}. ${usageAnalyticsDescription}`,
+            t("settings.deviceScope", { device: desktop ? 'mac' : 'browser' }),
           )}
           {group(
-            "Help",
+            t("settings.help"),
             <>
               {row("support", CircleHelp)}
-              {row("about", Info, "Apps and policies")}
+              {row("about", Info, t("settings.appsPolicies"))}
             </>,
           )}
-          {!!extensions.settingsRows.length &&
-            group(
-              "Internal",
-              extensions.settingsRows.map((SettingsRow, i) => (
-                <SettingsRow key={i} />
-              )),
-            )}
           <VStack className="settings-list-group" gap={0}>
             <InlineConfirm
-              label="Sign out"
-              title="Sign out of Impo?"
-              description={`Your conversations and memories stay in your account. Drafts on ${desktop ? "this Mac" : "this browser"} will be cleared.`}
+              label={t("settings.signOut")}
+              title={t("settings.signOutImpo")}
+              description={t("settings.signOutDetail", { device: desktop ? 'mac' : 'browser' })}
+              loses={() => {
+                const count = unsentMessages(account, localStorage);
+                return count ? t("settings.signOutUnsent", { count }) : undefined;
+              }}
               destructive
               action={signOut}
             />
@@ -505,39 +538,39 @@ export default function Settings() {
               />
             ) : (
               <VStack gap={6}>
+                {accountPhoto && (
+                  <VStack className="settings-group" gap={3}>
+                    <Eyebrow>{t("avatarCrop.yourPhoto")}</Eyebrow>
+                    <HStack gap={3} vAlign="center" wrap="wrap">
+                      <AvatarPhotoPicker onSave={accountPhoto.save}
+                        picture={<PersonAvatar name={accountName} imageUrl={accountPhoto.url} size={52} />} />
+                      {accountPhoto.url && <RemovePhotoButton remove={accountPhoto.remove} />}
+                    </HStack>
+                  </VStack>
+                )}
                 <PersonalNameForm key={account} profile={personal.data} />
                 <VStack className="settings-group" gap={4}>
-                  <Eyebrow>Sign-in and security</Eyebrow>
+                  <Eyebrow>{t("settings.signSecurity")}</Eyebrow>
                   <p className="settings-email">{email}</p>
                   {phone && phone !== email && <p>{phone}</p>}
                   <HStack gap={2} wrap="wrap">
                     {!phone && addPhone && (
                       <Button
-                        label="Add phone number"
+                        label={t("settings.addPhoneNumber")}
                         variant="secondary"
                         onClick={addPhone}
                       />
                     )}
                     <Button
-                      label="Manage sign-in and security"
+                      label={t("settings.manageSignSecurity")}
                       variant="secondary"
                       onClick={manageAccount}
                     />
                   </HStack>
                 </VStack>
-                <VStack className="settings-group" gap={4}>
-                  <Eyebrow>Plan</Eyebrow>
-                  <h3>
-                    {personal.data.plan?.tier === "pro" ? "Impo Pro" : "Free"}
-                  </h3>
-                  <p data-testid="settings-plan">
-                    {planSummary(personal.data.plan)}
-                  </p>
-                  <StripePlan plan={personal.data.plan} />
-                </VStack>
-                {!inFamily && (
+                {!accountOnly && (
                   <VStack className="settings-group" gap={3}>
-                    <Eyebrow>Public profile links</Eyebrow>
+                    <Eyebrow>{t("settings.publicProfileLinks")}</Eyebrow>
                     <ProfileLinksEditor
                       profile={personal.data}
                       includeName={false}
@@ -545,41 +578,59 @@ export default function Settings() {
                   </VStack>
                 )}
                 <Button
-                  label="Delete account"
-                  variant="destructive"
+                  label={t("settings.deleteAccount")}
+                  variant="secondary"
+                  className="settings-signout"
                   onClick={() => selectPanel("delete-account")}
                 />
               </VStack>
             ),
           )}
+          {panel("plan", active === "plan" ? (
+            <>
+              <VStack className="settings-group" gap={4}>
+                <AccountPlan plan={personalPlan} />
+              </VStack>
+              <VStack className="settings-list-group" gap={0}>
+                <SettingRow title={t("settings.usage")} detail={t("usageSettings.thisWeek")} icon={ChartPie}
+                  onClick={() => selectPanel("plan-usage")} />
+              </VStack>
+            </>
+          ) : null)}
+          {panel("plan-usage", active === "plan-usage" ? <UsageSettings account openBoost={() => selectPanel("boost")}
+            openPlan={() => selectPanel("plan")} /> : null)}
           {panel(
             "agent",
-            profile.isPending ? (
-              <Loading />
-            ) : profile.error || !profile.data ? (
-              <ErrorNotice
-                error={profile.error}
-                retry={() => void profile.refetch()}
-              />
-            ) : (
-              <VStack gap={6}>
-                <ProfileForm
-                  key={api.scope}
-                  profile={profile.data}
-                  family={spaceName}
-                />
-                <CustomInstructionsForm
-                  key={api.scope + "instructions"}
-                  profile={profile.data}
-                />
+            active === "agent" ? <VStack gap={5}>
+              <VStack className="settings-list-group" gap={0}>{row("memory", BookOpen)}</VStack>
+              {inFamily && <p className="muted">{t("groupRules.ownerOnly")}</p>}
+              <VStack className="settings-list-group" gap={0}>
+                {row("language", Globe, languageDetail)}
               </VStack>
-            ),
+              <VStack className="settings-list-group" gap={0}>
+                {row("model", Gauge, modelSummary(profile.data, models.data))}
+                {row("instructions", Smile)}
+              </VStack>
+              <VStack className="settings-list-group" gap={0}>
+                <SettingRow title={t("app.connections")} icon={Plug}
+                  detail={expiredServices > 0 ? <span className="unread-count">{expiredServices}</span> : undefined}
+                  onClick={() => navigate("/connections")} />
+                {browserAvailable && browserLauncher && <SettingRow title={t("spaceMore.browser")} icon={Globe} onClick={browserLauncher} />}
+                {row("logins", KeyRound)}
+                {row("usage", ChartPie)}
+                {!inFamily && row("shares", Link2)}
+              </VStack>
+            </VStack> : null,
           )}
-          {panel("model", <ModelSettings active={active === "model"} />)}
+          {panel("instructions", active === "instructions" && (profile.data
+            ? <CustomInstructionsForm key={api.scope} profile={profile.data} editable={editsAgent} />
+            : profile.isPending ? <Loading /> : <ErrorNotice error={profile.error} retry={() => void profile.refetch()} />))}
+          {panel("model", active === "model" ? <ModelSettings key={api.scope} openBoost={() => selectPanel("boost")} /> : null)}
+          {panel("boost", active === "boost" ? <BoostPage key={api.scope} openPlan={() => selectPanel("plan")} /> : null)}
           {panel(
             "usage",
             active === "usage" ? (
-              <UsageSettings pro={profile.data?.plan?.tier === "pro"} />
+              <UsageSettings openBoost={() => selectPanel("boost")} openPlan={() => selectPanel("plan")} />
             ) : null,
           )}
           {panel(
@@ -591,58 +642,88 @@ export default function Settings() {
                 error={profile.error}
                 retry={() => void profile.refetch()}
               />
+            ) : !editsAgent ? (
+              <VStack gap={2}>
+                <p className="muted">{t("groupRules.language")}</p>
+                <Eyebrow>{t("settings.agentLanguage")}</Eyebrow>
+                <Text>{languageSummary(profile.data.languages?.slice(0, 1))}</Text>
+                <Eyebrow>{t("languageRegionForm.alsoSpeak")}</Eyebrow>
+                <Text>{languageSummary(profile.data.languages?.slice(1))}</Text>
+                <Eyebrow>{t("languageRegionForm.regionFormat")}</Eyebrow>
+                <Text>{profile.data.locale ? localeName(profile.data.locale) : t("settingsLogic.notSet")}</Text>
+                <Eyebrow>{t("languageRegionForm.timeZone")}</Eyebrow>
+                <Text>{profile.data.timeZone || t("settingsLogic.notSet")}</Text>
+                <Eyebrow>{t("aboutYou.city")}</Eyebrow>
+                <Text>{[profile.data.location?.city, profile.data.location?.country].filter(Boolean).join(", ") || t("settingsLogic.notSet")}</Text>
+              </VStack>
             ) : (
               <VStack gap={6}>
-                <LanguageRegionForm key={api.scope} profile={profile.data} />
+                <>{inFamily && <p className="muted">{t("groupRules.language")}</p>}<LanguageRegionForm key={api.scope} profile={profile.data} /></>
                 <CityForm
-                  key={api.scope + (profile.data.location?.capturedAt ?? "")}
+                  key={api.scope}
                   profile={profile.data}
                   agent={agent}
                 />
               </VStack>
             ),
           )}
-          {panel("today", <FeedSettings />)}
+          {panel("today", <>{ownerSettings}<FeedSettings editable={editsAgent} /></>)}
           {panel("memory", active === "memory" ? <MemorySettings /> : null)}
           {panel(
             "logins",
             active === "logins" ? (
               <VStack gap={4}>
-                <p className="muted settings-help">{savedLoginsDescription}</p>
+                <p className="muted settings-help">{savedLoginsDescription()}</p>
                 <SavedLogins />
               </VStack>
             ) : null,
           )}
           {panel("shares", <SharedLinks active={active === "shares"} />)}
-          {panel("notifications", <NotificationSettings />)}
-          {panel("privacy", <AIDataSharingSetting />)}
+          {panel("notifications", active === "notifications" && <NotificationSettings
+            device={notificationDevice} browserPush={browserPush} setBrowserPush={setBrowserPush} />)}
+          {panel(
+            "privacy",
+            <>
+              <AIDataSharingSetting />
+              <RewindAudioSetting />
+              <VStack className="settings-group" gap={0}>
+                <AnalyticsSetting compact />
+              </VStack>
+            </>,
+          )}
           {panel("voice", <SpeechInputSetting />)}
-          {panel("family", active === "family" ? <FamilySettings /> : null)}
+          {panel("family", active === "family" ? <FamilySettings accountOnly={accountOnly}
+            openBoost={inFamily && !accountOnly ? () => selectPanel("boost") : undefined} /> : null)}
           {panel("appearance", <ThemeChoices />)}
+          {panel("device-language", <DeviceLanguageChoices />)}
           {desktop && panel("computer", <DesktopSettings />)}
-          {debug && panel("debug", <DebugSettings />)}
+          {panel("storage", <StorageSettings />)}
+          {desktop && panel("app-updates", active === "app-updates" ? <DesktopAppUpdates update={desktopUpdate} /> : null)}
+          {panel("debug", <DebugSettings />)}
           {panel(
             "support",
             <VStack className="settings-group" gap={4}>
               <LinkRow
-                title="Contact support"
+                title={t("settings.contactSupport")}
                 icon={Mail}
                 href="mailto:info@impo.ai"
                 detail="info@impo.ai"
               />
               <LinkRow
-                title="Discord support"
+                title={t("settings.discordSupport")}
                 icon={MessageCircle}
                 href="https://discord.gg/84ZYn3xcGV"
-                detail="Get help from the Impo community"
+                detail={t("settings.getHelpFromImpoCommunity")}
               />
             </VStack>,
           )}
           {panel(
             "about",
-            <VStack className="settings-group" gap={4}>
+            <VStack gap={5}>
+              <VStack className="settings-group" gap={2}>
+              <Eyebrow>{t("settings.otherDevices")}</Eyebrow>
               <SettingRow
-                title="Impo on your phone"
+                title={t("settings.impoYourPhone")}
                 icon={Smartphone}
                 onClick={() =>
                   setPhoneDownload({
@@ -653,56 +734,70 @@ export default function Settings() {
                 }
               />
               <DesktopUpdateButton />
+              </VStack>
+              <VStack className="settings-group" gap={2}>
+              <Eyebrow>{t("settings.policies")}</Eyebrow>
               <LinkRow
-                title="Privacy Policy"
+                title={t("settings.privacyPolicy")}
                 icon={ShieldCheck}
                 href="/privacy/"
               />
               <LinkRow
-                title="Terms of Service"
+                title={t("settings.termsService")}
                 icon={FileText}
                 href="/terms/"
               />
+              </VStack>
+              <VStack className="settings-group" gap={2}>
+              <Eyebrow>{t("settings.openSourceNotices")}</Eyebrow>
               <LinkRow
-                title="Open-source notices"
+                title={t("settings.openSourceNotices")}
                 icon={FileText}
                 href="/app/licenses/third-party-notices.md"
               />
               <LinkRow
-                title="Model maker notices"
+                title={t("settings.modelMakerNotices")}
                 icon={FileText}
                 href="/app/assets/model-makers/NOTICE.txt"
               />
               <LinkRow
-                title="Impo license"
+                title={t("settings.impoLicense")}
                 icon={FileText}
                 href="/app/licenses/impo.txt"
               />
               <LinkRow
-                title="Generated UI notices"
+                title={t("settings.generatedUiNotices")}
                 icon={FileText}
                 href="/app/licenses/agenui-web.txt"
               />
               <LinkRow
-                title="Conversation list license"
+                title={t("settings.taskListLicense")}
                 icon={FileText}
                 href="/app/licenses/react-virtuoso.txt"
+              />
+              <LinkRow
+                title={t("settings.stickerNotices")}
+                icon={FileText}
+                href="/app/licenses/stickers.txt"
               />
               {desktop && (
                 <>
                   <LinkRow
-                    title="Desktop license (GPL-3.0)"
+                    title={t("settings.desktopLicenseGpl30")}
                     icon={FileText}
                     href="/app/licenses/desktop-gpl-3.0.txt"
                   />
                   <LinkRow
-                    title="Desktop notices"
+                    title={t("settings.desktopNotices")}
                     icon={FileText}
                     href="/app/licenses/desktop-notice.txt"
                   />
                 </>
               )}
+              </VStack>
               <WebVersionLine />
+              {active === "about" && extensions.settingsRows.map((SettingsRow, i) => <SettingsRow key={i} />)}
+              {row("debug", Wrench, debug ? t("settings.label") : t("settings.off"))}
             </VStack>,
           )}
           {panel(
@@ -725,12 +820,13 @@ function PersonalNameForm({ profile }: { profile: Profile }) {
   const cache = useQueryClient();
   const [name, setName] = useState(profile.displayName ?? "");
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useSavedFeedback();
   const [error, setError] = useState<unknown>();
+  const displayName = validDisplayName(name);
   return (
     <VStack className="settings-group" gap={3}>
       <TextInput
-        label="Your name"
+        label={t("settings.yourName")}
         value={name}
         onChange={(value) => {
           setName(value);
@@ -741,16 +837,17 @@ function PersonalNameForm({ profile }: { profile: Profile }) {
       />
       {!!error && <ErrorNotice error={error} />}
       <Button
-        label="Save"
+        label={t("settings.save")}
         variant="primary"
         isLoading={busy}
-        isDisabled={name.length > 100}
+        isDisabled={!displayName}
         onClick={async () => {
+          if (!displayName || busy) return;
           setBusy(true);
           setError(undefined);
           setSaved(false);
           try {
-            await savePersonalProfile(api, cache, { displayName: name.trim() });
+            await savePersonalProfile(api, cache, { displayName });
             setSaved(true);
           } catch (cause) {
             setError(cause);
@@ -760,8 +857,8 @@ function PersonalNameForm({ profile }: { profile: Profile }) {
         }}
       />
       {saved && (
-        <p role="status" className="muted">
-          Saved
+        <p key={saved} role="status" className="muted saved-feedback">
+          {t("settings.saved")}
         </p>
       )}
     </VStack>
@@ -771,32 +868,12 @@ function PersonalNameForm({ profile }: { profile: Profile }) {
 declare const __IMPO_WEB_BUILD__: string;
 declare const __IMPO_WEB_VERSION__: string;
 
-/** The Web build's version line; seven taps switch Debug mode (contracts/internal/debug.md). The Mac app shows its own in DesktopUpdateButton. */
 function WebVersionLine() {
-  const [debugTap] = useState(debugTapCounter);
-  const [debugNotice, setDebugNotice] = useState<string>();
   if (window.impoDesktop) return null;
   return (
-    <VStack gap={2}>
-      <Button
-        label={`Impo ${__IMPO_WEB_VERSION__} (${__IMPO_WEB_BUILD__})`}
-        variant="ghost"
-        className="muted"
-        data-testid="settings-version"
-        onClick={() => {
-          const on = debugTap();
-          if (on !== undefined)
-            setDebugNotice(on ? "Debug mode on" : "Debug mode off");
-        }}
-      >
-        Impo {__IMPO_WEB_VERSION__} ({__IMPO_WEB_BUILD__})
-      </Button>
-      {debugNotice && (
-        <p className="muted" data-testid="settings-debug-notice">
-          {debugNotice}
-        </p>
-      )}
-    </VStack>
+    <p className="muted" data-testid="settings-version">
+      {t("settings.version", { product: t("app.name"), version: __IMPO_WEB_VERSION__, build: __IMPO_WEB_BUILD__ })}
+    </p>
   );
 }
 
@@ -834,48 +911,6 @@ function LinkRow({
   );
 }
 
-/** Study choice chips: a capsule per option, the selected one filled. */
-function Choices<T extends string>({
-  label,
-  id,
-  options,
-  value,
-  onChange,
-  describedBy,
-}: {
-  label: string;
-  id: string;
-  options: readonly { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  describedBy?: (value: T) => string | undefined;
-}) {
-  return (
-    <VStack gap={2}>
-      <p className="settings-choice-label" id={id}>
-        {label}
-      </p>
-      <HStack
-        gap={2}
-        wrap="wrap"
-        role="group"
-        aria-labelledby={id}
-        className="choice-chips"
-      >
-        {options.map((option) => (
-          <Button
-            key={option.value}
-            label={option.label}
-            variant={option.value === value ? "primary" : "secondary"}
-            aria-pressed={option.value === value}
-            aria-describedby={describedBy?.(option.value)}
-            onClick={() => onChange(option.value)}
-          />
-        ))}
-      </HStack>
-    </VStack>
-  );
-}
 
 function SpeechInputSetting() {
   const api = usePersonalAPI();
@@ -894,7 +929,7 @@ function SpeechInputSetting() {
   if (!personal.data?.speechInput)
     return (
       <ErrorNotice
-        error={personal.error ?? new Error("Voice input settings are unavailable.")}
+        error={personal.error ?? new Error(t("settings.voiceInputSettingsAreUnavailable"))}
         retry={() => void personal.refetch()}
       />
     );
@@ -912,22 +947,49 @@ function SpeechInputSetting() {
   }
   return (
     <VStack gap={3}>
-      <VStack className="surface" gap={3}>
-        <RadioList
-          label="Voice input"
-          isLabelHidden
-          value={personal.data.speechInput}
-          onChange={(value) => void choose(value as SpeechInput)}
-          isDisabled={busy}
-          width="100%"
-        >
-          {speechInputChoices.map((choice) => (
-            <RadioListItem key={choice.value} value={choice.value} label={choice.label} />
-          ))}
-        </RadioList>
+      <VStack className="settings-list-group" gap={0} role="radiogroup" aria-label={t("settings.voiceInput")}>
+        {speechInputChoices.map((choice) => {
+          const chosen = choice.value === personal.data?.speechInput;
+          return <Button key={choice.value} label={choice.label} variant="row" width="100%" className="settings-row"
+            role="radio" aria-checked={chosen} isDisabled={busy} onClick={() => void choose(choice.value)}>
+            <HStack gap={3} vAlign="center" className="row-inner">
+              <Text className="grow">{choice.label}</Text>
+              {chosen && <Check className="settings-check" aria-hidden="true" />}
+            </HStack>
+          </Button>;
+        })}
       </VStack>
       {!!error && <ErrorNotice error={error} />}
-      <p className="muted settings-help">{speechInputFooter}</p>
+      <p className="muted settings-help">{speechInputFooter()}</p>
+    </VStack>
+  );
+}
+
+function DeviceLanguageChoices() {
+  const { choice } = useInterfaceLanguage();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  return (
+    <VStack gap={3}>
+      <Select
+        label={t("settings.deviceLanguage")}
+        description={t("settings.deviceLanguage.description")}
+        value={appLanguageChoices.some(({ tag }) => tag === choice) ? choice : "system"}
+        width="100%"
+        isDisabled={busy}
+        options={[
+          { value: "system", label: t("common.system") },
+          ...appLanguageChoices.map(({ tag, name }) => ({ value: tag, label: name })),
+        ]}
+        onChange={(value) => {
+          setBusy(true);
+          setError(undefined);
+          void selectLanguage(languageChoice(value))
+            .catch(() => setError(t("desktop.startError.Unavailable")))
+            .finally(() => setBusy(false));
+        }}
+      />
+      {!!error && <ErrorNotice error={error} />}
     </VStack>
   );
 }
@@ -936,22 +998,13 @@ function ThemeChoices() {
   const { appearance, setAppearance } = useAppearance();
   return (
     <VStack gap={3}>
-      <Choices
-        label="Theme"
-        id="settings-theme-label"
-        value={appearance}
-        onChange={setAppearance}
-        describedBy={(value) =>
-          value === "system" ? "settings-system-description" : undefined
-        }
-        options={[
-          { value: "system", label: "System" },
-          { value: "light", label: "Light" },
-          { value: "dark", label: "Dark" },
-        ]}
-      />
+      <SegmentedControl label={t("settings.theme")} value={appearance} layout="fill"
+        onChange={(value) => setAppearance(value as typeof appearance)} aria-describedby="settings-system-description">
+        {(["system", "light", "dark"] as const).map((value) =>
+          <SegmentedControlItem key={value} value={value} label={appearanceLabels[value]} />)}
+      </SegmentedControl>
       <p className="muted settings-help" id="settings-system-description">
-        Choose a look for this device. System follows your device settings.
+        {t("settings.chooseLookThisDeviceSystem")}
       </p>
     </VStack>
   );
@@ -962,27 +1015,34 @@ function InlineConfirm({
   label,
   title,
   description,
+  loses,
   action,
   destructive = false,
 }: {
   label: string;
   title: string;
   description: string;
+  loses?: () => string | undefined;
   action: () => Promise<unknown>;
   destructive?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [loss, setLoss] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  useNativeConfirm(open && macDesktop, { title, detail: loss ? `${description}\n\n${loss}` : description, confirm: label }, action, () => setOpen(false));
   return (
     <VStack gap={3}>
-      {!open ? (
+      {!open || macDesktop ? (
         <Button
           label={label}
-          variant="ghost"
+          variant={destructive ? "ghost" : "secondary"}
           width="100%"
-          className={`settings-action${destructive ? " settings-signout" : ""}`}
-          onClick={() => setOpen(true)}
+          className={`settings-action${destructive ? " settings-signout fills-width" : ""}`}
+          onClick={() => {
+            setLoss(loses?.());
+            setOpen(true);
+          }}
         />
       ) : (
         <VStack
@@ -994,10 +1054,11 @@ function InlineConfirm({
         >
           <h3>{title}</h3>
           <p className="muted">{description}</p>
+          {!!loss && <p className="status attention" role="alert">{loss}</p>}
           {!!error && <ErrorNotice error={error} />}
           <HStack gap={2} wrap="wrap">
             <Button
-              label="Cancel"
+              label={t("settings.cancel")}
               isDisabled={busy}
               onClick={() => {
                 setOpen(false);
@@ -1027,48 +1088,21 @@ function InlineConfirm({
     </VStack>
   );
 }
-function ProfileForm({
-  profile,
-  family,
-}: {
-  profile: Profile;
-  family?: string;
-}) {
-  const { api } = useSession();
-  const cache = useQueryClient();
-  const avatar = profile.avatarIndex ?? 3;
+function RemovePhotoButton({ remove }: { remove: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  return (
-    <VStack gap={4} className="settings-agent-intro">
-      <AvatarChoice
-        value={avatar}
-        isDisabled={busy}
-        onChange={async (avatarIndex) => {
-          setBusy(true);
-          setError(undefined);
-          try {
-            await saveProfile(api, cache, { avatarIndex });
-          } catch (cause) {
-            setError(cause);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      />
-      {busy && <p role="status" className="muted">Saving avatar…</p>}
-      {!!error && <ErrorNotice error={error} />}
-      {avatar === 6 && (
-        <p className="muted">
-          Your custom photo is stored on your phone. Choose a shared avatar
-          above to show the same image here.
-        </p>
-      )}
-      <p className="muted">{family ? `Choose an avatar for impo in ${family}.` : "Choose an avatar for impo."}</p>
-    </VStack>
-  );
+  return <>
+    <Button label={t("avatarCrop.removePhoto")} variant="ghost" icon={<Trash2 />} isLoading={busy} className="settings-remove-photo"
+      onClick={() => {
+        setBusy(true);
+        setError(undefined);
+        void remove().catch((cause) => { if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause); })
+          .finally(() => setBusy(false));
+      }} />
+    {!!error && <ErrorNotice error={error} />}
+  </>;
 }
-function FeedSettings() {
+function FeedSettings({ editable }: { editable: boolean }) {
   const { api } = useSession();
   const q = useApiQuery<{ settings: TodaySettings | null }>("/today/settings");
   const [busy, setBusy] = useState(false);
@@ -1080,14 +1114,14 @@ function FeedSettings() {
     <VStack gap={6}>
       <VStack className="settings-group" gap={3}>
         <Switch
-          label={`Suggestions in ${featureNames.moments}`}
+          label={t("settings.suggestionsMoments", { moments: featureNames.moments })}
           labelPosition="start"
           labelSpacing="spread"
           width="100%"
           value={q.data.settings?.enabled ?? true}
-          isDisabled={busy}
+          isDisabled={busy || !editable}
           onChange={async (enabled) => {
-            if (busy) return;
+            if (busy || !editable) return;
             setBusy(true);
             setError(undefined);
             try {
@@ -1102,126 +1136,92 @@ function FeedSettings() {
         />
         {busy && (
           <p role="status" className="muted">
-            Saving…
+            {t("languageRegionForm.saving")}
           </p>
         )}
         {!!error && <ErrorNotice error={error} />}
         <p className="muted settings-help">
-          Impo checks your calendar, mail, task apps, Rewinds and chats every
-          four hours during the day, and adds something only when it is worth
-          your attention. Nothing is sent between 23:00 and 07:00.
+          {t("settings.impoChecksYourCalendarMail")}
         </p>
       </VStack>
-      <VStack className="settings-group" gap={4}>
-        <Eyebrow>Hidden suggestions</Eyebrow>
+      {editable && <VStack className="settings-group" gap={4}>
+        <Eyebrow>{t("settings.hiddenSuggestions")}</Eyebrow>
         <InlineConfirm
-          label="Restore hidden suggestions"
-          title="Restore hidden suggestions?"
-          description={`Dismissed and snoozed topics may appear in ${featureNames.moments} again.`}
+          label={t("settings.restoreHiddenSuggestions")}
+          title={t("settings.restoreHiddenSuggestions2")}
+          description={t("settings.dismissedSnoozedTopicsMayAppear", { moments: featureNames.moments })}
           action={() => api.mutate("/today/topics/reset")}
         />
         <p className="muted settings-help">
-          Manage push alerts in Notifications.
+          {t("settings.managePushAlertsNotifications")}
         </p>
-      </VStack>
+      </VStack>}
     </VStack>
   );
 }
-function NotificationSettings() {
-  const { api } = useSession();
+function NotificationSettings({ device, browserPush, setBrowserPush }: {
+  device?: string;
+  browserPush: PushSwitch;
+  setBrowserPush: (value: PushSwitch) => void;
+}) {
   const familyGate = familyEnabled(useProfile().data);
-  const q = useApiQuery<Record<string, boolean>>("/notifications/settings");
-  const [error, setError] = useState<unknown>();
-  const [saving, setSaving] = useState<string>();
-  const errorRegion = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (error)
-      errorRegion.current?.scrollIntoView({
-        block: "center",
-        behavior: "instant",
-      });
-  }, [error]);
+  const q = useNotificationPreferences();
+  const categories: [AlertCategory, string][] = [
+    ["chat", t("settings.mainChatReplies")],
+    ["tasks", t("settings.taskReplies")],
+    ["brief", featureNames.moments],
+    ["scheduledTasks", t("app.triggers")],
+    ["reminders", t("settings.reminders")],
+    ["gadgets", t("settings.sharedGadgets")],
+  ];
+  if (familyGate && q.data?.family !== undefined) categories.push(["family", t("settings.group")]);
   return (
     <VStack gap={6}>
-      <Eyebrow>Notify me about</Eyebrow>
+      <VStack className="settings-group" gap={3}>
+      <Eyebrow>{t("settings.notifyMeAbout")}</Eyebrow>
       {q.isPending ? (
         <Loading />
-      ) : q.error ? (
+      ) : !q.data ? (
         <ErrorNotice error={q.error} retry={() => void q.refetch()} />
       ) : (
-        Object.entries({
-          chat: "Main Chat replies",
-          tasks: "Conversation replies",
-          brief: featureNames.moments,
-          scheduledTasks: "Triggers",
-          reminders: "Reminders",
-          gadgets: "Shared gadgets",
-          // contracts/family.md, Notifications: invites and joins, behind the Family gate.
-          ...(familyGate && q.data.family !== undefined
-            ? { family: "Group" }
-            : {}),
-        }).map(([key, label]) => (
+        categories.map(([key, label]) => (
           <Switch
             key={key}
             label={label}
             labelPosition="start"
             labelSpacing="spread"
             width="100%"
-            value={q.data[key]}
-            isDisabled={!!saving}
-            onChange={async (checked) => {
-              setSaving(key);
-              setError(undefined);
-              try {
-                await api.mutate(
-                  "/notifications/settings",
-                  { [key]: checked },
-                  "PATCH",
-                );
-                await q.refetch();
-              } catch (e) {
-                setError(e);
-              } finally {
-                setSaving(undefined);
-              }
-            }}
+            value={q.data?.[key] === true}
+            onChange={(checked) => q.set(key, checked)}
           />
         ))
       )}
-      {!!error && (
-        <VStack ref={errorRegion} gap={0}>
-          <ErrorNotice error={error} />
-        </VStack>
-      )}
-      {!!saving && (
-        <p role="status" className="muted">
-          Saving…
-        </p>
-      )}
-      <BrowserPushSwitch />
+      </VStack>
+      {!!q.syncError && <ErrorNotice error={q.syncError} retry={q.retry} />}
+      {q.waiting && <p role="status" className="muted">{t("settings.notificationChangesPending")}</p>}
+      {window.impoDesktop
+        ? device && <p className="muted">{device}. {t("settings.macAlertsSystemSettings")}</p>
+        : <BrowserPushSwitch state={browserPush} setState={setBrowserPush} />}
       <p className="muted settings-help">
-        These preferences sync across your devices. Conversation alerts stay
-        quiet while you're using Impo; reminders and shared gadget alerts always
-        show. Turning off Moments alerts does not stop suggestions in Moments.
+        {t("settings.thesePreferencesSyncAcrossYour")}
         {" "}
         {window.impoDesktop
-          ? "While Impo is open on this Mac, alerts show as notifications."
-          : "Alerts are delivered to your registered phones, and to this browser when you turn it on above."}
+          ? t("settings.whileImpoOpenThisMac")
+          : t("settings.alertsAreDeliveredYourRegistered")}
       </p>
     </VStack>
   );
 }
-function BrowserPushSwitch() {
+function BrowserPushSwitch({ state, setState }: { state: PushSwitch; setState: (value: PushSwitch) => void }) {
   const { api } = useSession();
-  const [state, setState] = useState(() => pushState(api.account));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   if (state === "unsupported") return null;
   return (
     <VStack gap={2}>
-      <Eyebrow>This browser</Eyebrow>
+      <Eyebrow>{t("settings.thisBrowser")}</Eyebrow>
       <Switch
-        label="Notifications in this browser"
+        label={t("settings.notificationsThisBrowser")}
         labelPosition="start"
         labelSpacing="spread"
         width="100%"
@@ -1246,8 +1246,7 @@ function BrowserPushSwitch() {
       />
       {state === "blocked" && (
         <p className="muted settings-help">
-          Notifications are blocked for this site. Allow them in your browser's
-          site settings, then turn this on.
+          {t("settings.notificationsAreBlockedThisSite")}
         </p>
       )}
       {!!error && <ErrorNotice error={error} />}
@@ -1265,14 +1264,21 @@ interface DeletionReceipt {
   status: string;
   appleManualRevocationRequired: boolean;
 }
-export function DeleteAccount({ close }: { close: () => void }) {
+
+function DeleteAccount({ close }: { close: () => void }) {
   const { api, account, signOut } = useSession();
+  const { data: profile } = usePersonalProfile();
+  const { spaces, switchTo } = useActiveOwner();
+  const contexts = useContexts().data?.contexts;
+  const ownedGroup = contexts
+    ? contexts.find((item) => item.kind === "family" && item.role === "owner")?.ownerId
+    : Object.entries(spaces.families).find(([, family]) => family.role === "owner")?.[0];
   const navigate = useNavigate();
   const [challenge, setChallenge] = useState<Challenge>();
   const [text, setText] = useState("");
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState<DeletionReceipt>();
+  const subscriptionTexts = deletionSubscriptionTexts(profile?.plan, !!profile);
   async function remove() {
     if (text !== "DELETE" || !challenge) return;
     setBusy(true);
@@ -1289,10 +1295,10 @@ export function DeleteAccount({ close }: { close: () => void }) {
       try {
         result = await api.mutate("/account", body, "DELETE");
       } catch (e) {
-        const response = await fetch(
+        const response = await debugFetch(
           `/api/v1/account/deletions/${challenge.challengeId}`,
           {
-            headers: { Authorization: `Bearer ${challenge.token}` },
+            headers: { ...acceptLanguage(), Authorization: `Bearer ${challenge.token}` },
             credentials: "omit",
             cache: "no-store",
           },
@@ -1300,48 +1306,17 @@ export function DeleteAccount({ close }: { close: () => void }) {
         if (!response.ok) throw e;
         result = await response.json();
       }
-      localStorage.setItem(
-        "impo:deletion-receipt",
-        JSON.stringify({
-          ...result,
-          receiptToken: result.receiptToken || challenge.token,
-        }),
-      );
       localStorage.removeItem(key);
-      clearAccountStorage(account, localStorage);
-      setReceipt(result);
-      api.close();
+      await deleteGameStorage(account);
+      if (api.controller.signal.aborted) return;
+      showDeletionOnSignOut({ ...result, receiptToken: result.receiptToken || challenge.token });
+      await signOut();
     } catch (e) {
       setError(e);
     } finally {
       setBusy(false);
     }
   }
-  if (receipt)
-    return (
-      <Dialog isOpen onOpenChange={() => {}} purpose="required" width={560}>
-        <DialogHeader title="Your account is closed." />
-        <DialogBody>
-          <p>
-            You have been signed out. Your account data is unavailable, and
-            cloud cleanup is running. It normally finishes within 24 hours; you
-            can check here for confirmation.
-          </p>
-          {receipt.appleManualRevocationRequired && (
-            <p>
-              Apple authorization could not be removed automatically. Remove
-              Impo from Sign in with Apple in your Apple Account settings. This
-              does not delay deletion of your Impo account.
-            </p>
-          )}
-          <Button
-            label="Sign out"
-            variant="primary"
-            onClick={() => void signOut()}
-          />
-        </DialogBody>
-      </Dialog>
-    );
   return (
     <VStack
       as="section"
@@ -1351,25 +1326,29 @@ export function DeleteAccount({ close }: { close: () => void }) {
     >
       <Trash2 className="confirmation-icon" strokeWidth={1.5} />
       <h2 id="settings-delete-account-title">
-        {challenge ? "One final confirmation" : "Delete your account?"}
+        {challenge ? t("settings.oneFinalConfirmation") : t("settings.deleteYourAccount")}
       </h2>
       <p className="muted">
-        This permanently deletes your conversations, triggers, Briefs, memories
-        and Rewinds. Your connected apps will be disconnected.
+        {t("settings.thisPermanentlyDeletesYourChats")}
       </p>
       <p className="muted">
-        You will be signed out immediately. Cloud cleanup normally finishes
-        within 24 hours. This cannot be undone. Data in your connected apps
-        stays in those apps.
+        {t("settings.youWillBeSignedOut")}
       </p>
-      <Text type="supporting">
-        Deleting your account does not cancel subscriptions. Cancel your
-        subscription in the Plan section before deleting your account.
-      </Text>
-      {!challenge ? (
+      {subscriptionTexts.map((text) => <Text key={text} type="supporting">{text}</Text>)}
+      {!challenge && profile?.plan?.tier === "pro" && profile.plan.store &&
+        <StripePlan plan={profile.plan} showDetails />}
+      {ownedGroup ? (
+        <VStack gap={3} className="notice">
+          <p>{t("settings.transferOrDeleteGroup")}</p>
+          <Button label={t("settings.openGroupSettings")} variant="secondary" onClick={() => {
+            switchTo(ownedGroup);
+            navigate(spaceSettingsRoute("family"));
+          }} />
+        </VStack>
+      ) : !challenge ? (
         <Button
-          label="Continue"
-          variant="destructive"
+          label={t("settings.continue")}
+          variant="primary"
           width="100%"
           className="settings-action"
           clickAction={async () => {
@@ -1383,13 +1362,13 @@ export function DeleteAccount({ close }: { close: () => void }) {
       ) : (
         <>
           <TextInput
-            label="Type DELETE to confirm"
+            label={t("settings.typeDeleteConfirm")}
             width="100%"
             value={text}
             onChange={setText}
           />
           <Button
-            label="Permanently delete account"
+            label={t("settings.permanentlyDeleteAccount")}
             variant="destructive"
             width="100%"
             className="settings-action"
@@ -1404,19 +1383,19 @@ export function DeleteAccount({ close }: { close: () => void }) {
           <p>
             {error instanceof Error && error.message
               ? error.message
-              : "You own a group. Delete it in Group settings before you delete your account."}
+              : t("family.youOwnGroupDeleteSettings")}
           </p>
           <Button
-            label="Open Group settings"
+            label={t("settings.openGroupSettings")}
             variant="secondary"
-            onClick={() => navigate("/settings#family")}
+            onClick={() => navigate(spaceSettingsRoute("family"))}
           />
         </VStack>
       ) : (
         !!error && <ErrorNotice error={error} />
       )}
       <Button
-        label="Cancel"
+        label={t("settings.cancel")}
         variant="ghost"
         width="100%"
         className="settings-action"

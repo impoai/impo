@@ -22,6 +22,12 @@ import kotlinx.serialization.Serializable
     }.joinToString(" · ")
 }
 
+/** The run that wrote a reply (`contracts/message-actions.md`, Trace); [turnId] is null when Rebyte never accepted it. */
+@Serializable data class MessageTrace(val turnId: String? = null, val submissionId: String) {
+    /** The id copied from the trace line: the Rebyte Turn id, or the submission id when there is none. */
+    val copyValue: String get() = turnId?.takeIf { it.isNotBlank() } ?: submissionId
+}
+
 /** 850, 12.4k, 3.2M: one decimal from a thousand. */
 fun compactCount(value: Long): String {
     fun scaled(divisor: Double, unit: String) = String.format(java.util.Locale.ROOT, "%.1f", value / divisor) + unit

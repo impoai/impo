@@ -1,3 +1,4 @@
+import { t, interfaceLanguage } from "./i18n/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
@@ -6,7 +7,7 @@ import { CopyText } from "./content";
 import { useSession } from "./session";
 import type { Share } from "./ShareDialog";
 
-const kindLabel = { reply: "Reply", rewind: "Rewind", post: "Moments" } as const;
+const kindLabel = { get reply() { return t("messageActionSurface.reply"); }, get rewind() { return t("app.rewind"); }, get post() { return t("featureNames.moments"); } } as const;
 
 /** Settings → Shared links: every public link of the account, newest first (contracts/shares.md). */
 export function SharedLinks({ active }: { active: boolean }) {
@@ -29,62 +30,64 @@ export function SharedLinks({ active }: { active: boolean }) {
         data ? { shares: data.shares.filter((s) => s.id !== share.id) } : data,
       );
     } catch {
-      setNotice("Couldn't stop sharing. Try again.");
+      setNotice(t("shareDialog.couldnTStopSharingTry"));
     } finally {
       setStopping(undefined);
     }
   };
-  if (query.isPending) return <Loading />;
-  if (query.error)
-    return (
-      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-    );
-  if (!query.data.shares.length)
-    return <p className="muted">Links you share appear here.</p>;
   return (
     <VStack gap={3}>
+      <p className="muted">{t("sharedLinks.explanation")}</p>
       {notice && (
         <p className="status attention" role="status">
           {notice}
         </p>
       )}
-      {query.data.shares.map((share) => (
-        <VStack key={share.id} gap={2} className="surface shared-link">
-          <VStack gap={1}>
-            <strong className="shared-link-title">{share.title}</strong>
-            <small className="muted">
-              {kindLabel[share.kind]} ·{" "}
-              {new Date(share.createdAt).toLocaleDateString(undefined, {
-                dateStyle: "medium",
-              })}
-            </small>
-          </VStack>
-          <HStack gap={1} vAlign="center" wrap="wrap">
-            <CopyText text={share.url} label="Copy link" compact />
-            <Button
-              label="Open"
-              variant="ghost"
-              size="sm"
-              endContent={<ArrowUpRight />}
-              onClick={() =>
-                window.impoDesktop
-                  ? void window.impoDesktop
-                      .openExternal(share.url)
-                      .catch(() => {})
-                  : void window.open(share.url, "_blank", "noopener,noreferrer")
-              }
-            />
-            <Button
-              label="Stop sharing"
-              variant="ghost"
-              size="sm"
-              isLoading={stopping === share.id}
-              isDisabled={!!stopping}
-              onClick={() => void stop(share)}
-            />
-          </HStack>
+      {query.isPending ? <Loading /> : query.error ? (
+        <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      ) : !query.data.shares.length ? (
+        <p className="muted">{t("sharedLinks.linksYouShareAppearHere")}</p>
+      ) : (
+        <VStack as="ul" role="list" gap={0} className="shared-links-list">
+          {query.data.shares.map((share) => (
+            <VStack as="li" key={share.id} gap={2} className="shared-link">
+              <VStack gap={1}>
+                <strong className="shared-link-title">{share.title}</strong>
+                <small className="muted">
+                  {kindLabel[share.kind]} ·{" "}
+                  {new Date(share.createdAt).toLocaleDateString(interfaceLanguage(), {
+                    dateStyle: "medium",
+                  })}
+                </small>
+              </VStack>
+              <HStack gap={1} vAlign="center" wrap="wrap">
+                <CopyText text={share.url} label={t("groupInvite.copyLink")} compact />
+                <Button
+                  label={t("sharedLinks.open")}
+                  variant="ghost"
+                  size="sm"
+                  endContent={<ArrowUpRight />}
+                  onClick={() =>
+                    window.impoDesktop
+                      ? void window.impoDesktop
+                          .openExternal(share.url)
+                          .catch(() => {})
+                      : void window.open(share.url, "_blank", "noopener,noreferrer")
+                  }
+                />
+                <Button
+                  label={t("shareDialog.stopSharing")}
+                  variant="ghost"
+                  size="sm"
+                  isLoading={stopping === share.id}
+                  isDisabled={!!stopping}
+                  onClick={() => void stop(share)}
+                />
+              </HStack>
+            </VStack>
+          ))}
         </VStack>
-      ))}
+      )}
     </VStack>
   );
 }

@@ -45,11 +45,13 @@ export function expectedError(error: unknown, desktop: boolean) {
  * client. Keeps each exception's type, mechanism and stack frames, and only the account id.
  * Filters run first, on the original error.
  */
-export function redactEvent(event: ErrorEvent): ErrorEvent {
+export function redactEvent(event: ErrorEvent, error?: unknown): ErrorEvent {
   for (const exception of event.exception?.values ?? [])
     if (exception.value !== undefined) exception.value = "[redacted]";
   delete event.message;
   delete event.logentry;
   event.user = event.user?.id ? { id: event.user.id } : undefined;
+  if (error instanceof ApiError && error.status >= 100 && error.status <= 599)
+    event.tags = { ...event.tags, "http.status_code": error.status };
   return event;
 }

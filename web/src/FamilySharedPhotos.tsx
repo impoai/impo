@@ -1,15 +1,18 @@
+import { GroupRulesList } from "./GroupRulesList";
+import { t } from "./i18n/runtime";
 import { featureNames } from "./feature-names";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Smartphone } from "lucide-react";
 import { Thumbnail } from "@astryxdesign/core/Thumbnail";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { ToggleButton, ToggleButtonGroup } from "@astryxdesign/core/ToggleButton";
-import { Button, Dialog, DialogHeader, Eyebrow, HStack, TopBar, VStack } from "./ui";
+import { Button, Dialog, DialogHeader, ErrorNotice, Eyebrow, HStack, TopBar, VStack } from "./ui";
 import { useSession } from "./session";
 import { useFamily, useSpaceLine } from "./FamilyContext";
 import { useThumbnail } from "./family-photo-files";
 import {
+  canRemoveSharedPhoto,
   familyLibrary,
   isLocated,
   keptMember,
@@ -22,6 +25,7 @@ import {
   photoPeople,
   photosOf,
   placesKeys,
+  removeSharedPhoto,
   sharingLine,
   type FamilyLibraryPhoto,
 } from "./family-places";
@@ -68,8 +72,8 @@ export function FamilyPhotosMap({ photos, onSelect, className, cooperative }: {
   if (!shown.length || failed) return null;
   return (
     <VStack className={className} data-testid="family-photos-map">
-      <Suspense fallback={<Spinner size="md" label="Loading the map" />}>
-        <FamilyMap label="Where these photos were taken" pins={pins} fit={fit} fitKey={shown.map((photo) => photo.id).join(",")}
+      <Suspense fallback={<Spinner size="md" label={t("familyLocation.loadingMap")} />}>
+        <FamilyMap label={t("familySharedPhotos.whereThesePhotosWereTaken")} pins={pins} fit={fit} fitKey={shown.map((photo) => photo.id).join(",")}
           cooperative={cooperative} onFailure={() => setFailed(true)} />
       </Suspense>
     </VStack>
@@ -83,6 +87,9 @@ export function FamilyPhotosMap({ photos, onSelect, className, cooperative }: {
 export function FamilyPhotosSheet({ label, photos, selected, onClose }: {
   label: string; photos: FamilyLibraryPhoto[]; selected: string; onClose: () => void;
 }) {
+  const { api } = useSession();
+  const cache = useQueryClient();
+  const sharing = useFamily(!!api.owner).data?.family?.photoSharing;
   const list = useRef<HTMLElement | null>(null);
   // Only the list scrolls (it is the photos' offset parent); the map stays in view above it.
   const reveal = (id: string, smooth: boolean) => {
@@ -93,6 +100,17 @@ export function FamilyPhotosSheet({ label, photos, selected, onClose }: {
     const frame = requestAnimationFrame(() => reveal(selected, false));
     return () => cancelAnimationFrame(frame);
   }, [selected]);
+  async function remove(photo: FamilyLibraryPhoto) {
+    if (!api.owner || !canRemoveSharedPhoto(photo, sharing)) return;
+    await removeSharedPhoto(api, photo.id);
+    await cache.cancelQueries({ queryKey: placesKeys.library });
+    if (api.controller.signal.aborted) return;
+    const withoutPhoto = (photos: FamilyLibraryPhoto[]) => photos.filter((item) => item.id !== photo.id);
+    cache.setQueryData<Awaited<ReturnType<typeof familyLibrary>>>(placesKeys.library, (data) =>
+      data && { ...data, photos: withoutPhoto(data.photos) });
+    cache.setQueriesData<FamilyLibraryPhoto[]>({ queryKey: [...placesKeys.library, "ids"] }, (data) => data && withoutPhoto(data));
+    void cache.invalidateQueries({ queryKey: placesKeys.library });
+  }
   return (
     <Dialog isOpen onOpenChange={(open) => !open && onClose()} width={720} maxHeight="90dvh" aria-label={featureNames.photoRecap}>
       <DialogHeader title={featureNames.photoRecap} subtitle={label} onOpenChange={(open) => !open && onClose()} />
@@ -100,7 +118,7 @@ export function FamilyPhotosSheet({ label, photos, selected, onClose }: {
         <FamilyPhotosMap photos={photos} onSelect={(id) => reveal(id, true)} className="family-sheet-map" />
         <VStack ref={list} gap={5} className="family-sheet-list">
           {photos.map((photo) => (
-            <SheetPhoto key={photo.id} photo={photo} />
+            <SheetPhoto key={photo.id} photo={photo} remove={api.owner && canRemoveSharedPhoto(photo, sharing) ? () => remove(photo) : undefined} />
           ))}
         </VStack>
       </VStack>
@@ -108,17 +126,39 @@ export function FamilyPhotosSheet({ label, photos, selected, onClose }: {
   );
 }
 
-function SheetPhoto({ photo }: { photo: FamilyLibraryPhoto }) {
+function SheetPhoto({ photo, remove }: { photo: FamilyLibraryPhoto; remove?: () => Promise<void> }) {
   const { src, failed } = useThumbnail(photo.thumbnail);
   const caption = photoCaption(photo);
   const { width, height } = photo.thumbnail;
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState<unknown>();
   return (
     <VStack gap={1} data-photo-id={photo.id}>
       {/* The frame keeps the photo's shape: as wide as the sheet, or narrower when 60% of the window height stops it. */}
       <VStack className="family-sheet-photo" style={{ aspectRatio: `${Math.max(1, width)} / ${Math.max(1, height)}`, ["--photo-ratio" as string]: Math.max(1, width) / Math.max(1, height) }}>
-        {src && !failed ? <img src={src} alt={caption} width={width} height={height} /> : failed ? null : <Spinner size="md" label="Loading photo" />}
+        {src && !failed ? <img src={src} alt={caption} width={width} height={height} /> : failed ? null : <Spinner size="md" label={t("familySharedPhotos.loadingPhoto")} />}
       </VStack>
-      <small>{caption}</small>
+      <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+        <small>{caption}</small>
+        {remove && !confirming && <Button label={t("familySharedPhotos.removeFromGroup")} variant="ghost" size="sm"
+          onClick={() => { setError(undefined); setConfirming(true); }} />}
+      </HStack>
+      {remove && confirming && <VStack gap={2} className="notice">
+        <p>{t("familySharedPhotos.removeSharedCopy")}</p>
+        {!!error && <ErrorNotice error={error} />}
+        <HStack gap={2} wrap="wrap">
+          <Button label={t("settings.cancel")} variant="ghost" size="sm" isDisabled={removing} onClick={() => setConfirming(false)} />
+          <Button label={t("familySharedPhotos.removeFromGroup")} variant="destructive" size="sm" isLoading={removing}
+            onClick={async () => {
+              setRemoving(true);
+              setError(undefined);
+              try { await remove(); setConfirming(false); }
+              catch (failure) { setError(failure); }
+              finally { setRemoving(false); }
+            }} />
+        </HStack>
+      </VStack>}
     </VStack>
   );
 }
@@ -129,10 +169,10 @@ function PeopleChips({ photos, member, onChange }: { photos: FamilyLibraryPhoto[
   if (people.length < 2) return null;
   return (
     <HStack className="family-people">
-      <ToggleButtonGroup label="Whose photos" value={member ?? "everyone"} onChange={(value) => onChange(typeof value === "string" && value !== "everyone" ? value : undefined)}>
-        <ToggleButton value="everyone" label="Everyone" />
+      <ToggleButtonGroup label={t("familySharedPhotos.whosePhotos")} value={member ?? "everyone"} onChange={(value) => onChange(typeof value === "string" && value !== "everyone" ? value : undefined)}>
+        <ToggleButton value="everyone" label={t("familySharedPhotos.everyone")} />
         {people.map((person) => (
-          <ToggleButton key={person.userId} value={person.userId} label={person.self ? "You" : person.name} />
+          <ToggleButton key={person.userId} value={person.userId} label={person.self ? t("settings.you") : person.name} />
         ))}
       </ToggleButtonGroup>
     </HStack>
@@ -151,18 +191,18 @@ export function FamilyLibraryGallery({ family }: { family: string }) {
   const all = read.data?.photos ?? [];
   const member = keptMember(all, chosen);
   const photos = useMemo(() => photosOf(all, member), [all, member]);
-  const sheetLabel = `Shared in ${family}`;
+  const sheetLabel = t("familySharedPhotos.sharedFamily", { family });
   return (
     <VStack gap={3} data-testid="family-library">
       <Eyebrow>{sheetLabel}</Eyebrow>
       {read.isPending ? (
         <VStack padding={6} hAlign="center">
-          <Spinner size="md" label="Loading the group's photos" />
+          <Spinner size="md" label={t("familySharedPhotos.loadingGroupSPhotos")} />
         </VStack>
       ) : !read.data ? (
         <HStack className="notice error" gap={3} role="alert" wrap="wrap" vAlign="center">
-          <p>Couldn't load the group's photos.</p>
-          <Button label="Try again" variant="secondary" size="sm" isLoading={read.isFetching} onClick={() => void read.refetch()} />
+          <p>{t("familySharedPhotos.couldnTLoadGroupS")}</p>
+          <Button label={t("app.tryAgain")} variant="secondary" size="sm" isLoading={read.isFetching} onClick={() => void read.refetch()} />
         </HStack>
       ) : !all.length ? (
         <p className="muted" data-testid="family-library-empty">{libraryEmpty(family)}</p>
@@ -175,7 +215,7 @@ export function FamilyLibraryGallery({ family }: { family: string }) {
               <FamilyPhotoTile key={photo.id} photo={photo} onOpen={() => setOpened(photo.id)} />
             ))}
           </VStack>
-          {read.data.truncated && <small className="muted">{libraryTruncated}</small>}
+          {read.data.truncated && <small className="muted">{libraryTruncated()}</small>}
         </>
       )}
       {opened && photos.some((photo) => photo.id === opened) && (
@@ -192,7 +232,7 @@ export function FamilyLibraryGallery({ family }: { family: string }) {
  */
 export function FamilySharedPhotosPage() {
   const space = useSpaceLine();
-  const family = space ?? "your group";
+  const family = space ?? t("common.yourGroup");
   const sharing = sharingLine(useFamily().data?.family?.photoSharing, family);
   return (
     <VStack className="family-photos-page" gap={0} data-testid="family-photos">
@@ -204,7 +244,8 @@ export function FamilySharedPhotosPage() {
             <Smartphone className="row-icon" strokeWidth={1.5} aria-hidden />
             <VStack gap={2} className="grow">
               <h3>{sharing.title}</h3>
-              <p>{sharing.body}</p>
+              <GroupRulesList kind="photo" />
+              {sharing.detail && <small className="muted">{sharing.detail}</small>}
             </VStack>
           </HStack>
         </VStack>

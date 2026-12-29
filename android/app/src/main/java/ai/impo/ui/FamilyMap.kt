@@ -1,5 +1,9 @@
 package ai.impo.ui
 
+import ai.impo.title
+import ai.impo.appString
+import androidx.compose.ui.res.stringResource
+import ai.impo.R
 import ai.impo.client.FamilyMapBounds
 import ai.impo.client.FamilyMercator
 import android.content.Context
@@ -57,8 +61,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -87,7 +91,7 @@ import kotlin.math.roundToInt
 // OpenStreetMap attribution always in view. Points are WGS-84 and OSM tiles need no shift (the GCJ-02 shift on iOS is
 // for Apple's map in mainland China only).
 
-internal const val FamilyMapAttribution = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
+internal val FamilyMapAttribution get() = appString(R.string.group_map_openfreemap_openmaptiles_data_from_openstreetmap)
 private const val AttributionLink = "https://www.openstreetmap.org/copyright"
 
 internal fun familyMapStyle(dark: Boolean) = if (dark) "https://tiles.openfreemap.org/styles/dark" else "https://tiles.openfreemap.org/styles/liberty"
@@ -252,7 +256,7 @@ internal fun Modifier.atPoint(at: Offset, anchorY: Float = 1f): Modifier = layou
     val colors = LocalImpoColors.current
     Text(FamilyMapAttribution, fontSize = 9.sp, lineHeight = 11.sp, color = colors.ink.copy(alpha = .8f), maxLines = 1,
         modifier = modifier.padding(4.dp).clip(RoundedCornerShape(4.dp)).background(colors.paper.copy(alpha = .78f))
-            .clickable(role = Role.Button, onClickLabel = "OpenStreetMap copyright") { uri.openUri(AttributionLink) }
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.group_map_openstreetmap_copyright)) { uri.openUri(AttributionLink) }
             .padding(horizontal = 4.dp, vertical = 1.dp))
 }
 
@@ -305,7 +309,7 @@ private suspend fun snapshot(context: Context, camera: ai.impo.client.FamilyMapC
         } }
         when (val current = shot) {
             is Snapshot.Ready -> Image(current.bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-            Snapshot.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ImpoLoadingIndicator(Modifier.size(24.dp), "Loading map") }
+            Snapshot.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ImpoLoadingIndicator(Modifier.size(24.dp), stringResource(R.string.group_map_loading_map)) }
             Snapshot.Failed -> Unit
         }
         if (onTap != null) Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = tapLabel, onClick = onTap))
@@ -336,11 +340,11 @@ private suspend fun snapshot(context: Context, camera: ai.impo.client.FamilyMapC
     val colors = LocalImpoColors.current
     Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(horizontal = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.ink, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-            if (!space.isNullOrBlank()) Text(space, style = MaterialTheme.typography.labelMedium, color = colors.muted, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { contentDescription = "In $space" })
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.ink,
+                textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+            if (!space.isNullOrBlank()) Text(space, style = MaterialTheme.typography.labelMedium, color = colors.muted,
+                textAlign = TextAlign.Center, modifier = Modifier.semantics { contentDescription = appString(R.string.group_map_in_1_s, space) })
         }
-        if (back != null) GlassCircleButton(ImpoIcons.ArrowLeft, "Back", back, Modifier.align(Alignment.CenterStart))
+        if (back != null) GlassCircleButton(ImpoIcons.ArrowLeft, stringResource(R.string.common_back), back, Modifier.align(Alignment.CenterStart))
     }
 }

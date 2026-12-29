@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="more_group_info">그룹 정보</string>
+    <string name="more_group_agent_settings">그룹 에이전트 설정</string>
+    <string name="more_agent_picture">에이전트 사진</string>
+    <string name="more_network">네트워크</string>
+    <string name="more_reset">초기화</string>
+    <string name="more_since_reset">초기화 이후</string>
+    <string name="more_requests">요청</string>
+    <string name="more_per_minute">분당</string>
+    <string name="more_received">수신</string>
+    <string name="more_sent">송신</string>
+    <string name="more_cancelled">취소됨</string>
+</resources>

@@ -1,0 +1,23 @@
+<resources>
+    <string name="parity_back_to_invite">招待に戻る</string>
+    <string name="parity_unsynced_group_work">未同期のグループの作業</string>
+    <string name="parity_withdraw_invite">招待を取り消す</string>
+    <string name="parity_delete_group_owner">アカウントを削除する前に、%1$sのオーナー権限を譲渡するか、グループを削除してください。</string>
+    <string name="parity_run_queued">待機中</string>
+    <string name="parity_run_started">開始済み</string>
+    <string name="parity_run_running">実行中</string>
+    <string name="parity_run_waiting_device">デバイスを待っています</string>
+    <string name="parity_run_failed">失敗</string>
+    <string name="parity_run_cancelled">キャンセル済み</string>
+    <string name="parity_run_unavailable">利用不可</string>
+    <string name="parity_schedule_managed_by">管理：%1$s</string>
+    <string name="parity_search_zones">タイムゾーンを検索</string>
+    <string name="parity_group_agent_name">エージェント名</string>
+    <string name="parity_load_more">さらに読み込む</string>
+    <string name="parity_app_store_qr">App StoreのImpoのQRコード</string>
+    <string name="parity_open_app_store">App Storeで開く</string>
+    <string name="parity_reply_table">表。スクロールすると、ほかの列が表示されます</string>
+    <string name="parity_code">コード</string>
+    <string name="parity_copy_code">コードをコピー</string>
+    <string name="parity_invitations">招待</string>
+</resources>

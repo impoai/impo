@@ -11,26 +11,31 @@ enum ImpoFeature: String {
     var image: Image { Image(rawValue).renderingMode(.original) }
 
     #if canImport(UIKit)
-    @MainActor private static var rewindBitmaps: [Int: CGImage] = [:]
+    @MainActor private static var bitmaps: [ImpoFeature: [Int: CGImage]] = [:]
 
     /// WidgetKit archives the bitmap's pixel dimensions, even when a SwiftUI frame is smaller, and
     /// draws a gray placeholder for the full 1254 px artwork in a Live Activity or watch complication.
     @MainActor func image(size: CGFloat, scale: CGFloat) -> Image {
-        guard self == .rewind else { return image }
-        let pixels = max(1, Int(ceil(size * scale)))
-        if let bitmap = Self.rewindBitmaps[pixels] {
-            return Image(decorative: bitmap, scale: scale).renderingMode(.original)
-        }
-        guard let source = UIImage(named: rawValue)?.cgImage,
-              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: colorSpace,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
-        context.interpolationQuality = .high
-        context.draw(source, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
-        guard let bitmap = context.makeImage() else { return image }
-        Self.rewindBitmaps[pixels] = bitmap
+        guard let bitmap = bitmap(size: size, scale: scale) else { return image }
         return Image(decorative: bitmap, scale: scale).renderingMode(.original)
+    }
+
+    @MainActor func bitmap(size: CGFloat, scale: CGFloat) -> CGImage? {
+        let pixels = max(1, Int(ceil(size * scale)))
+        if let bitmap = Self.bitmaps[self]?[pixels] { return bitmap }
+        guard let source = UIImage(named: rawValue)?.cgImage else { return nil }
+        let ratio = CGFloat(pixels) / CGFloat(max(source.width, source.height))
+        let width = max(1, Int((CGFloat(source.width) * ratio).rounded()))
+        let height = max(1, Int((CGFloat(source.height) * ratio).rounded()))
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: colorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let bitmap = context.makeImage() else { return nil }
+        Self.bitmaps[self, default: [:]][pixels] = bitmap
+        return bitmap
     }
     #endif
 }

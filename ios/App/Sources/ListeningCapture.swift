@@ -105,7 +105,7 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
                 accepting = false
                 if !overflowReported {
                     overflowReported = true
-                    queue.async { [weak self] in self?.fail("Rewind couldn't keep up with the microphone. Saved speech is kept; tap Rewind to restart.") }
+                    queue.async { [weak self] in self?.fail(String(localized: "Rewind couldn't keep up with the microphone. Saved speech is kept; tap Rewind to restart.")) }
                 }
                 return false
             }
@@ -114,7 +114,7 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
         guard allowed else { return }
         guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else {
             gate.withLock { pendingBuffers -= 1 }; packets.leave()
-            queue.async { [weak self] in self?.fail("Couldn't buffer microphone audio. Tap Rewind to restart.") }
+            queue.async { [weak self] in self?.fail(String(localized: "Couldn't buffer microphone audio. Tap Rewind to restart.")) }
             return
         }
         copy.frameLength = buffer.frameLength
@@ -133,7 +133,7 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
                 failed = true; gate.withLock { accepting = false }
                 update(.interrupted) // Close the file at the gap; a new capture gets a new clock origin.
             }
-            catch { fail(error is ListeningCaptureError ? "Couldn't continue this Rewind. Check iPhone storage and tap Rewind to restart." : "Audio processing stopped. Saved speech is kept; tap Rewind to restart.") }
+            catch { fail(error is ListeningCaptureError ? String(localized: "Couldn't continue this Rewind. Check iPhone storage and tap Rewind to restart.") : String(localized: "Audio processing stopped. Saved speech is kept; tap Rewind to restart.")) }
         }
     }
 
@@ -259,7 +259,7 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
                     }
                     for event in segmenter.finish() { try writer?.handle(event) }
                     update(.saved)
-                } catch { failure = "Couldn't finish this Rewind. Saved audio remains on this iPhone for recovery." }
+                } catch { failure = String(localized: "Couldn't save the last part of this Rewind.") }
                 writer = nil; converter = nil; vad = nil; remainder.removeAll()
                 recordEnergyIfNeeded(force: true)
                 // A system interruption already deactivated us. Keep the system's

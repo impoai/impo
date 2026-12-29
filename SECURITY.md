@@ -15,10 +15,10 @@ otherwise contact the maintainers privately through the project website.
 
 ## Checking a change
 
-Install Gitleaks and run `npm run check:secrets` before pushing. The check scans
-tracked/non-ignored files and reachable Git history with redacted output. CI runs
-the same check. Test tokens must be clearly synthetic; broad path allowlists are
-not a substitute for reviewing findings.
+Install Gitleaks and run `npm run check:secrets` locally before pushing. The check
+scans tracked and non-ignored files and reachable Git history with redacted output.
+Use clearly synthetic test tokens and review findings individually. Avoid broad
+path allowlists.
 
 A clean automated scan is not proof that every possible credential format is
 covered. If a real credential is exposed, revoke or rotate it, remove it from

@@ -1,6 +1,33 @@
 import SwiftUI
 import InstantClient
 
+extension InterfaceLanguage {
+    static func isChinese(_ language: String) -> Bool {
+        let tag = match([language])
+        return tag == "zh-CN" || tag == "zh-TW"
+    }
+
+    static func displayName(for localization: String? = current) -> String {
+        AccountLanguages.name(match(localization.map { [$0] } ?? []))
+    }
+}
+
+struct AgentLanguageRegionRow: View {
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: {
+            ListRowLabel(icon: "globe", title: String(localized: "Agent language & region"))
+        }
+        .buttonStyle(RowPressStyle())
+        .paperSurface()
+        .accessibilityIdentifier("agent.language-region")
+        .sheet(isPresented: $showing) {
+            AgentLanguageRegionSettingsView().environment(\.hidesSpaceInPageHeader, false).primaryPagePresentation()
+        }
+    }
+}
+
 /// The account's languages, region format and time zone (contracts/client-protocol.md, Language and region).
 /// Values are unknown until this login's profile loads. Edits persist on this iPhone before they are sent,
 /// and stay pending until the server accepts them.
@@ -17,7 +44,7 @@ final class LanguageRegionModel {
     var primary: String? { languages.first }
     var others: [String] { Array(languages.dropFirst()) }
     @ObservationIgnored var device: () -> DeviceRegion = { .current }
-    @ObservationIgnored private var writing: Task<Void, Never>?
+    @ObservationIgnored private var writes: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var scope: String?
     @ObservationIgnored private var client: InstantClient?
     @ObservationIgnored private var revision = UUID()
@@ -52,7 +79,7 @@ final class LanguageRegionModel {
     func loadFailed(scope: String?, client: InstantClient?) {
         configure(scope: scope, client: client)
         guard scope != nil, !loaded else { return }
-        error = "Couldn't load your language and region."
+        error = String(localized: "Couldn't load your language and region.")
     }
 
     func choosePrimary(_ tag: String) {
@@ -93,15 +120,15 @@ final class LanguageRegionModel {
             if profileOrder.confirm(ticket) { confirmed = profile }
             persist(scope); show()
             if !pending.isEmpty { write() }
-        } catch let failure as InstantAPIError where failure.statusCode == 400 {
+        } catch let failure as InstantAPIError where failure.statusCode == 400 || failure.code == "family_owner_only" {
             guard token == revision else { return }
             // The server refused these values; sending them again would fail the same way.
-            if pending == sent { pending = LanguageRegionUpdate() }
+            if pending == sent || failure.code == "family_owner_only" { pending = LanguageRegionUpdate() }
             persist(scope); show()
-            error = "That choice wasn't saved. Please choose again."
+            error = GroupPermissions.refusal(failure, fallback: String(localized: "That choice wasn't saved. Please choose again."))
         } catch {
             guard token == revision else { return }
-            self.error = "Couldn't save your language and region. We'll retry when you're connected."
+            self.error = String(localized: "Couldn't save your language and region. We'll retry when you're connected.")
         }
     }
 
@@ -112,14 +139,23 @@ final class LanguageRegionModel {
         write()
     }
 
-    private func write() { writing = Task { await flush() } }
+    private func write() {
+        let id = UUID()
+        writes[id] = Task {
+            defer { writes[id] = nil }
+            if !Task.isCancelled { await flush() }
+        }
+    }
 
     /// Waits for writes in flight, including ones they start.
     func settle() async {
-        while let task = writing {
-            await task.value
-            if writing == task { return }
-        }
+        while let task = writes.values.first { await task.value }
+    }
+
+    func drain() async {
+        configure(scope: nil, client: nil)
+        for task in writes.values { task.cancel() }
+        await settle()
     }
 
     private func persist(_ scope: String) {
@@ -139,15 +175,15 @@ final class LanguageRegionModel {
     private static func pendingKey(_ scope: String) -> String { "impo.languageRegion.pending|" + scope }
 }
 
-/// Language, also-spoken languages, region format and time zone, as sections of a Form inside a
-/// NavigationStack (Settings → About you → Profile). Each choice saves to the account at once.
-/// The Form that shows it refreshes the profile when the region has not loaded.
 struct LanguageRegionSections: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         let region = model.region
         Group {
-            if region.loaded { choices(region) } else {
+            if region.loaded {
+                if model.groupPermissions.editsAgent { choices(region) }
+                else { summary(region) }
+            } else {
                 Section {
                     if let error = region.error {
                         Text(error)
@@ -160,13 +196,32 @@ struct LanguageRegionSections: View {
         }
     }
 
+    private func summary(_ region: LanguageRegionModel) -> some View {
+        let confirmed = region.confirmed
+        let languages = confirmed?.languages ?? []
+        let notSet = String(localized: "Not set")
+        return Section {
+            LabeledContent("Reply language", value: languages.first.map(AccountLanguages.name) ?? notSet)
+            if languages.count > 1 {
+                LabeledContent("Also understands", value: languages.dropFirst().map(AccountLanguages.name).formatted(.list(type: .and)))
+            }
+            LabeledContent("Region format", value: confirmed?.locale.map(Self.localeName) ?? notSet)
+            LabeledContent("Time zone", value: confirmed?.timeZone.map(Self.zoneName) ?? notSet)
+            if let error = region.error { Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
+        } footer: {
+            RegionFooter(FamilyText.language)
+        }.listRowBackground(InstantStyle.paperElevated)
+    }
+
     @ViewBuilder private func choices(_ region: LanguageRegionModel) -> some View {
         Section {
             NavigationLink {
-                OptionList(title: "Language", options: AccountLanguages.supported.map { ($0.tag, $0.name, nil) }, selected: region.confirmed?.languages.first) { region.choosePrimary($0 ?? AccountLanguages.fallback) }
-            } label: { LabeledContent("Language", value: (region.confirmed?.languages.first).map(AccountLanguages.name) ?? "Not set") }
+                OptionList(title: String(localized: "Reply language"), options: AccountLanguages.supported.map { ($0.tag, $0.name, nil) }, selected: region.confirmed?.languages.first) { region.choosePrimary($0 ?? AccountLanguages.fallback) }
+            } label: { LabeledContent(String(localized: "Reply language"), value: (region.confirmed?.languages.first).map(AccountLanguages.name) ?? String(localized: "Not set")) }
                 .accessibilityIdentifier("region.language")
-        } header: { SectionEyebrow(text: "Language") }.listRowBackground(InstantStyle.paperElevated)
+        } footer: {
+            RegionFooter(String(localized: "The language the agent replies in."))
+        }.listRowBackground(InstantStyle.paperElevated)
         Section {
             ForEach(AccountLanguages.supported.filter { $0.tag != region.confirmed?.languages.first }, id: \.tag) { language in
                 let chosen = Array((region.confirmed?.languages ?? []).dropFirst()).contains(language.tag)
@@ -177,29 +232,29 @@ struct LanguageRegionSections: View {
                 .accessibilityAddTraits(chosen ? .isSelected : [])
                 .accessibilityIdentifier("region.also.\(language.tag)")
             }
-        } header: { SectionEyebrow(text: "Also speak") } footer: { RegionFooter("Voice input recognizes these languages.") }
+        } header: { SectionEyebrow(text: String(localized: "Also understands")) } footer: { RegionFooter(String(localized: "Voice input also recognizes these languages.")) }
             .listRowBackground(InstantStyle.paperElevated)
         Section {
             NavigationLink {
                 // A Family's region and time zone are set by hand: several people's devices share it
                 // (contracts/family.md, Profile).
-                OptionList(title: "Region format", options: (model.isFamilyContext ? [] : [(nil, "Automatic", Self.localeName(region.device().locale))])
+                OptionList(title: String(localized: "Region format"), options: (model.isFamilyContext ? [] : [(nil, String(localized: "Automatic"), Self.localeName(region.device().locale))])
                            + AccountLanguages.supported.map { ($0.tag, Self.localeName($0.tag), nil) },
                            selected: (region.confirmed?.localeAuto ?? true) && !model.isFamilyContext ? nil : region.confirmed?.locale) { region.chooseLocale($0) }
             } label: {
-                LabeledContent("Region format", value: (region.confirmed?.localeAuto ?? true) && !model.isFamilyContext ? "Automatic" : (region.confirmed?.locale).map(Self.localeName) ?? "Not set")
+                LabeledContent(String(localized: "Region format"), value: (region.confirmed?.localeAuto ?? true) && !model.isFamilyContext ? String(localized: "Automatic") : (region.confirmed?.locale).map(Self.localeName) ?? String(localized: "Not set"))
             }.accessibilityIdentifier("region.format")
-        } header: { SectionEyebrow(text: "Region format") }.listRowBackground(InstantStyle.paperElevated)
+        } header: { SectionEyebrow(text: String(localized: "Region format")) }.listRowBackground(InstantStyle.paperElevated)
         Section {
             if !model.isFamilyContext {
                 Toggle("Automatic", isOn: Binding(get: { (region.confirmed?.timeZoneAuto ?? true) }, set: { region.setTimeZoneAuto($0) }))
                     .accessibilityIdentifier("region.timezone-auto")
             }
             if (region.confirmed?.timeZoneAuto ?? true) && !model.isFamilyContext {
-                LabeledContent("Time zone", value: Self.zoneName(region.confirmed?.timeZone ?? region.device().timeZone))
+                LabeledContent(String(localized: "Time zone"), value: Self.zoneName(region.confirmed?.timeZone ?? region.device().timeZone))
             } else {
                 NavigationLink { RegionTimeZones(selected: region.confirmed?.timeZone) { region.chooseTimeZone($0) } } label: {
-                    LabeledContent("Time zone", value: (region.confirmed?.timeZone).map(Self.zoneName) ?? "Not set")
+                    LabeledContent(String(localized: "Time zone"), value: (region.confirmed?.timeZone).map(Self.zoneName) ?? String(localized: "Not set"))
                 }.accessibilityIdentifier("region.timezone")
             }
             if region.saving { ProgressView("Saving…").font(AppFont.meta) }
@@ -207,10 +262,10 @@ struct LanguageRegionSections: View {
                 Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                 Button("Retry") { Task { await region.flush() } }.disabled(region.saving)
             }
-        } header: { SectionEyebrow(text: "Time zone") } footer: {
+        } header: { SectionEyebrow(text: String(localized: "Time zone")) } footer: {
             RegionFooter(model.isFamilyContext
-                ? "These are the group's: everyone in it sees and changes the same ones. Language sets how Impo replies here, hears voice and writes the group's Moments posts and memories. Region sets date and number formats and the time zone for its Moments. Your own are in Personal."
-                : "Language sets how Impo replies, transcribes your voice and writes Moments posts and memories. Region sets date and number formats and the time zone for Moments. The app's own text follows your device.")
+                ? FamilyText.language
+                : String(localized: "These settings apply to your Personal agent. Region and time zone are used for dates, numbers and Moments."))
         }.listRowBackground(InstantStyle.paperElevated)
     }
 
@@ -239,7 +294,7 @@ private struct OptionList: View {
                     }
                 }.accessibilityAddTraits(option.tag == selected ? .isSelected : [])
             }.listRowBackground(InstantStyle.paperElevated)
-        }.navigationTitle(title).scrollContentBackground(.hidden).background(InstantStyle.paper)
+        }.navigationTitle(title).toolbar(.visible, for: .navigationBar).scrollContentBackground(.hidden).background(InstantStyle.paper)
     }
 }
 
@@ -255,7 +310,7 @@ private struct RegionTimeZones: View {
                     HStack { Text(LanguageRegionSections.zoneName(zone)).foregroundStyle(InstantStyle.ink); Spacer(); if selected == zone { ImpoIcon("checkmark") } }
                 }
             }.listRowBackground(InstantStyle.paperElevated)
-        }.searchable(text: $search).navigationTitle("Time zone").scrollContentBackground(.hidden).background(InstantStyle.paper)
+        }.searchable(text: $search).navigationTitle("Time zone").toolbar(.visible, for: .navigationBar).scrollContentBackground(.hidden).background(InstantStyle.paper)
     }
 }
 

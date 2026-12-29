@@ -8,14 +8,20 @@ public struct AccountPlan: Decodable, Equatable, Sendable {
     public let willRenew: Bool?
     public let store: String?
     public let environment: String?
+    public let duplicate: Bool?
+    public let duplicateStores: [String]?
 
     public var isPro: Bool { tier == "pro" }
+    /// The stores of the other subscriptions that charge now, empty when the server names none; nil while the account pays once.
+    public var otherStores: [String]? { isPro && duplicate == true ? duplicateStores ?? [] : nil }
 
-    public init(tier: String, since: Date? = nil, expiresAt: Date? = nil, willRenew: Bool? = nil, store: String? = nil, environment: String? = nil) {
+    public init(tier: String, since: Date? = nil, expiresAt: Date? = nil, willRenew: Bool? = nil, store: String? = nil, environment: String? = nil,
+                duplicate: Bool? = nil, duplicateStores: [String]? = nil) {
         self.tier = tier; self.since = since; self.expiresAt = expiresAt; self.willRenew = willRenew; self.store = store; self.environment = environment
+        self.duplicate = duplicate; self.duplicateStores = duplicateStores
     }
 
-    private enum CodingKeys: String, CodingKey { case tier, since, expiresAt, willRenew, store, environment }
+    private enum CodingKeys: String, CodingKey { case tier, since, expiresAt, willRenew, store, environment, duplicate, duplicateStores }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         tier = try c.decode(String.self, forKey: .tier)
@@ -24,6 +30,8 @@ public struct AccountPlan: Decodable, Equatable, Sendable {
         willRenew = try c.decodeIfPresent(Bool.self, forKey: .willRenew)
         store = try c.decodeIfPresent(String.self, forKey: .store)
         environment = try c.decodeIfPresent(String.self, forKey: .environment)
+        duplicate = try? c.decodeIfPresent(Bool.self, forKey: .duplicate)
+        duplicateStores = try? c.decodeIfPresent([String].self, forKey: .duplicateStores)
     }
 }
 
@@ -77,11 +85,18 @@ public struct AccountProfile: Decodable, Equatable, Sendable {
     /// members and only an explicit mention reaches the agent; in Personal, a gadget may be chosen. False when absent.
     public let familyChat: Bool
     public let speechInput: String?
+    /// The person's choice for the audio of new Rewinds; nil until they choose.
+    public let rewindAudio: RewindAudioChoice?
+    /// The server knows the Rewind audio choice. False from a server before the choice existed, which keeps every
+    /// Rewind's audio as before and refuses the field in `PATCH /profile`; an app then asks nothing.
+    public let rewindAudioSupported: Bool
 
     public init(onboarded: Bool, displayName: String? = nil, assistantName: String? = nil, avatarIndex: Int? = nil, mode: String? = nil, model: String? = nil, plan: AccountPlan? = nil, accountId: String? = nil,
-                languages: [String] = [], locale: String? = nil, localeAuto: Bool = true, timeZone: String? = nil, timeZoneAuto: Bool = true, links: ProfileLinks? = nil, linksPrompted: Bool? = nil, customInstructions: String? = nil, location: TodayLocation? = nil, aiConsent: Bool? = nil, photoConsent: Bool? = nil, family: Bool = false, photoModels: Bool = false, familyChat: Bool = false, speechInput: String? = nil) {
+                languages: [String] = [], locale: String? = nil, localeAuto: Bool = true, timeZone: String? = nil, timeZoneAuto: Bool = true, links: ProfileLinks? = nil, linksPrompted: Bool? = nil, customInstructions: String? = nil, location: TodayLocation? = nil, aiConsent: Bool? = nil, photoConsent: Bool? = nil, family: Bool = false, photoModels: Bool = false, familyChat: Bool = false, speechInput: String? = nil, rewindAudio: RewindAudioChoice? = nil, rewindAudioSupported: Bool = true) {
         self.familyChat = familyChat
         self.speechInput = speechInput
+        self.rewindAudio = rewindAudio
+        self.rewindAudioSupported = rewindAudioSupported
         self.family = family
         self.photoModels = photoModels
         self.aiConsent = aiConsent
@@ -105,7 +120,7 @@ public struct AccountProfile: Decodable, Equatable, Sendable {
         self.linksPrompted = linksPrompted
     }
 
-    private enum CodingKeys: String, CodingKey { case accountId, mode, model, plan, onboarded, displayName, assistantName, avatarIndex, languages, locale, localeAuto, timeZone, timeZoneAuto, links, linksPrompted, customInstructions, location, aiConsent, photoConsent, family, photoModels, familyChat, speechInput }
+    private enum CodingKeys: String, CodingKey { case accountId, mode, model, plan, onboarded, displayName, assistantName, avatarIndex, languages, locale, localeAuto, timeZone, timeZoneAuto, links, linksPrompted, customInstructions, location, aiConsent, photoConsent, family, photoModels, familyChat, speechInput, rewindAudio }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         accountId = try c.decodeIfPresent(String.self, forKey: .accountId)
@@ -131,7 +146,16 @@ public struct AccountProfile: Decodable, Equatable, Sendable {
         photoModels = (try? c.decodeIfPresent(Bool.self, forKey: .photoModels)) == true
         familyChat = (try? c.decodeIfPresent(Bool.self, forKey: .familyChat)) == true
         speechInput = try? c.decodeIfPresent(String.self, forKey: .speechInput)
+        rewindAudio = ((try? c.decodeIfPresent(String.self, forKey: .rewindAudio)) ?? nil).flatMap(RewindAudioChoice.init(rawValue:))
+        rewindAudioSupported = c.contains(.rewindAudio)
     }
+}
+
+/// What happens to a Rewind's audio once its transcript and Note are done: `keep` stores it so the transcript can
+/// be played back, `delete` removes it. The person chooses before their first Rewind and can change it in Settings;
+/// a change applies to Rewinds started after it.
+public enum RewindAudioChoice: String, Codable, CaseIterable, Sendable {
+    case keep, delete
 }
 
 /// The public identifiers a user shares so Impo can look them up (contracts/client-protocol.md,
@@ -157,8 +181,8 @@ public struct ProfileLinks: Codable, Equatable, Sendable {
             case .x: "X"
             case .linkedin: "LinkedIn"
             case .instagram: "Instagram"
-            case .website: "Website"
-            case .phone: "Phone"
+            case .website: String(localized: "Website", bundle: .module)
+            case .phone: String(localized: "Phone", bundle: .module)
             }
         }
         public var placeholder: String {
@@ -391,7 +415,7 @@ public struct AgentModelChoice: Decodable, Equatable, Sendable, Identifiable {
         case "alibaba": "Alibaba"
         case "moonshot": "Moonshot"
         case "rebyte": "Rebyte"
-        default: "Other"
+        default: String(localized: "Other", bundle: .module)
         }
     }
 }
@@ -399,11 +423,39 @@ public struct AgentModelChoice: Decodable, Equatable, Sendable, Identifiable {
 public struct ModelCatalog: Decodable, Equatable, Sendable {
     public let power: [AgentModelChoice]
     public let catalog: [AgentModelChoice]
-    public init(power: [AgentModelChoice], catalog: [AgentModelChoice]) { self.power = power; self.catalog = catalog }
+    public let admin: Bool?
+    public init(power: [AgentModelChoice], catalog: [AgentModelChoice], admin: Bool? = nil) {
+        self.power = power; self.catalog = catalog; self.admin = admin
+    }
     public func selectedID(_ model: String?) -> String? { model ?? power.first?.id }
     public func summary(mode: String, model: String?) -> String {
-        guard mode == "Power" else { return "Balanced" }
+        guard mode == "Power" else { return String(localized: "Balanced", bundle: .module) }
         let id = selectedID(model)
-        return "Power · " + (catalog.first { $0.id == id }?.name ?? id ?? "Default")
+        let choice = power.first { $0.id == id } ?? (admin == true ? catalog.first { $0.id == id } : nil)
+        return choice.map { String(localized: "Power · \(String(describing: $0.name))", bundle: .module) } ?? String(localized: "Power", bundle: .module)
+    }
+}
+
+
+public enum AccountNameRules {
+    public static let limit = 100
+
+    public static func needsName(_ confirmedName: String?) -> Bool {
+        confirmedName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+    }
+
+    public static func validName(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.utf16.count <= limit, !name.contains("\u{0}") else { return nil }
+        return name
+    }
+
+    public static func signInName(first: String?, last: String?) -> String {
+        let parts = [first, last].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        var length = 0
+        return String(parts.joined(separator: " ").prefix { character in
+            length += String(character).utf16.count
+            return length <= limit
+        })
     }
 }

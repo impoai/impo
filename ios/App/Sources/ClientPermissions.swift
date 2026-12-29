@@ -14,8 +14,14 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
 }
 @MainActor final class SystemNotificationPermission: NotificationPermissionReading {
     func status() async -> NotificationPermission {
-        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
-        case .authorized: .authorized
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return Self.status(authorization: settings.authorizationStatus, alerts: settings.alertSetting,
+                           lockScreen: settings.lockScreenSetting, center: settings.notificationCenterSetting)
+    }
+    static func status(authorization: UNAuthorizationStatus, alerts: UNNotificationSetting,
+                       lockScreen: UNNotificationSetting, center: UNNotificationSetting) -> NotificationPermission {
+        switch authorization {
+        case .authorized: [alerts, lockScreen, center].contains(.enabled) ? .authorized : .denied
         case .provisional: .provisional
         case .ephemeral: .ephemeral
         case .denied: .denied
@@ -72,8 +78,19 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
         cityError = nil; presentation = nil; fallbackOffered = defaults.bool(forKey: fallbackKey); liveContext = scope != nil
     }
     func refreshStatus() async {
-        notification = await notifications.status()
+        notification = await notificationStatus()
         cityPermission = city.authorization
+    }
+    func notificationStatus() async -> NotificationPermission { await notifications.status() }
+
+    func enableNotifications(openSettings: (URL) -> Void) async {
+        notification = await notificationStatus()
+        if notification == .notDetermined {
+            await requestNotifications()
+            Task { await PushNotifications.shared.refresh() }
+        } else if notification == .denied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            openSettings(url)
+        }
     }
     func enteredToday(_ entered: Bool) {
         inToday = entered
@@ -94,7 +111,7 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
         await refreshStatus()
         guard notification == .notDetermined else { return }
         do { try await notifications.request() }
-        catch { notificationError = "Couldn't request notifications. Please try again." }
+        catch { notificationError = String(localized: "Couldn't request notifications. Please try again.") }
         await refreshStatus()
         ListeningDiagnostics.shared.record("permissions.notifications", ["status": String(describing: notification)])
         if !notificationNeedsAttention { presentation = nil }
@@ -114,15 +131,14 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
         if cityPermission == .denied || cityPermission == .restricted {
             if existing != nil && existing?.source != .manual {
                 do { try await context.updateLocation(nil, clear: true) }
-                catch { cityError = "Couldn't remove your previous city. We'll try again when you're connected." }
+                catch { cityError = String(localized: "Couldn't remove your previous city. We'll try again when you're connected.") }
             }
             guard context.contextID == identity, operation == id else { return }
             if offerCityFallback, context.location == nil { offerCityFallbackIfNeeded() }
             return
         }
         if cityPermission == .notDetermined {
-            // Allow Once can return to notDetermined. Do not prompt again on every launch.
-            guard forceCity || !defaults.bool(forKey: locationAskedKey) else { return }
+            guard forceCity else { return }
             defaults.set(true, forKey: locationAskedKey)
         } else if !forceCity {
             // A city the user chose is kept until they change it; only their own request reads this iPhone's city over it.
@@ -143,7 +159,7 @@ enum PermissionPresentation: String, Identifiable { case notifications, city; va
                 if context.location != nil && context.location?.source != .manual { try? await context.updateLocation(nil, clear: true) }
                 if offerCityFallback, context.contextID == identity, context.location == nil { offerCityFallbackIfNeeded() }
             } else {
-                cityError = "Couldn't update your city. You can retry or choose one below."
+                cityError = String(localized: "Couldn't update your city. You can retry or choose one below.")
                 ListeningDiagnostics.shared.error("permissions.city_failed", error)
             }
         }

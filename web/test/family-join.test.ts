@@ -14,7 +14,6 @@ import {
   normalizedCode,
   pastedCode,
 } from "../src/family-join.ts";
-import { inviteLink } from "../src/family.ts";
 
 // contracts/family-everyday.md, Invite codes and Invite links: the parts a client decides; the same cases as iOS.
 
@@ -34,8 +33,7 @@ test("codes are 8 letters of the alphabet, shown as XXXX-XXXX", () => {
   assert.equal(codeIn("nothing here"), undefined);
 });
 
-test("every code has a link, and the link gives the code back", () => {
-  assert.equal(inviteLink("KMTQ-7H2C"), "https://impo.ai/join/KMTQ-7H2C");
+test("a group invite link gives the code back", () => {
   assert.equal(inviteCodeIn("https://impo.ai/join/kmtq-7h2c"), "KMTQ-7H2C");
   assert.equal(inviteCodeIn("https://www.impo.ai/join/KMTQ7H2C"), "KMTQ-7H2C");
   assert.equal(inviteCodeIn("http://impo.ai/join/KMTQ-7H2C"), undefined);
@@ -70,7 +68,7 @@ test("checking a code sends no account or token", async () => {
   let url = "";
   let credentials: RequestCredentials | undefined;
   const invite = {
-    family: { name: "The Lins", people: [] },
+    family: { name: "The Lins", people: [{ name: "Mei", imageUrl: null }] },
     from: { userId: "u_Mei", name: "Mei", imageUrl: null, self: false },
     expiresAt: "",
   };
@@ -84,7 +82,7 @@ test("checking a code sends no account or token", async () => {
   assert.equal(headers.get("Authorization"), null);
   assert.equal(headers.get("Impo-Owner"), null);
   assert.equal(credentials, "omit");
-  assert.equal(found.family.name, "The Lins");
+  assert.deepEqual(found, invite);
   await assert.rejects(
     checkCode("KMTQ-7H2C", async () => json(410, { error: { code: "code_expired", message: "Expired" } })),
     (error: unknown) => error instanceof ApiError && error.code === "code_expired",
@@ -93,7 +91,8 @@ test("checking a code sends no account or token", async () => {
 
 test("join errors read by their code, as on iOS", () => {
   const error = (code: string, status = 409) => new ApiError("server text", status, code);
-  assert.match(joinMessage(error("code_used", 410)), /Ask the person who invited you/);
+  assert.match(joinMessage(error("code_expired", 410)), /Ask the person who invited you/);
+  assert.match(joinMessage(error("code_not_found", 404)), /doesn't match an invite/);
   assert.match(joinMessage(error("rate_limited", 429)), /Wait a few minutes/);
   assert.equal(joinMessage(error("something_new")), "server text");
   assert.match(joinMessage(new ApiError("offline")), /connection/);
@@ -102,8 +101,17 @@ test("join errors read by their code, as on iOS", () => {
 test("names read plainly", () => {
   assert.equal(names(["Mei"]), "Mei");
   assert.equal(names(["Mei", "David"]), "Mei and David");
-  assert.equal(names(["Mei", "Lin", "David"]), "Mei, Lin and David");
+  assert.equal(names(["Mei", "Lin", "David"]), "Mei, Lin, and David");
   assert.equal(inLine(["Mei", "David"], "The Lins"), "Mei and David are in The Lins.");
   assert.equal(inLine(["Mei"], "The Lins"), "Mei is in The Lins.");
   assert.equal(inLine([], "The Lins"), "");
+});
+
+test("a full group names the group and owner", () => {
+  const error = new ApiError("Group full", 409, "member_limit");
+  assert.equal(joinMessage(error, {
+    family: { name: "The Lins", people: [] },
+    from: { userId: "u_Mei", name: "Mei", imageUrl: null, self: false },
+    expiresAt: "2026-12-10T12:00:00Z",
+  }), "The Lins is full. Ask Mei to make room.");
 });

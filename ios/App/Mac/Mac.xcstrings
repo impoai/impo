@@ -1,0 +1,47 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Photo search isn't available on Mac yet. You can turn it on in Impo on your iPhone or iPad.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo search isn't available on Mac yet. You can turn it on in Impo on your iPhone or iPad."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 版暂不支持照片搜索。你可以在 iPhone 或 iPad 上的应诺中开启。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 版暫不支援照片搜尋。你可以在 iPhone 或 iPad 上的應諾中開啟。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macではまだ写真検索を利用できません。iPhoneまたはiPadのImpoでオンにできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac에서는 아직 사진 검색을 사용할 수 없어요. iPhone이나 iPad의 Impo에서 켤 수 있어요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La búsqueda de fotos aún no está disponible en Mac. Puedes activarla en Impo en tu iPhone o iPad."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

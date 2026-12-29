@@ -67,6 +67,15 @@ data class VoiceState(
 
 data class VoiceResult(val session: String, val text: String)
 
+/**
+ * A token provider can distinguish a signed-out account from a rejected request.
+ * [Kind.Unauthorized]: the person is signed out. [Kind.Refused]: the server or the person refuses voice input.
+ * Any other exception means "try again" (no network, a server fault).
+ */
+class VoiceEndpointError(val kind: Kind) : Exception(kind.name) {
+    enum class Kind { Unauthorized, Refused }
+}
+
 interface CaptureSink {
     fun samples(pcm: ShortArray)
     fun interrupted()
@@ -140,6 +149,7 @@ class VoiceSession(private val options: VoiceSessionOptions) {
     private var carry = ShortArray(0)
     private var silentFrames = 0
     private var stopping = false
+    private var startRequested = false
 
     private val committed = HashMap<Int, CommittedSegment>()
     private val segments = HashMap<Int, SegmentText>()
@@ -190,7 +200,10 @@ class VoiceSession(private val options: VoiceSessionOptions) {
 
     suspend fun start(mode: VoiceMode = VoiceMode.Undecided) {
         val factory = synchronized(lock) {
-            update { it.copy(mode = mode) }
+            // A tap or long press can set the mode before the capture coroutine starts.
+            if (startRequested || mutableState.value.phase != VoicePhase.Starting || stopping || abandoned) return
+            startRequested = true
+            if (mutableState.value.mode == VoiceMode.Undecided) update { it.copy(mode = mode) }
             val head = JournalRecord.Start(id, options.target, options.surface?.takeIf { it.isNotEmpty() }, options.languages, now())
             write { it.append(id, head) }
             connect()
@@ -396,11 +409,25 @@ class VoiceSession(private val options: VoiceSessionOptions) {
             }
         }
         val token = try {
-            options.token?.invoke()
+            options.token?.let { issue ->
+                issue()?.takeIf { it.isNotBlank() } ?: error("Voice ticket unavailable")
+            }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: VoiceEndpointError) {
+            synchronized(lock) {
+                if (isOver() || ws != null) return
+                if (e.kind == VoiceEndpointError.Kind.Refused) {
+                    fail(VoiceFailure.Rejected)
+                } else {
+                    unauthorized++
+                    if (unauthorized >= 3) fail(VoiceFailure.Unauthorized) else dropped()
+                }
+            }
+            return
         } catch (_: Throwable) {
-            null
+            synchronized(lock) { if (!isOver() && ws == null) dropped() }
+            return
         }
         synchronized(lock) {
             if (isOver() || ws != null) return
@@ -472,6 +499,7 @@ class VoiceSession(private val options: VoiceSessionOptions) {
                 connectJob?.cancel()
                 ready = true
                 confirmed = true
+                unauthorized = 0
                 attempt = 0
                 if (warmSocket == null) options.standby?.poke()
                 update { it.copy(connection = VoiceConnection.Online, phase = if (it.phase == VoicePhase.Pending) VoicePhase.Finishing else it.phase) }
@@ -695,6 +723,7 @@ class VoiceSession(private val options: VoiceSessionOptions) {
             val stored = options.store.frameEnd(id)
             val end = maxOf(from, stored, ((summary.finishEndMs ?: 0L) / FRAME_MS).toInt())
             val loaded = if (end > from) options.store.getFrames(id, from, end) else emptyList()
+            if (summary.completedAt == null && loaded.size != end - from) return null
             synchronized(session.lock) {
                 for (s in summary.segments.values) {
                     session.committed[s.seg] = s

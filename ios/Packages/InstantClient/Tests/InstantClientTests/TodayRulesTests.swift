@@ -45,18 +45,21 @@ final class TodayRulesTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(picture.media.first?.aspectRatio), 0.8, accuracy: 0.0001)
         XCTAssertEqual(picture.media.first?.fileName, "Impo Moments.png")
         let mixed = try card(#"[{"fileId":"a","mediaType":"image/jpeg"},{"fileId":"../b","mediaType":"image/png","alt":""},{"fileId":"c","mediaType":"video/mp4","alt":""},7,{"fileId":"d","mediaType":"image/webp","alt":"d","width":"wide","height":-3,"sizeBytes":"big"},{"fileId":"e","mediaType":"image/png","alt":"e","sizeBytes":0},{"fileId":"f","mediaType":"image/png","alt":"f","sizeBytes":12.5},{"fileId":"g","mediaType":"image/png","alt":"g"}]"#)
-        XCTAssertEqual(mixed.media.map(\.fileId), ["a", "d", "e", "f"], "paths, non-images and non-objects are dropped, and at most four are kept")
+        XCTAssertEqual(mixed.media.map(\.fileId), ["a", "d", "e", "f", "g"], "paths, non-images and non-objects are dropped")
         XCTAssertEqual(mixed.media.first?.alt, "", "a missing alt is empty")
         XCTAssertNil(mixed.media[1].aspectRatio, "an invalid size is unknown")
-        XCTAssertEqual(mixed.media.map(\.sizeBytes), [nil, nil, nil, nil], "a missing, non-integer or zero sizeBytes is unknown")
+        XCTAssertEqual(mixed.media.map(\.sizeBytes), [nil, nil, nil, nil, nil], "a missing, non-integer or zero sizeBytes is unknown")
+        let pictures = (0..<10).map { #"{"fileId":"photo\#($0)","mediaType":"image/png","alt":""}"# }
+        let gallery = try card("[" + (Array(pictures.prefix(1)) + pictures).joined(separator: ",") + "]")
+        XCTAssertEqual(gallery.media.map(\.fileId), (0..<9).map { "photo\($0)" })
         XCTAssertNil(TodayMedia(fileId: "x", mediaType: "image/png", alt: "", sizeBytes: 104_857_601).sizeBytes, "over 100 MB is not taken as a size")
         let encoded = try JSONEncoder().encode(picture)
         XCTAssertEqual(try JSONDecoder().decode(TodayCard.self, from: encoded), picture, "a stored card keeps its picture")
         XCTAssertEqual(try JSONDecoder().decode(TodayCard.self, from: JSONEncoder().encode(try card(nil))).media, [])
     }
 
-    func testBriefReadsAskForCardVersionFive() {
-        XCTAssertEqual(InstantClient.todayCardVersion, "5")
+    func testBriefReadsAskForCardVersionSix() {
+        XCTAssertEqual(InstantClient.todayCardVersion, "6")
     }
 
     func testANewBriefIsTakenAsIs() throws {

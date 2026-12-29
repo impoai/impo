@@ -2,7 +2,7 @@ import Foundation
 
 /// How the signed-in account holds a gadget (contracts/gadget-sharing.md). Missing fields decode
 /// to defaults, so an older or partial answer still lists the gadget.
-public struct GadgetShare: Decodable, Equatable, Sendable {
+public struct GadgetShare: Codable, Equatable, Sendable {
     /// "owner", "member", or a role this client does not know (the gadget then reads as before).
     public let role: String
     /// Owner only: active members and pending invites.
@@ -17,7 +17,16 @@ public struct GadgetShare: Decodable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey { case role, members, pending, owner, membershipId }
-    private struct Owner: Decodable { let name: String? }
+    private struct Owner: Codable { let name: String? }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(role, forKey: .role)
+        try container.encode(members, forKey: .members)
+        try container.encode(pending, forKey: .pending)
+        try container.encode(Owner(name: ownerName), forKey: .owner)
+        try container.encodeIfPresent(membershipId, forKey: .membershipId)
+    }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -104,7 +113,7 @@ public struct GadgetInvite: Decodable, Equatable, Identifiable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         let gadget = (try? container.decodeIfPresent(Named.self, forKey: .gadget))?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        gadgetName = gadget.isEmpty ? "a gadget" : gadget
+        gadgetName = gadget.isEmpty ? String(localized: "a gadget", bundle: .module) : gadget
         let from = (try? container.decodeIfPresent(Named.self, forKey: .from))?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         fromName = from.isEmpty ? GadgetSharingText.someone : from
         invitedAt = try? container.decodeIfPresent(String.self, forKey: .invitedAt)
@@ -112,7 +121,7 @@ public struct GadgetInvite: Decodable, Equatable, Identifiable, Sendable {
     }
 
     /// "{from} shared {gadget} with you".
-    public var title: String { "\(fromName) shared \(gadgetName) with you" }
+    public var title: String { String(localized: "\(String(describing: fromName)) shared \(String(describing: gadgetName)) with you", bundle: .module) }
 }
 
 /// Who an invite goes to, from the one field of the Share sheet: input with "@" is an email,
@@ -147,20 +156,24 @@ public struct MessageAuthor: Codable, Equatable, Hashable, Sendable {
     public let imageUrl: String?
     /// The gadget that spoke, for a gadget author.
     public let pairingId: String?
+    /// A Group member who is Impo Pro now, on a Group conversation page (contracts/family.md, Pro mark).
+    public let isPro: Bool
 
-    public init(name: String, isSelf: Bool, kind: String? = nil, userId: String? = nil, imageUrl: String? = nil, pairingId: String? = nil) {
+    public init(name: String, isSelf: Bool, kind: String? = nil, userId: String? = nil, imageUrl: String? = nil, pairingId: String? = nil, isPro: Bool = false) {
         self.name = name; self.isSelf = isSelf; self.kind = kind; self.userId = userId; self.imageUrl = imageUrl; self.pairingId = pairingId
+        self.isPro = isPro
     }
 
     public var isGadget: Bool { kind == "gadget" }
 
-    private enum CodingKeys: String, CodingKey { case name, isSelf = "self", kind, userId, imageUrl, pairingId }
+    private enum CodingKeys: String, CodingKey { case name, isSelf = "self", kind, userId, imageUrl, pairingId, isPro = "pro" }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name); try c.encode(isSelf, forKey: .isSelf)
         try c.encodeIfPresent(kind, forKey: .kind); try c.encodeIfPresent(userId, forKey: .userId)
         try c.encodeIfPresent(imageUrl, forKey: .imageUrl); try c.encodeIfPresent(pairingId, forKey: .pairingId)
+        if isPro { try c.encode(true, forKey: .isPro) }
     }
 
     public init(from decoder: any Decoder) throws {
@@ -173,6 +186,7 @@ public struct MessageAuthor: Codable, Equatable, Hashable, Sendable {
         userId = (try? container.decodeIfPresent(String.self, forKey: .userId)).flatMap { $0 }
         imageUrl = (try? container.decodeIfPresent(String.self, forKey: .imageUrl)).flatMap { $0?.isEmpty == false ? $0 : nil }
         pairingId = (try? container.decodeIfPresent(String.self, forKey: .pairingId)).flatMap { $0 }
+        isPro = (try? container.decodeIfPresent(Bool.self, forKey: .isPro)) ?? false
     }
 }
 
@@ -196,53 +210,53 @@ public struct ConversationAccess: Decodable, Equatable, Hashable, Sendable {
 
 /// Gadget sharing copy. iOS is the copy reference; Android and Web use these strings.
 public enum GadgetSharingText {
-    static let someone = "An Impo user"
-    static let someoneInConversation = "Someone"
+    static let someone = String(localized: "An Impo user", bundle: .module)
+    static let someoneInConversation = String(localized: "Someone", bundle: .module)
 
-    public static func sharedBy(_ owner: String) -> String { "Shared by \(owner)" }
-    public static func sharedWith(_ count: Int) -> String { count == 1 ? "Shared with 1 person" : "Shared with \(count) people" }
-    public static func invited(_ contact: String) -> String { "Invited · \(contact)" }
+    public static func sharedBy(_ owner: String) -> String { String(localized: "Shared by \(String(describing: owner))", bundle: .module) }
+    public static func sharedWith(_ count: Int) -> String { String(localized: "Shared with \(count) people", bundle: .module) }
+    public static func invited(_ contact: String) -> String { String(localized: "Invited · \(String(describing: contact))", bundle: .module) }
 
-    public static let invites = "Invites"
-    public static let accept = "Accept"
-    public static let decline = "Decline"
-    public static let inviteFailed = "Couldn't answer this invite. Check your connection and try again."
+    public static let invites = String(localized: "Invites", bundle: .module)
+    public static let accept = String(localized: "Accept", bundle: .module)
+    public static let decline = String(localized: "Decline", bundle: .module)
+    public static let inviteFailed = String(localized: "Couldn't answer this invite. Check your connection and try again.", bundle: .module)
 
-    public static let sharing = "Sharing"
-    public static let share = "Share…"
-    public static let remove = "Remove"
-    public static let cancelInvite = "Cancel invite"
-    public static let membersFailed = "Couldn't load who uses this gadget. Check your connection and try again."
-    public static func removeTitle(_ member: GadgetMember) -> String { "Remove \(member.displayName)?" }
-    public static func removeMessage(gadget: String) -> String { "They lose access to \(gadget) and its conversation." }
-    public static let removeFailed = "Couldn't remove them. Check your connection and try again."
+    public static let sharing = String(localized: "Sharing", bundle: .module)
+    public static let share = String(localized: "Share…", bundle: .module)
+    public static let remove = String(localized: "Remove", bundle: .module)
+    public static let cancelInvite = String(localized: "Cancel invite", bundle: .module)
+    public static let membersFailed = String(localized: "Couldn't load who uses this gadget. Check your connection and try again.", bundle: .module)
+    public static func removeTitle(_ member: GadgetMember) -> String { String(localized: "Remove \(String(describing: member.displayName))?", bundle: .module) }
+    public static func removeMessage(gadget: String) -> String { String(localized: "They lose access to \(String(describing: gadget)) and its task.", bundle: .module) }
+    public static let removeFailed = String(localized: "Couldn't remove them. Check your connection and try again.", bundle: .module)
 
-    public static func shareTitle(_ gadget: String) -> String { "Share \(gadget)" }
-    public static let contactPlaceholder = "Email or phone number"
+    public static func shareTitle(_ gadget: String) -> String { String(localized: "Share \(String(describing: gadget))", bundle: .module) }
+    public static let contactPlaceholder = String(localized: "Email or phone number", bundle: .module)
     public static func shareHelp(_ gadget: String) -> String {
-        "They can talk to \(gadget), use Live and control it. Only you can rename, share or remove it."
+        String(localized: "They can talk to \(String(describing: gadget)), use Live and control it. Only you can rename, share or remove it.", bundle: .module)
     }
-    public static let sendInvite = "Send invite"
-    public static let inviteSent = "Invite sent."
+    public static let sendInvite = String(localized: "Send invite", bundle: .module)
+    public static let inviteSent = String(localized: "Invite sent.", bundle: .module)
 
-    public static let leave = "Leave"
-    public static func leaveTitle(_ gadget: String) -> String { "Leave \(gadget)?" }
-    public static let leaveMessage = "You lose access to it and its conversation."
-    public static let leaveFailed = "Couldn't leave this gadget. Check your connection and try again."
+    public static let leave = String(localized: "Leave", bundle: .module)
+    public static func leaveTitle(_ gadget: String) -> String { String(localized: "Leave \(String(describing: gadget))?", bundle: .module) }
+    public static let leaveMessage = String(localized: "You lose access to it and its task.", bundle: .module)
+    public static let leaveFailed = String(localized: "Couldn't leave this gadget. Check your connection and try again.", bundle: .module)
 
     /// Also what the Share sheet says for an empty field, without asking the server.
-    public static let invalidContact = "Enter an email address or a phone number with its country code."
-    public static let inviteUnsent = "Couldn't send the invite. Check your connection and try again."
+    public static let invalidContact = String(localized: "Enter an email address or a phone number with its country code.", bundle: .module)
+    public static let inviteUnsent = String(localized: "Couldn't send the invite. Check your connection and try again.", bundle: .module)
 
     /// What the Share sheet says when an invite is refused.
     public static func inviteError(_ error: any Error) -> String {
         guard let error = error as? InstantAPIError else { return inviteUnsent }
         switch error.code {
         case "invalid_contact": return invalidContact
-        case "account_not_found": return "No Impo account uses this phone number yet."
-        case "already_member": return "They already use this gadget or have an invite."
-        case "member_limit": return "A gadget can be shared with at most 10 people."
-        case "cannot_invite_self": return "You already own this gadget."
+        case "account_not_found": return String(localized: "No Impo account uses this phone number yet.", bundle: .module)
+        case "already_member": return String(localized: "They already use this gadget or have an invite.", bundle: .module)
+        case "member_limit": return String(localized: "A gadget can be shared with at most 10 people.", bundle: .module)
+        case "cannot_invite_self": return String(localized: "You already own this gadget.", bundle: .module)
         default: return error.message
         }
     }

@@ -21,8 +21,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import ai.impo.MainActivity
 import ai.impo.ImpoApplication
-import ai.impo.ui.assertNoDockTabSelected
-import ai.impo.ui.openSidebarPage
+import ai.impo.ui.assertPageOverGroup
+import ai.impo.ui.enterGroup
+import ai.impo.ui.openDevicePermissions
+import ai.impo.ui.openGroupPage
+import ai.impo.ui.openTab
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -30,6 +33,8 @@ import kotlinx.serialization.json.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.ClassRule
+import ai.impo.ui.EnglishApp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +44,7 @@ import java.time.Instant
 @RunWith(AndroidJUnit4::class)
 class NativeControlsInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val device get() = UiDevice.getInstance(instrumentation)
@@ -52,7 +58,7 @@ class NativeControlsInstrumentedTest {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.READ_CALENDAR)
         if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         scenario = ActivityScenario.launch(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011"))
-        waitTag("nav.chat")
+        compose.enterGroup()
     }
     @After fun cleanup() {
         if (::scenario.isInitialized) {
@@ -89,7 +95,8 @@ class NativeControlsInstrumentedTest {
     }
 
     private fun startRewind() {
-        compose.onNodeWithTag("nav.echo").performClick()
+        compose.openTab("memories")
+        compose.onNodeWithTag("echo.start").performScrollTo().performClick()
         compose.onNodeWithTag("echo.confirm").performScrollTo().performClick()
         compose.waitUntil(25_000) { NativeBridge.recording.value.isRecording &&
             context.getSystemService(AudioManager::class.java).activeRecordingConfigurations.isNotEmpty() }
@@ -158,46 +165,48 @@ class NativeControlsInstrumentedTest {
         assertEquals(original.stopAt, NativeBridge.recording.value.stopAt)
     }
 
-    @Test fun echoDockStartsFromEveryTabAndStopsAcrossNavigationAndPause() {
-        val dock = compose.onNodeWithTag("nav.echo")
-        dock.assertIsDisplayed().assertContentDescriptionEquals("Start Rewind")
-            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-        val positions = listOf("chat", "echo", "brief").map { route ->
+    @Test fun rewindStartsFromItsTabAndThePillStopsItAcrossNavigationAndPause() {
+        compose.openTab("memories")
+        val start = compose.onNodeWithTag("echo.start")
+        start.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        val positions = listOf("chat", "tasks", "memories", "brief", "more").map { route ->
             compose.onNodeWithTag("nav.$route").fetchSemanticsNode().boundsInRoot.center.x
         }
         assertEquals(positions.sorted(), positions)
-        dock.performClick()
+        start.performClick()
         compose.onNodeWithText("Rewind for").assertIsDisplayed()
         assertFalse(NativeBridge.recording.value.isRecording)
         compose.onNodeWithText("Not now").performScrollTo().performClick()
         assertEquals("stopped", NativeBridge.recording.value.status)
 
-        val routes = listOf("chat", "brief", "gadgets", "memories")
-        val docked = setOf("chat", "brief")
-        fun openRoute(route: String) { if (route in docked) compose.onNodeWithTag("nav.$route").performClick() else compose.openSidebarPage(route) }
-        fun assertOpen(route: String) { if (route in docked) compose.onNodeWithTag("nav.$route").assertIsSelected() else compose.assertNoDockTabSelected() }
+        val routes = listOf("chat", "brief", "gadgets", "more")
+        val tabs = setOf("chat", "brief", "more")
+        val recordingTab = hasTestTag("nav.memories") and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Rewind recording")
+        fun assertOpen(route: String) { if (route in tabs) compose.onNodeWithTag("nav.$route").assertIsSelected() else compose.assertPageOverGroup() }
         routes.forEachIndexed { index, route ->
-            openRoute(route); assertOpen(route)
-            dock.assertContentDescriptionEquals("Start Rewind").performClick()
+            compose.openTab("memories")
+            compose.onNodeWithTag("echo.start").performScrollTo().performClick()
             compose.onNodeWithTag("echo.confirm").performScrollTo().performClick()
             compose.waitUntil(25_000) { NativeBridge.recording.value.isRecording && context.getSystemService(AudioManager::class.java).activeRecordingConfigurations.isNotEmpty() }
-            assertOpen(route)
-            dock.assertContentDescriptionEquals("Stop Rewind")
+            compose.openGroupPage(route); assertOpen(route)
+            compose.onNodeWithTag("echo.floating").assertIsDisplayed()
+            if (route in tabs) compose.onNode(recordingTab).assertExists()
             if (route == "gadgets") {
                 compose.onNodeWithContentDescription("Pause Rewind").performClick()
                 compose.waitUntil(10_000) { NativeBridge.recording.value.isPaused && context.getSystemService(AudioManager::class.java).activeRecordingConfigurations.isEmpty() }
             }
             val nextRoute = routes[(index + 1) % routes.size]
-            openRoute(nextRoute); assertOpen(nextRoute)
-            dock.assertContentDescriptionEquals("Stop Rewind").performClick()
+            compose.openGroupPage(nextRoute); assertOpen(nextRoute)
+            compose.onNodeWithTag("echo.stop").performClick()
+            compose.onNodeWithTag("echo.stop.confirm").performClick()
             compose.waitUntil(10_000) { NativeBridge.recording.value.status == "stopped" && recordingNotification() == null && context.getSystemService(AudioManager::class.java).activeRecordingConfigurations.isEmpty() }
-            dock.assertContentDescriptionEquals("Start Rewind")
+            compose.onNodeWithTag("echo.floating").assertDoesNotExist()
             assertOpen(nextRoute)
         }
     }
 
     @Test fun microphoneStartsFromUiAndNotificationControlsWorkInBackground() {
-        compose.openSidebarPage("memories")
+        compose.openGroupPage("memories")
         waitTag("echo.start")
         compose.onNodeWithTag("echo.start").performClick()
         compose.onNodeWithTag("echo.confirm").performScrollTo().performClick()
@@ -223,8 +232,7 @@ class NativeControlsInstrumentedTest {
     }
 
     @Test fun calendarRequiresExplicitConnectionAndReadsTheRealProviderWithoutWriting() {
-        compose.onNodeWithTag("settings.open").performClick()
-        compose.onNodeWithTag("settings.connections").performScrollTo().performClick()
+        compose.openDevicePermissions("connections.calendar")
         waitTag("connections.calendar")
         // Reset this opt-in through its actual UI if a previous run left it enabled.
         val toggle = compose.onNodeWithTag("connections.calendar")
@@ -254,8 +262,7 @@ class NativeControlsInstrumentedTest {
         val adapter = DeviceDataAdapter(context)
         assertTrue(adapter.contactsGranted)
         assertFalse(runBlocking { adapter.enabledTools(false, false, false) }.contains(DeviceDataAdapter.CONTACTS_TOOL))
-        compose.onNodeWithTag("settings.open").performClick()
-        compose.onNodeWithTag("settings.connections").performScrollTo().performClick()
+        compose.openDevicePermissions("connections.contacts")
         waitTag("connections.contacts")
         val toggle = compose.onNodeWithTag("connections.contacts")
         fun checked(value: Boolean) = hasTestTag("connections.contacts") and SemanticsMatcher.expectValue(

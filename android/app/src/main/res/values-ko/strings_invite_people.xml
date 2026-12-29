@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invite_not_on_impo_yet">아직 Impo를 쓰지 않아요</string>
+    <string name="invite_not_on_impo_yet_contact">%1$s · 아직 Impo를 쓰지 않아요</string>
+    <string name="invite_people_invited">초대함</string>
+    <string name="invite_short_text">Impo 다운로드 또는 열기\n%1$s\n‘%2$s’ 참여 코드 %3$s</string>
+    <string name="invite_which_number">어느 것을 사용할까요?</string>
+    <string name="invite_no_one_found">찾지 못했어요. 초대하려면 전체 전화번호나 이메일을 입력하세요.</string>
+    <string name="invite_group_full">이 그룹은 가득 찼어요.</string>
+    <string name="invite_search">이름, 전화번호 또는 이메일 검색</string>
+    <string name="invite_typed">%1$s 초대</string>
+    <string name="invite_typed_detail">이 전화번호나 이메일을 바로 초대</string>
+    <string name="invite_people_you_know">아는 사람</string>
+    <string name="invite_show_all">모두 보기(%1$d)</string>
+    <string name="invite_choose_from_contacts">연락처에서 선택</string>
+    <string name="invite_contacts_stay">연락처 목록은 이 기기에 남아 있어요. 초대한 사람의 연락처만 전송돼요.</string>
+    <string name="invite_contacts_denied">Impo가 연락처를 읽을 수 없어요.</string>
+    <string name="invite_choose_once">이번만 선택</string>
+    <string name="invite_no_contacts">전화번호나 이메일이 있는 연락처가 없어요.</string>
+    <string name="invite_unusable_number">이 번호는 초대할 수 없어요</string>
+    <string name="invite_none_chosen">아직 선택한 사람이 없어요</string>
+    <string name="invite_chosen">%1$d명 선택됨</string>
+    <string name="invite_join_after_accept">상대방이 수락하면 참여해요.</string>
+    <string name="invite_inviting">초대하는 중…</string>
+    <string name="invite_send">초대</string>
+    <string name="invite_send_count">%1$d명 초대</string>
+    <string name="invite_couldnt_send">초대를 보내지 못했어요. 연결을 확인하고 다시 시도하세요.</string>
+    <string name="invite_contacts_explain">Impo는 이 휴대폰의 이름, 전화번호, 이메일을 읽어 여기서 사람을 찾을 수 있게 해요.</string>
+    <string name="invite_contacts_sent_only">선택해서 초대한 사람의 전화번호나 이메일만 초대를 보내기 위해 Impo로 전송돼요.</string>
+    <string name="invite_contacts_never">Impo는 대신 메시지를 보내거나 연락처를 바꾸지 않아요.</string>
+    <string name="invite_results_title">초대를 보냈어요</string>
+    <string name="invite_results_not_sent">전송 안 됨</string>
+    <string name="invite_results_next">다음: %1$s</string>
+    <string name="invite_result_invited">Impo에서 초대를 받아요</string>
+    <string name="invite_result_text_sent">문자를 보냈어요. 참여를 기다리는 중이에요.</string>
+    <string name="invite_result_withdrawn">초대를 취소했어요</string>
+    <string name="invite_undo">취소</string>
+    <string name="invite_known_more">외 %1$d개</string>
+    <string name="invite_known_groups">%1$s에 함께 있음</string>
+    <string name="invite_known_footer">상대방은 Impo에서 초대를 받고, 수락하면 참여해요.</string>
+    <string name="invite_choose_people">멤버 선택</string>
+    <string name="invite_expires">만료: %1$s</string>
+    <string name="invite_more_people">더 초대하기</string>
+    <plurals name="invite_places_left">
+        <item quantity="one">%1$d명 더 초대할 수 있어요</item>
+        <item quantity="other">%1$d명 더 초대할 수 있어요</item>
+    </plurals>
+    <string name="group_invite_copy">초대 복사</string>
+    <string name="group_invite_copied">초대를 복사했어요.</string>
+    <string name="group_invite_reset_warning">현재 초대 코드와 링크는 더 이상 사용할 수 없어요.</string>
+    <string name="group_invite_choose_recipient">메시지 앱에서 받는 사람을 선택하세요.</string>
+    <string name="group_invite_share_detail">링크를 복사하거나 다른 앱으로 보내세요.</string>
+    <string name="group_invite_code_title">초대 코드</string>
+</resources>

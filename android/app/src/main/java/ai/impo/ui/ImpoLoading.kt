@@ -1,5 +1,6 @@
 package ai.impo.ui
 
+import androidx.compose.ui.res.stringResource
 import android.animation.ValueAnimator
 import android.database.ContentObserver
 import android.os.Handler
@@ -32,7 +33,7 @@ import ai.impo.R
     }
 }
 
-@Composable private fun motionEnabled(): Boolean {
+@Composable internal fun motionEnabled(): Boolean {
     val resolver = LocalContext.current.contentResolver
     var enabled by remember { mutableStateOf(ValueAnimator.areAnimatorsEnabled()) }
     DisposableEffect(resolver) {
@@ -46,12 +47,12 @@ import ai.impo.R
     return enabled && lifecycle.isAtLeast(Lifecycle.State.STARTED)
 }
 
-@Composable fun ImpoLoadingIndicator(modifier: Modifier = Modifier.size(32.dp), label: String = "Loading") {
+@Composable fun ImpoLoadingIndicator(modifier: Modifier = Modifier.size(32.dp), label: String = stringResource(R.string.impo_loading_loading)) {
     val lift = if (motionEnabled()) {
-        val transition = rememberInfiniteTransition(label = "Impo loading")
+        val transition = rememberInfiniteTransition(label = stringResource(R.string.impo_loading_impo_loading))
         val value by transition.animateFloat(0f, 1f,
             infiniteRepeatable(tween(900, easing = CubicBezierEasing(.45f, 0f, .55f, 1f)), RepeatMode.Reverse),
-            label = "Logo lift")
+            label = stringResource(R.string.impo_loading_logo_lift))
         value
     } else 0f
     ImpoBrandMark(modifier.semantics {
@@ -60,7 +61,7 @@ import ai.impo.R
     }, lift)
 }
 
-@Composable fun ImpoLoading(label: String = "Loading…", size: Dp = 40.dp) {
+@Composable fun ImpoLoading(label: String = stringResource(R.string.common_loading), size: Dp = 40.dp) {
     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         ImpoLoadingIndicator(Modifier.size(size), label)
         Text(label, color = Muted, modifier = Modifier.clearAndSetSemantics {})

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_save_to_photos">存入「照片」</string>
+    <string name="image_saved">已保存</string>
+    <string name="image_save_failed">无法保存图片，请再试一次。</string>
+    <string name="image_save_denied">请在「设置」中允许应诺添加照片，然后重试。</string>
+    <string name="image_open_qr_code">打开二维码</string>
+    <string name="image_code_open_link">打开这个链接？</string>
+    <string name="image_code_text">二维码内容</string>
+    <string name="group_event_you_joined">你加入了群</string>
+    <string name="group_event_joined">%1$s 加入了群</string>
+    <string name="group_event_you_owner">你成为新的群主</string>
+    <string name="group_event_owner">%1$s 成为新的群主</string>
+    <string name="group_event_you_renamed">你把群名改为“%1$s”</string>
+    <string name="group_event_renamed">%1$s 把群名改为“%2$s”</string>
+    <string name="report_action">举报</string>
+    <string name="report_this_group">举报这个群</string>
+    <string name="report_reason_harassment">骚扰</string>
+    <string name="report_reason_illegal">违法内容</string>
+    <string name="report_reason_spam">垃圾信息</string>
+    <string name="report_reason_other">其他</string>
+    <string name="report_why">举报原因</string>
+    <string name="report_note_hint">补充说明（可选）</string>
+    <string name="report_submit">提交</string>
+    <string name="report_team_only">只有应诺团队能看到举报。</string>
+    <string name="report_received">谢谢，我们已收到你的举报。</string>
+</resources>

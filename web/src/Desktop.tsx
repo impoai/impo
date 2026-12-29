@@ -1,11 +1,11 @@
+import { t } from "./i18n/runtime";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CircleArrowUp } from "lucide-react";
+import { CircleArrowUp, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { ComputerPermissionGuide, permissionAllowed, permissionLabel } from "./ComputerPermissionGuide";
 import type { DesktopBridge, DesktopPreferences, DesktopState, DesktopUpdate } from "../../contracts/desktop";
-import { productName } from "../../contracts/product-name";
 import { useSession } from "./session";
-import { debugTapCounter } from "./debug-mode";
 import { VStack, HStack, Button, Switch, ErrorNotice } from "./ui";
 
 declare global { interface Window { impoDesktop?: DesktopBridge } }
@@ -66,7 +66,7 @@ export function DesktopSession({ onReady }: { onReady: (ready: boolean) => void 
             await bridge!.disconnect(account);
             if (!isCurrent()) return;
             publish(undefined);
-            throw new Error("Your sign-in session could not connect this computer. Try again.");
+            throw new Error(t("desktop.yourSignSessionCouldNot"));
           }
           pendingConnect = bridge!.connect({ account, token });
           await pendingConnect;
@@ -112,45 +112,85 @@ export function DesktopSession({ onReady }: { onReady: (ready: boolean) => void 
   }, [api, account, onReady]);
   return null;
 }
-/** The Mac app's update state, pushed by the main process whenever the menu-bar icon changes. */
-function useDesktopUpdate() {
-  const [update, setUpdate] = useState<DesktopUpdate>();
+let keptUpdate: DesktopUpdate | undefined;
+export function useDesktopUpdate() {
+  const [update, setUpdate] = useState(keptUpdate);
   useEffect(() => {
     const bridge = window.impoDesktop;
     if (!bridge) return;
     let alive = true;
-    void bridge.update().then(value => { if (alive) setUpdate(value); }, () => undefined);
-    const stop = bridge.onUpdate(value => setUpdate(value));
+    let receivedEvent = false;
+    const keep = (value: DesktopUpdate) => { keptUpdate = value; setUpdate(value); };
+    const stop = bridge.onUpdate(value => {
+      receivedEvent = true;
+      keep(value);
+    });
+    void bridge.update().then(value => { if (alive && !receivedEvent) keep(value); }, () => undefined);
     return () => { alive = false; stop(); };
   }, []);
   return update;
 }
-function RestartToUpdate({ update, variant, onError }: { update: DesktopUpdate; variant: "secondary" | "glass"; onError: (error: unknown) => void }) {
+export function useDesktopAppInfo() {
+  const read = window.impoDesktop?.appInfo;
+  return useQuery({
+    queryKey: ["desktop-app-info"], queryFn: () => read!(), enabled: !!read, staleTime: Infinity,
+  });
+}
+const remindersKey = "impo:desktop-update-reminders";
+function readUpdateReminders() {
+  try { return localStorage.getItem(remindersKey) !== "off"; } catch { return true; }
+}
+let updateReminders = window.impoDesktop ? readUpdateReminders() : true;
+const reminderListeners = new Set<() => void>();
+function subscribeToReminders(listener: () => void) {
+  reminderListeners.add(listener);
+  return () => { reminderListeners.delete(listener); };
+}
+function setUpdateReminders(enabled: boolean) {
+  try { localStorage.setItem(remindersKey, enabled ? "on" : "off"); } catch {}
+  updateReminders = enabled;
+  reminderListeners.forEach(listener => listener());
+}
+function useUpdateReminders() {
+  return useSyncExternalStore(subscribeToReminders, () => updateReminders);
+}
+function RestartToUpdate({ update, variant, onError }: { update: DesktopUpdate; variant: "primary" | "secondary" | "glass"; onError: (error: unknown) => void }) {
   const install = () => { onError(undefined); window.impoDesktop!.installUpdate().catch(onError); };
   // The sidebar button matches Start Rewind beside it; Settings names the version.
-  if (variant === "glass") return <Button label="Restart to update" variant="glass" icon={<CircleArrowUp />} isDisabled={update.status === "installing"} onClick={install} />;
+  if (variant === "glass") return <Button label={t("desktop.main.restartUpdate")} variant="glass" icon={<CircleArrowUp />} isDisabled={update.status === "installing"} onClick={install} />;
   return (
-    <Button label={update.version ? `Restart to update to Impo ${update.version}` : "Restart to update Impo"}
-      variant="secondary" isDisabled={update.status === "installing"} onClick={install}>
-      <HStack as="span" gap={2} vAlign="center"><CircleArrowUp size={16} />Restart to update</HStack>
+    <Button label={update.version ? t("desktop.restartUpdateImpoVersion", { version: update.version }) : t("desktop.restartUpdateImpo")}
+      variant={variant} isDisabled={update.status === "installing"} onClick={install}>
+      <HStack as="span" gap={2} vAlign="center"><CircleArrowUp size={16} />{t("desktop.main.restartUpdate")}</HStack>
     </Button>
   );
 }
-const updateReady = (update?: DesktopUpdate): update is DesktopUpdate => update?.status === "ready" || update?.status === "installing";
-/** Bottom of the sidebar, shown exactly while the menu-bar icon shows the update badge. */
+type ReadyUpdate = DesktopUpdate & { status: "ready" | "installing" };
+const updateReady = (update?: DesktopUpdate): update is ReadyUpdate => update?.status === "ready" || update?.status === "installing";
+let deferredUpdate: string | undefined;
 export function DesktopUpdateNavButton({ iconOnly = false }: { iconOnly?: boolean }) {
   const update = useDesktopUpdate();
+  const reminders = useUpdateReminders();
+  const [deferred, setDeferred] = useState(deferredUpdate);
   const [error, setError] = useState<unknown>();
-  if (!window.impoDesktop || !updateReady(update)) return null;
+  if (!window.impoDesktop || !updateReady(update) || !reminders) return null;
+  const version = update.version ?? "";
+  if (update.status === "ready" && deferred === version) return null;
   return (
     <VStack gap={2}>
+      <HStack gap={1} vAlign="center">
       {iconOnly ? (
-        // The folded sidebar keeps the update in view as its icon alone.
-        <Tooltip content="Restart to update" placement="end" delay={150}>
-          <Button label="Restart to update" variant="glass" icon={<CircleArrowUp />} isIconOnly isDisabled={update.status === "installing"}
+        <Tooltip content={t("desktop.main.restartUpdate")} placement="end" delay={150}>
+          <Button label={t("desktop.main.restartUpdate")} variant="glass" icon={<CircleArrowUp />} isIconOnly isDisabled={update.status === "installing"}
             onClick={() => { setError(undefined); window.impoDesktop!.installUpdate().catch(setError); }} />
         </Tooltip>
       ) : <RestartToUpdate update={update} variant="glass" onError={setError} />}
+      {update.status === "ready" && <Button label={t("desktop.updateLater")} icon={<X />} isIconOnly
+        tooltip={t("desktop.updateLater")} variant="ghost" size="sm" onClick={() => {
+          deferredUpdate = version;
+          setDeferred(version);
+        }} />}
+      </HStack>
       {!!error && <ErrorNotice error={error} />}
     </VStack>
   );
@@ -158,30 +198,60 @@ export function DesktopUpdateNavButton({ iconOnly = false }: { iconOnly?: boolea
 /** The installed version stays discoverable even when no update is waiting. */
 export function DesktopUpdateButton({ versionOnly = false }: { versionOnly?: boolean }) {
   const update = useDesktopUpdate();
-  const [appInfo, setAppInfo] = useState<{ version: string; build?: number }>();
-  const [readingVersion, setReadingVersion] = useState(!!window.impoDesktop?.appInfo);
-  const [debugTap] = useState(debugTapCounter);
-  const [debugNotice, setDebugNotice] = useState<string>();
+  const { data: appInfo, isLoading: readingVersion } = useDesktopAppInfo();
   const [error, setError] = useState<unknown>();
-  useEffect(() => {
-    const bridge = window.impoDesktop;
-    if (!bridge) return;
-    let alive = true;
-    void bridge.appInfo?.().then(value => { if (alive) setAppInfo(value); }, () => undefined)
-      .finally(() => { if (alive) setReadingVersion(false); });
-    return () => { alive = false; };
-  }, []);
   if (!window.impoDesktop) return null;
-  const versionLabel = appInfo ? `${productName()} ${appInfo.version}${appInfo.build === undefined ? "" : ` (${appInfo.build})`}` : readingVersion ? "Checking installed version…" : "See Impo → About Impo for the installed version.";
+  const versionLabel = appInfo ? `${t("app.name")} ${appInfo.version}${appInfo.build === undefined ? "" : ` (${appInfo.build})`}` : readingVersion ? t("desktop.checkingInstalledVersion") : t("desktop.seeImpoAboutImpoInstalled");
   return (
     <VStack gap={2}>
-      {/* Seven taps on the version line switch Debug mode (contracts/internal/debug.md). */}
-      <Button label={versionLabel} variant="ghost" className="muted" data-testid="settings-version" onClick={() => {
-        const on = debugTap(); if (on !== undefined) setDebugNotice(on ? "Debug mode on" : "Debug mode off");
-      }} />
-      {debugNotice && <p className="muted" data-testid="settings-debug-notice">{debugNotice}</p>}
+      <p className="muted" data-testid="settings-version">{versionLabel}</p>
       {!versionOnly && updateReady(update) && <RestartToUpdate update={update} variant="secondary" onError={setError} />}
       {!!error && <ErrorNotice error={error} />}
+    </VStack>
+  );
+}
+export function DesktopAppUpdates({ update }: { update?: DesktopUpdate }) {
+  const { data: appInfo, isLoading: readingVersion } = useDesktopAppInfo();
+  const reminders = useUpdateReminders();
+  const [checkError, setCheckError] = useState(false);
+  const [installError, setInstallError] = useState<unknown>();
+  const check = window.impoDesktop?.checkForUpdates;
+
+  useEffect(() => { void check?.().catch(() => setCheckError(true)); }, [check]);
+
+  const ready = updateReady(update);
+  const checking = update?.status === "checking" || !update || (update.status === "idle" && !update.checked);
+  const downloading = update?.status === "downloading";
+  const unavailable = !check || update?.status === "unavailable";
+  const status = ready
+    ? update.version ? t("appUpdates.newVersion", { version: update.version }) : t("appUpdates.ready")
+    : unavailable ? t("appUpdates.unavailable")
+    : checkError || update?.status === "error" ? t("appUpdates.checkError")
+    : downloading ? t("appUpdates.downloading")
+    : checking ? t("appUpdates.checking") : t("appUpdates.upToDate");
+  const version = appInfo
+    ? `${appInfo.version}${appInfo.build === undefined ? "" : ` (${appInfo.build})`}`
+    : readingVersion ? t("desktop.checkingInstalledVersion") : t("desktop.seeImpoAboutImpoInstalled");
+
+  return (
+    <VStack gap={6}>
+      <VStack className="settings-group" gap={3}>
+        <HStack hAlign="between" vAlign="center" gap={3}>
+          <span>{t("appUpdates.version")}</span>
+          <span className="muted">{version}</span>
+        </HStack>
+        <p role="status" className="muted">{status}</p>
+        {ready ? <RestartToUpdate update={update} variant="primary" onError={setInstallError} /> : check && (
+          <Button label={t("appUpdates.check")} variant="primary" isDisabled={unavailable || update?.status === "checking" || downloading}
+            onClick={() => { setCheckError(false); void check().catch(() => setCheckError(true)); }} />
+        )}
+        {!!installError && <ErrorNotice error={installError} />}
+      </VStack>
+      {!unavailable && <VStack className="settings-group" gap={3}>
+        <Switch label={t("appUpdates.reminders")} value={reminders} width="100%" labelPosition="start" labelSpacing="spread"
+          onChange={setUpdateReminders} />
+        <p className="muted">{t("appUpdates.remindersFooter")}</p>
+      </VStack>}
     </VStack>
   );
 }
@@ -231,25 +301,25 @@ export function DesktopSettings() {
   const needsFolder = preferences && (preferences.files || preferences.shell) && !preferences.roots.length;
   const hasCapabilities = preferences && (((preferences.files || preferences.shell) && preferences.roots.length > 0) || preferences.screen || preferences.open);
   const options: { key: keyof Omit<DesktopPreferences, "roots" | "paused">; label: string; description: string }[] = [
-    { key: "files", label: "Files in chosen folders", description: "Read text and list files. Creating a file asks you first." },
-    { key: "shell", label: "Commands", description: "Review each command before it runs. Commands can access your account beyond the chosen folders." },
-    { key: "screen", label: "Screen sharing", description: "Share screenshots of your primary display with your agent." },
-    { key: "input", label: "Keyboard and mouse", description: "Allow control for 10 minutes. Stop it at any time from the menu bar or with Ctrl/⌘ + Shift + Escape." },
-    { key: "open", label: "Open links", description: "Ask before opening a link in your default browser." },
+    { key: "files", label: t("desktop.filesChosenFolders"), description: t("desktop.readTextListFilesCreating") },
+    { key: "shell", label: t("desktop.commands"), description: t("desktop.reviewEachCommandBeforeRuns") },
+    { key: "screen", label: t("desktop.screenSharing"), description: t("desktop.shareScreenshotsYourPrimaryDisplay") },
+    { key: "input", label: t("desktop.keyboardMouse"), description: t("desktop.allowControl10MinutesStop") },
+    { key: "open", label: t("desktop.openLinks"), description: t("desktop.askBeforeOpeningLinkYour") },
   ];
   return (
     <VStack as="section" gap={4}>
-      <p role="status">{connection.error ? "This computer could not connect." : preferences?.paused ? "Computer access is paused." : preferences && !hasCapabilities ? needsScreen ? "Enable Screen sharing before using the keyboard and mouse." : needsFolder ? "Choose a folder to make file access or commands available." : "No computer capabilities are enabled." : !desktop?.connected ? "Connecting this computer…" : blocked || needsFolder ? "This computer is connected. Some enabled capabilities need attention below." : "This computer is available to your agent."}</p>
-      <p className="muted">Desktop chat can use the capabilities you enable here. Closing the window keeps Impo in the menu bar. Quitting Impo stops computer access.</p>
+      <p role="status">{connection.error ? t("desktop.thisComputerCouldNotConnect") : preferences?.paused ? t("desktop.computerAccessPaused") : preferences && !hasCapabilities ? needsScreen ? t("desktop.enableScreenSharingBeforeUsing") : needsFolder ? t("desktop.chooseFolderMakeFileAccess") : t("desktop.noComputerCapabilitiesAreEnabled") : !desktop?.connected ? t("desktop.connectingThisComputer") : blocked || needsFolder ? t("desktop.thisComputerConnectedSomeEnabled") : t("desktop.thisComputerAvailableYourAgent")}</p>
+      <p className="muted">{t("desktop.desktopChatCanUseCapabilities")}</p>
       {connection.error && <VStack gap={2}>
         <ErrorNotice error={connection.error} />
-        <HStack><Button label="Retry connection" isLoading={connection.refreshing} isDisabled={connection.refreshing} onClick={connection.retry} /></HStack>
+        <HStack><Button label={t("desktop.retryConnection")} isLoading={connection.refreshing} isDisabled={connection.refreshing} onClick={connection.retry} /></HStack>
       </VStack>}
       {helper && preferences && <ComputerPermissionGuide key={account} bridge={bridge} helper={helper} screen={screen} accessibility={accessibility}
         busy={busy} pending={pending?.name} onAction={action} />}
       {preferences && <>
         <HStack gap={3} wrap="wrap">
-          <Button label={preferences.paused ? "Resume computer access" : "Stop computer access"}
+          <Button label={preferences.paused ? t("desktop.resumeComputerAccess") : t("desktop.main.stopComputerAccess")}
             isLoading={busy && pending.name === "access"} isDisabled={busy}
             onClick={() => void action("access", () => preferences.paused ? bridge.configure({ paused: false }) : bridge.stop())} />
         </HStack>
@@ -258,21 +328,21 @@ export function DesktopSettings() {
             labelPosition="start" labelSpacing="spread" width="100%"
             isLoading={busy && pending.name === key}
             isDisabled={busy || (key === "input" && (preferences.paused || !preferences.screen))}
-            disabledMessage={key === "input" && (preferences.paused || !preferences.screen) ? "Resume computer access and enable Screen sharing first." : undefined}
+            disabledMessage={key === "input" && (preferences.paused || !preferences.screen) ? t("desktop.resumeComputerAccessEnableScreen") : undefined}
             onChange={value => void action(key, () => bridge.configure({ [key]: value }), true)} />
         ))}
-        <p className="eyebrow">Chosen folders</p>
-        {!preferences.roots.length && <p className="muted">Choose a folder to enable file access or commands.</p>}
+        <p className="eyebrow">{t("desktop.chosenFolders")}</p>
+        {!preferences.roots.length && <p className="muted">{t("desktop.chooseFolderEnableFileAccess")}</p>}
         {preferences.roots.map(path => <HStack gap={3} wrap="wrap" key={path}>
-          <p>{path}</p><Button label={`Remove ${path}`} variant="ghost" isDisabled={busy} onClick={() => void action("folders", () => bridge.removeFolder(path), true)} />
+          <p>{path}</p><Button label={t("desktop.removePath", { path })} variant="ghost" isDisabled={busy} onClick={() => void action("folders", () => bridge.removeFolder(path), true)} />
         </HStack>)}
-        <Button label="Choose a folder" isLoading={busy && pending.name === "folders"} isDisabled={busy} onClick={() => void action("folders", () => bridge.chooseFolder(), true)} />
+        <Button label={t("desktop.chooseFolder")} isLoading={busy && pending.name === "folders"} isDisabled={busy} onClick={() => void action("folders", () => bridge.chooseFolder(), true)} />
         {!helper && <VStack gap={3}>
-          <p className="eyebrow">System permissions</p>
-          <p>Screen Recording: {permissionLabel(screen)}. Accessibility: {permissionLabel(accessibility)}.</p>
+          <p className="eyebrow">{t("desktop.systemPermissions")}</p>
+          <p>{t("desktop.permission.summary", { screen: permissionLabel(screen), accessibility: permissionLabel(accessibility) })}</p>
           <HStack gap={3} wrap="wrap">
-            <Button label="Allow screen recording" isDisabled={busy || permissionAllowed(screen)} onClick={() => void action("screen-permission", () => bridge.permission("screen"))} />
-            <Button label="Allow accessibility" isDisabled={busy || permissionAllowed(accessibility)} onClick={() => void action("accessibility-permission", () => bridge.permission("accessibility"))} />
+            <Button label={t("rewindStart.allowScreenRecording")} isDisabled={busy || permissionAllowed(screen)} onClick={() => void action("screen-permission", () => bridge.permission("screen"))} />
+            <Button label={t("desktop.allowAccessibility")} isDisabled={busy || permissionAllowed(accessibility)} onClick={() => void action("accessibility-permission", () => bridge.permission("accessibility"))} />
           </HStack>
         </VStack>}
         <p className="muted" role="status">{desktop?.activity}</p>

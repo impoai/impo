@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_mute_mute">Silenciar notificaciones</string>
+    <string name="group_mute_unmute">Activar notificaciones</string>
+    <string name="group_mute_detail">No recibirás avisos de los mensajes de aquí. Las menciones y las respuestas a tus propias preguntas te seguirán avisando.</string>
+    <string name="group_mute_failed">No se pudieron cambiar las notificaciones de este grupo. Inténtalo de nuevo.</string>
+    <string name="group_mute_muted">Notificaciones silenciadas</string>
+    <string name="group_row_mentioned">[Te mencionaron]</string>
+    <string name="group_row_draft">[Borrador]</string>
+    <string name="chat_mention_jump">Te mencionaron</string>
+    <string name="chat_mention_jump_label">Ir al mensaje que te menciona</string>
+    <string name="chat_mention_person">Mencionar a %1$s</string>
+</resources>

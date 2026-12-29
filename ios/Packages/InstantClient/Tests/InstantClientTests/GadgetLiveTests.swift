@@ -82,7 +82,7 @@ private func fold(_ messages: [String]) throws -> GadgetLiveState {
     let audio = try message(#"{"type":"audio","data":"AAAA"}"#)
     #expect(audio.data == "AAAA")
     let ticket = try JSONDecoder().decode(GadgetLiveTicket.self, from: Data(#"{"url":"wss://gadgets.example/v1/live","ticket":"t.1","nodeId":"desk","expiresIn":60,"live":null}"#.utf8))
-    #expect(ticket.socketURL?.absoluteString == "wss://gadgets.example/v1/live?ticket=t.1")
+    #expect(ticket.socketURL(client: "c1")?.absoluteString == "wss://gadgets.example/v1/live?ticket=t.1&client=c1")
     let gadget = try JSONDecoder().decode(Gadget.self, from: Data(#"{"pairingId":"p","nodeId":"n","name":"Desk","platform":null,"version":null,"online":true,"live":{"by":"app","startedAt":"2026-10-18T00:00:00Z","apps":1}}"#.utf8))
     #expect(gadget.live?.by == "app")
 }

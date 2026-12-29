@@ -108,7 +108,7 @@ final class ListeningStreamingTests: XCTestCase {
         let files = try store.recordings()
         XCTAssertFalse(files.isEmpty)
         for item in files {
-            XCTAssertTrue(item.ready); XCTAssertEqual(item.requiresVAD, false); XCTAssertEqual(item.streaming, true)
+            XCTAssertTrue(item.ready)
             let file = try AVAudioFile(forReading: store.audioURL(item.id))
             XCTAssertEqual(file.processingFormat.sampleRate, 16_000)
             XCTAssertEqual(Double(file.length) / 16_000, item.endedAt.timeIntervalSince(item.startedAt), accuracy: 0.15)
@@ -124,7 +124,7 @@ final class ListeningStreamingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try ListeningStore(scope: "interrupted", root: root)
         let start = Date(timeIntervalSince1970: 100)
-        var item = PendingRecording(id: UUID().uuidString, startedAt: start, endedAt: start, hasSpeech: true, ready: false, requiresVAD: false, streaming: true)
+        var item = PendingRecording(id: UUID().uuidString, startedAt: start, endedAt: start, ready: false)
         try store.save(item)
         // Copy the bytes while the writer is still open, approximating an OS
         // termination before AVAudioFile can close/finalize its CAF header.

@@ -3,7 +3,7 @@ export const measurementId = "G-HNVPG0Q23D";
 export const consentKey = "impo:analytics-consent";
 const screens = {
   "/": "main_chat", "/feed": "today", "/gadgets": "gadgets",
-  "/rewind": "rewind", "/tasks": "conversations", "/triggers": "triggers",
+  "/rewind": "rewind", "/rewind/start": "rewind", "/tasks": "conversations", "/triggers": "triggers",
   "/connections": "connections", "/settings": "settings",
   "/browser": "browser", "/agent": "agent",
 };

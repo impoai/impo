@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,7 +20,7 @@ import {
   TextInput,
   VStack,
 } from "./ui";
-import { saveProfile, useSession } from "./session";
+import { savePersonalProfile, saveProfile, usePersonalAPI, useSession } from "./session";
 import type { Profile, ProfileLinks } from "./api/types";
 import { filledLinks } from "./profile-links";
 
@@ -32,8 +33,8 @@ export const profileLinkKinds: {
   placeholder: string;
   icon: LucideIcon;
 }[] = [
-  { kind: "github", title: "GitHub", placeholder: "username", icon: Code },
-  { kind: "x", title: "X", placeholder: "@username", icon: MessageCircle },
+  { kind: "github", title: "GitHub", get placeholder() { return t("profileLinks.username"); }, icon: Code },
+  { kind: "x", title: "X", get placeholder() { return t("profileLinks.username2"); }, icon: MessageCircle },
   {
     kind: "linkedin",
     title: "LinkedIn",
@@ -43,18 +44,18 @@ export const profileLinkKinds: {
   {
     kind: "instagram",
     title: "Instagram",
-    placeholder: "@username",
+    get placeholder() { return t("profileLinks.username2"); },
     icon: Image,
   },
   {
     kind: "website",
-    title: "Website",
+    get title() { return t("profileLinks.website"); },
     placeholder: "yourname.com",
     icon: Globe,
   },
   {
     kind: "phone",
-    title: "Phone",
+    get title() { return t("profileLinks.phone"); },
     placeholder: "+1 415 555 2671",
     icon: Smartphone,
   },
@@ -80,8 +81,9 @@ export function ProfileLinksForm({
  * Saves the user's name to Brief settings, then the links to the profile. The order matters:
  * research reads the name when the links are saved, and phone sign-ups have no other name.
  */
-export function useSaveAboutYou(profile: Profile) {
+export function useSaveAboutYou(profile: Profile, personal = false) {
   const { api } = useSession();
+  const personalApi = usePersonalAPI();
   const cache = useQueryClient();
   return async (
     name: string,
@@ -89,14 +91,16 @@ export function useSaveAboutYou(profile: Profile) {
     patch: Record<string, unknown> = {},
   ) => {
     const trimmed = name.trim().slice(0, 100);
-    await saveProfile(api, cache, {
+    const change = {
       ...patch,
       ...(trimmed && trimmed !== (profile.displayName ?? "").trim()
         ? { displayName: trimmed }
         : {}),
       links: filledLinks(links),
       linksPrompted: true,
-    });
+    };
+    if (personal) await savePersonalProfile(personalApi, cache, change);
+    else await saveProfile(api, cache, change);
   };
 }
 
@@ -115,8 +119,8 @@ export function AboutYouFields({
   return (
     <VStack gap={4} width="100%">
       <TextInput
-        label="Your name"
-        placeholder="Your name"
+        label={t("settings.yourName")}
+        placeholder={t("settings.yourName")}
         width="100%"
         value={name}
         onChange={(value) => onName(value.slice(0, 100))}
@@ -126,8 +130,8 @@ export function AboutYouFields({
   );
 }
 
-export const aboutYouLede =
-  "Share a public profile or two. I'll look you up and tailor my first suggestions to what you do. I only read public pages.";
+const aboutYouLede = () =>
+  t("profileLinks.sharePublicProfileOrTwo");
 
 /** The one-time sheet over Main Chat for accounts that onboarded before this step existed. */
 export function ProfileLinksPrompt({
@@ -146,22 +150,25 @@ export function ProfileLinksPrompt({
   const [error, setError] = useState<unknown>();
   const [closed, setClosed] = useState(false);
   if (closed) return null;
-  async function finish(saveLinks: boolean) {
+  async function skip() {
+    setClosed(true);
+    try {
+      // Not now keeps a typed name: skipping is about the links.
+      if (name.trim() && name.trim() !== (profile.displayName ?? "").trim())
+        await api.mutate(
+          "/today/settings",
+          { displayName: name.trim() },
+          "PUT",
+        );
+      await api.mutate("/profile", { linksPrompted: true }, "PATCH");
+      await cache.invalidateQueries({ queryKey: ["/profile"] });
+    } catch {}
+  }
+  async function finish() {
     setBusy(true);
     setError(undefined);
     try {
-      if (saveLinks) await save(name, links);
-      else {
-        // Not now keeps a typed name: skipping is about the links.
-        if (name.trim() && name.trim() !== (profile.displayName ?? "").trim())
-          await api.mutate(
-            "/today/settings",
-            { displayName: name.trim() },
-            "PUT",
-          );
-        await api.mutate("/profile", { linksPrompted: true }, "PATCH");
-        await cache.invalidateQueries({ queryKey: ["/profile"] });
-      }
+      await save(name, links);
       setClosed(true);
     } catch (e) {
       setError(e);
@@ -173,16 +180,16 @@ export function ProfileLinksPrompt({
   return (
     <Dialog
       isOpen
-      onOpenChange={(open) => !open && !busy && void finish(false)}
+      onOpenChange={(open) => !open && !busy && void skip()}
       purpose="form"
       width="calc(var(--spacing-10) * 11)"
     >
       <DialogHeader
-        title="Help me get to know you."
-        onOpenChange={(open) => !open && !busy && void finish(false)}
+        title={t("profileLinks.helpMeGetKnowYou")}
+        onOpenChange={(open) => !open && !busy && void skip()}
       />
       <DialogBody gap={4}>
-        <p className="muted">{aboutYouLede}</p>
+        <p className="muted">{aboutYouLede()}</p>
         <AboutYouFields
           name={name}
           onName={setName}
@@ -193,17 +200,17 @@ export function ProfileLinksPrompt({
       </DialogBody>
       <DialogFooter>
         <Button
-          label="Not now"
+          label={t("aIConsent.notNow")}
           variant="ghost"
           isDisabled={busy}
-          onClick={() => void finish(false)}
+          onClick={() => void skip()}
         />
         <Button
-          label="Save"
+          label={t("settings.save")}
           variant="primary"
           isLoading={busy}
           isDisabled={!ready}
-          onClick={() => void finish(true)}
+          onClick={() => void finish()}
         />
       </DialogFooter>
     </Dialog>
@@ -212,7 +219,7 @@ export function ProfileLinksPrompt({
 
 /** Settings → Your links: editing runs research again when the links change. */
 export function ProfileLinksEditor({ profile, includeName = true }: { profile: Profile; includeName?: boolean }) {
-  const save = useSaveAboutYou(profile);
+  const save = useSaveAboutYou(profile, true);
   const [name, setName] = useState(profile.displayName ?? "");
   const [links, setLinks] = useState<ProfileLinks>(profile.links ?? {});
   const [busy, setBusy] = useState(false);
@@ -222,11 +229,11 @@ export function ProfileLinksEditor({ profile, includeName = true }: { profile: P
     <VStack gap={4}>
       {includeName ? <AboutYouFields name={name} onName={setName} links={links} onLinks={setLinks} /> : <ProfileLinksForm links={links} onChange={setLinks} />}
       <p className="muted settings-help">
-        Leave a field empty to remove it. I only read public pages.
+        {t("profileLinks.leaveFieldEmptyRemoveI")}
       </p>
       {!!error && <ErrorNotice error={error} />}
       <Button
-        label="Save"
+        label={t("settings.save")}
         variant="primary"
         width="100%"
         isLoading={busy}
@@ -246,7 +253,7 @@ export function ProfileLinksEditor({ profile, includeName = true }: { profile: P
       />
       {saved && (
         <p role="status" className="muted settings-help">
-          Saved
+          {t("settings.saved")}
         </p>
       )}
     </VStack>

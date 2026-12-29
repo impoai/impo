@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { DesktopApi, ApiError, ownerPattern } from './api';
 import { Receipts, type Receipt } from './storage';
 import { isDesktopTool, validateDesktopInput, type DesktopToolName } from '../../contracts/desktop';
@@ -20,7 +21,7 @@ export class DeviceRunner {
   private checking = false;
   private checkAgain = false;
   constructor(private readonly api: DesktopApi, private readonly installationId: string, private readonly receipts: Receipts,
-    private readonly tools: () => string[], private readonly execute: Execute, private readonly activity: (message: string) => void) {}
+    private readonly tools: () => string[], private readonly execute: Execute, private readonly activity: (message: () => string) => void) {}
   invalidate() { this.registered = undefined; this.deviceId = undefined; this.failures = 0; this.retryAt = 0; }
   /** A `deviceInvocations` notice for this device, or the change stream connecting (contracts/sync.md). */
   wake() { this.wanted = true; this.retryAt = 0; if (this.running) void this.checkRunning(); }
@@ -38,7 +39,7 @@ export class DeviceRunner {
         if (!running || running.signal.aborted) return;
         try {
           const current = await this.api.request<{ invocations: Invocation[] }>(`/devices/${running.deviceId}/tool-invocations?status=pending`, undefined, running.signal);
-          if (!current.invocations.some(v => v.invocationId === running.invocationId)) running.controller.abort(new Error('Desktop invocation cancelled'));
+          if (!current.invocations.some(v => v.invocationId === running.invocationId)) running.controller.abort(new Error(t("desktop.runner.desktopInvocationCancelled")));
         } catch (e) { if (e instanceof ApiError && [401, 403, 404, 410].includes(e.status)) running.controller.abort(e); }
       } while (this.checkAgain);
     } finally { this.checking = false; }
@@ -80,41 +81,41 @@ export class DeviceRunner {
         const claim = await this.api.request<{ executionId: string; expiresAt: string }>(`${path}/claim`, { deviceId }, signal);
         signal.throwIfAborted();
         const controller = new AbortController();
-        const deadline = setTimeout(() => controller.abort(new Error('Desktop invocation expired')), Math.max(0, Date.parse(claim.expiresAt) - Date.now()));
+        const deadline = setTimeout(() => controller.abort(new Error(t("desktop.runner.desktopInvocationExpired"))), Math.max(0, Date.parse(claim.expiresAt) - Date.now()));
         const executionSignal = AbortSignal.any([signal, controller.signal]);
         // Cancellation arrives as a `deviceInvocations` notice (wake → checkRunning), not a poll.
         this.running = { invocationId: invocation.invocationId, deviceId, controller, signal: executionSignal };
         try {
           let receipt = this.receipts.get(invocation.invocationId);
-          if (receipt && receipt.executionId !== claim.executionId) throw new Error('Desktop execution identity changed');
+          if (receipt && receipt.executionId !== claim.executionId) throw new Error(t("desktop.runner.desktopExecutionIdentityChanged"));
           if (!receipt) {
             // The persisted sentinel survives a crash between a side effect and saving its result.
-            receipt = { executionId: claim.executionId, success: false, error: 'The previous execution may have happened. Its outcome is unknown; inspect the computer before trying again.' };
+            receipt = { executionId: claim.executionId, success: false, error: t("desktop.runner.previousExecutionMayHaveHappened") };
             this.receipts.put(invocation.invocationId, receipt);
             try {
               const input = validateDesktopInput(invocation.toolName, invocation.input);
-              this.activity(`Running ${invocation.toolName.replace('impo_desktop_', '')}`);
+              this.activity(() => t("desktop.action.status", { tool: invocation.toolName.replace('impo_desktop_', '') }));
               const output = await this.execute(invocation.toolName, input, {
                 signal: executionSignal,
                 ...(typeof invocation.ownerId === 'string' && ownerPattern.test(invocation.ownerId) ? { ownerId: invocation.ownerId.toLowerCase() } : {}),
                 beforeEffect: async () => {
                   executionSignal.throwIfAborted();
-                  if (!this.tools().includes(invocation.toolName)) throw new Error('Desktop access was disabled');
+                  if (!this.tools().includes(invocation.toolName)) throw new Error(t("desktop.runner.desktopAccessWasDisabled"));
                   await this.api.request(`${path}/claim`, { deviceId }, executionSignal);
                   executionSignal.throwIfAborted();
                 },
               });
-              if (Buffer.byteLength(JSON.stringify(output), 'utf8') > 48000) throw new Error('Desktop result is too large. Request a smaller result; the action may already have completed.');
+              if (Buffer.byteLength(JSON.stringify(output), 'utf8') > 48000) throw new Error(t("desktop.runner.desktopResultTooLargeRequest"));
               receipt = { executionId: claim.executionId, success: true, output };
             } catch (error) {
-              receipt = { executionId: claim.executionId, success: false, error: executionSignal.aborted ? 'Execution stopped; effects may already have occurred. Inspect before retrying.' : String((error as Error).message || error).slice(0, 4000) };
+              receipt = { executionId: claim.executionId, success: false, error: executionSignal.aborted ? t("desktop.runner.executionStoppedEffectsMayAlready") : String((error as Error).message || error).slice(0, 4000) };
             }
             this.receipts.put(invocation.invocationId, receipt);
           }
           signal.throwIfAborted();
           if (!this.tools().includes(invocation.toolName)) continue;
           await this.api.request(`${path}/result`, { deviceId, ...receipt }, signal);
-          this.activity(receipt.success ? 'Last action completed' : receipt.error || 'Action failed');
+          this.activity(() => receipt.success ? t("desktop.runner.lastActionCompleted") : receipt.error || t("desktop.runner.actionFailed"));
         } finally { this.running = undefined; clearTimeout(deadline); }
       } catch (error) {
         if (error instanceof ApiError && [404, 410].includes(error.status)) continue;

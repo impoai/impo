@@ -21,8 +21,7 @@ test("the profile is shown as statements with the text of their evidence, in the
   assert.equal(shown.count, 2);
   assert.equal(shown.empty, false);
   assert.equal(shown.state, null);
-  // This client holds no index: it says what the iPhone covers and when it last synced, never that it is current.
-  assert.deepEqual(shown.sources, ["Your iPhone · 1,840 photos indexed · recent photos only · only the photos you selected · indexing is not finished · last synced Nov 15, 2026"]);
+  assert.deepEqual(shown.sources, ["Your phone · 1,840 photos indexed · recent photos only · only the photos you selected · indexing is not finished · last synced Nov 15, 2026"]);
 });
 
 test("the state line says when the profile is being written, older than the photos, failed or partly hidden", () => {
@@ -30,7 +29,7 @@ test("the state line says when the profile is being written, older than the phot
   assert.equal(shownPhotoLife(view({ status: "running", ...none })).state, "Impo is writing your profile.");
   assert.equal(shownPhotoLife(view({ status: "pending" })).state, "Impo is updating this with newer photos.");
   assert.equal(shownPhotoLife(view({ status: "failed" })).state, "The last update failed. What you see is from before.");
-  assert.equal(shownPhotoLife(view({ status: "failed", ...none })).state, "Impo couldn't write your profile. Try again in Impo on iPhone.");
+  assert.equal(shownPhotoLife(view({ status: "failed", ...none })).state, "Impo couldn't write your profile. Try again in Impo on your phone.");
   assert.equal(shownPhotoLife(view({ stale: true })).state, "Your photos changed since this was written. An update is on its way.");
   assert.equal(shownPhotoLife(view({ hidden: 1 })).state, "1 statement is hidden because the photos behind it changed.");
   assert.equal(shownPhotoLife(view({ hidden: 3 })).state, "3 statements are hidden because the photos behind them changed.");
@@ -44,5 +43,5 @@ test("without an open source there is nothing to show; a tombstone is not a sour
     { id: "S1", deviceId: "D1", status: "open", epoch: 1, sequence: 1, revision: "r", coverage: { ...coverage, scope: "all", access: "full", complete: true, indexed: 1 }, syncedAt: null },
     { id: "S2", deviceId: "D2", status: "open", epoch: 1, sequence: 0, revision: null, coverage: null, syncedAt: null },
   ]));
-  assert.deepEqual(two.sources, ["iPhone 1 · 1 photo indexed · not synced yet", "iPhone 2 · no photos sent yet · not synced yet"]);
+  assert.deepEqual(two.sources, ["Phone 1 · 1 photo indexed · not synced yet", "Phone 2 · no photos sent yet · not synced yet"]);
 });

@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">應諾</string>
-    <string name="settings_voice_input">語音輸入</string>
-    <string name="speech_input_doubao">豆包（字節跳動）</string>
-    <string name="speech_input_gemini">Gemini（Google）</string>
-    <string name="speech_input_note">中文推薦豆包，其他語言推薦 Gemini。</string>
-</resources>

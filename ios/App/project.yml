@@ -5,6 +5,7 @@ options:
     iOS: '18.0'
   createIntermediateGroups: true
   developmentLanguage: en
+  postGenCommand: node project-regions.mjs Instant.xcodeproj en zh-Hans zh-Hant ja ko es
 packages:
   DGCharts:
     url: https://github.com/ChartsOrg/Charts.git
@@ -17,13 +18,15 @@ packages:
     exactVersion: 0.6.0
   ONNXRuntime:
     path: ../third_party/ONNXRuntime
+  MiniGameCatalog:
+    path: ../../vendor/game-runtime/MiniGameCatalog
   InstantClient:
     path: ../Packages/InstantClient
   ManusUI:
     path: ../Packages/ManusUI
   ConversationUI:
     url: https://github.com/ReByteAI/conversation-ui.git
-    revision: 1d8bd957c4ee039105111b26fbb9983afa915a05
+    revision: d0781ed2b1332908049d63e84a94b8893e359050
   # Phone field metadata (countries, formatting, validation); the same version ClerkKit resolves.
   PhoneNumberKit:
     url: https://github.com/PhoneNumberKit/PhoneNumberKit
@@ -40,9 +43,13 @@ packages:
   PhotoIntelligence:
     url: https://github.com/impoai/photo-life.git
     revision: 9e9e6938627148d399a904f2891ba55a963462be
+  # Draws Group stickers, gzipped Lottie files (contracts/stickers.md); Apache-2.0.
+  Lottie:
+    url: https://github.com/airbnb/lottie-spm
+    exactVersion: 4.6.1
   VoiceInput:
     url: https://github.com/nomoat/voice-input
-    revision: 1d68815b08a1037d5da62ff23ccf406cc2cde137
+    revision: 98c19a224bea827e2c5162c9904ed58a111fb64e
 configFiles:
   Debug: Config.xcconfig
   Release: Config.xcconfig
@@ -51,8 +58,8 @@ settings:
     SWIFT_VERSION: '6.0'
     IPHONEOS_DEPLOYMENT_TARGET: '18.0'
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: '1.5'
-    CURRENT_PROJECT_VERSION: '343'
+    MARKETING_VERSION: '1.7.8'
+    CURRENT_PROJECT_VERSION: '401'
     INSTANT_DEVELOPMENT_SERVER_URL: ''
     TARGETED_DEVICE_FAMILY: '1,2'
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -82,6 +89,16 @@ targets:
         excludes:
           - "*.md"
       - path: ../Vendor/AGenUI/AGenUI.bundle
+        buildPhase: resources
+      # The mini-game runtime that Android and iOS share (docs/adr/0029); the folder is copied as minigames/.
+      - path: ../../vendor/game-runtime/minigames
+        type: folder
+        buildPhase: resources
+      - path: ../../vendor/game-runtime/web/gnm/NOTICE.txt
+        buildPhase: resources
+      - path: ../../vendor/game-runtime/web/gnm/LICENSE-MIT.txt
+        buildPhase: resources
+      - path: ../../vendor/game-runtime/web/gnm/LICENSE-APACHE.txt
         buildPhase: resources
     settings:
       base:
@@ -128,6 +145,10 @@ targets:
       - sdk: libc++.tbd
       - package: InstantClient
         product: InstantClient
+      - package: MiniGameCatalog
+        product: MiniGameCatalog
+      - package: MiniGameCatalog
+        product: MiniGameWeb
       - package: ManusUI
         product: ManusUI
       - package: ConversationUI
@@ -138,12 +159,12 @@ targets:
         product: ClerkKit
       - package: PhoneNumberKit
         product: PhoneNumberKit
+      - package: Lottie
+        product: Lottie
       - package: Firebase
         product: FirebaseCrashlytics
       - package: Firebase
         product: FirebasePerformance
-      - package: Firebase
-        product: FirebaseRemoteConfig
       - package: ONNXRuntime
         product: onnxruntime
       - package: PhotoIntelligence
@@ -158,21 +179,22 @@ targets:
     deploymentTarget: '10.0'
     sources:
       - path: ../Watch/Sources
+      - path: ../Watch/Shared
       - path: ../Watch/Assets.xcassets
-      - path: ../Watch/AppIcon.icon
-        type: file
-        buildPhase: resources
       - path: ../Watch/Resources
       - path: ../Brand
         excludes:
           - '*.md'
       - path: ListeningShared/EchoWatchProtocol.swift
       - path: ListeningShared/WatchQuestion.swift
+      - path: ListeningShared/WatchMessageHandoff.swift
       - path: ListeningShared/EchoDeepLink.swift
       - path: ListeningShared/EchoWaveform.swift
       - path: EnergyShared
       - path: Sources/ListeningDiagnostics.swift
       - path: Sources/ListeningUploadPolicy.swift
+      - path: Sources/ReplyLayout.swift
+      - path: CrashShared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.impo.watchkitapp
@@ -185,16 +207,27 @@ targets:
         WATCHOS_DEPLOYMENT_TARGET: '10.0'
         TARGETED_DEVICE_FAMILY: '4'
         SKIP_INSTALL: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Copy Firebase configuration
+        script: /bin/sh "$SRCROOT/../../scripts/client/copy-firebase-config.sh"
+        basedOnDependencyAnalysis: false
+      - name: Upload dSYMs to Crashlytics
+        script: /bin/sh "$SRCROOT/../../scripts/client/upload-ios-dsyms.sh"
+        basedOnDependencyAnalysis: false
     dependencies:
       - target: ImpoWatchWidget
       - package: InstantClient
         product: InstantClient
+      - package: Firebase
+        product: FirebaseCrashlytics
   ImpoWatchWidget:
     type: app-extension
     platform: watchOS
     deploymentTarget: '10.0'
     sources:
       - path: ../WatchWidget/Sources
+      - path: ../Watch/Shared
       - path: ../WatchWidget/Resources
       - path: ../Brand
         excludes:
@@ -207,6 +240,7 @@ targets:
         PRODUCT_NAME: ImpoWatchWidget
         CODE_SIGN_ENTITLEMENTS: ../WatchWidget/ImpoWatchWidget.entitlements
         INFOPLIST_FILE: ../WatchWidget/Info.plist
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WATCH_WIDGET_EXTENSION
         GENERATE_INFOPLIST_FILE: NO
         WATCHOS_DEPLOYMENT_TARGET: '10.0'
         TARGETED_DEVICE_FAMILY: '4'
@@ -217,11 +251,14 @@ targets:
     sources:
       - path: ListeningWidget
       - path: ListeningShared
+        excludes:
+          - WatchMessageHandoff.swift
       - path: ../Brand
         excludes:
           - "*.md"
       - path: Sources/ImpoIcon.swift
       - path: Sources/ImpoIconNames.swift
+      - path: CrashShared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.impo.listening
@@ -230,6 +267,17 @@ targets:
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) LISTENING_WIDGET_EXTENSION
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Copy Firebase configuration
+        script: /bin/sh "$SRCROOT/../../scripts/client/copy-firebase-config.sh"
+        basedOnDependencyAnalysis: false
+      - name: Upload dSYMs to Crashlytics
+        script: /bin/sh "$SRCROOT/../../scripts/client/upload-ios-dsyms.sh"
+        basedOnDependencyAnalysis: false
+    dependencies:
+      - package: Firebase
+        product: FirebaseCrashlytics
   # Share to Impo (contracts/share-to-impo.md): the system share sheet entry.
   ImpoShare:
     type: app-extension
@@ -237,6 +285,7 @@ targets:
     sources:
       - path: ShareExtension
       - path: ShareShared
+      - path: CrashShared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.impo.share
@@ -246,6 +295,17 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ShareExtension/ImpoShare.entitlements
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Copy Firebase configuration
+        script: /bin/sh "$SRCROOT/../../scripts/client/copy-firebase-config.sh"
+        basedOnDependencyAnalysis: false
+      - name: Upload dSYMs to Crashlytics
+        script: /bin/sh "$SRCROOT/../../scripts/client/upload-ios-dsyms.sh"
+        basedOnDependencyAnalysis: false
+    dependencies:
+      - package: Firebase
+        product: FirebaseCrashlytics
   InstantNativeTests:
     type: bundle.unit-test
     platform: iOS
@@ -254,6 +314,8 @@ targets:
       - path: ../Watch/Sources/WatchUploader.swift
       - path: ../Watch/Sources/WatchCredentialStore.swift
       - path: ../Watch/Sources/WatchRewindInterruption.swift
+      - path: ../Watch/Sources/WatchSpeechEndpoint.swift
+      - path: ../Watch/Sources/WatchQuestionSender.swift
       - path: ../../contracts/fixtures/chat-day-separators.json
         buildPhase: resources
       - path: ../../contracts/fixtures/response-math.json

@@ -7,8 +7,8 @@ struct PhoneSignInView: View {
     @State private var national = ""
     @State private var code = ""
 
-    init(onComplete: @escaping @MainActor () async throws -> Void) {
-        _flow = State(initialValue: PhoneSignInFlow(onComplete: onComplete))
+    init(baseURL: @escaping @MainActor () throws -> URL, onComplete: @escaping @MainActor () async throws -> Void) {
+        _flow = State(initialValue: PhoneSignInFlow(service: ClerkPhoneSignInService(baseURL: baseURL), onComplete: onComplete))
     }
 
     var body: some View {
@@ -16,15 +16,15 @@ struct PhoneSignInView: View {
             switch flow.step {
             case .phone:
                 PhoneNumberField(region: $region, national: $national, identifier: "auth.phone") { submitNumber() }
-                action("Continue", enabled: number != nil) { await flow.sendCode(to: number ?? "") }
+                action(String(localized: "Continue"), enabled: number != nil) { await flow.sendCode(to: number ?? "") }
             case .code, .complete:
-                Text("Enter the code sent to \(PhoneNumbers.display(flow.phoneNumber)).")
+                Text("Enter the code sent to \(String(describing: PhoneNumbers.display(flow.phoneNumber))).")
                     .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 PhoneCodeField(code: $code, identifier: "auth.phoneCode") { entered in
                     Task { await verify(entered) }
                 }
-                action("Verify", enabled: code.count == 6 && flow.step == .code) { await verify(code) }
+                action(String(localized: "Verify"), enabled: code.count == 6 && flow.step == .code) { await verify(code) }
                 HStack {
                     Button("Resend code") { Task { await flow.resend() } }
                         .accessibilityIdentifier("auth.phoneResend")

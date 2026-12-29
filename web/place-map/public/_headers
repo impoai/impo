@@ -1,0 +1,6 @@
+/*
+  Referrer-Policy: strict-origin
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()
+  X-Robots-Tag: noindex, nofollow
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors https://impo.ai https://www.impo.ai http://localhost:5178 http://127.0.0.1:5178; script-src 'self' 'wasm-unsafe-eval' https://*.googleapis.com https://*.gstatic.com https://*.google.com blob:; img-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.googleusercontent.com data: blob:; frame-src https://*.google.com; connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com https://*.googleusercontent.com data: blob:; font-src data: https://fonts.gstatic.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; worker-src blob:

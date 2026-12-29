@@ -10,6 +10,7 @@ import ai.impo.MainActivity
 import java.net.HttpURLConnection
 import java.net.URL
 import org.junit.Assert.assertEquals
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,19 +18,20 @@ import org.junit.runner.RunWith
 /** Start the task-list fixture on port 3022 and reverse that port before running. */
 @RunWith(AndroidJUnit4::class) class TaskLoadingInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     @Test fun loadingAndFailuresNeverPretendTheTaskListIsEmpty() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3022")
         control("hold")
         ActivityScenario.launch<MainActivity>(intent).use {
             openTasks()
-            compose.onNodeWithText("Start a task to give it its own conversation.").assertDoesNotExist()
+            compose.onNodeWithTag("task.empty").assertDoesNotExist()
             control("rows")
             awaitText("Existing research task")
             control("hold")
-            compose.onNodeWithContentDescription("Refresh tasks").performClick()
+            compose.onNodeWithTag("task.list").performTouchInput { swipeDown() }
             compose.onNodeWithText("Existing research task").assertExists()
-            compose.onNodeWithText("Start a task to give it its own conversation.").assertDoesNotExist()
+            compose.onNodeWithTag("task.empty").assertDoesNotExist()
             control("error")
             awaitText("Tasks are temporarily unavailable.")
             compose.onNodeWithText("Existing research task").assertExists()
@@ -38,19 +40,16 @@ import org.junit.runner.RunWith
         ActivityScenario.launch<MainActivity>(intent).use {
             openTasks()
             awaitText("Tasks are temporarily unavailable.")
-            compose.onNodeWithText("Start a task to give it its own conversation.").assertDoesNotExist()
+            compose.onNodeWithTag("task.empty").assertDoesNotExist()
             control("hold")
-            compose.onNodeWithContentDescription("Refresh tasks").performClick()
-            compose.onNodeWithText("Start a task to give it its own conversation.").assertDoesNotExist()
+            compose.onNodeWithTag("task.retry").performClick()
+            compose.onNodeWithTag("task.empty").assertDoesNotExist()
             control("empty")
-            awaitText("Start a task to give it its own conversation.")
+            compose.waitUntil(15_000) { compose.onAllNodesWithTag("task.empty").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Tasks are temporarily unavailable.").assertDoesNotExist()
         }
     }
-    private fun openTasks() {
-        compose.waitUntil(20_000) { compose.onAllNodesWithTag("chat.sidebar").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("chat.sidebar").performClick()
-    }
+    private fun openTasks() = compose.openTab("tasks")
     private fun awaitText(value: String) {
         compose.waitUntil(15_000) { compose.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
     }

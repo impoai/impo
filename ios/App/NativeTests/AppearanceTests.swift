@@ -31,8 +31,16 @@ import SwiftUI
                 }
             }
             XCTAssertGreaterThanOrEqual(contrast(color(InstantStyle.onForest, style), color(InstantStyle.forest, style)), 4.5)
-            for background in [InstantStyle.voiceBase, InstantStyle.voiceCancelBase] {
-                XCTAssertGreaterThanOrEqual(contrast(color(InstantStyle.voiceForeground, style), color(background, style)), 4.5)
+            for background in [InstantStyle.voiceVeilTop, InstantStyle.voiceVeilMiddle, InstantStyle.voiceVeilBottom, InstantStyle.voiceCard] {
+                XCTAssertGreaterThanOrEqual(contrast(color(InstantStyle.voiceInk, style), color(background, style)), 7)
+                XCTAssertGreaterThanOrEqual(contrast(color(InstantStyle.voiceQuiet, style), color(background, style)), 4.5)
+            }
+            for wave in [InstantStyle.voiceBlue, InstantStyle.voiceIndigo] {
+                XCTAssertGreaterThanOrEqual(contrast(color(wave, style), color(InstantStyle.voiceCard, style)), 3)
+            }
+            XCTAssertGreaterThanOrEqual(contrast(color(InstantStyle.voiceCancel, style), color(InstantStyle.voiceCancelCard, style)), 3)
+            for fill in InstantStyle.voiceFill + InstantStyle.voiceCancelFill {
+                XCTAssertGreaterThanOrEqual(contrast(color(InstantStyle.onVoiceFill, style), color(fill, style)), 3)
             }
         }
         XCTAssertNotEqual(color(InstantStyle.paper, .light), color(InstantStyle.paper, .dark))

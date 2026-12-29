@@ -1,3 +1,4 @@
+import { t } from "../i18n/runtime";
 import type { DesktopState } from "../../../contracts/desktop";
 import { ImpoClient } from "./client";
 import { Outbox, type PendingCommand, type StorageLike } from "./outbox";
@@ -62,7 +63,7 @@ export function recoveryAvailability(
     return {
       canContinue: false,
       guidance:
-        "This request has expired. Ask your agent again if you still need it.",
+        t("deviceRecoveries.thisRequestHasExpiredAsk"),
     };
   if (
     !desktop?.connected ||
@@ -71,18 +72,18 @@ export function recoveryAvailability(
     return {
       canContinue: false,
       guidance:
-        "Open Impo on the device that received this request to continue.",
+        t("deviceRecoveries.openImpoDeviceThatReceived"),
     };
   if (desktop.preferences.paused)
     return {
       canContinue: false,
       guidance:
-        "Resume computer access in Settings to continue on this computer.",
+        t("deviceRecoveries.resumeComputerAccessSettingsContinue"),
     };
   if (recovery.toolName === "impo_desktop_files" && !desktop.preferences.files)
     return {
       canContinue: false,
-      guidance: "Enable files in Computer access settings to continue.",
+      guidance: t("deviceRecoveries.enableFilesComputerAccessSettings"),
     };
   if (
     recovery.toolName === "impo_desktop_files" &&
@@ -90,11 +91,11 @@ export function recoveryAvailability(
   )
     return {
       canContinue: false,
-      guidance: "Choose a folder in Computer access settings to continue.",
+      guidance: t("deviceRecoveries.chooseFolderComputerAccessSettings"),
     };
   return {
     canContinue: true,
-    guidance: "Keep Impo running while this step completes.",
+    guidance: t("deviceRecoveries.keepImpoRunningWhileThis"),
   };
 }
 
@@ -166,7 +167,7 @@ export class DeviceRecoveryCommands {
     );
     if (!availability.canContinue)
       throw new Error(
-        availability.guidance || "This request cannot be continued.",
+        availability.guidance || t("deviceRecoveries.thisRequestCannotBeContinued"),
       );
     if (!command) {
       command = {
@@ -186,7 +187,7 @@ export class DeviceRecoveryCommands {
       command.body.deviceId !==
       (desktop!.registeredDeviceId ?? desktop!.deviceId)
     )
-      throw new Error("Continue this request on the original device.");
+      throw new Error(t("deviceRecoveries.continueThisRequestOriginalDevice"));
     const receipt = await this.api.mutate<DeviceRecoveryReceipt>(
       command.path,
       command.body,

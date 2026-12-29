@@ -1,67 +1,156 @@
 import Foundation
 import StoreKit
 import XCTest
-import InstantClient
 @testable import Instant
 
-/// The optional App Store update (contracts/app-releases.md, iOS): only an App Store installation asks, once per
-/// process, and a late answer is not shown.
 @MainActor final class AppUpdateTests: XCTestCase {
-    private func release(build: Int = 320) -> AppRelease? {
-        let json = #"{"schemaVersion":1,"platform":"ios","channel":"app-store","latest":{"version":"1.3","build":\#(build),"url":"https://apps.apple.com/app/id6816377222","minimumSystemVersion":"18.0"}}"#
-        return AppRelease.update(from: Data(json.utf8), channel: "app-store", installedBuild: 310, systemVersion: "18.0")
+    private let start = Date(timeIntervalSince1970: 2_000_000)
+    private let newer = AppUpdate.Release(version: "1.10", minimumOsVersion: "18.0")
+
+    private func freshStore() -> UserDefaults {
+        let name = "AppUpdateTests-\(UUID().uuidString)"
+        let store = UserDefaults(suiteName: name)!
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        return store
     }
 
-    func testOnlyAnAppStoreInstallationReadsAFeed() {
-        XCTAssertEqual(AppUpdate.channel(for: .production), "app-store")
-        // TestFlight and App Review installations are signed in the sandbox: no feed, so no prompt.
-        XCTAssertNil(AppUpdate.channel(for: .sandbox))
-        XCTAssertNil(AppUpdate.channel(for: .xcode))
+    private func model(_ store: UserDefaults, environment: AppStore.Environment? = .production,
+                       lookup: @escaping @MainActor () async -> AppUpdate.Release?) -> AppUpdate {
+        AppUpdate(store: store, currentVersion: "1.9", currentBuild: "310", systemVersion: "18.2",
+                  environment: { environment }, lookup: lookup)
     }
 
-    func testAnAppStoreInstallationSeesTheNewerReleaseOnce() async throws {
-        let update = AppUpdate()
-        var asked: [String] = []
-        await update.checkOnce(environment: { .production }, release: { asked.append($0); return self.release() })
-        XCTAssertEqual(asked, ["app-store"])
-        XCTAssertEqual(update.available?.version, "1.3")
-        XCTAssertEqual(update.available?.url.absoluteString, "https://apps.apple.com/app/id6816377222")
-        // Later: the prompt goes, and the same process does not ask again.
-        update.available = nil
-        await update.checkOnce(environment: { .production }, release: { asked.append($0); return self.release() })
-        XCTAssertEqual(asked, ["app-store"])
-        XCTAssertNil(update.available)
+    func testNumericComparisonAndMissingTrailingComponents() {
+        XCTAssertEqual(AppUpdate.compare("1.10", "1.9"), .orderedDescending)
+        XCTAssertEqual(AppUpdate.compare("1.0", "1.0.0"), .orderedSame)
+        XCTAssertEqual(AppUpdate.compare("18.2.1", "18.3"), .orderedAscending)
+        XCTAssertNil(AppUpdate.compare("1..2", "1.2"))
+        XCTAssertNil(AppUpdate.compare("1.2 beta", "1.2"))
     }
 
-    func testTestFlightAndReviewInstallationsNeverAsk() async {
-        for environment in [AppStore.Environment.sandbox, .xcode] {
-            let update = AppUpdate()
-            var asked = false
-            await update.checkOnce(environment: { environment }, release: { _ in asked = true; return self.release() })
-            XCTAssertFalse(asked, "\(environment)")
-            XCTAssertNil(update.available)
-        }
-        // An unverified or unreadable app transaction does not ask either.
-        let update = AppUpdate()
-        var asked = false
-        await update.checkOnce(environment: { nil }, release: { _ in asked = true; return self.release() })
-        XCTAssertFalse(asked)
-    }
-
-    func testALateAnswerIsNotShown() async {
-        let start = Date(timeIntervalSince1970: 1_000_000)
-        for (seconds, shown) in [(14.9, true), (15.0, false)] {
-            let update = AppUpdate()
-            var clock = [start, start.addingTimeInterval(seconds)]
-            await update.checkOnce(environment: { .production }, release: { _ in self.release() }, now: { clock.removeFirst() })
-            XCTAssertEqual(update.available != nil, shown, "\(seconds) s")
+    func testOnlyTheAppStoreInstallationLooksUpUpdates() async {
+        for environment in [AppStore.Environment.sandbox, .xcode, nil] {
+            let update = model(freshStore(), environment: environment) {
+                XCTFail("Non-App Store installations must not request a lookup")
+                return self.newer
+            }
+            await update.enterForeground()
+            await update.check(.manual)
+            XCTAssertEqual(update.supportsUpdates, false)
+            XCTAssertNil(update.availableVersion)
+            XCTAssertNil(update.promptVersion)
         }
     }
 
-    func testNoPromptWithoutANewerRelease() async {
-        // The App Store feed names the live release; the installed build is the same or newer (as in App Review).
-        let update = AppUpdate()
-        await update.checkOnce(environment: { .production }, release: { _ in self.release(build: 310) })
-        XCTAssertNil(update.available)
+    func testFirstForegroundAlwaysChecksAndAnotherChecksOnlyAfterSixHours() async {
+        let store = freshStore()
+        store.set(start, forKey: AppUpdate.answeredKey)
+        var lookups = 0
+        let update = model(store) {
+            lookups += 1
+            return self.newer
+        }
+
+        await update.enterForeground(now: { self.start })
+        XCTAssertEqual(update.promptVersion, "1.10")
+        update.clearPrompt()
+        await update.enterForeground(now: { self.start.addingTimeInterval(60) })
+        await update.tick(now: { self.start.addingTimeInterval(AppUpdate.interval - 1) })
+        XCTAssertEqual(lookups, 1)
+        await update.tick(now: { self.start.addingTimeInterval(AppUpdate.interval) })
+        XCTAssertEqual(lookups, 2)
+        XCTAssertEqual(update.promptVersion, "1.10")
+    }
+
+    func testLaterSuppressesOnlyInUseChecksForThatVersion() async {
+        let store = freshStore()
+        let update = model(store) { self.newer }
+        await update.enterForeground(now: { self.start })
+        update.later("1.10", at: start)
+        XCTAssertEqual(update.availableVersion, "1.10")
+
+        await update.enterForeground(now: { self.start.addingTimeInterval(AppUpdate.interval) })
+        XCTAssertNil(update.promptVersion)
+        await update.tick(now: { self.start.addingTimeInterval(AppUpdate.reminderInterval) })
+        XCTAssertEqual(update.promptVersion, "1.10")
+
+        let reopened = model(store) { self.newer }
+        await reopened.enterForeground(now: { self.start.addingTimeInterval(60) })
+        XCTAssertEqual(reopened.promptVersion, "1.10")
+
+        let differentRelease = model(store) { AppUpdate.Release(version: "1.11", minimumOsVersion: "18.0") }
+        await differentRelease.enterForeground(now: { self.start.addingTimeInterval(60) })
+        differentRelease.clearPrompt()
+        await differentRelease.enterForeground(now: { self.start.addingTimeInterval(AppUpdate.interval + 60) })
+        XCTAssertEqual(differentRelease.promptVersion, "1.11")
+    }
+
+    func testManualChecksIgnoreTheIntervalAndNeverShowADialog() async {
+        let store = freshStore()
+        var lookups = 0
+        let update = model(store) {
+            lookups += 1
+            return self.newer
+        }
+        await update.check(.page, now: { self.start })
+        await update.check(.manual, now: { self.start })
+        XCTAssertEqual(lookups, 2)
+        XCTAssertNil(update.promptVersion)
+        XCTAssertEqual(update.availableVersion, "1.10")
+        XCTAssertEqual(store.object(forKey: AppUpdate.answeredKey) as? Date, start)
+        XCTAssertEqual(model(store) { nil }.availableVersion, "1.10")
+    }
+
+    func testRemindersOffStillKeepsNewVersionsAcrossLaunches() async {
+        let store = freshStore()
+        let update = model(store) { self.newer }
+        await update.enterForeground()
+        XCTAssertNotNil(update.promptVersion)
+        update.reminders = false
+        XCTAssertNil(update.promptVersion)
+
+        let reopened = model(store) { self.newer }
+        await reopened.enterForeground()
+        XCTAssertFalse(reopened.reminders)
+        XCTAssertNil(reopened.promptVersion)
+        XCTAssertEqual(reopened.availableVersion, "1.10")
+    }
+
+    func testFailedChecksKeepTheLastAnswerAndRetryOnForeground() async {
+        let store = freshStore()
+        store.set(start, forKey: AppUpdate.answeredKey)
+        store.set("1.10", forKey: AppUpdate.availableKey)
+        var lookups = 0
+        let update = model(store) {
+            lookups += 1
+            return lookups == 3 ? self.newer : nil
+        }
+        let later = start.addingTimeInterval(AppUpdate.interval)
+        await update.check(.manual, now: { later })
+        XCTAssertTrue(update.manualFailed)
+        await update.enterForeground(now: { later })
+        await update.tick(now: { later })
+        XCTAssertEqual(lookups, 2)
+        XCTAssertEqual(store.object(forKey: AppUpdate.answeredKey) as? Date, start)
+        XCTAssertEqual(update.availableVersion, "1.10")
+        XCTAssertNil(update.promptVersion)
+        await update.enterForeground(now: { later })
+        XCTAssertEqual(lookups, 3)
+        XCTAssertFalse(update.manualFailed)
+        XCTAssertEqual(store.object(forKey: AppUpdate.answeredKey) as? Date, later)
+    }
+
+    func testIncompatibleOrCurrentReleaseClearsTheKeptUpdate() async {
+        for release in [AppUpdate.Release(version: "1.9.0", minimumOsVersion: "18"),
+                        AppUpdate.Release(version: "1.10", minimumOsVersion: "18.2.1")] {
+            let store = freshStore()
+            store.set("1.10", forKey: AppUpdate.availableKey)
+            let update = model(store) { release }
+            await update.enterForeground(now: { self.start })
+            XCTAssertNil(update.availableVersion)
+            XCTAssertNil(update.promptVersion)
+            XCTAssertNil(store.string(forKey: AppUpdate.availableKey))
+            XCTAssertEqual(store.object(forKey: AppUpdate.answeredKey) as? Date, start)
+        }
     }
 }

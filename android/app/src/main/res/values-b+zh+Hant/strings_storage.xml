@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="storage_title">儲存空間</string>
+    <string name="storage_about_size">約 %1$s</string>
+    <string name="storage_calculating">正在計算…</string>
+    <string name="storage_footer">應諾在這部裝置上的資料，不含 App 本身。</string>
+    <string name="storage_chat_history">聊天記錄</string>
+    <string name="storage_chat_history_detail">儲存在這部裝置上的訊息，讓聊天能立即開啟。</string>
+    <string name="storage_images_files">圖片和檔案</string>
+    <string name="storage_images_files_detail">你開啟過的圖片和檔案，以及其他下載內容。</string>
+    <string name="storage_other">其他</string>
+    <string name="storage_other_detail">照片模型、照片索引、回放錄音和設定。</string>
+    <string name="storage_clear_files">清理圖片和檔案快取</string>
+    <string name="storage_clear_files_confirm">圖片和檔案會在你開啟時重新下載。</string>
+    <string name="storage_reset_chats">重設聊天記錄</string>
+    <string name="storage_reset_chats_confirm">聊天記錄儲存在伺服器上。重設後會重新下載最近的訊息。</string>
+    <string name="storage_files_cleared">圖片和檔案快取已清理。</string>
+    <string name="storage_chats_reset">聊天記錄已重設，正在下載最近的訊息。</string>
+</resources>

@@ -4,6 +4,7 @@ import java.io.File
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,26 +51,41 @@ class OutgoingDeliveryTest {
             assertEquals(id, item.getValue("expected"), actual)
         }
     }
-    @Test fun onlyAFailedRecordAddsALineUnderTheBubble() {
+    @Test fun noPhaseAddsALineUnderTheBubble() {
         val record = OutgoingDelivery("scope", "c1", "Hi")
-        for ((phase, sending, line) in listOf(Triple("preparing", true, false), Triple("sending", true, false), Triple("accepted", false, false), Triple("failed", false, true))) {
+        val expected = listOf("preparing" to OutgoingDelivery.Presentation.Indicator, "sending" to OutgoingDelivery.Presentation.Indicator,
+            "failed" to OutgoingDelivery.Presentation.Failed, "accepted" to OutgoingDelivery.Presentation.None)
+        for ((phase, presentation) in expected) {
             val value = record.copy(phase = phase)
-            assertEquals("sending in $phase", sending, value.sending)
-            assertEquals("line in $phase", line, value.showsLine)
+            assertEquals("mark in $phase", presentation, value.presentation)
+            assertEquals("sending in $phase", presentation == OutgoingDelivery.Presentation.Indicator, value.sending)
         }
     }
 
-    @Test fun thinkingShowsFromTheMomentAMessageIsOnItsWay() {
-        val row = OutgoingMessage(OutgoingDelivery("scope", "c1", "Hi"), null)
-        fun phase(value: String) = row.copy(delivery = row.delivery.copy(phase = value))
-        assertTrue("preparing, before any request or run", showsReplyActivity(false, listOf(row)))
-        assertTrue("sending", showsReplyActivity(false, listOf(phase("sending"))))
-        assertTrue("accepted while its run works", showsReplyActivity(true, listOf(phase("accepted"))))
-        assertFalse("accepted, and no run works", showsReplyActivity(false, listOf(phase("accepted"))))
-        assertFalse("failed", showsReplyActivity(false, listOf(phase("failed"))))
-        assertFalse("a Group member's message starts no reply", showsReplyActivity(false, listOf(row.copy(startsReply = false))))
-        assertTrue("a run works without a message from this device", showsReplyActivity(true, emptyList()))
-        assertFalse(showsReplyActivity(false, emptyList()))
+    @Test fun onlyAnAcceptedAskWhoseRunIsGoingWantsAReplyRow() {
+        val row = OutgoingMessage(OutgoingDelivery("scope", "c1", "Hi"), "2026-12-08T00:00:00Z")
+        fun phase(value: String, run: String? = null) = row.copy(delivery = row.delivery.copy(phase = value, receiptKey = run, serverMessageId = run?.let { "u1" }))
+        for (value in listOf("preparing", "sending", "failed")) {
+            val send = phase(value).timelineSend(listOf("run"))
+            assertFalse("$value: no reply row before the receipt", send.wantsReply)
+            assertNull(send.submissionId)
+            assertEquals(if (value == "failed") TimelinePhase.Failed else TimelinePhase.Sending, send.phase)
+        }
+        val accepted = phase("accepted", "run").timelineSend(listOf("run"))
+        assertTrue("accepted while its run goes", accepted.wantsReply)
+        assertEquals(TimelinePhase.Sent, accepted.phase)
+        assertEquals("run", accepted.submissionId)
+        assertEquals("u1", accepted.serverMessageId)
+        assertEquals("c1", accepted.clientId)
+        assertEquals("2026-12-08T00:00:00Z", accepted.shownAt)
+        assertNull("the store has not placed the message", accepted.sequence)
+        assertFalse("accepted, and the run is over", phase("accepted", "run").timelineSend(emptyList()).wantsReply)
+        val member = phase("accepted", "m1").copy(startsReply = false).timelineSend(listOf("m1"))
+        assertFalse("a Group member's message starts no reply", member.wantsReply)
+        assertNull(member.submissionId)
+        val copy = ConversationMessage("u1", "user", 7, "Hi", "completed", clientMessageId = "c1")
+        assertEquals("a placed copy gives the sequence", 7, phase("accepted", "run").timelineSend(listOf("run"), copy, placed = true).sequence)
+        assertNull("a copy the server has not placed gives none", phase("accepted", "run").timelineSend(listOf("run"), copy, placed = false).sequence)
     }
 
     @Test(expected = IllegalArgumentException::class) fun unknownEventsFail() {

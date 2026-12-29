@@ -1,5 +1,9 @@
 package ai.impo.photos
 
+import ai.impo.appQuantity
+import ai.impo.appString
+import ai.impo.interfaceLocale
+import ai.impo.R
 import ai.impo.client.PhotoLifeCoverage
 import ai.impo.client.PhotoLifeEvidence
 import ai.impo.client.PhotoLifeEvidenceItem
@@ -12,7 +16,6 @@ import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 /**
  * The evidence this phone derives from its photo index for the person's profile (contracts/photo-life.md, Evidence):
@@ -78,7 +81,7 @@ object PhotoLifeEvidenceBuilder {
         summary.home?.let { home ->
             summary.groups.firstOrNull { it.kind == LifeGroup.Kind.city && it.facts["city"] == home.city && it.facts["countryCode"] == home.countryCode }?.let { city ->
                 val name = if (home.countryCode.isEmpty()) home.city else "${home.city}, ${home.countryCode}"
-                add("home", "place", "Home", "Home: most everyday photos are taken in $name", city.photoCount, city.membersFingerprint, city.sampleAssetIDs)
+                add("home", "place", appString(R.string.common_home), appString(R.string.photo_evidence_home, name), city.photoCount, city.membersFingerprint, city.sampleAssetIDs)
             }
         }
         val moments = max(1, summary.library.indexed - summary.library.screenshots)
@@ -118,39 +121,58 @@ object PhotoLifeEvidenceBuilder {
     }
 
     private fun span(group: LifeGroup): String {
-        val first = group.firstDay ?: return ""; val last = group.lastDay ?: return ""
-        return if (first == last) ", on $first" else ", $first to $last"
+        val first = group.firstDay?.let(::evidenceDate) ?: return ""
+        val last = group.lastDay?.let(::evidenceDate) ?: return ""
+        return if (first == last) appString(R.string.photo_evidence_date_on, first)
+        else appString(R.string.photo_evidence_date_to, first, last)
     }
-    private fun counted(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
-    private fun volume(group: LifeGroup) = "${counted(group.photoCount, "photo", "photos")} on ${counted(group.dayCount, "day", "days")}"
-    private val statuses = mapOf("active" to "active now", "emerging" to "new and growing", "lapsed" to "not seen in the last year",
-        "moment" to "seen on one day", "typical" to "about as often as most people")
 
-    /** One line a person can read and the agent can cite. Counts and dates are the group's own. */
+    private fun evidenceDate(value: String): String = runCatching {
+        val locale = interfaceLocale()
+        val format = if (locale.language == "en") java.time.format.DateTimeFormatter.ISO_LOCAL_DATE
+            else java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale)
+        java.time.LocalDate.parse(value).format(format)
+    }.getOrDefault(value)
+
+    private fun days(count: Int) = appQuantity(R.plurals.photo_evidence_days, count, count)
+
+    private fun volume(group: LifeGroup) = appString(R.string.photo_evidence_volume, PhotoCount.text(group.photoCount), days(group.dayCount))
+
+    private val statuses = mapOf(
+        "active" to R.string.photo_evidence_status_active,
+        "emerging" to R.string.photo_evidence_status_emerging,
+        "lapsed" to R.string.photo_evidence_status_lapsed,
+        "moment" to R.string.photo_evidence_status_moment,
+        "typical" to R.string.photo_evidence_status_typical,
+    )
+
     fun text(group: LifeGroup, moments: Int): String = when (group.kind) {
         LifeGroup.Kind.interest -> {
             val days = group.facts["days"]?.toIntOrNull() ?: group.dayCount
             val recent = group.facts["daysLastYear"]?.toIntOrNull() ?: 0
-            val status = statuses[group.facts["status"] ?: ""] ?: ""
-            val path = group.facts["path"]?.takeIf { ">" in it }?.let { " ($it)" } ?: ""
-            "${group.title}$path: ${counted(days, "day", "days")} with photos, $recent in the last year${span(group)}${if (status.isEmpty()) "" else ", $status"}"
+            val status = statuses[group.facts["status"]]?.let { appString(R.string.photo_evidence_status_suffix, appString(it)) }.orEmpty()
+            val path = group.facts["path"]?.takeIf { ">" in it }?.let { " ($it)" }.orEmpty()
+            appString(R.string.photo_evidence_interest, group.title, path, days(days), recent, span(group), status)
         }
-        LifeGroup.Kind.country, LifeGroup.Kind.city -> "${group.title}: ${volume(group)}${span(group)}"
-        LifeGroup.Kind.trip -> "Trip away from home to ${group.title}: ${volume(group)}${span(group)}"
-        LifeGroup.Kind.label -> "${group.title}: ${volume(group)}${span(group)}"
-        LifeGroup.Kind.food -> "Food: ${volume(group)}"
-        LifeGroup.Kind.cuisine -> "${group.title} food: ${volume(group)}${span(group)}"
-        LifeGroup.Kind.place -> "${group.title} (a kind of place): ${volume(group)}"
-        LifeGroup.Kind.year -> "${group.title}: ${volume(group)}"
-        LifeGroup.Kind.daypart, LifeGroup.Kind.weekpart ->
-            "${group.title}: ${counted(group.photoCount, "photo", "photos")}, ${(group.photoCount.toDouble() / moments * 100).roundToInt()}% of all, on ${counted(group.dayCount, "day", "days")}"
+        LifeGroup.Kind.country, LifeGroup.Kind.city, LifeGroup.Kind.label ->
+            appString(R.string.photo_evidence_title_volume_span, group.title, volume(group), span(group))
+        LifeGroup.Kind.trip -> appString(R.string.photo_evidence_trip, group.title, volume(group), span(group))
+        LifeGroup.Kind.food -> appString(R.string.photo_evidence_food, volume(group))
+        LifeGroup.Kind.cuisine -> appString(R.string.photo_evidence_cuisine, group.title, volume(group), span(group))
+        LifeGroup.Kind.place -> appString(R.string.photo_evidence_place_kind, group.title, volume(group))
+        LifeGroup.Kind.year -> appString(R.string.photo_evidence_title_volume, group.title, volume(group))
+        LifeGroup.Kind.daypart, LifeGroup.Kind.weekpart -> {
+            val percent = java.text.NumberFormat.getPercentInstance(interfaceLocale()).format(group.photoCount.toDouble() / moments)
+            appString(R.string.photo_evidence_time, group.title, PhotoCount.text(group.photoCount), percent, days(group.dayCount))
+        }
         LifeGroup.Kind.people -> {
             val groups = group.facts["groups"]?.toIntOrNull() ?: 0
             val company = group.facts["photosWithTwoOrMore"]?.toIntOrNull() ?: 0
-            "People: ${counted(group.photoCount, "photo shows", "photos show")} faces, $company with two or more; ${counted(groups, "person appears", "people appear")} in more than one photo"
+            appString(R.string.photo_evidence_people, appQuantity(R.plurals.photo_evidence_face_count, group.photoCount, group.photoCount),
+                company, appQuantity(R.plurals.photo_evidence_repeated_people, groups, groups))
         }
-        LifeGroup.Kind.media -> "${group.title}: ${group.photoCount}"
-        LifeGroup.Kind.saved -> "Saved screenshots about ${group.title.lowercase()}: ${group.photoCount}"
+        LifeGroup.Kind.media -> appString(R.string.photo_evidence_media, group.title, group.photoCount)
+        LifeGroup.Kind.saved -> appString(R.string.photo_evidence_saved, group.title, group.photoCount)
     }
 }
 

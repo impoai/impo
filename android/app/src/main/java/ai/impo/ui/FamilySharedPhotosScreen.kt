@@ -1,5 +1,15 @@
 package ai.impo.ui
 
+import ai.impo.FeatureNames
+import ai.impo.displayName
+import ai.impo.title
+import ai.impo.detail
+import ai.impo.text
+import ai.impo.span
+import ai.impo.summary
+import ai.impo.label
+import ai.impo.appString
+import ai.impo.R
 import ai.impo.BuildConfig
 import ai.impo.client.FAMILY_LIBRARY_RESOURCE
 import ai.impo.client.FamilyGeo
@@ -9,8 +19,9 @@ import ai.impo.client.FamilyLibraryPhoto
 import ai.impo.client.FamilyLibraryStatus
 import ai.impo.client.FamilyMapBounds
 import ai.impo.client.FamilyPhotoSharing
-import ai.impo.client.FamilyPhotoSharingText
-import ai.impo.client.FamilyPhotoText
+import ai.impo.FamilyText
+import ai.impo.FamilyPhotoSharingText
+import ai.impo.FamilyPhotoText
 import ai.impo.client.FamilyPhotosLink
 import ai.impo.client.ImpoClient
 import ai.impo.client.familyPhotoPeople
@@ -109,7 +120,7 @@ private data class OpenedPhotos(val id: String, val photos: List<FamilyLibraryPh
  */
 @Composable internal fun FamilySharedPhotosScreen(vm: AppViewModel, state: AppState, onBack: () -> Unit) {
     val source = rememberFamilyPlaces(vm, state)
-    val familyName = state.spaceName ?: state.family?.name ?: "your group"
+    val familyName = state.spaceName ?: state.family?.name ?: appString(R.string.group_settings_your_group)
     val sharing = FamilyPhotoSharing.of(state.family?.photoSharing)
     val libraryClient = rememberFamilyLibraryClient(vm, state)
     var load by remember(source?.scope) { mutableStateOf<LibraryLoad>(LibraryLoad.Loading) }
@@ -134,35 +145,37 @@ private data class OpenedPhotos(val id: String, val photos: List<FamilyLibraryPh
     val all = (load as? LibraryLoad.Loaded)?.page?.photos.orEmpty()
     val shown = familyPhotosOf(all, member)
     Column(Modifier.fillMaxSize().frostedBackground().testTag("family.photos.page")) {
-        PlacesHeader(ai.impo.client.FeatureNames.photoRecap, null, back = onBack)
+        PlacesHeader(ai.impo.FeatureNames.photoRecap, null, back = onBack)
         LazyVerticalGrid(GridCells.Adaptive(92.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Only once the Family is read, so the card never shows another Family's choice or "off" for a moment.
             if (state.family != null) item(span = { GridItemSpan(maxLineSpan) }, key = "sharing") {
                 Box(Modifier.padding(bottom = 20.dp)) {
                     val sharer = vm.familyLibrary
-                    if (sharer != null) OwnSharingCard(vm, state, sharer, libraryClient, familyName) else ElsewhereCard(familyName, sharing)
+                    if (sharer != null) key(state.account?.contextScope, state.family?.id) {
+                        OwnSharingCard(vm, state, sharer, libraryClient, familyName)
+                    } else ElsewhereCard(familyName, sharing)
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }, key = "eyebrow") { Eyebrow("Shared in $familyName", Modifier.padding(bottom = 8.dp)) }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "eyebrow") { Eyebrow(appString(R.string.group_photos_shared_in_1_s, familyName), Modifier.padding(bottom = 8.dp)) }
             when (val current = load) {
                 LibraryLoad.Loading -> item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
                     Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.Center) { ImpoLoadingIndicator(Modifier.size(28.dp)) }
                 }
                 LibraryLoad.Failed -> item(span = { GridItemSpan(maxLineSpan) }, key = "failed") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        PlacesNote("Couldn't load the group's photos.", Modifier.weight(1f))
-                        PlacesSecondaryButton("Try again") { scope.launch { load = LibraryLoad.Loading; read() } }
+                        PlacesNote(appString(R.string.group_photos_couldnt_load_the_groups_photos), Modifier.weight(1f))
+                        PlacesSecondaryButton(appString(R.string.common_try_again)) { scope.launch { load = LibraryLoad.Loading; read() } }
                     }
                 }
                 is LibraryLoad.Loaded -> if (current.page.photos.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                    PlacesNote("No one in $familyName shares photos yet.")
+                    PlacesNote(appString(R.string.group_photos_no_one_in_1_s, familyName))
                 } else {
                     val people = familyPhotoPeople(all)
                     if (people.size > 1) item(span = { GridItemSpan(maxLineSpan) }, key = "people") {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PersonChip("Everyone", member == null) { member = null }
-                            people.forEach { person -> PersonChip(if (person.self) "You" else person.displayName, member == person.userId) { member = person.userId } }
+                            PersonChip(appString(R.string.group_photos_everyone), member == null) { member = null }
+                            people.forEach { person -> PersonChip(if (person.self) appString(R.string.common_you) else person.displayName, member == person.userId) { member = person.userId } }
                         }
                     }
                     val located = shown.filter { it.located }.take(MapLimit)
@@ -174,7 +187,7 @@ private data class OpenedPhotos(val id: String, val photos: List<FamilyLibraryPh
                             .clickable(role = Role.Button) { opened = OpenedPhotos(photo.id, shown) }.semantics { contentDescription = FamilyPhotoText.caption(photo) }
                             .testTag("family.photos.photo"))
                     }
-                    if (current.page.truncated) item(span = { GridItemSpan(maxLineSpan) }, key = "truncated") { PlacesNote("The newest 500 photos.", Modifier.padding(top = 8.dp)) }
+                    if (current.page.truncated) item(span = { GridItemSpan(maxLineSpan) }, key = "truncated") { PlacesNote(appString(R.string.group_photos_the_newest_500_photos), Modifier.padding(top = 8.dp)) }
                 }
             }
         }
@@ -184,7 +197,7 @@ private data class OpenedPhotos(val id: String, val photos: List<FamilyLibraryPh
     val remove: (suspend (FamilyLibraryPhoto) -> Unit)? = libraryClient?.takeIf { sharing == FamilyPhotoSharing.Chosen }?.let { client ->
         { photo -> client.removeFamilyLibraryPhoto(photo.id); vm.familyLibrary?.sync(); read() }
     }
-    opened?.let { (id, photos) -> FamilyPhotosSheet(source, "Shared in $familyName", photos, id, remove) { opened = null } }
+    opened?.let { (id, photos) -> FamilyPhotosSheet(source, appString(R.string.group_photos_shared_in_1_s, familyName), photos, id, remove) { opened = null } }
 }
 
 /** The open Family's client for the person's own sharing: every read and write names that Family (`Impo-Owner`). */
@@ -213,7 +226,7 @@ private tailrec fun Context.activity(): Activity? = when (this) { is Activity ->
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val foreground = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val range = FamilyPhotoSharing.of(state.family?.photoSharing)
-    val familyId = state.family?.id?.takeIf { state.familyVisible && range != FamilyPhotoSharing.Off }
+    val familyId = state.family?.id?.takeIf { state.familyVisible && range != FamilyPhotoSharing.Off && !state.groupWaits(it) }
     val client = rememberFamilyLibraryClient(vm, state)
     val account = accountScope(state)
     LaunchedEffect(client, account, familyId, range, foreground) { sharer.use(if (familyId != null && foreground) client else null, account, familyId) }
@@ -234,8 +247,13 @@ private enum class FamilyPick { Start, Add, Replace, Switch }
     val scope = rememberCoroutineScope()
     val shown by sharer.state.collectAsState()
     val current = FamilyPhotoSharing.of(state.family?.photoSharing)
-    val familyId = state.family?.id
+    val familyId = state.family?.id ?: return
     val account = accountScope(state)
+    val login = state.account?.contextScope
+    val waiting = state.groupWaits(familyId)
+    fun mayShare() = vm.state.value.let {
+        login != null && it.account?.contextScope == login && it.family?.id == familyId && !it.groupWaits(familyId)
+    }
     /** What to share, while sharing is off: chosen photos unless the person picks a range. */
     var choice by remember { mutableStateOf(FamilyPhotoSharing.Chosen) }
     var busy by remember { mutableStateOf(false) }
@@ -247,25 +265,28 @@ private enum class FamilyPick { Start, Add, Replace, Switch }
     /** A range picked while chosen photos are shared: it shares many more photos, so it asks first. */
     var confirmRange by remember { mutableStateOf<FamilyPhotoSharing?>(null) }
     var picking by remember { mutableStateOf<FamilyPick?>(null) }
+    LaunchedEffect(waiting) { if (waiting) { picking = null; confirmRange = null } }
 
     /** Photos access first (the picker shows every photo, but Impo reads the picked ones through MediaStore), with the photos' location. */
     suspend fun allowed(): Boolean {
+        if (!mayShare()) return false
         if (!PhotoAccess.of(context).canRead) { askedHere = true; PhotoPermissions.requester.request(MediaStoreLibrarySource.requiredPermissions()) }
         else if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED)
             PhotoPermissions.requester.request(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION))
         denied = !PhotoAccess.of(context).canRead
-        return !denied
+        return !denied && mayShare()
     }
     /** Not asked here yet: ask; refused: only Settings can change it. */
     suspend fun allow() {
+        if (!mayShare()) return
         if (!askedHere || PhotoAccess.of(context).canRead) { askedHere = true; PhotoPermissions.requester.request(MediaStoreLibrarySource.requiredPermissions()) }
         else openAppSettings(context)
         denied = !PhotoAccess.of(context).canRead
-        if (!denied) sharer.sync()
+        if (!denied && mayShare()) sharer.sync()
     }
     suspend fun share(range: FamilyPhotoSharing) {
         busy = true
-        try { if (allowed()) failed = !vm.setFamilyPhotoSharing(range) } finally { busy = false }
+        try { if (allowed()) failed = !vm.setFamilyPhotoSharing(familyId, range) } finally { busy = false }
     }
     /**
      * The picker's answer. Off: the picked photos are queued, then chosen photos turn on and the sharer uploads them. On:
@@ -273,25 +294,27 @@ private enum class FamilyPick { Start, Add, Replace, Switch }
      * ones join, as iOS opens its picker with everything shared selected. Cancel answers nothing and changes nothing.
      */
     suspend fun chose(mode: FamilyPick, uris: List<Uri>) {
-        val client = client ?: return; val account = account ?: return; val familyId = familyId ?: return
+        val client = client ?: return; val account = account ?: return
+        if (!mayShare()) return
         busy = true
         try {
             val mapped = uris.mapNotNull { PhotoAssets.assetId(context, it) }.distinct()
             val readable = FamilyLibrarySharer.readable(context, mapped, photosOnly = true)
+            if (!mayShare()) return
             val picked = mapped.filter { it in readable }
             pickNote = FamilyPhotoSharingText.skipped(uris.size, picked.size)
             if (picked.isEmpty()) return
             when (mode) {
                 FamilyPick.Start -> {
                     sharer.queueFirst(picked, account, familyId)
-                    failed = !vm.setFamilyPhotoSharing(FamilyPhotoSharing.Chosen)
+                    failed = !vm.setFamilyPhotoSharing(familyId, FamilyPhotoSharing.Chosen)
                     if (failed) sharer.queueFirst(emptyList(), account, familyId)
                 }
                 FamilyPick.Switch -> {
-                    if (!vm.setFamilyPhotoSharing(FamilyPhotoSharing.Chosen)) { failed = true; return }
-                    sharer.choose(picked, replace = false, client, account, familyId); failed = false
+                    if (!vm.setFamilyPhotoSharing(familyId, FamilyPhotoSharing.Chosen)) { failed = true; return }
+                    sharer.choose(picked, replace = false, client, account, familyId, ::mayShare); failed = false
                 }
-                FamilyPick.Add, FamilyPick.Replace -> { sharer.choose(picked, replace = mode == FamilyPick.Replace, client, account, familyId); failed = false }
+                FamilyPick.Add, FamilyPick.Replace -> { sharer.choose(picked, replace = mode == FamilyPick.Replace, client, account, familyId, ::mayShare); failed = false }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { failed = true }
@@ -311,66 +334,70 @@ private enum class FamilyPick { Start, Add, Replace, Switch }
     }
     /** The choice while sharing: chosen photos open the picker first; a range after chosen photos asks first. */
     fun select(range: FamilyPhotoSharing) {
-        if (range == current) return
+        if (range == current || !mayShare()) return
         if (range == FamilyPhotoSharing.Chosen) pick(FamilyPick.Switch)
         else if (current == FamilyPhotoSharing.Chosen) confirmRange = range
         else scope.launch { share(range) }
     }
 
     PaperCard(Modifier.testTag("family.photos.sharing")) {
-        if (current == FamilyPhotoSharing.Off) {
-            Text("Share your photos with $familyName", style = MaterialTheme.typography.headlineMedium, color = Ink)
-            Text(FamilyPhotoSharingText.intro(familyName), style = MaterialTheme.typography.bodyMedium, color = Muted)
-            Text("Which photos", style = MaterialTheme.typography.titleSmall, color = Ink)
+        if (waiting) GroupWorkNotice()
+        else if (current == FamilyPhotoSharing.Off) {
+            Text(appString(R.string.group_photos_share_your_photos_with_1, familyName), style = MaterialTheme.typography.headlineMedium, color = Ink)
+            Text(appString(R.string.group_photos_which_photos), style = MaterialTheme.typography.titleSmall, color = Ink)
             SharingChoices(choice, enabled = !busy, onSelect = { choice = it }, chosenLine = null, onPick = null)
-            UploadNote(familyName, chosen = choice == FamilyPhotoSharing.Chosen)
-            SharingMeta(FamilyPhotoSharingText.access(choice == FamilyPhotoSharing.Chosen))
+            GroupRulesList(FamilyText.photoRules, Modifier.testTag("family.photos.upload"))
+            SharingMeta(FamilyPhotoSharingText.access)
             pickNote?.let { SharingMeta(it) }
-            PrimaryCapsule(if (busy) "Starting…" else if (choice == FamilyPhotoSharing.Chosen) "Choose photos" else "Share photos", {
+            PrimaryCapsule(if (busy) appString(R.string.group_photos_starting) else if (choice == FamilyPhotoSharing.Chosen) appString(R.string.family_shared_photos_choose_photos) else appString(R.string.group_photos_share_photos), {
                 if (choice == FamilyPhotoSharing.Chosen) pick(FamilyPick.Start) else scope.launch { share(choice) }
             }, Modifier.testTag("family.photos.share"), enabled = !busy)
         } else {
-            Text("Shared with $familyName", style = MaterialTheme.typography.headlineMedium, color = Ink)
+            Text(appString(R.string.group_photos_shared_with_1_s, familyName), style = MaterialTheme.typography.headlineMedium, color = Ink)
             FamilyPhotoSharingText.statusLine(shown.status, shown.limited, chosen = current == FamilyPhotoSharing.Chosen)?.let {
                 Text(it, Modifier.testTag("family.photos.status"), style = MaterialTheme.typography.bodyMedium, color = Ink)
             }
         }
-        if (denied || (current != FamilyPhotoSharing.Off && shown.status == FamilyLibraryStatus.NeedsAccess)) Row(verticalAlignment = Alignment.CenterVertically) {
-            SharingMeta("Impo can't see your photos.", Modifier.weight(1f))
-            TextButton({ scope.launch { allow() } }, Modifier.testTag("family.photos.access")) { Text(if (askedHere && denied) "Settings" else "Allow") }
+        if (!waiting && (denied || (current != FamilyPhotoSharing.Off && shown.status == FamilyLibraryStatus.NeedsAccess))) Row(verticalAlignment = Alignment.CenterVertically) {
+            SharingMeta(appString(R.string.group_photos_impo_cant_see_your_photos), Modifier.weight(1f))
+            TextButton({ scope.launch { allow() } }, Modifier.testTag("family.photos.access")) { Text(if (askedHere && denied) appString(R.string.common_settings) else appString(R.string.common_allow)) }
         }
-        if (current != FamilyPhotoSharing.Off) {
+        if (!waiting && current != FamilyPhotoSharing.Off) {
             // Chosen photos outside a limited access: they wait until the person lets Impo read them.
             if (current == FamilyPhotoSharing.Chosen && shown.unreadable > 0) Row(verticalAlignment = Alignment.CenterVertically) {
                 SharingMeta(FamilyPhotoSharingText.unreadable(shown.unreadable), Modifier.weight(1f))
-                TextButton({ scope.launch { PhotoPermissions.requester.request(MediaStoreLibrarySource.requiredPermissions()); sharer.sync() } },
-                    Modifier.testTag("family.photos.unreadable")) { Text("Allow") }
+                TextButton({ scope.launch {
+                    if (!mayShare()) return@launch
+                    PhotoPermissions.requester.request(MediaStoreLibrarySource.requiredPermissions())
+                    if (mayShare()) sharer.sync()
+                } },
+                    Modifier.testTag("family.photos.unreadable")) { Text(appString(R.string.common_allow)) }
             }
-            Text("Which photos", style = MaterialTheme.typography.titleSmall, color = Ink)
+            Text(appString(R.string.group_photos_which_photos), style = MaterialTheme.typography.titleSmall, color = Ink)
             SharingChoices(current, enabled = !busy, onSelect = ::select,
                 chosenLine = if (current == FamilyPhotoSharing.Chosen) FamilyPhotoSharingText.chosenLine(shown.status) else null,
                 onPick = if (current == FamilyPhotoSharing.Chosen) ::pick else null, familyName = familyName)
-            UploadNote(familyName, chosen = current == FamilyPhotoSharing.Chosen)
+            GroupRulesList(FamilyText.photoRules, Modifier.testTag("family.photos.upload"))
             pickNote?.let { SharingMeta(it) }
         }
-        if (failed) SharingMeta("Couldn't change your photos. Check the connection and try again.", Modifier.testTag("family.photos.failed"))
+        if (failed) SharingMeta(appString(R.string.group_photos_couldnt_change_your_photos_check), Modifier.testTag("family.photos.failed"))
         if (current != FamilyPhotoSharing.Off) TextButton({ confirmStop = true }, Modifier.testTag("family.photos.stop"), enabled = !busy) {
-            Text("Stop sharing", color = LocalImpoColors.current.destructive)
+            Text(appString(R.string.group_photos_stop_sharing), color = LocalImpoColors.current.destructive)
         }
     }
 
-    if (confirmStop) AlertDialog(onDismissRequest = { confirmStop = false }, title = { Text("Stop sharing your photos?") },
+    if (confirmStop) AlertDialog(onDismissRequest = { confirmStop = false }, title = { Text(appString(R.string.group_photos_stop_sharing_your_photos_question)) },
         text = { Text(FamilyPhotoSharingText.stopMessage(familyName)) },
         confirmButton = { TextButton({
             confirmStop = false
-            scope.launch { busy = true; try { failed = !vm.setFamilyPhotoSharing(FamilyPhotoSharing.Off) } finally { busy = false } }
-        }) { Text("Stop sharing", color = LocalImpoColors.current.destructive) } },
-        dismissButton = { TextButton({ confirmStop = false }) { Text("Cancel") } })
-    confirmRange?.let { range ->
-        AlertDialog(onDismissRequest = { confirmRange = null }, title = { Text("Share photos automatically?") },
+            scope.launch { busy = true; try { failed = !vm.setFamilyPhotoSharing(familyId, FamilyPhotoSharing.Off) } finally { busy = false } }
+        }) { Text(appString(R.string.group_photos_stop_sharing), color = LocalImpoColors.current.destructive) } },
+        dismissButton = { TextButton({ confirmStop = false }) { Text(appString(R.string.common_cancel)) } })
+    confirmRange?.takeUnless { waiting }?.let { range ->
+        AlertDialog(onDismissRequest = { confirmRange = null }, title = { Text(appString(R.string.group_photos_share_photos_automatically_question)) },
             text = { Text(FamilyPhotoSharingText.automaticWarning(range, familyName)) },
             confirmButton = { TextButton({ confirmRange = null; scope.launch { share(range) } }) { Text(FamilyPhotoSharingText.automaticAction(range)) } },
-            dismissButton = { TextButton({ confirmRange = null }) { Text("Cancel") } })
+            dismissButton = { TextButton({ confirmRange = null }) { Text(appString(R.string.common_cancel)) } })
     }
 }
 
@@ -382,22 +409,22 @@ private enum class FamilyPick { Start, Add, Replace, Switch }
     onPick: ((FamilyPick) -> Unit)?, familyName: String = "") {
     val chosen = selection == FamilyPhotoSharing.Chosen
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SharingChoice(chosen, "Choose photos", FamilyPhotoSharingText.INTRO_CHOSEN, "family.photos.range.chosen", enabled) { onSelect(FamilyPhotoSharing.Chosen) }
+        SharingChoice(chosen, appString(R.string.family_shared_photos_choose_photos), FamilyPhotoSharingText.INTRO_CHOSEN, "family.photos.range.chosen", enabled) { onSelect(FamilyPhotoSharing.Chosen) }
         if (chosen && (chosenLine != null || onPick != null)) Column(Modifier.padding(start = 30.dp)) {
             chosenLine?.let { Text(it, Modifier.testTag("family.photos.range.count"), style = MaterialTheme.typography.labelMedium, color = Ink) }
             if (onPick != null) {
                 Row {
-                    TextButton({ onPick(FamilyPick.Add) }, Modifier.testTag("family.photos.range.add"), enabled = enabled) { Text("Add photos") }
-                    TextButton({ onPick(FamilyPick.Replace) }, Modifier.testTag("family.photos.range.change"), enabled = enabled) { Text("Choose again") }
+                    TextButton({ onPick(FamilyPick.Add) }, Modifier.testTag("family.photos.range.add"), enabled = enabled) { Text(appString(R.string.group_photos_add_photos)) }
+                    TextButton({ onPick(FamilyPick.Replace) }, Modifier.testTag("family.photos.range.change"), enabled = enabled) { Text(appString(R.string.group_photos_choose_again)) }
                 }
-                SharingMeta("Choose again shares only the photos you pick then; the others are removed from $familyName.")
+                SharingMeta(appString(R.string.group_photos_choose_again_shares_only_the, familyName))
             }
         }
-        SharingChoice(!chosen, "Or share automatically", null, "family.photos.range.automatic", enabled) { if (chosen) onSelect(FamilyPhotoSharing.Recent) }
+        SharingChoice(!chosen, appString(R.string.group_photos_or_share_automatically), null, "family.photos.range.automatic", enabled) { if (chosen) onSelect(FamilyPhotoSharing.Recent) }
         Column(Modifier.padding(start = 30.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // No chip is selected while chosen photos are: a tap on one switches to it.
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(FamilyPhotoSharing.Recent to "3 months", FamilyPhotoSharing.Year to "1 year", FamilyPhotoSharing.All to "All photos").forEach { (range, label) ->
+                listOf(FamilyPhotoSharing.Recent to appString(R.string.group_photos_3_months), FamilyPhotoSharing.Year to appString(R.string.group_photos_1_year), FamilyPhotoSharing.All to appString(R.string.group_photos_all_photos)).forEach { (range, label) ->
                     FilterChip(selection == range, { onSelect(range) }, { Text(label) }, Modifier.testTag("family.photos.range.${range.raw}"), enabled = enabled)
                 }
             }
@@ -417,14 +444,6 @@ private enum class FamilyPick { Start, Add, Replace, Switch }
     }
 }
 
-/** What leaves the phone and who sees it, stated before anything is uploaded. */
-@Composable private fun UploadNote(familyName: String, chosen: Boolean) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sage).padding(12.dp).testTag("family.photos.upload"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(ImpoIcons.Share, null, Modifier.size(18.dp).padding(top = 2.dp), tint = Forest)
-        Text(FamilyPhotoSharingText.upload(familyName, chosen), style = MaterialTheme.typography.bodySmall, color = Ink)
-    }
-}
-
 @Composable private fun SharingMeta(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.labelMedium, color = Muted)
 
 private fun openAppSettings(context: Context) {
@@ -439,9 +458,10 @@ private fun openAppSettings(context: Context) {
     val apk = BuildConfig.DISTRIBUTION == "apk"
     PaperCard(Modifier.testTag("family.photos.upload")) {
         val sharing = range != FamilyPhotoSharing.Off
-        Text(if (sharing) "Shared with $familyName" else "Share your photos with $familyName", style = MaterialTheme.typography.headlineMedium, color = Ink)
-        Text(if (sharing) FamilyPhotoSharingText.elsewhere(range, apk) else FamilyPhotoSharingText.intro(familyName), style = MaterialTheme.typography.bodyMedium, color = Muted)
-        if (!sharing) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sage).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (sharing) appString(R.string.group_photos_shared_with_1_s, familyName) else appString(R.string.group_photos_share_your_photos_with_1, familyName), style = MaterialTheme.typography.headlineMedium, color = Ink)
+        GroupRulesList(FamilyText.photoRules)
+        if (sharing) SharingMeta(FamilyPhotoSharingText.elsewhere(range, apk))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sage).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(ImpoIcons.Smartphone, null, Modifier.size(18.dp).padding(top = 2.dp), tint = Forest)
             Text(FamilyPhotoSharingText.elsewhere(FamilyPhotoSharing.Off, apk), style = MaterialTheme.typography.bodySmall, color = Ink)
         }
@@ -453,7 +473,7 @@ private fun openAppSettings(context: Context) {
     Box(Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (selected) colors.forest else colors.sage)
         .clickable(role = Role.Button, onClick = onClick).semantics { this.selected = selected }.padding(horizontal = 12.dp).testTag("family.photos.person"),
         contentAlignment = Alignment.Center) {
-        Text(title, style = MaterialTheme.typography.bodySmall, color = if (selected) colors.onForest else colors.ink, maxLines = 1)
+        Text(title, style = MaterialTheme.typography.bodySmall, color = if (selected) colors.onForest else colors.ink)
     }
 }
 
@@ -511,10 +531,10 @@ private fun photosBounds(photos: List<FamilyLibraryPhoto>): FamilyMapBounds? {
         Text(label, style = MaterialTheme.typography.titleMedium, color = Ink)
         when (load) {
             PlacesLoad.Loading -> Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(14.dp)).background(Sage), contentAlignment = Alignment.Center) {
-                ImpoLoadingIndicator(Modifier.size(24.dp), "Loading photos")
+                ImpoLoadingIndicator(Modifier.size(24.dp), appString(R.string.group_photos_loading_photos))
             }
-            PlacesLoad.Failed -> PlacesNote("Couldn't load these photos.")
-            is PlacesLoad.Loaded -> if (load.value.isEmpty()) PlacesNote("These photos are no longer shared.") else {
+            PlacesLoad.Failed -> PlacesNote(appString(R.string.group_photos_couldnt_load_these_photos))
+            is PlacesLoad.Loaded -> if (load.value.isEmpty()) PlacesNote(appString(R.string.group_photos_these_photos_are_no_longer)) else {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     load.value.forEach { photo ->
                         FamilyThumbnail(source, photo.thumbnail, 320, Modifier.size(96.dp).clip(RoundedCornerShape(10.dp))
@@ -535,18 +555,36 @@ private fun photosBounds(photos: List<FamilyLibraryPhoto>): FamilyMapBounds? {
  * who, when and where. Tapping a photo on the map scrolls to it. With [remove], the person's own photos have Remove;
  * a removed photo leaves the list at once.
  */
-@Composable private fun FamilyPhotosSheet(source: FamilyPlacesSource?, label: String, all: List<FamilyLibraryPhoto>, selected: String,
+@Composable internal fun FamilyPhotosSheet(source: FamilyPlacesSource?, label: String, all: List<FamilyLibraryPhoto>, selected: String,
     remove: (suspend (FamilyLibraryPhoto) -> Unit)?, close: () -> Unit) {
     var removed by remember { mutableStateOf(emptySet<String>()) }
     var removing by remember { mutableStateOf<String?>(null) }
     var removeFailed by remember { mutableStateOf<String?>(null) }
+    var confirmingRemove by remember { mutableStateOf<FamilyLibraryPhoto?>(null) }
     val photos = all.filter { it.id !in removed }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize().testTag("reply.photos.sheet"), color = Paper) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                PlacesHeader(ai.impo.client.FeatureNames.photoRecap, null, back = close)
+                PlacesHeader(ai.impo.FeatureNames.photoRecap, null, back = close)
                 val list = rememberLazyListState(initialFirstVisibleItemIndex = photos.indexOfFirst { it.id == selected }.coerceAtLeast(0) + 1)
                 val scope = rememberCoroutineScope()
+                confirmingRemove?.let { photo ->
+                    AlertDialog(onDismissRequest = { confirmingRemove = null }, text = { Text(appString(R.string.group_photos_remove_shared_copy)) },
+                        confirmButton = { TextButton({
+                            confirmingRemove = null
+                            val run = remove ?: return@TextButton
+                            scope.launch {
+                                removing = photo.id; removeFailed = null
+                                try { run(photo); removed = removed + photo.id }
+                                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                catch (_: Exception) { removeFailed = photo.id }
+                                finally { removing = null }
+                            }
+                        }, Modifier.testTag("family.photos.remove.confirm")) {
+                            Text(appString(R.string.group_photos_remove_from_the_group), color = LocalImpoColors.current.destructive)
+                        } },
+                        dismissButton = { TextButton({ confirmingRemove = null }) { Text(appString(R.string.common_cancel)) } })
+                }
                 val located = remember(photos) { photos.filter { it.located }.take(MapLimit) }
                 if (located.isNotEmpty()) {
                     val mapState = remember { FamilyMapState() }
@@ -570,19 +608,12 @@ private fun photosBounds(photos: List<FamilyLibraryPhoto>): FamilyMapBounds? {
                                 .aspectRatio(photo.thumbnail.width.toFloat() / maxOf(1, photo.thumbnail.height)).clip(RoundedCornerShape(14.dp)), ContentScale.Fit)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(FamilyPhotoText.caption(photo), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = Muted)
-                                if (photo.person.self && remove != null) TextButton({
-                                    scope.launch {
-                                        removing = photo.id; removeFailed = null
-                                        try { remove(photo); removed = removed + photo.id }
-                                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                                        catch (_: Exception) { removeFailed = photo.id }
-                                        finally { removing = null }
-                                    }
-                                }, Modifier.semantics { contentDescription = "Remove from the group" }.testTag("family.photos.remove"), enabled = removing == null) {
-                                    Text(if (removing == photo.id) "Removing…" else "Remove")
+                                if (photo.person.self && remove != null) TextButton({ removeFailed = null; confirmingRemove = photo },
+                                    Modifier.testTag("family.photos.remove"), enabled = removing == null) {
+                                    Text(if (removing == photo.id) appString(R.string.group_photos_removing) else appString(R.string.group_photos_remove_from_the_group))
                                 }
                             }
-                            if (removeFailed == photo.id) Text("Couldn't remove this photo. Try again.", style = MaterialTheme.typography.labelMedium, color = Muted)
+                            if (removeFailed == photo.id) Text(appString(R.string.group_photos_couldnt_remove_this_photo_try), style = MaterialTheme.typography.labelMedium, color = Muted)
                         }
                     }
                 }

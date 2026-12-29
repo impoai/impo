@@ -17,7 +17,6 @@ public struct EchoSession: Codable, Equatable, Identifiable, Sendable {
     public var title: String? = nil
     public var summary: String? = nil
     public var transcription: [EchoNoteSource]? = nil
-    public var failedBatchIds: [String]? = nil
     public var transcriptionIncomplete: Bool? = nil
     public var missingBatchCount: Int? = nil
     public var chaptersIncomplete: Bool? = nil
@@ -25,6 +24,17 @@ public struct EchoSession: Codable, Equatable, Identifiable, Sendable {
     public var live: EchoSessionLive? = nil
     /// Who recorded it in a Family (contracts/family.md, Authorship); absent in Personal.
     public var author: MessageAuthor? = nil
+    /// The person's audio choice when the Rewind started: `keep` or `delete`. Nil for a Rewind recorded before
+    /// the choice existed, and from an older server.
+    public var audioRetention: String? = nil
+    /// The Rewind has audio to play: it was not recorded as `delete`, it is not discarded and at least one part
+    /// still holds its audio. Absent from an older server; read `canPlayAudio`.
+    public var audioAvailable: Bool? = nil
+    public var canRetry: Bool? = nil
+    /// Readers show the audio player only when this is true.
+    public var canPlayAudio: Bool { audioAvailable == true }
+    /// The audio was not kept by the person's choice, so there is nothing to play and nothing is missing.
+    public var audioNotKept: Bool { audioRetention == RewindAudioChoice.delete.rawValue }
     /// Whether the session is still being recorded, uploaded, transcribed or summarized.
     public var isProcessing: Bool { ["recording", "ended", "summarizing"].contains(status) }
 }
@@ -38,7 +48,7 @@ public struct EchoSessionLive: Codable, Equatable, Sendable {
     }
 }
 
-public struct EchoSessionSpeakers: Codable, Equatable, Sendable { public let status: String; public let count: Int?; public var fallbackReason: String? = nil }
+public struct EchoSessionSpeakers: Codable, Equatable, Sendable { public let status: String; public let count: Int? }
 
 public struct EchoSpeakerName: Codable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -79,13 +89,10 @@ public enum EchoSessionEndReason: String, Codable, Sendable { case duration, man
 
 public extension InstantClient {
     /// `source` says where the sound comes from (contracts/echo-sessions.md, Sources): `phone` or `watch`.
-    func startEchoSession(id: String, startedAt: Date, plannedEndAt: Date, timeZone: String, source: String = "phone", batchIds: [String]? = nil, existingOnly: Bool = false) async throws -> EchoSession {
-        var body: [String: JSONValue] = [
+    func startEchoSession(id: String, startedAt: Date, plannedEndAt: Date, timeZone: String, source: String = "phone") async throws -> EchoSession {
+        let wrapper: EchoSessionEnvelope = try await send("POST", ["listening", "sessions"], body: .object([
             "sessionId": .string(id), "startedAt": .string(isoTimestamp(startedAt)), "plannedEndAt": .string(isoTimestamp(plannedEndAt)), "timeZone": .string(timeZone), "source": .string(source),
-        ]
-        if let batchIds { body["batchIds"] = .array(batchIds.map { .string($0) }) }
-        if existingOnly { body["existingOnly"] = .bool(true) }
-        let wrapper: EchoSessionEnvelope = try await send("POST", ["listening", "sessions"], body: .object(body))
+        ]))
         return wrapper.session
     }
     func endEchoSession(id: String, endedAt: Date, reason: EchoSessionEndReason) async throws -> EchoSession {
@@ -104,6 +111,10 @@ public extension InstantClient {
         var query = transcription ? [] : [URLQueryItem(name: "transcription", value: "omit")]
         if usage { query.append(URLQueryItem(name: "usage", value: "true")) }
         let wrapper: EchoSessionEnvelope = try await send("GET", ["listening", "sessions", id], query: query)
+        return wrapper.session
+    }
+    func retryEchoSession(id: String) async throws -> EchoSession {
+        let wrapper: EchoSessionEnvelope = try await send("POST", ["listening", "sessions", id, "retry"], body: .object([:]))
         return wrapper.session
     }
     func echoSpeakerNames(query: String = "") async throws -> [EchoSpeakerName] {
@@ -145,13 +156,14 @@ public struct RewindTranscriptionUsage: Codable, Equatable, Sendable {
     public let unmeasuredRequests: Int
     public let models: [String]
     public var displayText: String {
-        guard coverage != "unavailable" else { return "Transcription audio: unavailable for this Rewind." }
+        guard coverage != "unavailable" else { return String(localized: "Transcription audio: unavailable for this Rewind.", bundle: .module) }
         func minutes(_ value: Int64) -> String { String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(value) / 60_000) }
-        var parts = ["Transcription audio: \(minutes(confirmedMilliseconds)) min confirmed (\(minutes(realtimeMilliseconds)) first pass + \(minutes(speakerMilliseconds)) speaker pass; \(confirmedRequests) requests, including retries)"]
-        if coverage == "partial" { parts.append("Partial history") }
-        if unconfirmedRequests > 0 { parts.append("\(minutes(unconfirmedMilliseconds)) min unconfirmed (\(unconfirmedRequests) requests)") }
-        if unmeasuredRequests > 0 { parts.append("\(unmeasuredRequests) requests with unknown audio length") }
-        if rejectedRequests > 0 { parts.append("\(rejectedRequests) rejected requests") }
+        let earlier = speakerMilliseconds > 0 ? String(localized: "\(String(describing: minutes(realtimeMilliseconds))) transcription + \(String(describing: minutes(speakerMilliseconds))) earlier speaker pass; ", bundle: .module) : ""
+        var parts = [String(localized: "Transcription audio: \(String(describing: minutes(confirmedMilliseconds))) min confirmed (\(String(describing: earlier))\(String(describing: confirmedRequests)) requests, including retries)", bundle: .module)]
+        if coverage == "partial" { parts.append(String(localized: "Partial history", bundle: .module)) }
+        if unconfirmedRequests > 0 { parts.append(String(localized: "\(String(describing: minutes(unconfirmedMilliseconds))) min unconfirmed (\(String(describing: unconfirmedRequests)) requests)", bundle: .module)) }
+        if unmeasuredRequests > 0 { parts.append(String(localized: "\(String(describing: unmeasuredRequests)) requests with unknown audio length", bundle: .module)) }
+        if rejectedRequests > 0 { parts.append(String(localized: "\(String(describing: rejectedRequests)) rejected requests", bundle: .module)) }
         if !models.isEmpty { parts.append(models.joined(separator: ", ")) }
         return parts.joined(separator: " · ")
     }

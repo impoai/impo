@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="composer_over_limit">
+        <item quantity="one">이 메시지가 %1$s자 초과했습니다. 줄이면 보낼 수 있습니다.</item>
+        <item quantity="other">이 메시지가 %1$s자 초과했습니다. 줄이면 보낼 수 있습니다.</item>
+    </plurals>
+    <string name="composer_text_too_large">텍스트가 너무 길어 메시지에 넣지 않았습니다. 대신 파일로 보내세요.</string>
+    <string name="live_reconnecting">다시 연결 중…</string>
+    <string name="live_service_channel">통화</string>
+    <string name="live_service_channel_description">통화에서 마이크를 사용하는 동안 표시됩니다.</string>
+    <string name="live_service_title">%1$s와(과) 통화 중</string>
+    <string name="live_service_text">마이크가 켜져 있습니다. 탭하면 돌아갑니다.</string>
+    <string name="group_picture_not_saved">서클은 준비됐지만 사진은 저장되지 않았어요. 서클 설정에서 다시 추가하세요.</string>
+    <string name="rewind_stop_while_waiting">일부 오디오가 아직 Impo에 도착하지 않았어요. 이 기기에 남아 있다가 다시 온라인이 되면 동기화돼요.</string>
+    <plurals name="rewind_unsaved_seconds">
+        <item quantity="one">오디오 %1$d초가 Impo에 도착하지 않아 저장되지 않았어요.</item>
+        <item quantity="other">오디오 %1$d초가 Impo에 도착하지 않아 저장되지 않았어요.</item>
+    </plurals>
+    <plurals name="rewind_unsaved_minutes">
+        <item quantity="one">오디오 약 %1$d분이 Impo에 도착하지 않아 저장되지 않았어요.</item>
+        <item quantity="other">오디오 약 %1$d분이 Impo에 도착하지 않아 저장되지 않았어요.</item>
+    </plurals>
+    <string name="schedule_missed">실행되지 않음 · %1$s</string>
+    <string name="schedule_run_missed">실행되지 않음: 자리를 비운 동안 Impo가 일시 중지되었어요</string>
+    <string name="rewind_retry_failed">다시 시작하지 못했어요. 나중에 다시 시도하세요.</string>
+    <string name="share_files_left_out_title">일부 파일이 이 링크에 없어요</string>
+    <plurals name="share_files_left_out">
+        <item quantity="one">파일 %1$d개가 이 링크에 없어요. 파일이 너무 크거나 너무 많거나 복사할 수 없었어요.</item>
+        <item quantity="other">파일 %1$d개가 이 링크에 없어요. 파일이 너무 크거나 너무 많거나 복사할 수 없었어요.</item>
+    </plurals>
+    <plurals name="browser_ends_soon">
+        <item quantity="one">이 브라우저 세션이 %1$d분 이내에 종료돼요. 하던 작업을 마무리하세요.</item>
+        <item quantity="other">이 브라우저 세션이 %1$d분 이내에 종료돼요. 하던 작업을 마무리하세요.</item>
+    </plurals>
+    <string name="gadgets_incomplete">일부 가젯을 불러오지 못해 목록이 완전하지 않을 수 있어요.</string>
+    <string name="oauth_sign_up_needs_more_details">가입하려면 추가 정보가 필요해요. 전화번호로 계속하세요.</string>
+    <string name="schedule_reminder_missed">놓침: 알림을 받을 수 있는 기기가 없었어요</string>
+    <plurals name="connector_tools_skipped">
+        <item quantity="one">도구 %1$d개를 사용할 수 없어요: %2$s</item>
+        <item quantity="other">도구 %1$d개를 사용할 수 없어요: %2$s</item>
+    </plurals>
+    <string name="attachment_photo_not_loaded">해당 사진을 불러오지 못했어요. 다시 선택해 보세요.</string>
+    <plurals name="attachment_photos_not_loaded">
+        <item quantity="one">사진 %1$d장을 불러오지 못했어요. 다시 선택해 주세요.</item>
+        <item quantity="other">사진 %1$d장을 불러오지 못했어요. 다시 선택해 주세요.</item>
+    </plurals>
+    <string name="live_microphone_taken">다른 기기에서 마이크를 사용하고 있어요.</string>
+    <string name="live_microphone_stopped">마이크가 멈췄어요.</string>
+    <string name="live_not_listening">듣고 있지 않아요</string>
+    <string name="goals_not_saved">저장하지 못했어요. 연결을 확인하고 다시 시도하세요.</string>
+    <string name="goals_not_removed">제거하지 못했어요. 연결을 확인하고 다시 시도하세요.</string>
+</resources>

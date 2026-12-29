@@ -15,13 +15,133 @@ import XCTest
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FamilyServerProtocol.self]
         let session = URLSession(configuration: config)
-        addTeardownBlock { session.invalidateAndCancel() }
         FamilyServerProtocol.reset(familyID: familyID); FamilyServerProtocol.gate = gate
         let app = AppModel(defaults: defaults, session: session)
-        addTeardownBlock { await app.drain() }
+        addTeardownBlock {
+            await app.drain()
+            session.invalidateAndCancel()
+        }
         app.useLiveBackend = true; app.backendURL = "http://127.0.0.1:39251"
         app.applyProfile(AccountProfile(onboarded: true, family: gate))
         try await body(app, defaults)
+    }
+
+    func testDrainStopsQueuedContextRestorationBeforeSessionTeardown() async throws {
+        try await withApp { app, _ in
+            app.switchContext(to: familyID)
+            await app.drain()
+            XCTAssertFalse(app.deviceConnectionStarted)
+        }
+    }
+
+    func testGroupPermissionsSeparateAgentEditsFromAuthoredItems() throws {
+        let mine = FamilyAuthor(userId: "me", name: "Ada", isSelf: true)
+        let other = FamilyAuthor(userId: "bob", name: "Bob")
+        let owner = GroupPermissions(inGroup: true, role: "owner")
+        let member = GroupPermissions(inGroup: true, role: "member")
+        let unknown = GroupPermissions(inGroup: true, role: nil)
+        let personal = GroupPermissions(inGroup: false, role: nil)
+
+        XCTAssertTrue(owner.editsAgent)
+        XCTAssertTrue(owner.managesItem(other))
+        XCTAssertTrue(owner.managesItem(nil))
+        XCTAssertFalse(owner.editsOwnItem(other), "Ownership does not reveal another member's password")
+        XCTAssertFalse(member.editsAgent)
+        XCTAssertTrue(member.managesItem(mine))
+        XCTAssertFalse(member.managesItem(other))
+        XCTAssertFalse(member.managesItem(nil))
+        XCTAssertFalse(unknown.editsAgent)
+        XCTAssertTrue(personal.editsAgent)
+        XCTAssertTrue(personal.editsOwnItem(nil))
+        let missingSelf = try JSONDecoder().decode(FamilyAuthor.self, from: Data(#"{"userId":"bob","name":"Bob"}"#.utf8))
+        XCTAssertFalse(member.editsOwnItem(missingSelf))
+    }
+
+    func testTransferAndLeaveSendsBothCommandsToTheOwnedGroupInOrder() async throws {
+        try await withApp { app, _ in
+            app.switchContext(to: familyID)
+            await app.family.refresh(using: app)
+            let target = try XCTUnwrap(app.family.members.first { $0.id == "m-bob" })
+            XCTAssertTrue(FamilyRules.canTransfer(to: target, in: app.family.family))
+            XCTAssertFalse(app.family.pendingInvites.contains { FamilyRules.canTransfer(to: $0, in: app.family.family) })
+            let result = await app.family.transfer(to: target, leaving: true, using: app)
+            XCTAssertTrue(result)
+            XCTAssertNil(app.activeOwnerID)
+            XCTAssertEqual(FamilyServerProtocol.routed.filter { $0.hasPrefix("POST /api/v1/family/") },
+                           ["POST /api/v1/family/transfer \(familyID)", "POST /api/v1/family/leave \(familyID)"])
+            XCTAssertTrue(FamilyServerProtocol.seen.contains(#"POST /api/v1/family/transfer {"memberId":"m-bob"}"#))
+        }
+    }
+
+    func testTransferLimitKeepsTheOwnerInTheGroup() async throws {
+        try await withApp { app, _ in
+            app.switchContext(to: familyID)
+            await app.family.refresh(using: app)
+            let target = try XCTUnwrap(app.family.members.first { $0.id == "m-bob" })
+            FamilyServerProtocol.refuseTransfer = true
+            let result = await app.family.transfer(to: target, leaving: true, using: app)
+            XCTAssertFalse(result)
+            XCTAssertEqual(app.activeOwnerID, familyID)
+            XCTAssertNotNil(app.family.actionError)
+            XCTAssertFalse(FamilyServerProtocol.routed.contains("POST /api/v1/family/leave \(familyID)"))
+        }
+    }
+
+    func testDeletionRecoverySelectsTheOwnedGroupEvenWhileViewingAnotherGroup() async throws {
+        try await withApp { app, _ in
+            FamilyServerProtocol.admin = true
+            app.switchContext(to: FamilyServerProtocol.otherID)
+            await app.family.refresh(using: app)
+            XCTAssertEqual(app.ownedGroupID, familyID)
+        }
+    }
+
+    func testMemberFailureKeepsGroupInfoAndRetryLoadsItsRoster() async throws {
+        try await withApp { app, _ in
+            FamilyServerProtocol.refuseMembers = true
+            app.switchContext(to: familyID)
+            await app.family.refresh(using: app)
+            XCTAssertEqual(app.family.openFamily(familyID)?.name, "The Smiths")
+            XCTAssertNil(app.family.loadError)
+            XCTAssertNotNil(app.family.memberError)
+            XCTAssertFalse(app.family.membersLoaded)
+            XCTAssertTrue(app.family.members.isEmpty)
+
+            FamilyServerProtocol.refuseMembers = false
+            await app.family.refreshGroup(using: app)
+            XCTAssertNil(app.family.memberError)
+            XCTAssertTrue(app.family.membersLoaded)
+            XCTAssertEqual(app.family.members.map(\.id), ["m-ada", "m-bob"])
+
+            FamilyServerProtocol.refuseMembers = true
+            await app.family.refreshGroup(using: app)
+            XCTAssertNotNil(app.family.memberError)
+            XCTAssertEqual(app.family.members.map(\.id), ["m-ada", "m-bob"])
+        }
+    }
+
+    func testPersonalSkipsAutomaticRosterAndOnlyOneAccountProfileIsReadAcrossSwitches() async throws {
+        try await withApp { app, _ in
+            FamilyServerProtocol.seen.removeAll()
+            let restored = await app.refreshAccountProfile()
+            XCTAssertTrue(restored)
+            await app.region.settle()
+            await app.family.refreshGroup(using: app, automatic: true)
+            XCTAssertFalse(FamilyServerProtocol.seen.contains("GET /api/v1/family"))
+            XCTAssertFalse(FamilyServerProtocol.seen.contains("GET /api/v1/family/members"))
+
+            app.switchContext(to: familyID)
+            let kept = await app.refreshAccountProfile(ifKept: true)
+            XCTAssertTrue(kept)
+            await app.family.refreshGroup(using: app, automatic: true)
+            await app.family.refreshGroup(using: app, automatic: true)
+            app.switchContext(to: nil)
+            await app.family.refreshGroup(using: app, automatic: true)
+            await app.drain()
+            XCTAssertEqual(FamilyServerProtocol.seen.filter { $0 == "GET /api/v1/profile" }.count, 1)
+            XCTAssertEqual(FamilyServerProtocol.routed.filter { $0 == "GET /api/v1/family/members \(familyID)" }.count, 1)
+            XCTAssertEqual(FamilyServerProtocol.seen.filter { $0 == "GET /api/v1/family/members" }.count, 1)
+        }
     }
 
     func testPersonalKeepsTheAccountScopeAndAFamilyAddsItsOwner() async throws {
@@ -45,22 +165,86 @@ import XCTest
         }
     }
 
-    func testASwitchShowsTheOwnersAgentAndDropsTheVisibleChat() async throws {
+    func testSoloOwnerWorkAccessFollowsMembershipRefreshes() async throws {
         try await withApp { app, _ in
+            FamilyServerProtocol.admin = true
+            FamilyServerProtocol.hasSecondMember = false
+            FamilyServerProtocol.hasPendingMembers = false
+            XCTAssertEqual(app.groupWorkAccess, .available)
+            app.switchContext(to: familyID)
+            XCTAssertEqual(app.groupWorkAccess, .available, "Typing is available before the Group read")
+            XCTAssertEqual(app.shareSpaces.first?.key, ShareSpaceRules.personal)
+            await app.family.refresh(using: app)
+            XCTAssertEqual(app.groupWorkAccess, .inviteRequired)
+
+            FamilyServerProtocol.hasPendingMembers = true
+            await app.family.refresh(using: app)
+            XCTAssertFalse(app.family.pendingInvites.isEmpty)
+            XCTAssertEqual(app.groupWorkAccess, .inviteRequired)
+
+            app.switchContext(to: FamilyServerProtocol.otherID)
+            await app.family.refresh(using: app)
+            XCTAssertNotNil(app.family.openFamily(FamilyServerProtocol.otherID))
+            XCTAssertNil(app.family.openFamily(familyID))
+            XCTAssertEqual(app.groupWorkAccess(for: familyID), .inviteRequired, "A listed Group uses its kept member count")
+            app.switchContext(to: familyID)
+            XCTAssertEqual(app.groupWorkAccess, .inviteRequired, "A known solo Group stays locked while the roster refreshes")
+
+            FamilyServerProtocol.hasSecondMember = true
+            await app.family.refresh(using: app)
+            XCTAssertEqual(app.groupWorkAccess, .available)
+
+            FamilyServerProtocol.hasSecondMember = false
+            await app.family.refresh(using: app)
+            XCTAssertEqual(app.groupWorkAccess, .inviteRequired)
+            XCTAssertFalse(app.send("Someone must join first"))
+
+            app.switchContext(to: nil)
+            XCTAssertEqual(app.groupWorkAccess, .available)
+        }
+    }
+
+    func testOnlyKnownSoloOwnersNeedAnInvite() {
+        XCTAssertEqual(GroupWorkAccess(role: "member", activeCount: nil), .available)
+        XCTAssertEqual(GroupWorkAccess(role: "member", activeCount: 1), .available)
+        XCTAssertEqual(GroupWorkAccess(role: nil, activeCount: nil), .available)
+        XCTAssertEqual(GroupWorkAccess(role: nil, activeCount: 1), .available)
+        XCTAssertEqual(GroupWorkAccess(role: "owner", activeCount: nil), .available)
+        XCTAssertEqual(GroupWorkAccess(role: "owner", activeCount: 1), .inviteRequired)
+        XCTAssertEqual(GroupWorkAccess(role: "owner", activeCount: 2), .available)
+    }
+
+    func testSharePickerFollowsGroupListActivityOrderWithTheOpenSpaceMarked() async throws {
+        let otherID = FamilyServerProtocol.otherID
+        try await withApp { app, _ in
+            FamilyServerProtocol.admin = true
+            FamilyServerProtocol.contextActivity = [familyID: "2026-12-05T07:00:00Z", otherID: "2026-12-05T08:00:00Z"]
+            await app.family.refresh(using: app)
+            app.switchContext(to: familyID)
+
+            let pickerSpaces = app.shareSpaces
+            let groupRows = GroupListRules.rows(app.shareSpaces, invitations: true)
+            XCTAssertEqual(pickerSpaces.map(\.key), [ShareSpaceRules.personal, otherID, familyID])
+            XCTAssertEqual(groupRows.compactMap(\.space), pickerSpaces)
+            XCTAssertEqual(pickerSpaces.filter(\.active).map(\.key), [familyID])
+        }
+    }
+
+    func testSwitchKeepsImpoAndDropsTheVisibleChat() async throws {
+        try await withApp { app, _ in
+            let agentName = String(localized: "Impo")
             app.applyProfile(AccountProfile(onboarded: true, assistantName: "Robin", avatarIndex: 2, family: true))
             app.messages = [ChatMessage(role: "user", text: "Personal note")]
             app.switchContext(to: familyID)
             XCTAssertTrue(app.messages.isEmpty, "Another owner's chat never shows in this context")
-            XCTAssertEqual(app.assistantName, "impo")
-            XCTAssertFalse(app.agentLookKnown, "and draws none until its profile arrives")
+            XCTAssertEqual(app.assistantName, agentName)
             app.applyProfile(AccountProfile(onboarded: true, assistantName: "Hearth", avatarIndex: 4, family: true))
+            XCTAssertEqual(app.groupAgentName, agentName)
             app.switchContext(to: nil)
-            XCTAssertEqual(app.assistantName, "impo")
-            XCTAssertEqual(app.avatarIndex, 2)
-            XCTAssertEqual(app.switchLook, SwitchLook(picture: .agent(2), name: "impo"), "Personal's own agent at once")
+            XCTAssertEqual(app.assistantName, agentName)
+            XCTAssertEqual(app.switchLook, SwitchLook(picture: .agent, name: agentName), "Personal's own agent at once")
             app.switchContext(to: familyID)
-            XCTAssertEqual(app.assistantName, "impo")
-            XCTAssertEqual(app.avatarIndex, 4)
+            XCTAssertEqual(app.assistantName, agentName)
         }
     }
 
@@ -71,11 +255,11 @@ import XCTest
         try await withApp { app, _ in
             app.applyProfile(AccountProfile(onboarded: true, assistantName: "Robin", avatarIndex: 2, family: true))
             await app.family.refresh(using: app)
-            let faces = SwitchLook(picture: .faces([LookPerson(name: "Ada"), LookPerson(name: "Bob")]), name: "The Smiths", people: 2)
+            let faces = SwitchLook(picture: .faces([LookPerson(name: "Ada", isSelf: true), LookPerson(name: "Bob")]), name: "The Smiths", people: 2)
             app.switchContext(to: familyID)
             XCTAssertEqual(app.switchLook, faces, "The reader first, no stand-in icon")
             app.switchContext(to: nil)
-            XCTAssertEqual(app.switchLook, SwitchLook(picture: .agent(2), name: "impo"), "Never the Family's look or the default agent")
+            XCTAssertEqual(app.switchLook, SwitchLook(picture: .agent, name: String(localized: "Impo")), "Never the Family's look or the default agent")
             app.switchContext(to: familyID)
             XCTAssertEqual(app.switchLook, faces)
             XCTAssertEqual(app.activeFamilyName, "The Smiths")
@@ -106,6 +290,53 @@ import XCTest
         }
     }
 
+    func testASwitchEndsOnlyThePreviousGroupsVoiceMessage() async throws {
+        try await withApp { app, _ in
+            let player = VoiceNotePlayer.shared, heard = UserDefaults.standard.stringArray(forKey: "voice.heard")
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try VoiceTape.wav(Array(repeating: 900, count: 80_000)).write(to: file)
+            defer {
+                player.stop()
+                try? FileManager.default.removeItem(at: file)
+                UserDefaults.standard.set(heard, forKey: "voice.heard")
+            }
+            func message(_ id: String) -> ChatMessage {
+                var row = ChatMessage(id: id, role: "user", text: "words")
+                row.voiceNote = VoiceNote(fileId: "upload_" + UUID().uuidString, durationMs: 5000, sizeBytes: 10)
+                row.author = MessageAuthor(name: "Ada", isSelf: false, kind: "member")
+                row.localVoice = file
+                return row
+            }
+            let late = message("late"), started = message("started"), next = message("next")
+            app.switchContext(to: familyID)
+            let group = try XCTUnwrap(app.listeningScope)
+            player.toggle(late, model: app, keepRecordingSession: true)
+            app.switchContext(to: nil)
+            for _ in 0..<500 where player.loading != nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertNil(player.loading)
+            XCTAssertNil(player.playing, "A recording that arrives after the switch does not play")
+            XCTAssertNil(player.failed)
+            XCTAssertFalse(player.isHeard(late))
+
+            app.followOwner(tasks: ConversationsModel(), gadgets: GadgetsModel(), today: TodayModel(), memories: MemoriesModel())
+            app.switchContext(to: familyID)
+            player.toggle(started, model: app, keepRecordingSession: true)
+            for _ in 0..<500 where player.loading != nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(player.playing, started.id)
+            XCTAssertTrue(player.isHeard(started))
+            player.follow(group)
+            XCTAssertEqual(player.playing, started.id, "The same Group again does not end it")
+            app.switchContext(to: nil)
+            XCTAssertNil(player.playing)
+
+            player.toggle(next, model: app, keepRecordingSession: true)
+            player.follow(app.listeningScope)
+            XCTAssertEqual(player.loading, next.id)
+            player.follow(nil)
+            XCTAssertNil(player.loading, "Signing out ends it")
+        }
+    }
+
     /// Main Chat after a switch: the space's stored conversation in the same step; with nothing stored, the loading
     /// state, never the opening for a moment.
     func testMainChatShowsTheSpacesStoredConversationInTheSameStepAsTheSwitch() async throws {
@@ -126,7 +357,13 @@ import XCTest
             XCTAssertEqual(app.mainChatState, .loading, "Nothing stored here: the loading state, never the opening")
             app.switchContext(to: familyID)
             XCTAssertEqual(app.messages.map(\.text), ["Saturday: football at ten."], "The Family's stored chat, at once")
-            XCTAssertEqual(app.mainChatState, .chat)
+            XCTAssertEqual(app.mainChatState, .catchingUp)
+
+            app.switchContext(to: nil)
+            family.reset()
+            family.reachedStart = true
+            app.switchContext(to: familyID)
+            XCTAssertEqual(app.mainChatState, .opening, "The Group's kept empty history shows during refresh")
         }
     }
 
@@ -138,15 +375,22 @@ import XCTest
         let personal = ComposerMention.choices(agent: nil, gadgets: [odie], family: false, query: "OD")
         XCTAssertEqual(personal.map(\.detail), ["Your gadget"])
         XCTAssertEqual(personal.compactMap(\.target?.scope), ["personal"])
+        XCTAssertEqual(ComposerMention.choices(agent: "Max", gadgets: [odie], family: true, query: "en").map(\.name), ["Max"])
+        XCTAssertEqual(ComposerMention.choices(agent: "Max", gadgets: [odie], family: true, query: "imp").map(\.name), ["Max"])
+        XCTAssertEqual(ComposerMention.choices(agent: "Max", gadgets: [odie], family: true, query: "x").map(\.name), ["Max"])
     }
 
     func testMainChatStateTable() {
         func state(live: Bool = true, scope: Bool = true, messages: Bool = false, older: Bool = false, loading: Bool = false,
-                   readEmpty: Bool = false) -> MainChatState {
-            MainChatState.of(live: live, scopeKnown: scope, hasMessages: messages, hasOlder: older, loadingHistory: loading, readEmpty: readEmpty)
+                   readEmpty: Bool = false, offline: Bool = false) -> MainChatState {
+            MainChatState.of(live: live, scopeKnown: scope, hasMessages: messages, hasOlder: older,
+                             loadingHistory: loading, readEmpty: readEmpty, offline: offline)
         }
         XCTAssertEqual(state(loading: true, readEmpty: true), .opening, "A chat read empty keeps the opening while it is read again")
-        XCTAssertEqual(state(messages: true, loading: true), .chat, "A stored chat shows while its history is read")
+        XCTAssertEqual(state(messages: true, loading: true), .catchingUp)
+        XCTAssertEqual(state(messages: true, loading: true, offline: true), .notConnected)
+        XCTAssertEqual(state(messages: true, offline: true), .notConnected)
+        XCTAssertEqual(state(messages: true), .chat)
         XCTAssertEqual(state(loading: true), .loading)
         XCTAssertEqual(state(scope: false), .connecting)
         XCTAssertEqual(state(), .opening, "A read conversation that is empty")
@@ -155,15 +399,13 @@ import XCTest
     }
 
     /// The notice when the open Family goes says only what is true for that person.
-    func testTheLostFamilyNoticeNeverSendsSomeoneWithOnlyAFamilyBackToPersonal() {
+    func testTheLostFamilyNoticeMatchesTheGroupListAndKeepsWaitingWork() throws {
         let notice = AppModel.lostFamilyNotice
-        XCTAssertEqual(notice(true, true, false), FamilyText.unavailable)
-        XCTAssertEqual(notice(true, false, false), FamilyText.unavailableWithoutPersonal)
-        XCTAssertEqual(notice(true, false, true), FamilyText.unavailableWithoutPersonal + " " + FamilyText.queuedWorkStays)
-        XCTAssertEqual(notice(false, true, true), FamilyText.familyLeft + " " + FamilyText.queuedWorkStays)
-        XCTAssertEqual(notice(false, false, true), FamilyText.queuedWorkStays)
-        XCTAssertNil(notice(false, true, false), "Leaving with nothing waiting needs no notice")
-        XCTAssertFalse(FamilyText.unavailableWithoutPersonal.contains("Personal"))
+        let queued = try XCTUnwrap(notice(false, true))
+        XCTAssertTrue(queued.contains("from Groups"))
+        XCTAssertEqual(notice(true, false), FamilyText.unavailableWithoutPersonal)
+        XCTAssertEqual(notice(true, true), FamilyText.unavailableWithoutPersonal + " " + queued)
+        XCTAssertNil(notice(false, false), "Leaving with nothing waiting needs no notice")
     }
 
     /// Someone with only a Family reopens it at a cold start; when the gate turns out closed, setup shows with the notice.
@@ -192,6 +434,8 @@ import XCTest
     /// A cold start in a Family draws the Family's kept look and the switch before any network answer.
     func testAColdStartReopensTheLastSpaceWithItsKeptLookBeforeAnyAnswer() async throws {
         try await withApp { app, defaults in
+            let personalLook = SwitchLook(picture: .agent, name: String(localized: "Impo"))
+            let groupLook = SwitchLook(picture: .faces([LookPerson(name: "Ada", isSelf: true), LookPerson(name: "Bob")]), name: "The Smiths", people: 2)
             app.applyProfile(AccountProfile(onboarded: true, assistantName: "Robin", avatarIndex: 2, family: true))
             await app.family.refresh(using: app)
             app.switchContext(to: familyID)
@@ -202,21 +446,24 @@ import XCTest
             addTeardownBlock { await next.drain() }
             XCTAssertEqual(next.activeOwnerID, familyID)
             XCTAssertFalse(next.familyEnabled, "The gate is this launch's, still unknown")
-            XCTAssertTrue(OwnerSwitch.shown(next), "The switch shows as at the last launch")
-            XCTAssertEqual(next.switchLook, SwitchLook(picture: .faces([LookPerson(name: "Ada"), LookPerson(name: "Bob")]), name: "The Smiths", people: 2))
+            XCTAssertTrue(next.ownerSwitchShown, "The switch shows as at the last launch")
+            XCTAssertEqual(next.switchLook, groupLook)
             XCTAssertEqual(next.activeFamilyName, "The Smiths", "The sidebar and the pages name it at once")
+            XCTAssertEqual(next.groupMembers(familyID).map(\.name), ["Ada", "Bob"])
+            XCTAssertEqual(next.groupForInvite(familyID)?.role, "owner")
+            XCTAssertEqual(next.groupForInvite(familyID)?.members, 2)
             XCTAssertTrue(next.familyMapAvailable, "The Family's dock")
             XCTAssertTrue(FamilyServerProtocol.seen.isEmpty, "Nothing was read")
             XCTAssertTrue(next.familyShown, "Its entry points show; no \"Join a Family\" in a reopened Family")
             XCTAssertFalse(SettingsText.showsJoin(live: true, familyEnabled: next.familyShown))
 
             next.switchContext(to: nil)
-            XCTAssertEqual(next.switchLook, SwitchLook(picture: .agent(2), name: "impo"), "Personal's kept agent, before its profile answers")
+            XCTAssertEqual(next.switchLook, personalLook, "Personal's kept agent, before its profile answers")
             let personal = AppModel(defaults: defaults)
             addTeardownBlock { await personal.drain() }
             XCTAssertNil(personal.activeOwnerID)
-            XCTAssertTrue(OwnerSwitch.shown(personal), "Personal keeps the switch it had")
-            XCTAssertEqual(personal.switchLook, SwitchLook(picture: .agent(2), name: "impo"))
+            XCTAssertTrue(personal.ownerSwitchShown, "Personal keeps the switch it had")
+            XCTAssertEqual(personal.switchLook, personalLook)
         }
     }
 
@@ -228,17 +475,17 @@ import XCTest
             app.persistProfile()
             let next = AppModel(defaults: defaults)
             addTeardownBlock { await next.drain() }
-            XCTAssertTrue(OwnerSwitch.shown(next))
+            XCTAssertTrue(next.ownerSwitchShown)
             next.applyProfile(AccountProfile(onboarded: true, family: false))
             XCTAssertNil(next.activeOwnerID)
-            XCTAssertEqual(next.familyNotice, FamilyText.unavailable)
-            XCTAssertFalse(OwnerSwitch.shown(next))
+            XCTAssertEqual(next.familyNotice, FamilyText.unavailableWithoutPersonal)
+            XCTAssertFalse(next.ownerSwitchShown)
             XCTAssertFalse(next.familyShown)
             XCTAssertEqual(next.accountSpaces?.switchShown, false)
             XCTAssertNil(next.accountSpaces?.looks[familyID], "No Family look is kept outside the gate")
             let after = AppModel(defaults: defaults)
             addTeardownBlock { await after.drain() }
-            XCTAssertFalse(OwnerSwitch.shown(after), "and the next launch shows no switch")
+            XCTAssertFalse(after.ownerSwitchShown, "and the next launch shows no switch")
         }
     }
 
@@ -246,10 +493,13 @@ import XCTest
     func testBetweenTwoFamiliesTheSwitchNeverDrawsThePreviousFamily() async throws {
         let otherID = FamilyServerProtocol.otherID
         try await withApp { app, _ in
+            let viewer = LookPerson(name: "Ada", isSelf: true)
+            let smiths = SwitchLook(picture: .faces([viewer, LookPerson(name: "Bob")]), name: "The Smiths", people: 2)
+            let grandmas = SwitchLook(picture: .faces([viewer, LookPerson(name: "Mei")]), name: "Grandma's", people: 2)
             FamilyServerProtocol.admin = true
             await app.family.refresh(using: app)
             app.switchContext(to: familyID)
-            XCTAssertEqual(app.switchLook.name, "The Smiths")
+            XCTAssertEqual(app.switchLook, smiths)
 
             app.switchContext(to: otherID)
             XCTAssertEqual(app.family.family?.id, familyID, "The Smiths are still the Family read last")
@@ -257,13 +507,12 @@ import XCTest
             XCTAssertFalse(app.family.readIsOpen(app.activeOwnerID), "The Family page waits for Grandma's")
             XCTAssertNil(app.family.openFamily(app.activeOwnerID))
             await app.family.refresh(using: app)
-            XCTAssertEqual(app.switchLook.picture, .faces([LookPerson(name: "Ada"), LookPerson(name: "Bob")]))
+            XCTAssertEqual(app.switchLook, grandmas)
             XCTAssertTrue(app.family.readIsOpen(app.activeOwnerID))
 
             app.switchContext(to: familyID)
             XCTAssertEqual(app.family.family?.id, otherID)
-            XCTAssertEqual(app.switchLook, SwitchLook(picture: .faces([LookPerson(name: "Ada"), LookPerson(name: "Bob")]), name: "The Smiths", people: 2),
-                           "The Smiths' own kept look while Grandma's is the Family read last")
+            XCTAssertEqual(app.switchLook, smiths, "The Smiths' own kept look while Grandma's is the Family read last")
             XCTAssertEqual(app.familyPeopleCount(otherID), 2, "The menu counts each Family's own people")
         }
     }
@@ -302,7 +551,7 @@ import XCTest
         addTeardownBlock { await app.drain() }
         app.useLiveBackend = true
         XCTAssertFalse(app.familyEnabled, "No Family before the server answers")
-        XCTAssertFalse(OwnerSwitch.shown(app))
+        XCTAssertFalse(app.ownerSwitchShown)
         XCTAssertFalse(app.familyShown, "An account that never had Family sees none of it")
         app.applyProfile(AccountProfile(onboarded: true, family: false))
         XCTAssertFalse(app.familyEnabled)
@@ -323,14 +572,31 @@ import XCTest
         }
     }
 
+    func testPersonalSetupOpensAfterTheAccountReadWithoutAGroupRead() async throws {
+        try await withApp { app, _ in
+            FamilyServerProtocol.hasFamily = false
+            app.applyProfile(AccountProfile(onboarded: false, family: true))
+            XCTAssertTrue(app.familyOnly)
+            XCTAssertFalse(app.needsPersonalSetupWithoutGroup)
+
+            await app.family.refreshAccount(using: app)
+
+            XCTAssertTrue(app.family.contextsLoaded)
+            XCTAssertFalse(app.family.loaded)
+            XCTAssertTrue(app.needsPersonalSetupWithoutGroup)
+        }
+    }
+
     func testSomeoneWithOnlyAFamilyIsAlwaysInItAndSetsUpInPersonal() async throws {
         try await withApp { app, defaults in
             app.applyProfile(AccountProfile(onboarded: false, family: true))
             XCTAssertTrue(app.familyOnly)
             app.enterFamilyIfOnly()
             XCTAssertNil(app.activeOwnerID, "Nothing to open before the Family is read")
-            await app.family.refresh(using: app)
-            XCTAssertTrue(OwnerSwitch.shown(app))
+            await app.family.refreshAccount(using: app)
+            XCTAssertTrue(app.ownerSwitchShown)
+            XCTAssertFalse(app.family.loaded)
+            XCTAssertFalse(app.needsPersonalSetupWithoutGroup)
             app.enterFamilyIfOnly()
             XCTAssertEqual(app.activeOwnerID, familyID)
             XCTAssertEqual(defaults.string(forKey: AppModel.activeOwnerKey), familyID)
@@ -370,9 +636,11 @@ import XCTest
             app.switchContext(to: familyID)
             NotificationCenter.default.post(name: .instantOwnerUnavailable, object: "another-owner")
             XCTAssertEqual(app.activeOwnerID, familyID, "Only the active owner's refusal moves the app")
+            XCTAssertEqual(app.shareSpaces.filter(\.active).map(\.key), [familyID])
             NotificationCenter.default.post(name: .instantOwnerUnavailable, object: familyID)
             XCTAssertNil(app.activeOwnerID)
-            XCTAssertEqual(app.familyNotice, FamilyText.unavailable)
+            XCTAssertEqual(app.familyNotice, FamilyText.unavailableWithoutPersonal)
+            XCTAssertEqual(app.shareSpaces.filter(\.active).map(\.key), [ShareSpaceRules.personal])
         }
     }
 
@@ -434,7 +702,7 @@ import XCTest
             await app.family.refresh(using: app)
             XCTAssertEqual(app.family.contexts.map(\.name), ["Personal", "The Smiths"])
             XCTAssertEqual(app.family.family?.name, "The Smiths")
-            XCTAssertEqual(app.family.members.map(\.title), ["Ada", "Bob", "ca•••@example.com", "Invite with a code"])
+            XCTAssertEqual(app.family.members.map(\.title), ["Ada", "Bob"])
             XCTAssertEqual(app.family.invites.count, 0)
             XCTAssertTrue(FamilyServerProtocol.owners.allSatisfy { $0 == nil }, "Family routes act on the person: no header")
 
@@ -443,7 +711,7 @@ import XCTest
             FamilyServerProtocol.hasFamily = false
             await app.family.refresh(using: app)
             XCTAssertNil(app.activeOwnerID, "A Family the person no longer has falls back to Personal")
-            XCTAssertEqual(app.familyNotice, FamilyText.unavailable)
+            XCTAssertEqual(app.familyNotice, FamilyText.unavailableWithoutPersonal)
         }
     }
 
@@ -456,8 +724,16 @@ import XCTest
             let refused = await app.family.create(name: "   ", using: app)
             XCTAssertFalse(refused)
             XCTAssertEqual(app.family.actionError, FamilyText.invalidName)
-            let created = await app.family.create(name: " The Smiths ", using: app)
+            FamilyServerProtocol.seen = []
+            var presented: [String] = []
+            let created = await app.family.create(name: " The Smiths ", using: app) { group in
+                presented.append(group.id)
+                XCTAssertFalse(FamilyServerProtocol.seen.contains("GET /api/v1/contexts"))
+                XCTAssertTrue(app.family.canInvite(to: group, using: app))
+                XCTAssertEqual(app.familyPeopleCount(group.id), group.members)
+            }
             XCTAssertTrue(created)
+            XCTAssertEqual(presented, [familyID])
             XCTAssertTrue(FamilyServerProtocol.seen.contains(#"POST /api/v1/family {"name":"The Smiths"}"#))
             XCTAssertNil(app.activeOwnerID)
             XCTAssertEqual(app.family.offeredSwitch?.ownerId, familyID)
@@ -466,42 +742,61 @@ import XCTest
         }
     }
 
-    /// The Family owner makes an invite that is only a code and gets it once (contracts/family-everyday.md, Invite codes).
-    func testTheFamilyOwnerInvitesWithACodeAndNoEmail() async throws {
+    func testGroupCreationUsesTheServerLimitWithoutReadingEligibilityFirst() async throws {
         try await withApp { app, _ in
-            await app.family.refresh(using: app)
-            XCTAssertTrue(FamilyRules.canInvite(app.family.family))
-            let invited = await app.family.invite(using: app)
-            XCTAssertTrue(invited)
-            XCTAssertTrue(FamilyServerProtocol.seen.contains("POST /api/v1/family/members"), "The body is {}: no email, no name")
-            XCTAssertEqual(app.family.shownCode, FamilyModel.ShownCode(memberId: "i-dee", code: InviteCode(value: "ABCD-EF23", expiresAt: "2026-11-25T10:00:00Z")))
-            // A waiting code invite names nobody: a plain title, and when it ends.
-            let waiting = try XCTUnwrap(app.family.members.first { $0.id == "i-cod" })
-            XCTAssertEqual(waiting.title, "Invite with a code")
-            XCTAssertEqual(FamilyText.expires("Nov 25, 2026"), "Expires Nov 25, 2026")
-            // A lost code: the waiting invite gets a new one, which replaces the one shown.
-            let renewed = await app.family.newCode(for: waiting, using: app)
-            XCTAssertTrue(renewed)
-            XCTAssertTrue(FamilyServerProtocol.seen.contains("POST /api/v1/family/members/i-cod/code"))
-            XCTAssertEqual(app.family.shownCode, FamilyModel.ShownCode(memberId: "i-cod", code: InviteCode(value: "WXYZ-2345", expiresAt: "2026-11-25T10:00:00Z")))
-            // Cancelling that invite takes its code off the page.
-            let cancelled = await app.family.remove(waiting, using: app)
-            XCTAssertTrue(cancelled)
-            XCTAssertNil(app.family.shownCode)
-            let text = FamilyText.inviteMessage(from: "Ada", family: "The Smiths", code: "ABCD-EF23", expires: "Nov 25, 2026")
-            XCTAssertTrue(text.hasPrefix("Ada invited you to join “The Smiths” on Impo"))
-            XCTAssertTrue(text.contains("Tap to join: https://impo.ai/join/ABCD-EF23"), "the link opens Impo, or the page that tells how to get it")
-            XCTAssertTrue(text.contains("“I have an invite code” and type ABCD-EF23"))
-            XCTAssertEqual(FamilyEverydayRules.copiedInvite(text), "ABCD-EF23", "a copy of the whole message is found when the join screen opens")
-            XCTAssertTrue(text.contains("good until Nov 25, 2026"))
-            XCTAssertFalse(text.contains("@"), "No email address is part of an invite")
+            XCTAssertFalse(app.family.loaded)
+            XCTAssertTrue(app.family.canCreate)
+            FamilyServerProtocol.refuseCreate = true
+            let created = await app.family.create(name: "The next group", using: app) { _ in
+                XCTFail("A refused group must not open")
+            }
+            XCTAssertFalse(created)
+            XCTAssertEqual(FamilyServerProtocol.seen.filter { $0.contains("/api/v1/family") },
+                           [#"POST /api/v1/family {"name":"The next group"}"#])
+            XCTAssertFalse(app.family.canCreate)
+            XCTAssertEqual(app.family.actionError, "You can own up to 30 groups.")
+            XCTAssertNil(app.family.busy)
         }
+    }
+
+    func testOwnerCanSendAPersonInviteBeforeTheRosterAnswers() async throws {
         try await withApp { app, _ in
+            let owner = FamilyPerson(userId: "u1", name: "Ada", isSelf: true)
+            let group = Family(id: familyID, name: "The Smiths", role: "owner", owner: owner, members: 1)
+            app.rememberAdmittedGroup(group)
+            XCTAssertNil(app.family.openFamily(group.id))
+            let invited = await app.family.invite([.typed(.email("bob@example.com"))], to: group, using: app)
+            XCTAssertEqual(invited.map(\.result), [.invited])
+            XCTAssertTrue(FamilyServerProtocol.routed.contains("POST /api/v1/family/members \(group.id)"))
+
+            await app.drain()
             FamilyServerProtocol.role = "member"
             await app.family.refresh(using: app)
-            let invited = await app.family.invite(using: app)
-            XCTAssertFalse(invited, "Only the Family owner invites")
-            XCTAssertFalse(FamilyServerProtocol.seen.contains { $0.hasPrefix("POST /api/v1/family/members") })
+            XCTAssertFalse(app.family.canInvite(to: group, using: app))
+        }
+    }
+
+    func testLocationSharingRequiresPermissionBeforeTheOwnerScopedWrite() async throws {
+        try await withApp { app, _ in
+            await app.family.refresh(using: app)
+            XCTAssertEqual(app.family.family?.sharesLocation, false)
+
+            var prompts = 0
+            await app.family.setLocationSharing(true, in: familyID, using: app) { prompts += 1; return false }
+            XCTAssertEqual(prompts, 1)
+            XCTAssertEqual(app.family.locationError, .permission)
+            XCTAssertEqual(app.family.family?.sharesLocation, false)
+            XCTAssertFalse(FamilyServerProtocol.seen.contains { $0.hasPrefix("PUT /api/v1/family/locations/sharing") })
+
+            await app.family.setLocationSharing(true, in: familyID, using: app) { prompts += 1; return true }
+            XCTAssertEqual(prompts, 2)
+            XCTAssertNil(app.family.locationError)
+            XCTAssertEqual(app.family.family?.sharesLocation, true)
+            XCTAssertTrue(FamilyServerProtocol.routed.contains("PUT /api/v1/family/locations/sharing \(familyID)"))
+
+            await app.family.setLocationSharing(false, in: familyID, using: app) { prompts += 1; return false }
+            XCTAssertEqual(prompts, 2)
+            XCTAssertEqual(app.family.family?.sharesLocation, false)
         }
     }
 
@@ -513,10 +808,12 @@ import XCTest
         let suite = "FamilyModelTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let app = AppModel(defaults: defaults)
-        XCTAssertFalse(app.useLiveBackend); XCTAssertEqual(app.backendURL, "http://127.0.0.1:3001")
+        let localBackend = "http://127.0.0.1:39251"
+        defaults.set(localBackend, forKey: "instant.backend")
+        defaults.set(false, forKey: "instant.live")
+        let app = AppModel(defaults: defaults, appliesLaunchServerOverrides: false)
         XCTAssertEqual(try app.codeCheckEndpoint(release: true).absoluteString, AppModel.productionServerURL)
-        XCTAssertEqual(try app.codeCheckEndpoint(release: false).host, "127.0.0.1", "Debug keeps the server it is set to")
+        XCTAssertEqual(try app.codeCheckEndpoint(release: false).absoluteString, localBackend, "Debug keeps the server it is set to")
         app.useLiveBackend = true; app.backendURL = AppModel.productionServerURL
         XCTAssertEqual(try app.codeCheckEndpoint(release: true).absoluteString, AppModel.productionServerURL, "signed in: the ordinary endpoint")
     }
@@ -532,13 +829,41 @@ import XCTest
             XCTAssertEqual(flow.step, .found)
             XCTAssertEqual(flow.invite?.family.name, "The Smiths"); XCTAssertEqual(flow.invite?.from.name, "Ada")
             XCTAssertTrue(FamilyServerProtocol.seen.contains(#"POST /api/v1/family/codes/check {"code":"ABCD-EF23"}"#))
-            await flow.join(using: app)
             if app.joinSignedIn {
+                FamilyServerProtocol.profileReadFails = true
+                await flow.join(using: app)
+                XCTAssertEqual(flow.step, .found)
+                XCTAssertNotNil(flow.joinError)
+                XCTAssertNil(app.profileDisplayName)
+                XCTAssertFalse(FamilyServerProtocol.seen.contains { $0.contains("codes/redeem") })
+
+                FamilyServerProtocol.profileReadFails = false
+                await flow.join(using: app)
+                XCTAssertEqual(flow.step, .name)
+                XCTAssertFalse(FamilyServerProtocol.seen.contains { $0.contains("codes/redeem") })
+
+                FamilyServerProtocol.profileWriteFails = true
+                do {
+                    try await app.saveAccountName("Ada")
+                    XCTFail("Expected the name save to fail")
+                } catch let error as InstantAPIError {
+                    XCTAssertEqual(error.statusCode, 503)
+                }
+                XCTAssertTrue(app.needsAccountName)
+                FamilyServerProtocol.profileWriteFails = false
+                try await app.saveAccountName(" Ada ")
+                XCTAssertEqual(app.profileDisplayName, "Ada")
+                FamilyServerProtocol.profileReadFails = true
+                await flow.join(using: app)
                 XCTAssertTrue(FamilyServerProtocol.seen.contains(#"POST /api/v1/family/codes/redeem {"code":"ABCD-EF23"}"#))
                 XCTAssertEqual(flow.step, .joined)
-                XCTAssertTrue(app.familyEnabled, "The code admitted them: the profile read after it says family")
+                XCTAssertTrue(app.familyEnabled, "The redeem answer admits them even if a profile read fails")
                 XCTAssertEqual(app.activeOwnerID, familyID, "They joined to be in it")
+                XCTAssertEqual(app.activeFamilyName, "The Smiths")
+                XCTAssertEqual(app.familyPeopleCount(familyID), 2)
+                XCTAssertEqual(app.groupNavigationRequest?.path(forAccount: app.accountScope, owner: familyID), GroupRoute.path(owner: familyID))
             } else {
+                await flow.join(using: app)
                 XCTAssertTrue(flow.waitingForSignIn); XCTAssertTrue(app.pendingJoin === flow)
                 XCTAssertEqual(app.onboardingStep, 1, "The welcome screen moves on to the app's sign-in")
                 XCTAssertFalse(FamilyServerProtocol.seen.contains { $0.contains("codes/redeem") })
@@ -573,10 +898,7 @@ import XCTest
         }
     }
 
-    /// Guideline 5.1.2(i): the disclosure the join screen opens is the contract's `aiDisclosure` word for word
-    /// (contracts/client-protocol.md, AI data consent), with iOS's two exceptions (no Health records, no Rewind
-    /// places), and it names what a Family and Photo Recap send. The join screen also says that joining shares location.
-    func testTheJoinScreenSaysWhatGoesToAIAndThatLocationIsShared() throws {
+    func testTheJoinScreenSaysWhatGoesToAIAndThatLocationIsPrivate() throws {
         var root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         while !FileManager.default.fileExists(atPath: root.appendingPathComponent("contracts/client-protocol.md").path), root.pathComponents.count > 1 {
             root.deleteLastPathComponent()
@@ -586,14 +908,57 @@ import XCTest
             .replacingOccurrences(of: "**", with: "")
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         let sent = AIDisclosure.sent.map { $0.replacingOccurrences(of: "calendar events, reminders", with: "calendar events, Health records, reminders") }
-        for line in [AIDisclosure.title, AIDisclosure.intro, AIDisclosure.closing] + sent + AIDisclosure.recipients.map({ "\($0.name) \($0.role)" }) {
+        let recipients = ["en-US", "zh-Hans"].flatMap { language in
+            AIDisclosure.recipients(language: language).map { "\($0.name) \($0.role)" }
+        }
+        for line in [AIDisclosure.title, AIDisclosure.intro, AIDisclosure.closing] + sent + recipients {
             XCTAssertTrue(contract.contains(line), "Not in the contract: \(line)")
         }
         XCTAssertTrue(AIDisclosure.sent.contains { $0.hasPrefix("If you turn on Photo Recap: a text summary") })
         XCTAssertTrue(AIDisclosure.sent.contains { $0.hasPrefix("In a group: your shared location and trail") })
         XCTAssertTrue(FamilyConsentText.summary("The Smiths").contains("your shared location and the photos you share there"))
-        XCTAssertEqual(FamilyText.locationDetail("The Smiths"),
-                       "everyone in The Smiths sees where you are when you open The Smiths on your phone, and where you went while its Home is open. You can turn off Share my location in Group settings.")
+    }
+
+    func testGroupRuleListsNameWhatIsPrivateAndWhoPays() {
+        XCTAssertEqual(FamilyText.createRules.count, 4)
+        XCTAssertEqual(FamilyText.createRules.last, "This Circle has its own weekly allowance")
+        XCTAssertEqual(FamilyText.joinRules.count, 4)
+        XCTAssertEqual(FamilyText.joinRules[2], "Your location is off until you share it")
+        XCTAssertEqual(FamilyText.joinRules.last, "This Circle has its own weekly allowance")
+        XCTAssertEqual(FamilyText.moveRules.count, 3)
+        XCTAssertEqual(FamilyText.moveRules.last, "You can't move it back")
+    }
+
+    func testEnglishDisclosureListsTheEnglishPowerChoices() {
+        let rows = AIDisclosure.recipients(language: "en-US")
+        XCTAssertEqual(rows.map(\.name), ["Rebyte", "DeepSeek", "Meta (Muse Video)", "Anthropic (Claude)", "Google (Gemini)",
+                                          "ByteDance (Seedream)", "ByteDance (Doubao)", "OpenAI", "Other models"])
+        XCTAssertTrue(rows.first { $0.name == "DeepSeek" }?.role.contains("animated stickers") == true)
+        XCTAssertEqual(rows.first { $0.name == "Anthropic (Claude)" }?.role, "answers your messages and writes your Moments posts and memories by default in Power mode.")
+        XCTAssertEqual(rows.last?.role, "only when an Impo Pro owner picks one in Power mode: OpenAI (GPT), Google (Gemini) or xAI (Grok), through Rebyte.")
+        XCTAssertTrue(FamilyConsentText.recipients(language: "en-US").contains("Anthropic (Claude) by default in Power mode"))
+    }
+
+    func testChineseDisclosureNamesTheProServiceAndOmitsTheModel() throws {
+        for (language, byteDance, seedream, stickers) in [("zh-Hans", "字节跳动", "即梦", "贴纸"), ("zh-Hant", "位元組跳動", "即夢", "貼紙")] {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            let rows = AIDisclosure.recipients(language: language, bundle: bundle)
+            XCTAssertEqual(rows.map(\.name), ["Rebyte", "DeepSeek", "Meta (Muse Video)", "Google（Gemini）",
+                                              "\(byteDance)（\(seedream)）", "\(byteDance)（豆包）", "OpenAI", "Anthropic（Claude）"])
+            let openAI = try XCTUnwrap(rows.first { $0.name == "OpenAI" })
+            let anthropic = try XCTUnwrap(rows.first { $0.name == "Anthropic（Claude）" })
+            XCTAssertTrue(openAI.role.contains("Pro"))
+            XCTAssertFalse(openAI.role.contains("GPT"))
+            XCTAssertFalse(anthropic.role.contains("Pro"))
+            XCTAssertFalse(anthropic.role.contains(stickers))
+            XCTAssertTrue(rows.first { $0.name == "DeepSeek" }?.role.contains(stickers) == true)
+            let join = FamilyConsentText.recipients(language: language, bundle: bundle)
+            XCTAssertTrue(join.contains("Pro"))
+            XCTAssertFalse(join.contains("Kimi"))
+            XCTAssertFalse(join.contains("GPT"))
+            XCTAssertFalse(join.contains("Anthropic"))
+        }
     }
 
     func testTheFamilyOwnerRemovesAndDissolveLeavesTheFamilyContext() async throws {
@@ -643,12 +1008,26 @@ import XCTest
         try await withApp(gate: false) { app, _ in
             let route = try XCTUnwrap(PushRoute(data: ["version": "1", "eventId": UUID().uuidString, "registrationId": UUID().uuidString,
                 "targetId": UUID().uuidString, "category": "chat", "expiresAt": "2099-01-01T00:00:00.000Z", "ownerId": UUID().uuidString]))
-            XCTAssertEqual(app.family.contextForPush(route, app: app), .current, "Without the gate every alert opens where the app is")
+            XCTAssertEqual(app.family.contextForPush(route, app: app, switched: false), .current, "With the gate closed, this alert opens in Personal")
             FamilyServerProtocol.gate = true
             app.applyProfile(AccountProfile(onboarded: true, family: true))
-            XCTAssertEqual(app.family.contextForPush(route, app: app), .waiting)
+            XCTAssertEqual(app.family.contextForPush(route, app: app, switched: false), .waiting)
             await app.family.refresh(using: app)
-            XCTAssertEqual(app.family.contextForPush(route, app: app), .unavailable)
+            XCTAssertEqual(app.family.contextForPush(route, app: app, switched: false), .unavailable)
+        }
+    }
+
+    func testColdStartOpensAnAlertForAKeptGroupBeforeContextsAnswer() async throws {
+        try await withApp { app, defaults in
+            await app.family.refresh(using: app)
+            app.persistProfile()
+            let next = AppModel(defaults: defaults, appliesLaunchServerOverrides: false)
+            let alert = try XCTUnwrap(PushRoute(data: ["version": "1", "eventId": UUID().uuidString, "registrationId": UUID().uuidString,
+                "targetId": UUID().uuidString, "category": "chat", "expiresAt": "2099-01-01T00:00:00.000Z", "ownerId": familyID]))
+            XCTAssertFalse(next.familyGateRead)
+            XCTAssertFalse(next.family.contextsLoaded)
+            XCTAssertEqual(next.family.contextForPush(alert, app: next, switched: false), .switchTo(familyID))
+            XCTAssertEqual(next.family.contextForPush(alert, app: next, switched: true), .unavailable)
         }
     }
 
@@ -657,15 +1036,16 @@ import XCTest
             let key = "http://127.0.0.1:39251|instant-dev-alice|owner:" + familyID
             defaults.set(Data(#"{"\#(key)":{"clientID":"c1","text":"For the Family"}}"#.utf8), forKey: "instant.pendingLiveInputs")
             await app.family.refresh(using: app)
+            let shown = { app.messages.contains { $0.text == "For the Family" } }
             app.switchContext(to: familyID)
-            XCTAssertTrue(app.hasPendingChatInput)
+            XCTAssertTrue(shown())
             FamilyServerProtocol.hasFamily = false
             app.contextUnavailable()
             XCTAssertNil(app.activeOwnerID)
-            XCTAssertFalse(app.hasPendingChatInput, "The Family's message is never sent in Personal")
+            XCTAssertFalse(shown(), "The Family's message is never sent in Personal")
             XCTAssertEqual(app.stranded.map(\.ownerId), [familyID])
             XCTAssertEqual(app.stranded.first?.message, true)
-            XCTAssertTrue(app.familyNotice?.contains(FamilyText.queuedWorkStays) == true)
+            XCTAssertEqual(app.familyNotice, AppModel.lostFamilyNotice(unavailable: true, waitingWork: true))
 
             let retry = await app.retryStranded(try XCTUnwrap(app.stranded.first))
             XCTAssertEqual(retry, FamilyText.stillUnavailable("The Smiths"))
@@ -676,7 +1056,7 @@ import XCTest
             let again = await app.retryStranded(try XCTUnwrap(app.stranded.first))
             XCTAssertNil(again)
             XCTAssertEqual(app.activeOwnerID, familyID, "Retry continues in the same Family")
-            XCTAssertTrue(app.hasPendingChatInput)
+            XCTAssertTrue(shown())
 
             app.switchContext(to: nil)
             app.noteWaitingWork(owner: familyID, name: "The Smiths")
@@ -713,6 +1093,22 @@ import XCTest
         }
     }
 
+    func testGroupListCanOpenPersonalRewindWhileAGroupIsSelected() async throws {
+        try await withApp { app, _ in
+            app.switchContext(to: familyID)
+            let storage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let listening = ListeningModel(storageRoot: storage, observeAudio: false, observeNetwork: false)
+            defer { try? FileManager.default.removeItem(at: storage) }
+            app.configurePersonalRewind(listening)
+            listening.openStartPage()
+            XCTAssertTrue(listening.showStartPage)
+            XCTAssertEqual(app.activeOwnerID, familyID)
+            XCTAssertNil(app.accountClient()?.ownerID)
+            listening.closeStartPage()
+            await listening.drain()
+        }
+    }
+
     /// Rewind is Personal only: a Family has Main Chat, Today and Gadgets, and the Rewind tab never opens there.
     func testRewindIsPersonalOnly() async throws {
         try await withApp { app, _ in
@@ -727,7 +1123,6 @@ import XCTest
             XCTAssertEqual(app.selectedTab, 0, "A link, an alert or Today cannot open Rewind in a Family")
             app.selectedTab = 2
             XCTAssertEqual(app.selectedTab, 2, "Gadgets stays a Family tab")
-            XCTAssertFalse(FamilyText.about.contains("Rewind,") || FamilyText.createIntro.contains("Rewinds,"))
 
             app.switchContext(to: nil)
             app.selectedTab = 3
@@ -765,7 +1160,6 @@ import XCTest
             XCTAssertEqual(app.family.familyContexts.map(\.name), ["The Smiths", "Grandma's"])
             XCTAssertEqual(app.family.family?.name, "The Smiths", "In Personal, the first Family")
             XCTAssertTrue(app.family.canCreate, "Also while in Families")
-            XCTAssertTrue(app.family.mayJoin)
             XCTAssertTrue(FamilyServerProtocol.routed.allSatisfy { $0.hasSuffix(" -") }, "Personal reads send no header")
             let renamedFirst = await app.family.rename("Smiths", using: app)
             XCTAssertTrue(renamedFirst)
@@ -793,11 +1187,17 @@ import XCTest
             XCTAssertNotNil(app.family.offeredSwitch)
             XCTAssertEqual(app.activeOwnerID, otherID, "Creating never switches by itself")
 
-            // Removed from the open Family: its own read is refused, and the app returns to Personal.
+            app.observeOwnerAvailability()
+            let scope = try XCTUnwrap(app.groupPreviewScope(otherID))
+            ConversationStore.keep(["Grandma"], named: "test-refused", scope: scope)
+            FamilyServerProtocol.routed = []
             FamilyServerProtocol.admin = false
             await app.family.refresh(using: app)
+            XCTAssertTrue(FamilyServerProtocol.routed.contains("GET /api/v1/family \(otherID)"))
+            XCTAssertTrue(app.refusedFamilies.contains(otherID))
             XCTAssertNil(app.activeOwnerID)
-            XCTAssertEqual(app.familyNotice, FamilyText.unavailable)
+            XCTAssertNil(ConversationStore.kept([String].self, named: "test-refused", scope: scope))
+            XCTAssertEqual(app.familyNotice, FamilyText.unavailableWithoutPersonal)
         }
     }
 
@@ -807,71 +1207,37 @@ import XCTest
         XCTAssertNil(OwnerSwitchText.familyRow(inFamily: true, invite: invite, canCreate: false), "Someone in a Family gets no row about its people")
         XCTAssertNil(OwnerSwitchText.familyRow(inFamily: true, invite: nil, canCreate: true))
         XCTAssertEqual(OwnerSwitchText.familyRow(inFamily: false, invite: invite, canCreate: true), "Ada invited you to The Smiths")
-        XCTAssertEqual(OwnerSwitchText.familyRow(inFamily: false, invite: nil, canCreate: true), "Create a group")
+        XCTAssertEqual(OwnerSwitchText.familyRow(inFamily: false, invite: nil, canCreate: true), "Create a Circle")
         XCTAssertNil(OwnerSwitchText.familyRow(inFamily: false, invite: nil, canCreate: false))
         XCTAssertTrue(OwnerSwitchText.createAnother(inFamily: true, canCreate: true), "A super admin in a Family can still create one")
         XCTAssertFalse(OwnerSwitchText.createAnother(inFamily: false, canCreate: true), "In none, the Family row itself creates")
         XCTAssertFalse(OwnerSwitchText.createAnother(inFamily: true, canCreate: false))
         try await withApp { app, _ in
             await app.family.refresh(using: app)
-            XCTAssertTrue(OwnerSwitch.shown(app), "Someone in a Family")
+            XCTAssertTrue(app.ownerSwitchShown, "Someone in a Family")
             FamilyServerProtocol.hasFamily = false
             await app.family.refresh(using: app)
-            XCTAssertTrue(OwnerSwitch.shown(app), "Someone who may create one finds it at the switch")
+            XCTAssertTrue(app.ownerSwitchShown, "Someone who may create one finds it at the switch")
         }
         try await withApp(gate: false) { app, _ in
             await app.family.refresh(using: app)
-            XCTAssertFalse(OwnerSwitch.shown(app), "Outside the gate the app looks as before")
+            XCTAssertFalse(app.ownerSwitchShown, "Outside the gate the app looks as before")
         }
     }
 
-    func testTheGroupSettingsButtonShowsOnlyForTheOpenFamilysOwner() {
-        let other = FamilyServerProtocol.otherID
-        let contexts = [OwnerContext(ownerId: "u1", kind: "personal", name: "Personal"),
-                        OwnerContext(ownerId: familyID, kind: "family", name: "The Smiths", role: "owner"),
-                        OwnerContext(ownerId: other, kind: "family", name: "Grandma's", role: "member")]
-        let ada = FamilyPerson(userId: "u1", name: "Ada", isSelf: true)
-        let readSmiths = Family(id: familyID.uppercased(), name: "The Smiths", role: "owner", owner: ada)
-        func shown(_ owner: String?, _ contexts: [OwnerContext]?, kept: String? = nil, read: Family? = nil) -> Bool {
-            OwnerSwitchText.groupSettingsShown(activeOwner: owner, contexts: contexts, keptRole: kept, read: read)
-        }
-        XCTAssertTrue(shown(familyID.uppercased(), contexts), "The context list's role for the open Family, whatever the id's case")
-        XCTAssertTrue(shown(familyID, [OwnerContext(ownerId: familyID, kind: "family", name: "The Smiths", role: "Owner")]), "The role's case does not matter")
-        XCTAssertFalse(shown(other, contexts), "A member gets no button")
-        XCTAssertFalse(shown(nil, contexts, kept: "owner", read: readSmiths), "Personal has none")
-        XCTAssertTrue(shown(familyID, nil, kept: "owner"), "Before this launch's list answers: the list kept from the last launch")
-        XCTAssertFalse(shown(familyID, nil, kept: "member"))
-        XCTAssertFalse(shown(familyID, nil), "Unknown: no button, never a guess")
-        XCTAssertTrue(shown(familyID, nil, read: readSmiths), "Else the Family read, when it is the open one")
-        XCTAssertTrue(shown(familyID, [OwnerContext(ownerId: familyID, kind: "family", name: "The Smiths")], read: readSmiths),
-                      "A list without the role: the Family read")
-        XCTAssertFalse(shown(other, nil, read: readSmiths), "Another Family's read never counts")
-        XCTAssertFalse(shown(familyID, contexts.filter { $0.ownerId != familyID }, kept: "owner"), "This launch's list wins over the kept one")
-        XCTAssertFalse(shown(other, contexts, read: Family(id: other, name: "Grandma's", role: "owner", owner: ada)), "The list wins over the read")
-    }
-
-    func testTheGroupSettingsButtonFollowsTheOpenFamilyAndShowsAtAColdStart() async throws {
-        try await withApp { app, defaults in
-            FamilyServerProtocol.admin = true
-            await app.family.refresh(using: app)
-            XCTAssertFalse(app.groupSettingsShown, "Personal")
-            app.switchContext(to: familyID)
-            XCTAssertTrue(app.groupSettingsShown, "The Family owner")
-            app.switchContext(to: FamilyServerProtocol.otherID)
-            XCTAssertFalse(app.groupSettingsShown, "A member of the other Family, while the Smiths are still the Family read last")
-            app.switchContext(to: familyID)
-            app.persistProfile()
-
-            let next = AppModel(defaults: defaults)
-            addTeardownBlock { await next.drain() }
-            XCTAssertFalse(next.family.contextsLoaded)
-            XCTAssertTrue(next.groupSettingsShown, "At once, from the list kept at the last launch")
-        }
+    func testKeptMemberCanRenameBeforeTheRosterReloads() async throws {
         try await withApp { app, _ in
             FamilyServerProtocol.role = "member"
             await app.family.refresh(using: app)
-            app.switchContext(to: familyID)
-            XCTAssertFalse(app.groupSettingsShown, "A member gets no button")
+            app.family.reset()
+            XCTAssertFalse(app.family.contextsLoaded)
+            XCTAssertNil(app.family.openFamily(familyID))
+            XCTAssertTrue(app.canRenameGroup(familyID))
+            XCTAssertFalse(app.canRenameGroup(FamilyServerProtocol.otherID))
+
+            let renamed = await app.family.rename("New group name", using: app, owner: familyID)
+            XCTAssertTrue(renamed)
+            XCTAssertTrue(FamilyServerProtocol.routed.contains("PATCH /api/v1/family \(familyID)"))
         }
     }
 
@@ -881,10 +1247,9 @@ import XCTest
         XCTAssertEqual(SettingsText.agent(family: "The Smiths"), "Agent")
         XCTAssertEqual(SettingsText.about(family: nil), "Memory")
         XCTAssertEqual(SettingsText.about(family: "The Smiths"), "Memory")
-        XCTAssertEqual(SettingsText.agentIntro(family: "The Smiths"), "Choose an avatar for impo in The Smiths.")
-        XCTAssertTrue(SettingsText.aboutDetail(agent: "Impo", family: "The Smiths").contains("shared with everyone"))
+        XCTAssertEqual(SettingsText.aboutDetail(agent: "Impo", family: "The Smiths"), "Everyone in the group can read and edit this")
         XCTAssertTrue(SettingsText.aboutDetail(agent: "Impo", family: nil).contains("about you"))
-        XCTAssertTrue(FamilyText.connectionsNote("The Smiths").contains("Everyone in it"))
+        XCTAssertEqual(FamilyText.connections, "Everyone in the group can use these apps through Impo")
         XCTAssertTrue(FamilyText.photosNote("The Smiths").hasPrefix("Only you"))
         try await withApp { app, _ in
             XCTAssertNil(app.activeFamilyName, "Personal names no Family, so no page shows a note or a caption")
@@ -894,14 +1259,7 @@ import XCTest
         }
     }
 
-    func testListRowsNameSomeoneElsesTask() {
-        let now = Date()
-        var item = ConversationItem(id: "t", title: "Plan", status: "completed", createdAt: now.addingTimeInterval(-7200))
-        XCTAssertEqual(ConversationRowText.meta(item, now: now), "2h ago")
-        item.author = MessageAuthor(name: "Bob", isSelf: false, kind: "member")
-        XCTAssertEqual(ConversationRowText.meta(item, now: now), "Bob · 2h ago")
-        item.author = MessageAuthor(name: "Ada", isSelf: true, kind: "member")
-        XCTAssertEqual(ConversationRowText.meta(item, now: now), "2h ago")
+    func testInitialsStandInForAPersonsPicture() {
         XCTAssertEqual(PersonInitials.of("Ada Lovelace"), "AL")
         XCTAssertEqual(PersonInitials.of("bob"), "B")
         XCTAssertEqual(PersonInitials.of("  "), "?")
@@ -934,6 +1292,97 @@ import XCTest
     }
 }
 
+@MainActor final class ColdStartGroupListTests: XCTestCase {
+    private let familyID = "7d0c2a8e-4a51-4d0e-9a55-0d7c7f1b2a10"
+
+    private func withColdApp(cached: Bool = true, _ body: (AppModel, [String]) async throws -> Void) async throws {
+        let suite = "ColdStartGroupListTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FamilyServerProtocol.self]
+        let session = URLSession(configuration: configuration)
+        FamilyServerProtocol.reset(familyID: familyID)
+        FamilyServerProtocol.gate = true
+        FamilyServerProtocol.admin = true
+        FamilyServerProtocol.contextActivity = [familyID: "2026-12-18T08:00:00Z", FamilyServerProtocol.otherID: "2026-12-19T08:00:00Z"]
+        let previous = AppModel(defaults: defaults, session: session, appliesLaunchServerOverrides: false)
+        previous.useLiveBackend = true
+        previous.backendURL = "http://127.0.0.1:39251"
+        previous.applyProfile(AccountProfile(onboarded: true, family: true))
+        if cached { await previous.family.refreshAccount(using: previous) }
+        previous.persistProfile()
+        await previous.drain()
+
+        let current = AppModel(defaults: defaults, session: session, appliesLaunchServerOverrides: false)
+        addTeardownBlock {
+            await current.drain()
+            session.invalidateAndCancel()
+        }
+        current.applyProfile(AccountProfile(onboarded: true, family: true))
+        XCTAssertFalse(current.family.contextsLoaded)
+        XCTAssertNil(current.family.family)
+        let expected = [ShareSpaceRules.personal, FamilyServerProtocol.otherID, familyID]
+        try await body(current, expected)
+    }
+
+    func testCachedMembershipsSurviveEitherRefreshOrder() async throws {
+        for detailFirst in [true, false] {
+            try await withColdApp { app, expected in
+                XCTAssertEqual(app.shareSpaces.map(\.key), expected)
+                if detailFirst {
+                    await app.family.refreshGroup(using: app)
+                    XCTAssertNotNil(app.family.family)
+                    XCTAssertFalse(app.family.contextsLoaded)
+                    XCTAssertEqual(app.shareSpaces.map(\.key), expected)
+                    XCTAssertEqual(app.accountSpaces?.families.count, 2)
+                    await app.family.refreshAccount(using: app)
+                } else {
+                    await app.family.refreshAccount(using: app)
+                    XCTAssertEqual(app.shareSpaces.map(\.key), expected)
+                    await app.family.refreshGroup(using: app)
+                }
+                XCTAssertTrue(app.family.contextsLoaded)
+                XCTAssertEqual(app.shareSpaces.map(\.key), expected)
+            }
+        }
+    }
+
+    func testFailedContextRefreshKeepsAllCachedGroupsAfterDetailArrives() async throws {
+        try await withColdApp { app, expected in
+            await app.family.refreshGroup(using: app)
+            FamilyServerProtocol.gate = false
+            await app.family.refreshAccount(using: app)
+            XCTAssertNotNil(app.family.accountError)
+            XCTAssertFalse(app.family.contextsLoaded)
+            XCTAssertEqual(app.shareSpaces.map(\.key), expected)
+        }
+    }
+
+    func testConfirmedEmptyMembershipsOverrideAStaleGroupDetail() async throws {
+        try await withColdApp { app, _ in
+            await app.family.refreshGroup(using: app)
+            FamilyServerProtocol.hasFamily = false
+            await app.family.refreshAccount(using: app)
+            XCTAssertTrue(app.family.contextsLoaded)
+            XCTAssertNotNil(app.family.family)
+            XCTAssertEqual(app.accountSpaces?.families, [])
+            XCTAssertEqual(app.shareSpaces.map(\.key), [ShareSpaceRules.personal])
+        }
+    }
+
+    func testFirstDetailRemainsAvailableWhenNoMembershipsAreCached() async throws {
+        try await withColdApp(cached: false) { app, expected in
+            XCTAssertEqual(app.shareSpaces.map(\.key), [ShareSpaceRules.personal])
+            await app.family.refreshGroup(using: app)
+            XCTAssertFalse(app.family.contextsLoaded)
+            XCTAssertEqual(app.shareSpaces.map(\.key), [ShareSpaceRules.personal, familyID])
+            await app.family.refreshAccount(using: app)
+            XCTAssertEqual(app.shareSpaces.map(\.key), expected)
+        }
+    }
+}
+
 /// A small Family server on port 39251 in the contract's shapes.
 private final class FamilyServerProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var seen: [String] = []
@@ -941,15 +1390,31 @@ private final class FamilyServerProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var familyID = ""
     nonisolated(unsafe) static var hasFamily = true
     nonisolated(unsafe) static var role = "owner"
+    nonisolated(unsafe) static var hasSecondMember = true
+    nonisolated(unsafe) static var hasPendingMembers = true
     nonisolated(unsafe) static var refuseLeave = false
+    nonisolated(unsafe) static var refuseCreate = false
+    nonisolated(unsafe) static var refuseTransfer = false
+    nonisolated(unsafe) static var refuseMembers = false
     nonisolated(unsafe) static var gate = true
+    nonisolated(unsafe) static var sharesLocation = false
+    nonisolated(unsafe) static var profileName = ""
+    nonisolated(unsafe) static var profileReadFails = false
+    nonisolated(unsafe) static var profileWriteFails = false
     nonisolated(unsafe) static var readStateOwners: [String?] = []
     /// A super admin in a second Family, "Grandma's", as a member; `canCreate` is true for them.
     nonisolated(unsafe) static var admin = false
     static let otherID = "3f6b1c2d-8e4a-4b7c-9d10-2a3b4c5d6e7f"
+    nonisolated(unsafe) static var contextActivity: [String: String] = [:]
     /// "METHOD /path owner" for Family routes and contexts, "-" without a header.
     nonisolated(unsafe) static var routed: [String] = []
-    static func reset(familyID: String) { readStateOwners = []; seen = []; owners = []; routed = []; self.familyID = familyID; hasFamily = true; role = "owner"; refuseLeave = false; admin = false }
+    static func reset(familyID: String) {
+        readStateOwners = []; seen = []; owners = []; routed = []; self.familyID = familyID
+        hasFamily = true; role = "owner"; hasSecondMember = true; hasPendingMembers = true
+        refuseLeave = false; refuseCreate = false; refuseTransfer = false; refuseMembers = false
+        admin = false; sharesLocation = false; profileName = ""; profileReadFails = false; profileWriteFails = false
+        contextActivity = [:]
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.port == 39251 }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -970,9 +1435,9 @@ private final class FamilyServerProtocol: URLProtocol, @unchecked Sendable {
         let owner = request.value(forHTTPHeaderField: "Impo-Owner")
         if path.hasPrefix("/api/v1/family") || path == "/api/v1/contexts" { Self.owners.append(owner); Self.routed.append("\(method) \(path) \(owner ?? "-")") }
         let id = Self.familyID, role = Self.role
-        let family = #"{"id":"\#(id)","name":"The Smiths","role":"\#(role)","owner":{"userId":"u1","name":"Ada","imageUrl":null,"self":\#(role == "owner")},"members":2,"pending":1,"createdAt":"2026-11-11T10:00:00Z"}"#
-        let other = #"{"id":"\#(Self.otherID)","name":"Grandma's","role":"member","owner":{"userId":"u9","name":"Mei","imageUrl":null,"self":false},"members":3,"pending":0,"createdAt":"2026-11-12T10:00:00Z"}"#
-        let otherContext = #",{"ownerId":"\#(Self.otherID)","kind":"family","name":"Grandma's","role":"member"}"#
+        let activeCount = Self.hasSecondMember ? 2 : 1
+        let family = #"{"id":"\#(id)","name":"The Smiths","role":"\#(role)","owner":{"userId":"u1","name":"Ada","imageUrl":null,"self":\#(role == "owner")},"members":\#(activeCount),"pending":\#(Self.hasPendingMembers ? 1 : 0),"createdAt":"2026-11-11T10:00:00Z","sharesLocation":\#(Self.sharesLocation)}"#
+        let other = #"{"id":"\#(Self.otherID)","name":"Grandma's","role":"member","owner":{"userId":"u9","name":"Mei","imageUrl":null,"self":false},"members":2,"pending":0,"createdAt":"2026-11-12T10:00:00Z"}"#
         var status = 200
         let body: String
         // A code admits its holder: checking and redeeming need no gate.
@@ -980,35 +1445,63 @@ private final class FamilyServerProtocol: URLProtocol, @unchecked Sendable {
         switch (method, path) {
         case _ where gated && !Self.gate && !(method == "POST" && path == "/api/v1/family/leave"):
             status = 404; body = #"{"error":{"code":"not_found","message":"Not found.","retryable":false}}"#
-        case ("GET", "/api/v1/profile"): body = #"{"onboarded":true,"family":\#(Self.gate)}"#
+        case ("GET", "/api/v1/profile") where Self.profileReadFails,
+             ("PATCH", "/api/v1/profile") where Self.profileWriteFails:
+            status = 503; body = #"{"error":{"code":"unavailable","message":"Try again.","retryable":true}}"#
+        case ("GET", "/api/v1/profile"): body = #"{"onboarded":true,"family":\#(Self.gate),"displayName":"\#(Self.profileName)"}"#
+        case ("PATCH", "/api/v1/profile"):
+            let input = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            if let name = input?["displayName"] as? String { Self.profileName = name }
+            body = #"{"onboarded":true,"family":\#(Self.gate),"displayName":"\#(Self.profileName)"}"#
         case ("GET", "/api/v1/contexts"):
+            let activity = Self.contextActivity[id].map { #""\#($0)""# } ?? "null"
+            let otherActivity = Self.contextActivity[Self.otherID].map { #""\#($0)""# } ?? "null"
+            let otherContext = #",{"ownerId":"\#(Self.otherID)","kind":"family","name":"Grandma's","role":"member","lastActivityAt":\#(otherActivity)}"#
             body = Self.hasFamily
-                ? #"{"contexts":[{"ownerId":"u1","kind":"personal","name":"Personal","role":null},{"ownerId":"\#(id)","kind":"family","name":"The Smiths","role":"\#(role)"}\#(Self.admin ? otherContext : "")]}"#
+                ? #"{"contexts":[{"ownerId":"u1","kind":"personal","name":"Personal","role":null},{"ownerId":"\#(id)","kind":"family","name":"The Smiths","role":"\#(role)","lastActivityAt":\#(activity)}\#(Self.admin ? otherContext : "")]}"#
                 : #"{"contexts":[{"ownerId":"u1","kind":"personal","name":"Personal","role":null}]}"#
         case ("GET", "/api/v1/family") where owner == Self.otherID:
             if Self.admin { body = #"{"family":\#(other),"canCreate":true}"# }
             else { status = 403; body = #"{"error":{"code":"owner_unavailable","message":"This context is not available. Switch to Personal.","retryable":false}}"# }
         case ("GET", "/api/v1/family"): body = Self.hasFamily ? #"{"family":\#(family),"canCreate":\#(Self.admin)}"# : #"{"family":null,"canCreate":true}"#
         case ("PATCH", "/api/v1/family"): body = #"{"family":\#(owner == Self.otherID ? other : family)}"#
+        case ("POST", "/api/v1/family") where Self.refuseCreate:
+            status = 409; body = #"{"error":{"code":"family_creation_limit","message":"Limit reached.","retryable":false}}"#
         case ("POST", "/api/v1/family"): Self.hasFamily = true; status = 201; body = #"{"family":\#(family)}"#
+        case ("POST", "/api/v1/family/transfer") where Self.refuseTransfer:
+            status = 409; body = #"{"error":{"code":"family_creation_limit","message":"Limit reached.","retryable":false}}"#
+        case ("POST", "/api/v1/family/transfer"):
+            Self.role = "member"; body = #"{"status":"transferred"}"#
         case ("DELETE", "/api/v1/family"): Self.hasFamily = false; status = 202; body = #"{"status":"dissolving"}"#
         case ("POST", "/api/v1/family/leave") where Self.refuseLeave:
             status = 503; body = #"{"error":{"code":"family_unavailable","message":"Try later.","retryable":true}}"#
         case ("POST", "/api/v1/family/leave"): Self.hasFamily = false; Self.gate = false; body = #"{"status":"left"}"#
-        case ("GET", "/api/v1/family/members"):
-            body = #"""
-            {"members":[{"id":"m-ada","status":"active","role":"owner","person":{"userId":"u1","name":"Ada","imageUrl":null,"self":true},"contact":null,"invitedAt":null,"joinedAt":"2026-11-11T10:00:00Z","expiresAt":null},
-             {"id":"m-bob","status":"active","role":"member","person":{"userId":"u2","name":"Bob","imageUrl":null,"self":false},"contact":"bo•••@example.com","invitedAt":"2026-11-11T10:00:00Z","joinedAt":"2026-11-11T11:00:00Z","expiresAt":null},
-             {"id":"i-cat","status":"pending","role":"member","person":null,"contact":"ca•••@example.com","invitedAt":"2026-11-11T10:00:00Z","joinedAt":null,"expiresAt":"2026-11-25T10:00:00Z"},
-             {"id":"i-cod","status":"pending","role":"member","person":null,"contact":null,"invitedAt":"2026-11-12T10:00:00Z","joinedAt":null,"expiresAt":"2026-11-25T10:00:00Z"}]}
-            """#
-        case ("POST", "/api/v1/family/members"):
+        case ("POST", "/api/v1/family/members") where owner == id:
             status = 201
-            body = #"{"member":{"id":"i-dee","status":"pending","role":"member","person":null,"contact":null,"invitedAt":"2026-11-11T10:00:00Z","joinedAt":null,"expiresAt":"2026-11-25T10:00:00Z"},"code":{"value":"ABCD-EF23","expiresAt":"2026-11-25T10:00:00Z"}}"#
+            body = #"{"member":{"id":"invite-bob","status":"pending","role":"member","person":{"userId":"u2","name":"Bob","self":false}}}"#
+        case ("GET", "/api/v1/family/members") where Self.refuseMembers:
+            status = 503; body = #"{"error":{"code":"family_unavailable","message":"Try later.","retryable":true}}"#
+        case ("GET", "/api/v1/family/members") where owner == Self.otherID:
+            let mei = #"{"id":"m-mei","status":"active","role":"owner","person":{"userId":"u9","name":"Mei","imageUrl":null,"self":false},"contact":null,"invitedAt":null,"joinedAt":"2026-11-12T10:00:00Z","expiresAt":null}"#
+            let ada = #"{"id":"m-ada-grandmas","status":"active","role":"member","person":{"userId":"u1","name":"Ada","imageUrl":null,"self":true},"contact":null,"invitedAt":null,"joinedAt":"2026-11-12T11:00:00Z","expiresAt":null}"#
+            body = #"{"members":[\#(mei),\#(ada)]}"#
+        case ("GET", "/api/v1/family/members"):
+            var members = [#"{"id":"m-ada","status":"active","role":"owner","person":{"userId":"u1","name":"Ada","imageUrl":null,"self":true},"contact":null,"invitedAt":null,"joinedAt":"2026-11-11T10:00:00Z","expiresAt":null}"#]
+            if Self.hasSecondMember {
+                members.append(#"{"id":"m-bob","status":"active","role":"member","person":{"userId":"u2","name":"Bob","imageUrl":null,"self":false},"contact":"bo•••@example.com","invitedAt":"2026-11-11T10:00:00Z","joinedAt":"2026-11-11T11:00:00Z","expiresAt":null}"#)
+            }
+            if Self.hasPendingMembers {
+                members.append(#"{"id":"i-cat","status":"pending","role":"member","person":null,"contact":"ca•••@example.com","invitedAt":"2026-11-11T10:00:00Z","joinedAt":null,"expiresAt":"2026-11-25T10:00:00Z"}"#)
+                members.append(#"{"id":"i-cod","status":"pending","role":"member","person":null,"contact":null,"invitedAt":"2026-11-12T10:00:00Z","joinedAt":null,"expiresAt":"2026-11-25T10:00:00Z"}"#)
+            }
+            body = #"{"members":[\#(members.joined(separator: ","))]}"#
+        case ("PUT", "/api/v1/family/locations/sharing"):
+            let input = (try? JSONSerialization.jsonObject(with: data)) as? [String: Bool]
+            Self.sharesLocation = input?["sharing"] == true
+            body = #"{"sharing":\#(Self.sharesLocation)}"#
         case ("POST", "/api/v1/family/codes/check"):
-            body = #"{"invite":{"family":{"name":"The Smiths","people":[{"name":"Ada","imageUrl":null}]},"from":{"userId":"u1","name":"Ada","imageUrl":null,"self":false},"email":null,"expiresAt":"2026-11-25T10:00:00Z"}}"#
+            body = #"{"invite":{"family":{"name":"The Smiths","people":[{"name":"Ada","imageUrl":null}]},"from":{"userId":"u1","name":"Ada","imageUrl":null,"self":false},"expiresAt":"2026-11-25T10:00:00Z"}}"#
         case ("POST", "/api/v1/family/codes/redeem"): Self.gate = true; Self.hasFamily = true; body = #"{"family":\#(family)}"#
-        case ("POST", "/api/v1/family/members/i-cod/code"): body = #"{"code":{"value":"WXYZ-2345","expiresAt":"2026-11-25T10:00:00Z"}}"#
         case ("DELETE", _) where path.hasPrefix("/api/v1/family/members/"): body = #"{"status":"removed"}"#
         case ("GET", "/api/v1/family/invites"): body = #"{"invites":[]}"#
         case ("GET", "/api/v1/read-state"):

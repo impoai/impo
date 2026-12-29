@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useState } from "react";
 import { useClerk } from "@clerk/react";
 import type { SignInResource, SignUpResource } from "@clerk/shared/types";
@@ -5,10 +6,12 @@ import { Button, HStack, VStack } from "./ui";
 import { CodeField, PhoneNumberField } from "./PhoneNumberField";
 import { clerkMessage } from "./PhoneBinding";
 import { defaultCountry, displayPhone, e164 } from "./phone-number";
+import { ChinaSmsUnavailable, chinaSignInTicket, isChinaMobile, sendChinaSignInCode } from "./china-sms";
 
 type Pending =
   | { kind: "signIn"; attempt: SignInResource; number: string }
-  | { kind: "signUp"; attempt: SignUpResource; number: string };
+  | { kind: "signUp"; attempt: SignUpResource; number: string }
+  | { kind: "china"; number: string };
 
 /**
  * The phone step of Web and Desktop sign-in, the same field and code screen as iOS and Android:
@@ -40,6 +43,16 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn(): void }) {
   const send = (target = pending?.number ?? number) =>
     run(async () => {
       if (!target || !clerk.client) return;
+      if (isChinaMobile(target)) {
+        try {
+          await sendChinaSignInCode(target);
+          setPending({ kind: "china", number: target });
+          setCode("");
+          return;
+        } catch (failure) {
+          if (!(failure instanceof ChinaSmsUnavailable)) throw failure;
+        }
+      }
       try {
         const attempt = await clerk.client.signIn.create({
           identifier: target,
@@ -48,7 +61,7 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn(): void }) {
           (entry) => entry.strategy === "phone_code",
         );
         if (!factor || factor.strategy !== "phone_code")
-          throw new Error("Sign in with Apple, Google or email instead.");
+          throw new Error(t("phoneSignIn.signWithAppleGoogleOr"));
         await attempt.prepareFirstFactor({
           strategy: "phone_code",
           phoneNumberId: factor.phoneNumberId,
@@ -70,7 +83,12 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn(): void }) {
     run(async () => {
       if (!pending) return;
       const result =
-        pending.kind === "signIn"
+        pending.kind === "china"
+          ? await clerk.client!.signIn.create({
+              strategy: "ticket",
+              ticket: await chinaSignInTicket(pending.number, value),
+            })
+          : pending.kind === "signIn"
           ? await pending.attempt.attemptFirstFactor({
               strategy: "phone_code",
               code: value,
@@ -81,7 +99,7 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn(): void }) {
       if (result.status !== "complete" || !result.createdSessionId) {
         setCode("");
         throw new Error(
-          "This account needs another step. Sign in with Apple, Google or email instead.",
+          t("phoneSignIn.thisAccountNeedsAnotherStep"),
         );
       }
       await clerk.setActive({ session: result.createdSessionId });
@@ -92,7 +110,7 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn(): void }) {
       {pending ? (
         <>
           <p className="muted">
-            Enter the code sent to {displayPhone(pending.number)}.
+            {t("phoneSignIn.enterCodeSent")} {displayPhone(pending.number)}.
           </p>
           <CodeField
             value={code}
@@ -100,7 +118,7 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn(): void }) {
             onComplete={(value) => void verify(value)}
           />
           <Button
-            label="Continue"
+            label={t("phoneSignIn.verify")}
             variant="primary"
             width="100%"
             isLoading={busy}
@@ -109,13 +127,13 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn(): void }) {
           />
           <HStack gap={2} hAlign="center">
             <Button
-              label="Resend code"
+              label={t("phoneBinding.resendCode")}
               variant="ghost"
               isDisabled={busy}
               onClick={() => void send()}
             />
             <Button
-              label="Change number"
+              label={t("phoneBinding.changeNumber")}
               variant="ghost"
               isDisabled={busy}
               onClick={() => {
@@ -138,7 +156,7 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn(): void }) {
             onEnter={() => number && void send(number)}
           />
           <Button
-            label="Continue"
+            label={t("settings.continue")}
             variant="primary"
             width="100%"
             isLoading={busy}

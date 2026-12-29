@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_setup_every_day">Every day at %1$s</string>
+    <string name="group_setup_every_weekdays">Every %1$s at %2$s</string>
+    <string name="group_setup_scene_question">What will you do together?</string>
+    <string name="group_setup_scene_text">Choose a role for your Circle’s agent. You can change its tasks and skills later.</string>
+    <string name="group_setup_role">Impo\'s role</string>
+    <string name="group_setup_show_all">Show all</string>
+    <string name="group_setup_apps">Apps to connect</string>
+    <string name="group_setup_after_setup">After setup</string>
+    <string name="group_setup_change_later">You can change these later in Circle settings.</string>
+    <string name="group_setup_setting_up">Setting up…</string>
+    <string name="group_setup_other_scenes">Other scenes</string>
+    <string name="group_setup_apply">Set up</string>
+    <string name="group_setup_unfinished">Your Circle was created. Try setting up its agent again or skip this step.</string>
+    <string name="group_setup_skip">Skip setup</string>
+    <string name="group_setup_ready">Your Circle is ready</string>
+    <string name="group_setup_done_title">Your Circle’s agent is ready</string>
+    <string name="group_setup_done_detail">Impo will follow this plan and share updates in your Circle.</string>
+    <string name="group_setup_schedule_limit">This Circle already has 10 triggers. No trigger was added.</string>
+    <string name="group_setup_schedule_failed">Not added. Try again in Triggers.</string>
+    <string name="group_setup_skill_added">Skill added to Files</string>
+    <string name="group_setup_skill_kept">Already in this Circle</string>
+    <string name="group_setup_connect_apps">Connect apps</string>
+    <string name="group_setup_connect_footer">Connect your own accounts now or later in your Circle’s Apps.</string>
+    <string name="group_setup_all_set">All set</string>
+    <string name="group_setup_open_chat">Open Circle</string>
+    <string name="group_setup_with_scene">Set up with a scene</string>
+</resources>

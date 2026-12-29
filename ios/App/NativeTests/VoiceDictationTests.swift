@@ -46,7 +46,6 @@ final class VoiceDictationTests: XCTestCase {
         try await wait { dictation.controller.view.state.map { ($0.committed + $0.interim).hasPrefix("Hello") } == true }
         XCTAssertTrue(dictation.isOpen(for: owner))
         XCTAssertEqual(dictation.controller.view.state?.mode, .hold)
-        XCTAssertEqual(dictation.strings.holdHint, "Release to send · Slide up to cancel")
         dictation.finish(owner: owner)
         try await wait { !texts.isEmpty }
         XCTAssertEqual(texts, ["Hello there"])
@@ -65,7 +64,6 @@ final class VoiceDictationTests: XCTestCase {
         })
         try await wait { dictation.controller.view.state.map { ($0.committed + $0.interim).hasPrefix("Hello") } == true }
         XCTAssertEqual(dictation.controller.view.state?.mode, .hold)
-        XCTAssertEqual(dictation.strings.holdHint, "Release to insert · Slide up to cancel")
         dictation.finish(owner: owner)
         try await wait { !texts.isEmpty }
         XCTAssertEqual(texts, ["Hello there"])
@@ -74,7 +72,6 @@ final class VoiceDictationTests: XCTestCase {
         await dictation.settled()
 
         XCTAssertTrue(dictation.begin(handsFree: false, sendsOnRelease: true, target: "test", owner: owner) { _, _ in })
-        XCTAssertEqual(dictation.strings.holdHint, "Release to send · Slide up to cancel", "The next voice-mode hold shows the send hint again")
         dictation.cancel(owner: owner)
         try await wait { !dictation.isActive }
     }
@@ -107,6 +104,28 @@ final class VoiceDictationTests: XCTestCase {
         XCTAssertNil(dictation.controller.view.notice)
     }
 
+    func testARecoveryRowThatOpensDuringTheHandoverWaitsForItsEnd() async throws {
+        for accepted in [true, false] {
+            let dictation = VoiceDictation(fixture: "Hello there")
+            let owner = UUID()
+            var row: Task<[StoredDictation], Never>?
+            XCTAssertTrue(dictation.begin(handsFree: false, sendsOnRelease: true, target: "test", owner: owner) { _, _ in
+                row = Task { await listDictations(dictation.recoverableStore, target: "test") }
+                try await Task.sleep(for: .milliseconds(100))
+                if !accepted { throw CancellationError() }
+            })
+            try await wait { dictation.controller.view.state.map { ($0.committed + $0.interim).hasPrefix("Hello") } == true }
+            dictation.finish(owner: owner)
+            if !accepted {
+                try await wait { dictation.controller.view.notice == .rejected }
+                dictation.cancel(owner: owner)
+            }
+            try await wait { row != nil && !dictation.isOpen(for: owner) }
+            let listed = await row?.value
+            XCTAssertEqual(listed?.map(\.status), [accepted ? .inserted : .complete], "Only words that nobody took are offered again")
+        }
+    }
+
     func testOnlyAReleasedVoiceModeHoldSends() {
         func ending(_ mode: VoiceMode, _ stoppedBy: VoiceStop?, sends: Bool) -> VoiceDictation.Ending {
             VoiceDictation.ending(VoiceTextInfo(raw: "a", tidied: false, session: "s", mode: mode, stoppedBy: stoppedBy), sendsOnRelease: sends)
@@ -117,7 +136,7 @@ final class VoiceDictationTests: XCTestCase {
             XCTAssertEqual(ending(.hold, .interrupted, sends: sends), .done)
             XCTAssertEqual(ending(.hold, .limit, sends: sends), .done)
             XCTAssertEqual(ending(.undecided, .interrupted, sends: sends), .done)
-            XCTAssertEqual(ending(.handsFree, nil, sends: sends), .done)
+            XCTAssertEqual(ending(.handsFree, nil, sends: sends), .inserted)
             XCTAssertEqual(ending(.handsFree, .silence, sends: sends), .done)
             XCTAssertEqual(ending(.restore, nil, sends: sends), .done)
         }
@@ -133,17 +152,15 @@ final class VoiceDictationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         dictation.finish(owner: owner)
         try await wait { !endings.isEmpty }
-        XCTAssertEqual(endings, [.done])
+        XCTAssertEqual(endings, [.inserted])
     }
 
-    func testSlideUpCancelSendsNothing() async throws {
+    func testACancelledHoldSendsNothing() async throws {
         let dictation = VoiceDictation(fixture: "Hello")
         let owner = UUID()
         var texts: [String] = []
         XCTAssertTrue(dictation.begin(handsFree: false, sendsOnRelease: true, target: "test", owner: owner) { text, _ in texts.append(text) })
         try await wait { dictation.controller.view.state?.phase == .recording }
-        dictation.armCancel(true, owner: owner)
-        XCTAssertTrue(dictation.controller.view.cancelArmed)
         dictation.cancel(owner: owner)
         try await wait { !dictation.isOpen(for: owner) }
         try await Task.sleep(for: .milliseconds(300))

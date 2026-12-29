@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forward_action">전달</string>
+    <string name="forward_to">전달할 곳</string>
+    <string name="forward_my_impo">내 Impo</string>
+    <string name="forward_selected_count">%1$d개 선택됨</string>
+    <string name="forward_message_count">메시지 %1$d개</string>
+    <string name="forward_delete_title">메시지 %1$d개를 삭제할까요?</string>
+    <string name="forward_delete_one_title">이 메시지를 삭제할까요?</string>
+    <string name="forward_delete_body">삭제하면 아무도 이 메시지들을 볼 수 없어요.</string>
+    <string name="forward_failed">전달하지 못했어요. 다시 시도해 주세요.</string>
+    <string name="forward_files_dropped">처음 8개 파일만 추가했어요.</string>
+    <string name="forward_limit">한 번에 최대 30개까지 전달할 수 있어요.</string>
+    <string name="forward_forwarding">전달 중…</string>
+    <string name="forward_opening">여는 중…</string>
+    <string name="forward_sent_to">%1$s에 보냈어요</string>
+    <string name="forward_continue_my_impo">내 Impo에서 계속</string>
+    <string name="group_picture_title">서클 사진</string>
+    <string name="group_picture_faces">멤버 사진 사용</string>
+    <string name="group_picture_change">서클 사진 변경</string>
+    <string name="group_picture_invalid">이 사진을 사용할 수 없어요. 다른 사진을 선택하세요.</string>
+    <string name="group_picture_files">파일 찾아보기</string>
+</resources>

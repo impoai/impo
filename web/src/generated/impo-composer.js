@@ -218,6 +218,13 @@ export const impoComposerTheme = {
     "--impo-status": "light-dark(#975424, #F0B689)",
     "--impo-record": "light-dark(#B44034, #F19C8E)",
     "--impo-sidebar-padding": "25px 16px",
+    "--impo-sidebar-frost": "light-dark(#FCFBF8C7, #1E2622C7)",
+    "--impo-sidebar-blur": "blur(28px) saturate(1.4)",
+    "--impo-sidebar-page-height": "52px",
+    "--impo-sidebar-page-size": "var(--font-size-xl)",
+    "--impo-sidebar-page-icon": "24px",
+    "--impo-sidebar-task-height": "36px",
+    "--impo-sidebar-task-size": "15px",
     "--impo-eyebrow-size": "10px",
     "--impo-page-title-size": "36px",
     "--impo-toolbar-height": "64px",
@@ -230,8 +237,8 @@ export const impoComposerTheme = {
     "--impo-loader-size": "48px",
     "--impo-loader-compact-size": "24px",
     "--impo-loader-duration": "1800ms",
-    "--impo-loader-dot-travel": "-80px",
-    "--impo-loader-body-travel": "24px",
+    "--impo-loader-dot-travel": "-45%",
+    "--impo-loader-body-travel": "10%",
     "--impo-sage": "light-dark(#E2EAE0, #35463A)",
     "--impo-own-bubble": "light-dark(#264D3D, #5BA57A)",
     "--impo-on-own-bubble": "light-dark(#F9FBF6, #0E1F16)",
@@ -259,6 +266,9 @@ export const impoComposerTheme = {
     "--impo-message-action-size": "28px",
     "--impo-message-radius": "21px",
     "--impo-message-text-size": "16px",
+    "--impo-chat-text-size": "17px",
+    "--impo-chat-leading": "26px",
+    "--impo-chat-reply-leading": "1.6",
     "--impo-message-leading": "24px",
     "--impo-message-outline": "0px",
     "--impo-message-border": "light-dark(#00000000, #00000000)",
@@ -293,10 +303,12 @@ export const impoComposerTheme = {
     "--impo-theme-choice-height": "64px",
     "--impo-onboarding-width": "560px",
     "--impo-focus-width": "2px",
-    "--impo-composer-text-size": "16px",
+    "--impo-composer-text-size": "var(--impo-chat-text-size)",
+    "--impo-composer-hold-size": "16px",
     "--impo-composer-leading": "24px",
     "--impo-composer-editor-height": "44px",
     "--impo-composer-button-size": "44px",
+    "--impo-composer-mark-size": "34px",
     "--impo-composer-icon-size": "20px",
     "--impo-composer-border": "var(--impo-edge)",
     "--impo-composer-focus-border": "var(--color-accent)",
@@ -337,6 +349,13 @@ export const impoComposerTheme = {
     "--impo-status": "impo",
     "--impo-record": "impo",
     "--impo-sidebar-padding": "impo",
+    "--impo-sidebar-frost": "impo",
+    "--impo-sidebar-blur": "impo",
+    "--impo-sidebar-page-height": "impo",
+    "--impo-sidebar-page-size": "impo",
+    "--impo-sidebar-page-icon": "impo",
+    "--impo-sidebar-task-height": "impo",
+    "--impo-sidebar-task-size": "impo",
     "--impo-eyebrow-size": "impo",
     "--impo-page-title-size": "impo",
     "--impo-toolbar-height": "impo",
@@ -378,6 +397,9 @@ export const impoComposerTheme = {
     "--impo-message-action-size": "impo",
     "--impo-message-radius": "impo",
     "--impo-message-text-size": "impo",
+    "--impo-chat-text-size": "impo",
+    "--impo-chat-leading": "impo",
+    "--impo-chat-reply-leading": "impo",
     "--impo-message-leading": "impo",
     "--impo-message-outline": "impo",
     "--impo-message-border": "impo",
@@ -413,9 +435,11 @@ export const impoComposerTheme = {
     "--impo-onboarding-width": "impo",
     "--impo-focus-width": "impo",
     "--impo-composer-text-size": "impo-composer",
+    "--impo-composer-hold-size": "impo-composer",
     "--impo-composer-leading": "impo-composer",
     "--impo-composer-editor-height": "impo-composer",
     "--impo-composer-button-size": "impo-composer",
+    "--impo-composer-mark-size": "impo-composer",
     "--impo-composer-icon-size": "impo-composer",
     "--impo-composer-border": "impo-composer",
     "--impo-composer-focus-border": "impo-composer",
@@ -535,17 +559,23 @@ export const impoComposerTheme = {
         "borderColor": "transparent"
       },
       "base": {
-        ":is(.settings-row,.settings-account-card,.settings-link-row) > :first-child > :first-child": {
+        ":is(.settings-row,.settings-account-card,.settings-link-row,.sidebar-row) > :first-child > :first-child": {
           "width": "100%",
           "flex": "1 1 auto",
           "minWidth": "0"
+        },
+        ":is(.impo-text-button)": {
+          "height": "auto",
+          "paddingBlock": "2px",
+          "whiteSpace": "normal",
+          "overflowWrap": "anywhere"
         },
         ":is(.settings-signout)": {
           "color": "var(--color-text-red)"
         },
         "minHeight": "var(--impo-control-height)",
         "minWidth": "var(--impo-control-height)",
-        "borderRadius": "999px",
+        "borderRadius": "var(--radius-element)",
         "fontWeight": "var(--font-weight-medium)"
       },
       "variant:primary": {
@@ -653,12 +683,12 @@ export const impoComposerTheme = {
         "backgroundColor": "transparent",
         "color": "var(--color-icon-secondary)",
         "borderWidth": "0",
-        "borderRadius": "999px",
+        "borderRadius": "var(--radius-element)",
         "boxShadow": "none",
         ":is(:hover,:focus-visible):not(:disabled):not([aria-disabled=\"true\"])": {
           "color": "var(--color-icon-primary)"
         },
-        ":is([aria-pressed=\"true\"],[aria-expanded=\"true\"])": {
+        ":is([aria-pressed=\"true\"],[aria-expanded=\"true\"],[aria-current=\"page\"])": {
           "color": "var(--color-icon-primary)",
           "backgroundColor": "var(--color-accent-muted)"
         },
@@ -689,7 +719,9 @@ export const impoComposerTheme = {
         }
       },
       "variant:sidebar-update": {
-        "height": "var(--impo-small-control-height)",
+        "height": "auto",
+        "whiteSpace": "normal",
+        "overflowWrap": "anywhere",
         "minHeight": "var(--impo-small-control-height)",
         "width": "100%",
         "gap": "var(--spacing-2)",
@@ -705,6 +737,52 @@ export const impoComposerTheme = {
         "boxShadow": "var(--impo-edge-shadow)",
         ":hover": {
           "backgroundColor": "var(--color-background-card)"
+        }
+      },
+      "variant:sidebar-page": {
+        "width": "100%",
+        "height": "auto",
+        "minHeight": "var(--impo-sidebar-page-height)",
+        "justifyContent": "flex-start",
+        "textAlign": "start",
+        "whiteSpace": "normal",
+        "padding": "0 var(--spacing-3)",
+        "borderWidth": "0",
+        "borderRadius": "var(--impo-nav-radius)",
+        "fontSize": "var(--impo-sidebar-page-size)",
+        "lineHeight": "1.2",
+        "fontWeight": "var(--font-weight-medium)",
+        "letterSpacing": "-0.015em",
+        "backgroundColor": "transparent",
+        "color": "var(--color-text-primary)",
+        "boxShadow": "none",
+        ":hover": {
+          "backgroundColor": "var(--impo-nav-hover)"
+        },
+        ":is([aria-current=\"page\"])": {
+          "backgroundColor": "var(--color-accent-muted)"
+        }
+      },
+      "variant:sidebar-task": {
+        "width": "100%",
+        "height": "auto",
+        "minHeight": "var(--impo-sidebar-task-height)",
+        "justifyContent": "flex-start",
+        "textAlign": "start",
+        "padding": "0 var(--spacing-3)",
+        "borderWidth": "0",
+        "borderRadius": "var(--spacing-2)",
+        "fontSize": "var(--impo-sidebar-task-size)",
+        "lineHeight": "var(--impo-label-leading)",
+        "fontWeight": "var(--font-weight-normal)",
+        "backgroundColor": "transparent",
+        "color": "var(--color-text-primary)",
+        "boxShadow": "none",
+        ":hover": {
+          "backgroundColor": "var(--impo-nav-hover)"
+        },
+        ":is([aria-current=\"page\"])": {
+          "backgroundColor": "var(--color-accent-muted)"
         }
       },
       "variant:chat-toolbar": {
@@ -772,7 +850,7 @@ export const impoComposerTheme = {
         "color": "var(--color-text-primary)",
         "borderWidth": "0",
         "borderRadius": "var(--radius-full)",
-        "fontSize": "var(--impo-composer-text-size)",
+        "fontSize": "var(--impo-composer-hold-size)",
         "fontWeight": "600",
         "userSelect": "none",
         "touchAction": "none",
@@ -895,16 +973,25 @@ export const impoComposerTheme = {
     },
     "segmented-control-item": {
       "size:sm": {
-        "height": "calc(var(--size-element-sm) - 8px)"
+        "height": "calc(var(--size-element-sm) - 8px)",
+        "minHeight": "calc(var(--size-element-sm) - 4px)"
       },
       "size:md": {
-        "height": "calc(var(--size-element-md) - 8px)"
+        "height": "calc(var(--size-element-md) - 8px)",
+        "minHeight": "calc(var(--size-element-md) - 4px)"
       },
       "size:lg": {
-        "height": "calc(var(--size-element-lg) - 8px)"
+        "height": "calc(var(--size-element-lg) - 8px)",
+        "minHeight": "calc(var(--size-element-lg) - 4px)"
       },
       "selected": {
         "boxShadow": "none"
+      },
+      "base": {
+        "height": "auto",
+        "whiteSpace": "normal",
+        "overflowWrap": "anywhere",
+        "textAlign": "center"
       }
     },
     "banner": {
@@ -963,7 +1050,7 @@ export const impoComposerTheme = {
         "--color-background-muted": "var(--color-border-emphasized)"
       },
       "variant:accent": {
-        "--color-accent": "var(--astryx-theme-neutral-color-status-fill-accent)"
+        "--color-accent": "light-dark(#264D3D,#C3D8C6)"
       },
       "variant:success": {
         "--color-success": "var(--astryx-theme-neutral-color-status-fill-success)"
@@ -1039,6 +1126,23 @@ export const impoComposerTheme = {
         "color": "var(--color-text-primary)",
         "--impo-navigation-icon": "var(--color-icon-primary)",
         "backgroundColor": "var(--color-accent-muted)"
+      }
+    },
+    "tab": {
+      "base": {
+        ":is(.memory-tab)": {
+          "height": "auto",
+          "minHeight": "var(--size-element-md)",
+          "maxWidth": "100%",
+          "whiteSpace": "normal",
+          "overflowWrap": "anywhere"
+        }
+      }
+    },
+    "tooltip": {
+      "base": {
+        "maxWidth": "calc(100vw - var(--spacing-4))",
+        "whiteSpace": "normal"
       }
     },
     "radio-list-item": {
@@ -1131,7 +1235,7 @@ export const impoComposerTheme = {
         "minHeight": "var(--impo-composer-editor-height)",
         "maxHeight": "calc(var(--impo-composer-leading) * 9)",
         "width": "100%",
-        "paddingBlock": "10px",
+        "paddingBlock": "calc((var(--impo-composer-editor-height) - var(--impo-composer-leading)) / 2)",
         "paddingInline": "var(--spacing-1)",
         "fontSize": "var(--impo-composer-text-size)",
         "lineHeight": "var(--impo-composer-leading)",
@@ -1187,7 +1291,7 @@ export const impoComposerTheme = {
         },
         "value": {
           "localTokens": {
-            "--impo-composer-text-size": "15px"
+            "--impo-composer-hold-size": "15px"
           }
         }
       },
@@ -1197,7 +1301,7 @@ export const impoComposerTheme = {
         },
         "value": {
           "localTokens": {
-            "--impo-composer-text-size": "16px"
+            "--impo-composer-hold-size": "16px"
           }
         }
       }

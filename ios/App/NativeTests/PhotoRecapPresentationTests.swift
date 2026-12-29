@@ -69,7 +69,11 @@ final class PhotoRecapPresentationTests: XCTestCase {
         let json = #"{"photos":[{"asset_id":"a","date":"2026-03-14T20:12","places":["Ramen shop"],"location":{"city":"Tokyo","country":"JP","neighborhood":null},"labels":[{"label":"Noodles","probability":0.95}],"food":{"dishes":["Ramen"],"cuisines":["cuisine:japanese"]},"visit_id":"v"}]}"#
         let reading = try XCTUnwrap(PhotoRecapReading.parse(Data(json.utf8), id: "a"))
         XCTAssertEqual(reading.lines.map(\.label), ["PLACE", "WHEN", "SEES", "FOOD"])
-        XCTAssertEqual(reading.lines.map(\.value), ["Ramen shop · Tokyo · JP", "Sat, Mar 14, 2026 · 8:12 PM", "Noodles", "Ramen · Japanese"])
+        let captureDate = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-03-14T20:12:00Z"))
+        let dateFormat = DateFormatter()
+        dateFormat.timeZone = TimeZone(secondsFromGMT: 0)
+        dateFormat.setLocalizedDateFormatFromTemplate("yMMMEdjm")
+        XCTAssertEqual(reading.lines.map(\.value), ["Ramen shop · Tokyo · JP", dateFormat.string(from: captureDate), "Noodles", "Ramen · Japanese"])
         XCTAssertNil(PhotoRecapReading.parse(Data(json.utf8), id: "other"))
         let empty = #"{"photos":[{"asset_id":"a","date":"","places":[],"labels":[],"location":{"city":null}}]}"#
         XCTAssertEqual(PhotoRecapReading.parse(Data(empty.utf8), id: "a")?.lines, [])
@@ -89,5 +93,24 @@ final class PhotoRecapPresentationTests: XCTestCase {
         XCTAssertEqual(PhotoRecapPresentation.sampleNote(total: 200, returned: 64), "The newest 64 of 200.")
         XCTAssertEqual(PhotoRecapPresentation.sampleNote(total: 200, returned: 12), "The newest 12 of 200.")
         XCTAssertNil(PhotoRecapPresentation.sampleNote(total: 12, returned: 12))
+    }
+
+    func testRecapNamesTheDeviceItRunsOn() {
+        XCTAssertEqual(PhotoRecapPresentation.device(isPad: true), "iPad")
+        XCTAssertEqual(PhotoRecapPresentation.device(isPad: false), "iPhone")
+        XCTAssertEqual(PhotoRecapPresentation.libraryCount(device: "iPad"), "photos read on this iPad")
+        XCTAssertEqual(PhotoRecapPresentation.libraryCount(device: "iPhone"), "photos read on this iPhone")
+        XCTAssertEqual(PhotoRecapPresentation.libraryTitle(device: "iPad"), "Analyzed on your iPad")
+        XCTAssertEqual(PhotoRecapPresentation.readingTitle(device: "iPad"), "Read on this iPad")
+        XCTAssertEqual(PhotoRecapPresentation.readCount(1, device: "iPad"), "1 photo read on this iPad")
+        XCTAssertEqual(PhotoRecapPresentation.readCount(240, device: "iPhone"), "240 photos read on this iPhone")
+        XCTAssertEqual(PhotoRecapText.consentMessage(device: "iPad"), "Impo analyzes your photos on this iPad. Your photos never leave it: Impo receives only a text description of them, such as dates and rough places.")
+        XCTAssertEqual(PhotoLifeBlock.notConnected.text(device: "iPad"), "This iPad isn't connected to Impo yet. Try again in a moment.")
+        XCTAssertEqual(PhotoLifeModel.Pending.upload.text(device: "iPad"), "Your profile updates when this iPad is online.")
+        XCTAssertEqual(PhotoLifeModel.Pending.withdrawal.text(device: "iPad"), "Your profile is hidden here and will be deleted from Impo when this iPad is online.")
+        let coverage = PhotoLife.Coverage(indexed: 12, total: 12, photos: 12, videos: 0, screenshots: 0, oldest: nil, newest: nil, scope: "all", access: "full", people: false, places: false, complete: true)
+        XCTAssertEqual(PhotoLifeProfileLine.coverage(coverage, indexedNow: 12, device: "iPad"), "Based on 12 photos on this iPad")
+        let blocks: [PhotoLifeBlock] = [.noAccount, .consentUnknown, .consentMissing, .notConnected]
+        for block in blocks { XCTAssertFalse(block.text(device: "iPad").contains("iPhone"), "\(block) names another device on iPad") }
     }
 }

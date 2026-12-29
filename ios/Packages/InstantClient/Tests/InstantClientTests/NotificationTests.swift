@@ -10,7 +10,7 @@ final class NotificationTests: XCTestCase {
         let settings = try await client.updateNotificationPreference(.tasks, enabled: false)
         XCTAssertFalse(settings.tasks); XCTAssertTrue(settings.chat); XCTAssertTrue(settings.brief)
         let receipt = try await client.registerPush(installationId: "installation", installationSecret: "secret", revision: 2,
-            registrationId: "registration", token: nil, enabled: false)
+            registrationId: "registration", token: nil, enabled: false, language: "zh-Hant")
         XCTAssertEqual(receipt.registrationId, "registration")
         try await client.revokePush(installationId: "installation", installationSecret: "secret", revision: 3, registrationId: "registration")
     }
@@ -102,14 +102,15 @@ private final class NotificationURLProtocol: URLProtocol, @unchecked Sendable {
             valid = request.url?.path == "/instant/api/v1/notifications/settings" && Set(body.keys) == ["tasks"] && body["tasks"] as? Bool == false
             response = #"{"chat":true,"tasks":false,"brief":true}"#
         case "PUT":
-            valid = request.url?.path == "/instant/api/v1/notifications/installations/installation" && body["token"] is NSNull && body["platform"] as? String == "ios" && body["foreground"] == nil && body["revision"] as? Int == 2
+            valid = request.url?.path == "/instant/api/v1/notifications/installations/installation" && body["token"] is NSNull && body["platform"] as? String == "ios" && body["foreground"] == nil && body["revision"] as? Int == 2 && body["language"] as? String == "zh-TW"
             response = #"{"registrationId":"registration"}"#
         case "DELETE":
             valid = request.url?.path == "/instant/api/v1/notifications/installations/installation" && Set(body.keys) == ["installationSecret", "registrationId", "revision"] && body["revision"] as? Int == 3
             response = #"{"revoked":true}"#
         default: valid = false; response = ""
         }
-        guard valid, request.value(forHTTPHeaderField: "Authorization") == "Bearer alice" else {
+        guard valid, request.value(forHTTPHeaderField: "Authorization") == "Bearer alice",
+              request.value(forHTTPHeaderField: "Accept-Language") == InterfaceLanguage.current else {
             client?.urlProtocol(self, didFailWithError: InstantClientError.invalidResponse); return
         }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)

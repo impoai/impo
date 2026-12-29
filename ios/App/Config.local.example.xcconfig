@@ -6,3 +6,5 @@ IMPO_API_BASE_URL = https:/$()/api.example.invalid
 // Only the separate Mac Catalyst prototype still uses Sentry.
 IMPO_SENTRY_DSN_RELEASE =
 DEVELOPMENT_TEAM =
+IMPO_FIREBASE_DIAGNOSTICS =
+IMPO_FIREBASE_CRASH_PROBE =

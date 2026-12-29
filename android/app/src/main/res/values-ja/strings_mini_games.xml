@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_games_title">ミニゲーム</string>
+    <string name="mini_game_open_failed">このゲームを開けませんでした。</string>
+    <string name="mini_game_score">スコア</string>
+    <string name="mini_game_downloading">ゲームをダウンロード中…</string>
+    <string name="mini_game_unavailable">このゲームは現在利用できません。</string>
+    <string name="mini_game_play_again">もう一度遊ぶ</string>
+    <string name="mini_game_sent_to">%1$sに送信しました</string>
+    <string name="mini_game_send_score_to">「%1$s」にスコアを送信</string>
+    <string name="mini_game_send_score_to_group">グループにスコアを送信</string>
+    <string name="mini_game_webview_fps">WebView %1$d fps</string>
+    <string name="mini_game_send_failed">スコアを送信できませんでした。もう一度お試しください。</string>
+    <string name="mini_game_join">ゲームに参加</string>
+    <string name="mini_game_play_now">ゲームを始める</string>
+    <string name="mini_game_play">プレイ</string>
+    <string name="moments_update_suggestion">このおすすめを開くには、Impoをアップデートしてください。</string>
+    <string name="mini_game_start_group">グループ対戦を開始</string>
+    <string name="mini_game_new_round_notice">新しく始めると「%1$s」に招待が届き、終了後に結果が自動で投稿されます。</string>
+    <string name="mini_game_join_notice">対戦結果は「%1$s」に自動で投稿されます。</string>
+    <string name="mini_game_no_auto_share">スコアは自動で共有されません。</string>
+    <string name="mini_game_skip">共有しない</string>
+    <string name="mini_game_camera_title">「%1$s」がカメラを使おうとしています</string>
+    <string name="mini_game_camera_body">プレイ中、ゲームはカメラの映像を使います。映像はこのスマートフォンの中だけで処理され、保存されません。音声は使いません。</string>
+    <string name="mini_game_camera_use">カメラを使う</string>
+    <string name="mini_game_camera_off">Impoのカメラがオフになっています</string>
+    <string name="mini_game_camera_off_body">「%1$s」がカメラを使おうとしています。設定でImpoのカメラをオンにできます。</string>
+</resources>

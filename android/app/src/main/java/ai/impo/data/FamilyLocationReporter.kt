@@ -22,7 +22,9 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -140,21 +142,26 @@ internal class FamilyLocationReporter(context: Context) {
     /** The account and Family the queued points belong to; another one drops them. */
     private var key: String? = null
     private var listening = false
-    private var sending = false
+    private var sendJob: Job? = null
     private var naming = false
     /** The last point a place was found for; a point within 50 m of it takes the same place. */
     private var lastNamed: Triple<Double, Double, String>? = null
     private val listener = LocationListener { location -> receive(location) }
 
-    /**
-     * Follows the app: a client to report with (the account's, without `Impo-Owner`: the points go to every Family the
-     * person shares with), or null to stop. [key] names the account and Family; a new one drops the old points.
-     */
     fun use(client: ImpoClient?, key: String?, sentKey: String? = null) {
-        if (key != this.key) { queue.reset(); lastNamed = null; this.key = key }
+        if (key != this.key) {
+            sendJob?.cancel()
+            queue.reset()
+            lastNamed = null
+            this.key = key
+        }
         this.client = client
         this.sentKey = sentKey
-        if (client == null) { stopListening(); return }
+        if (client == null) {
+            sendJob?.cancel()
+            stopListening()
+            return
+        }
         startListening()
         flush()
     }
@@ -208,11 +215,10 @@ internal class FamilyLocationReporter(context: Context) {
     private fun flush() {
         val client = client ?: return
         val points = queue.next
-        if (sending || points.isEmpty()) return
+        if (sendJob != null || points.isEmpty()) return
         val key = key
         val sentKey = sentKey
-        sending = true
-        scope.launch {
+        sendJob = scope.launch(start = CoroutineStart.LAZY) {
             var more = false
             try {
                 client.reportFamilyLocations(points)
@@ -224,8 +230,9 @@ internal class FamilyLocationReporter(context: Context) {
                 // sending them again cannot succeed.
                 if ((error.statusCode == 400 || error.statusCode == 409) && key == this@FamilyLocationReporter.key) queue.sent(points)
             } catch (_: Exception) { }
-            finally { sending = false }
+            finally { sendJob = null }
             if (more) flush()
         }
+        sendJob?.start()
     }
 }

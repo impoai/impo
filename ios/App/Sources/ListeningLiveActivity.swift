@@ -29,7 +29,7 @@ final class ListeningLiveActivity {
         publishedLevels = levels; publishedSpeaking = false
         meterCadence = EchoActivityMeterCadence()
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            return "Live Activities are off. Enable them in iPhone Settings → Impo to see Rewind on your Lock Screen."
+            return String(localized: "Live Activities are off. Enable them in iPhone Settings → Impo to see Rewind on your Lock Screen.")
         }
         do {
             activity = try Activity.request(attributes: ListeningActivityAttributes(
@@ -37,7 +37,7 @@ final class ListeningLiveActivity {
                 content: content(), pushType: nil)
             lastUpdate = Date()
             return nil
-        } catch { return "Lock Screen status couldn't start. You can still stop Rewind here in Impo." }
+        } catch { return String(localized: "Lock Screen status couldn't start. You can still stop Rewind here in Impo.") }
     }
 
     /// Timers are rendered by iOS; only liveness needs a periodic update.

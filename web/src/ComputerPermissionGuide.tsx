@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { Token } from "@astryxdesign/core/Token";
@@ -8,16 +9,16 @@ export function permissionAllowed(value?: string) {
   return value === "authorized" || value === "granted" || value === "available";
 }
 export function permissionLabel(value?: string) {
-  if (permissionAllowed(value)) return "Allowed";
-  if (value === "denied") return "Not allowed";
-  if (value === "restricted") return "Restricted by macOS";
-  if (value === "unavailable") return "Unavailable";
-  return "Not checked";
+  if (permissionAllowed(value)) return t("settings.allowed");
+  if (value === "denied") return t("settings.notAllowed");
+  if (value === "restricted") return t("computerPermissionGuide.restrictedByMacos");
+  if (value === "unavailable") return t("settings.unavailable");
+  return t("computerPermissionGuide.notChecked");
 }
 type Step = "screen" | "accessibility";
 const steps = [
-  { id: "screen", title: "Screen Recording", purpose: "Let your agent see what is on your screen." },
-  { id: "accessibility", title: "Accessibility", purpose: "Let your agent use the keyboard and mouse when you allow it." },
+  { id: "screen", get title() { return t("desktop.operator.screenRecording"); }, get purpose() { return t("computerPermissionGuide.letYourAgentSeeWhat"); } },
+  { id: "accessibility", get title() { return t("desktop.operator.accessibility"); }, get purpose() { return t("computerPermissionGuide.letYourAgentUseKeyboard"); } },
 ] as const;
 
 /** A demonstration is separate from real, native permission state. */
@@ -31,7 +32,7 @@ function PermissionIllustration({ title, replay }: { title: string; replay: numb
       </defs>
       <rect className="permission-demo-window" x="132" y="12" width="296" height="156" rx="12" />
       <circle className="permission-demo-dot" cx="148" cy="28" r="3" /><circle className="permission-demo-dot" cx="160" cy="28" r="3" /><circle className="permission-demo-dot" cx="172" cy="28" r="3" />
-      <text className="permission-demo-subtitle" x="148" y="55">Privacy &amp; Security</text>
+      <text className="permission-demo-subtitle" x="148" y="55">{t("computerPermissionGuide.privacySecurity")}</text>
       <text className="permission-demo-title" x="148" y="77">{title}</text>
       <rect className="permission-demo-row" x="146" y="93" width="268" height="48" rx="8" />
       <g className="permission-demo-destination">
@@ -48,7 +49,7 @@ function PermissionIllustration({ title, replay }: { title: string; replay: numb
         <path className="permission-demo-pointer" d="M65 125v23l6-6 6 10 5-3-6-10 9-1z" />
       </g>
     </svg>
-    <small>Example only. The status above comes from your Mac.</small>
+    <small>{t("computerPermissionGuide.exampleOnlyStatusAboveComes")}</small>
   </VStack>;
 }
 
@@ -90,22 +91,22 @@ export function ComputerPermissionGuide({ bridge, helper, screen, accessibility,
   const step = steps.find(step => step.id === selected)!;
   const value = selected === "screen" ? screen : accessibility;
   const helperBusy = helper.status === "starting";
-  const helperLabels = { "not-started": "Not started", starting: "Starting…", ready: "Running", error: "Needs attention" } as const;
-  if (ready && !reviewing) return <VStack gap={2} className="computer-permission-guide" aria-label="Computer access permission guide">
+  const helperLabels = { "not-started": t("computerPermissionGuide.notStarted"), starting: t("desktop.rewind.starting"), ready: t("computerPermissionGuide.running"), error: t("computerPermissionGuide.needsAttention") } as const;
+  if (ready && !reviewing) return <VStack gap={2} className="computer-permission-guide" aria-label={t("computerPermissionGuide.computerAccessPermissionGuide")}>
     <HStack gap={3} wrap="wrap" vAlign="center" hAlign="between">
-      <Token label="Permissions ready" icon={<Check />} color="green" />
-      <Button label="Review permissions" variant="ghost" onClick={() => setReviewing(true)} />
+      <Token label={t("computerPermissionGuide.permissionsReady")} icon={<Check />} color="green" />
+      <Button label={t("computerPermissionGuide.reviewPermissions")} variant="ghost" onClick={() => setReviewing(true)} />
     </HStack>
-    <p className="muted" role="status">Screen Recording and Accessibility are allowed. Your computer access choices stay unchanged.</p>
+    <p className="muted" role="status">{t("computerPermissionGuide.screenRecordingAccessibilityAreAllowed")}</p>
   </VStack>;
-  return <VStack as="section" ref={guide} gap={4} className="computer-permission-guide" aria-label="Computer access permission guide">
+  return <VStack as="section" ref={guide} gap={4} className="computer-permission-guide" aria-label={t("computerPermissionGuide.computerAccessPermissionGuide")}>
     <HStack gap={3} wrap="wrap" vAlign="center" hAlign="between">
-      <h3>Allow computer access</h3>
-      <Token label={ready ? "Permissions ready" : `${Number(granted.screen) + Number(granted.accessibility)} of 2 allowed`} color={ready ? "green" : "default"} />
+      <h3>{t("computerPermissionGuide.allowComputerAccess")}</h3>
+      <Token label={ready ? t("computerPermissionGuide.permissionsReady") : t("computerPermissionGuide.value2Allowed", { value: Number(granted.screen) + Number(granted.accessibility) })} color={ready ? "green" : "default"} />
     </HStack>
-    <p className="muted">{helper.name} is included with Impo. Allow this bundled component in System Settings.</p>
-    <HStack gap={2} wrap="wrap" aria-label="Permission steps">
-      {steps.map((item, index) => <Button key={item.id} label={`${index + 1}. ${item.title}`} variant={selected === item.id ? "secondary" : "ghost"}
+    <p className="muted">{helper.name} {t("computerPermissionGuide.includedWithImpoAllowThis")}</p>
+    <HStack gap={2} wrap="wrap" aria-label={t("computerPermissionGuide.permissionSteps")}>
+      {steps.map((item, index) => <Button key={item.id} label={t("computerPermissionGuide.valueTitle", { value: index + 1, title: item.title })} variant={selected === item.id ? "secondary" : "ghost"}
         aria-pressed={selected === item.id} icon={granted[item.id] ? <Check /> : undefined}
         onClick={() => setSelected(item.id)} />)}
     </HStack>
@@ -114,15 +115,15 @@ export function ComputerPermissionGuide({ bridge, helper, screen, accessibility,
       <p className="muted">{step.purpose}</p>
       <PermissionIllustration title={step.title} replay={replay} />
       <HStack gap={3} wrap="wrap">
-        <Button label={`Open ${step.title} Settings`} variant="primary" isDisabled={busy || helperBusy || value === "restricted"}
+        <Button label={t("computerPermissionGuide.openTitleSettings", { title: step.title })} variant="primary" isDisabled={busy || helperBusy || value === "restricted"}
           isLoading={busy && pending === `${selected}-permission`}
           onClick={() => void onAction(`${selected}-permission`, () => bridge.permission(selected))} />
-        <Button label="Replay guide" variant="ghost" onClick={() => setReplay(value => value + 1)} />
+        <Button label={t("computerPermissionGuide.replayGuide")} variant="ghost" onClick={() => setReplay(value => value + 1)} />
       </HStack>
-      {value === "restricted" ? <p className="muted">Your Mac or device administrator restricts this access. Contact your administrator to change it.</p>
-        : <p className="muted">Find {helper.name} and turn it on. If it is missing, drag the app below into the list. You can also use the + button to add it from Finder.</p>}
+      {value === "restricted" ? <p className="muted">{t("computerPermissionGuide.yourMacOrDeviceAdministrator")}</p>
+        : <p className="muted">{t("computerPermissionGuide.find")} {helper.name} {t("computerPermissionGuide.turnIfMissingDragApp")}</p>}
       <HStack gap={3} wrap="wrap" vAlign="center">
-        {bridge.startComputerUseDrag && <Button label={`Drag ${helper.name}`} className="computer-guide-drag-source" draggable={!busy}
+        {bridge.startComputerUseDrag && <Button label={t("computerPermissionGuide.dragName", { name: helper.name })} className="computer-guide-drag-source" draggable={!busy}
           isDisabled={busy} icon={<img src="/app/assets/avatar-impo.png" alt="" draggable={false} style={{ width: 24, height: 24, borderRadius: "22.37%" }} />} onPointerDown={() => { dragged.current = false; }} onDragStart={event => {
             event.preventDefault();
             if (busy) return;
@@ -135,17 +136,17 @@ export function ComputerPermissionGuide({ bridge, helper, screen, accessibility,
             setDragError(undefined);
             if (bridge.revealComputerUse) void onAction("reveal", () => bridge.revealComputerUse!());
           }} />}
-        {bridge.revealComputerUse && <Button label="Show in Finder" variant="ghost" isDisabled={busy} isLoading={busy && pending === "reveal"}
+        {bridge.revealComputerUse && <Button label={t("computerPermissionGuide.showFinder")} variant="ghost" isDisabled={busy} isLoading={busy && pending === "reveal"}
           onClick={() => { setDragError(undefined); void onAction("reveal", () => bridge.revealComputerUse!()); }} />}
       </HStack>
-      {!!dragError && <VStack gap={2}><ErrorNotice error={dragError} /><p className="muted">Choose Show in Finder, then use the + button in System Settings to add the app.</p></VStack>}
+      {!!dragError && <VStack gap={2}><ErrorNotice error={dragError} /><p className="muted">{t("computerPermissionGuide.chooseShowFinderThenUse")}</p></VStack>}
     </VStack>
     <HStack gap={3} wrap="wrap" vAlign="center" hAlign="between">
-      <HStack gap={2} wrap="wrap" vAlign="center"><small>Computer Use</small><Token label={helperLabels[helper.status]} color={helper.status === "error" ? "orange" : "default"} /></HStack>
-      {bridge.refreshPermissions && <Button label="Retry Computer Use" isDisabled={busy || helperBusy} isLoading={(busy && pending === "permissions") || helperBusy}
+      <HStack gap={2} wrap="wrap" vAlign="center"><small>{t("computerPermissionGuide.computerUse")}</small><Token label={helperLabels[helper.status]} color={helper.status === "error" ? "orange" : "default"} /></HStack>
+      {bridge.refreshPermissions && <Button label={t("computerPermissionGuide.retryComputerUse")} isDisabled={busy || helperBusy} isLoading={(busy && pending === "permissions") || helperBusy}
         onClick={() => void onAction("permissions", () => bridge.refreshPermissions!(), true)} />}
     </HStack>
-    <small role="status">{ready ? "Permissions are allowed. Your computer access choices stay unchanged." : "After opening Settings here, return to Impo to check your changes automatically. You can also choose Retry Computer Use."}</small>
-    {helper.status === "error" && <ErrorNotice error={helper.error || "Computer Use could not start. Choose Retry Computer Use to try again."} />}
+    <small role="status">{ready ? t("computerPermissionGuide.permissionsAreAllowedYourComputer") : t("computerPermissionGuide.afterOpeningSettingsHereReturn")}</small>
+    {helper.status === "error" && <ErrorNotice error={helper.error || t("computerPermissionGuide.computerUseCouldNotStart")} />}
   </VStack>;
 }

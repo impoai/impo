@@ -3,8 +3,8 @@ import SwiftUI
 enum EchoSpeakerDisplay {
     static func placeholder(_ identifier: String) -> String {
         let digits = identifier.hasPrefix("S") ? String(identifier.dropFirst()) : String(identifier.split(separator: ":").last ?? "")
-        guard let index = Int(digits), index >= 0, index < Int.max else { return "Unknown speaker" }
-        return "Speaker \(index + 1)"
+        guard let index = Int(digits), index >= 0, index < Int.max else { return String(localized: "Unknown speaker") }
+        return String(localized: "Speaker \(String(describing: index + 1))")
     }
 }
 
@@ -81,7 +81,7 @@ struct EchoCitationBadge: View {
         Text(verbatim: "\(number)").font(AppFont.meta.weight(.semibold)).monospacedDigit().foregroundStyle(InstantStyle.forest)
             .padding(.horizontal, 6).frame(minWidth: 24, minHeight: 24)
             .overlay(Capsule().stroke(InstantStyle.forest, lineWidth: 1))
-            .accessibilityLabel("Source \(number)")
+            .accessibilityLabel("Source \(String(describing: number))")
     }
 }
 

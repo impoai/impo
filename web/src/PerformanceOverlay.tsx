@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useEffect, useState } from "react";
 import type { DesktopDebugMetrics } from "../../contracts/desktop";
 import { useDebugMode, useDebugOverlay } from "./debug-mode";
@@ -7,7 +8,7 @@ type HeapMemory = { usedJSHeapSize: number; jsHeapSizeLimit: number };
 
 function megabytes(bytes: number) {
   const mb = bytes / 1_048_576;
-  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`;
+  return mb >= 1024 ? t("performanceOverlay.sizeNumber00Gb", { size: mb / 1024 }) : t("performanceOverlay.sizeNumberMb", { size: Math.round(mb) });
 }
 
 /**
@@ -39,7 +40,7 @@ function Readout() {
       frames++;
       const elapsed = now - since;
       if (elapsed >= 500) {
-        setFps(`${Math.round((frames * 1000) / elapsed)} fps · ${slow} slow`);
+        setFps(t("performanceOverlay.frameRate", { fps: Math.round((frames * 1000) / elapsed), slow }));
         frames = 0;
         slow = 0;
         since = now;
@@ -64,13 +65,13 @@ function Readout() {
       setMemory(
         [
           desktop &&
-            `app ${megabytes(desktop.appBytes)} · ${desktop.processes} proc`,
+            t("performanceOverlay.appValueProcessesProc", { value: megabytes(desktop.appBytes), processes: desktop.processes }),
           desktop &&
-            `top ${desktop.largestType} ${megabytes(desktop.largestBytes)}`,
+            t("performanceOverlay.topLargesttypeOthervalue", { largestType: desktop.largestType, otherValue: megabytes(desktop.largestBytes) }),
           heap &&
-            `js ${megabytes(heap.usedJSHeapSize)} / ${megabytes(heap.jsHeapSizeLimit)}`,
+            t("performanceOverlay.jsValueOthervalue", { value: megabytes(heap.usedJSHeapSize), otherValue: megabytes(heap.jsHeapSizeLimit) }),
           desktop &&
-            `mac ${megabytes(desktop.systemFreeBytes)} free / ${megabytes(desktop.systemTotalBytes)}`,
+            t("performanceOverlay.macValueFreeOthervalue", { value: megabytes(desktop.systemFreeBytes), otherValue: megabytes(desktop.systemTotalBytes) }),
         ].filter((line): line is string => !!line),
       );
     };

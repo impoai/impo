@@ -25,7 +25,7 @@ struct EchoPeopleView: View {
     @ViewBuilder private var people: some View {
         if let session = model.selectedSession, let labels = session.speakerLabels, !labels.items.isEmpty {
             VStack(alignment: .leading, spacing: AppSpace.s1) {
-                SectionEyebrow(text: "Speakers")
+                SectionEyebrow(text: String(localized: "Speakers"))
                 WrappingFlow(spacing: AppSpace.s2) {
                     ForEach(labels.items) { person in
                         Button { model.speakerSaveError = nil; editing = Selection(sessionId: session.id, person: person, labels: labels) } label: {
@@ -37,7 +37,7 @@ struct EchoPeopleView: View {
                                 .background(InstantStyle.secondary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                                 .frame(minHeight: 44).contentShape(Rectangle())
                         }.buttonStyle(PressStyle())
-                            .accessibilityLabel("\(EchoSpeakerDisplay.placeholder(person.speaker)), \(person.name ?? person.suggestion.map { "maybe \($0.name)" } ?? "Add name")")
+                            .accessibilityLabel("\(EchoSpeakerDisplay.placeholder(person.speaker)), \(person.name ?? person.suggestion.map { "maybe \($0.name)" } ?? String(localized: "Add name"))")
                             .accessibilityHint("Choose a name for this speaker throughout this Rewind.")
                             .accessibilityIdentifier("echo.person.\(person.speaker)")
                     }
@@ -55,7 +55,7 @@ struct EchoSpeakerQuestionsView: View {
     var body: some View {
         if let session = model.selectedSession, let labels = session.speakerLabels, let questions = labels.questions, !questions.isEmpty {
             VStack(alignment: .leading, spacing: AppSpace.s3) {
-                SectionEyebrow(text: "Who said this?")
+                SectionEyebrow(text: String(localized: "Who said this?"))
                 ForEach(questions) { question in
                     VStack(alignment: .leading, spacing: AppSpace.s3) {
                         HStack(alignment: .top, spacing: AppSpace.s2) {
@@ -65,7 +65,7 @@ struct EchoSpeakerQuestionsView: View {
                                 .buttonStyle(.plain).padding(-AppSpace.s3).disabled(model.savingSpeaker)
                                 .accessibilityLabel("Not sure, skip").accessibilityIdentifier("echo.question.skip.\(question.speaker)")
                         }
-                        Text(question.owner == true ? "Did you say this?" : "Did \(question.name) say this?")
+                        Text(question.owner == true ? String(localized: "Did you say this?") : String(localized: "Did \(question.name) say this?"))
                             .font(AppFont.ui).foregroundStyle(InstantStyle.muted)
                         HStack(spacing: AppSpace.s2) {
                             Button("No") { answer(question, yes: false, session: session, labels: labels) }
@@ -109,7 +109,7 @@ private struct EchoPersonEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpace.s5) {
                     VStack(alignment: .leading, spacing: AppSpace.s4) {
-                        Text("Who is \(EchoSpeakerDisplay.placeholder(person.speaker))?").font(AppFont.h1)
+                        Text("Who is \(String(describing: EchoSpeakerDisplay.placeholder(person.speaker)))?").font(AppFont.h1)
                             .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                         if !person.sample.isEmpty {
                             Text("“\(person.sample)”").font(AppFont.body).lineSpacing(5).foregroundStyle(InstantStyle.ink)
@@ -120,17 +120,17 @@ private struct EchoPersonEditor: View {
                     }
                     if person.name == nil, let suggestion = person.suggestion {
                         VStack(alignment: .leading, spacing: AppSpace.s2) {
-                            Text("Suggested".uppercased()).font(AppFont.eyebrow).foregroundStyle(InstantStyle.muted)
+                            Text(String(localized: "Suggested").uppercased()).font(AppFont.eyebrow).foregroundStyle(InstantStyle.muted)
                                 .accessibilityLabel("Suggested").accessibilityAddTraits(.isHeader)
                             Text("“\(suggestion.evidence)”").font(AppFont.ui).foregroundStyle(InstantStyle.muted)
                                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("echo.person.suggestion.evidence")
                             Button { save(suggestion.name) } label: {
-                                ListRowLabel(icon: "user", title: "This is \(suggestion.name)", detail: nil, trailing: nil)
+                                ListRowLabel(icon: "user", title: String(localized: "This is \(suggestion.name)"), detail: nil, trailing: nil)
                             }.buttonStyle(RowPressStyle()).padding(.horizontal, -AppSpace.s3).accessibilityIdentifier("echo.person.suggestion")
                         }
                     }
                     VStack(alignment: .leading, spacing: AppSpace.s2) {
-                        TextField("Name", text: $draft).font(AppFont.body).textContentType(.name)
+                        TextField(String(localized: "person.name", defaultValue: "Name"), text: $draft).font(AppFont.body).textContentType(.name)
                             .textInputAutocapitalization(.words).autocorrectionDisabled()
                             .padding(.horizontal, AppSpace.s3).frame(minHeight: 44)
                             .fieldSurface()
@@ -153,7 +153,7 @@ private struct EchoPersonEditor: View {
                         }.buttonStyle(TextButtonStyle())
                     }
                     VStack(alignment: .leading, spacing: AppSpace.s1) {
-                        Text("Saved names".uppercased()).font(AppFont.eyebrow).foregroundStyle(InstantStyle.muted)
+                        Text(String(localized: "Saved names").uppercased()).font(AppFont.eyebrow).foregroundStyle(InstantStyle.muted)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, AppSpace.s1)
                             .accessibilityLabel("Saved names").accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("echo.person.saved-heading")
@@ -162,7 +162,7 @@ private struct EchoPersonEditor: View {
                             Text(error).font(AppFont.ui).foregroundStyle(InstantStyle.muted)
                             Button("Try again") { Task { await model.findSpeakerNames(draft) } }.buttonStyle(TextButtonStyle())
                         } else if model.savedSpeakerNames.isEmpty {
-                            Text(trimmedName.isEmpty ? "Names you add will appear here." : "No saved names match.")
+                            Text(trimmedName.isEmpty ? String(localized: "Names you add will appear here.") : String(localized: "No saved names match."))
                                 .font(AppFont.ui).foregroundStyle(InstantStyle.muted)
                         } else {
                             ForEach(model.savedSpeakerNames) { saved in
@@ -182,7 +182,7 @@ private struct EchoPersonEditor: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(model.savingSpeaker ? "Saving…" : "Save") { save(trimmedName) }
+                        Button(model.savingSpeaker ? String(localized: "Saving…") : String(localized: "Save")) { save(trimmedName) }
                             .disabled(!canSave).accessibilityIdentifier("echo.person.save")
                     }
                 }

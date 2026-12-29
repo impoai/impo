@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Link } from "@astryxdesign/core/Link";
 import { ArrowUpRight } from "lucide-react";
@@ -8,16 +9,14 @@ export function GadgetDiscovery() {
   return (
     <VStack as="section" gap={5} aria-labelledby="gadget-discovery-title">
       <VStack gap={2}>
-        <h3 id="gadget-discovery-title">Find your hardware.</h3>
+        <h3 id="gadget-discovery-title">{t("gadgetDiscovery.findYourHardware")}</h3>
         <p className="muted">
-          Start with an ESP32 board, a Raspberry Pi or Linux device, or a
-          ListenAI ARCS board. Explore displays, voice companions, buttons and
-          sensors, then follow the setup guide for your device.
+          {t("gadgetDiscovery.startWithEsp32BoardRaspberry")}
         </p>
       </VStack>
       <HStack gap={3} wrap="wrap">
         <Button
-          label="Browse hardware"
+          label={t("gadgetDiscovery.browseHardware")}
           href="https://impo.ai/hardware/#hardware"
           target="_blank"
           rel="noopener noreferrer"
@@ -29,41 +28,40 @@ export function GadgetDiscovery() {
           isExternalLink
           isStandalone
         >
-          Setup guides & SDK
+          {t("gadgetDiscovery.setupGuidesSdk")}
         </Link>
       </HStack>
       <small>
-        Check each device’s support status. Catalog entries marked “To review”
-        have not been confirmed compatible with Impo.
+        {t("gadgetDiscovery.checkEachDeviceSSupport")}
       </small>
       <Grid columns={{ minWidth: 240, max: 2 }} gap={5}>
         <VStack as="figure" gap={3} className="gadget-project">
           <img
             src="https://impo.ai/assets/hardware/scene-05.webp"
-            alt="Concept illustration of a voice companion on a desk"
+            alt={t("gadgetDiscovery.conceptIllustrationVoiceCompanionDesk")}
             width="640"
             height="420"
             loading="lazy"
           />
           <VStack as="figcaption" gap={2}>
-            <h4>An agent on your desk</h4>
+            <h4>{t("gadgetDiscovery.agentYourDesk")}</h4>
             <p className="muted">
-              Press a physical button, ask a question and hear your agent reply.
+              {t("gadgetDiscovery.pressPhysicalButtonAskQuestion")}
             </p>
           </VStack>
         </VStack>
         <VStack as="figure" gap={3} className="gadget-project">
           <img
             src="https://impo.ai/assets/hardware/scene-07.webp"
-            alt="Concept illustration of a shared e-paper message display"
+            alt={t("gadgetDiscovery.conceptIllustrationSharedEPaper")}
             width="640"
             height="420"
             loading="lazy"
           />
           <VStack as="figcaption" gap={2}>
-            <h4>A note for everyone</h4>
+            <h4>{t("gadgetDiscovery.noteEveryone")}</h4>
             <p className="muted">
-              Give shared messages a place on an e-paper display.
+              {t("gadgetDiscovery.giveSharedMessagesPlaceE")}
             </p>
           </VStack>
         </VStack>
@@ -74,11 +72,10 @@ export function GadgetDiscovery() {
           isExternalLink
           isStandalone
         >
-          Explore project ideas
+          {t("gadgetDiscovery.exploreProjectIdeas")}
         </Link>
         <small>
-          These are concepts to prototype. Extra drivers, commands or
-          integrations may be needed.
+          {t("gadgetDiscovery.theseAreConceptsPrototypeExtra")}
         </small>
       </VStack>
     </VStack>

@@ -1,3 +1,5 @@
+import { t } from "../i18n/runtime";
+import type { AttachmentVideo } from "../video-rules";
 export type ObjectValue = Record<string, unknown>;
 export type Part = {
   type: string;
@@ -13,8 +15,24 @@ export interface Plan {
   willRenew?: boolean;
   store?: "apple" | "google" | "stripe";
   environment?: "Sandbox" | "Production";
+  duplicate?: boolean;
+  duplicateStores?: Array<"apple" | "google" | "stripe">;
 }
 export type SpeechInput = "doubao" | "gemini";
+export type RewindAudioChoice = "keep" | "delete";
+export interface RewindAudioSegment {
+  id: string;
+  recordingId: string;
+  startedAt: string;
+  endedAt: string;
+  mimeType: string;
+  url: string;
+}
+export interface RewindAudioPlaylist {
+  sessionId: string;
+  expiresAt: string;
+  segments: RewindAudioSegment[];
+}
 export interface Profile {
   /** True when the account may see Family (contracts/family.md, Feature gate); absent otherwise. */
   family?: boolean;
@@ -28,9 +46,7 @@ export interface Profile {
   /** The active owner's Power choice; null (or absent on an older server) uses the catalog default. */
   model?: string | null;
   plan?: Plan;
-  assistantName?: string;
   displayName?: string;
-  avatarIndex?: number;
   languages?: string[];
   locale?: string;
   localeAuto?: boolean;
@@ -43,6 +59,7 @@ export interface Profile {
   /** The account agreed to the AI data disclosure (contracts/client-protocol.md, AI data consent); missing on older servers. */
   aiConsent?: boolean;
   speechInput?: SpeechInput;
+  rewindAudio?: RewindAudioChoice | null;
   /** The city the user chose or a device reported; used while current. */
   location?: {
     city: string;
@@ -60,6 +77,8 @@ export interface UserModel {
     summary: string;
     status: "active" | "paused" | "done";
     lastActivityAt: string;
+    endsAt?: string | null;
+    goal?: boolean;
   }[];
   commitments: {
     id: string;
@@ -98,6 +117,7 @@ export interface ProfileRegion {
 export interface Message {
   id: string;
   clientMessageId?: string;
+  addressedTo?: "agent";
   role: string;
   sequence: number;
   text: string;
@@ -107,8 +127,18 @@ export interface Message {
   parts?: Part[];
   /** Present on finished replies when the read asks for usage in Debug mode. */
   usage?: MessageUsage;
+  trace?: MessageTrace;
   /** Who typed it, in a shared gadget's conversation (contracts/gadget-sharing.md) or a Family context (contracts/family.md); absent elsewhere. */
   author?: MessageAuthor;
+  mentions?: MessageMention[];
+  sticker?: string;
+  body?: "unavailable";
+  spoken?: boolean;
+}
+export interface MessageMention {
+  userId: string;
+  name: string;
+  self: boolean;
 }
 /**
  * `self` is true for the reader's own messages. A Family context adds `kind` and the person's
@@ -131,6 +161,10 @@ export interface MessageUsage {
   reasoningTokens: number;
   credits: number | null;
   costUsd: number | null;
+}
+export interface MessageTrace {
+  turnId: string | null;
+  submissionId: string;
 }
 export type FeedbackRating = "positive" | "negative";
 export interface MessageFeedback {
@@ -158,6 +192,7 @@ export function needsMessageHydration(message: Message): boolean {
   return (
     message.role === "assistant" &&
     message.status === "completed" &&
+    message.body !== "unavailable" &&
     !hasMessageContent(message)
   );
 }
@@ -196,6 +231,12 @@ export interface Receipt {
   taskId?: string;
   conversationId?: string;
   text?: string;
+  spentUsage?: SpentUsage;
+}
+export interface SpentUsage {
+  lighterModel: boolean;
+  resetsAt: string;
+  action?: "upgrade" | "boost";
 }
 export interface GroupMessageReceipt {
   messageId: string;
@@ -295,12 +336,12 @@ export function gadgetIsSetUp(gadget: Gadget): boolean {
 }
 /** "Impo Desk · Official · Dev", "Impo Desk · Official", "Lamp · Custom" or "Custom · Not set up". */
 export function gadgetOriginLabel(gadget: Gadget): string {
-  if (!gadgetIsSetUp(gadget) || !gadget.product) return "Custom · Not set up";
-  if (gadget.origin === "custom") return `${gadget.product.name} · Custom`;
+  if (!gadgetIsSetUp(gadget) || !gadget.product) return t("types.customNotSet");
+  if (gadget.origin === "custom") return t("types.nameCustom", { name: gadget.product.name });
   return [
     gadget.product.name,
-    "Official",
-    gadget.environment === "dev" ? "Dev" : null,
+    t("types.official"),
+    gadget.environment === "dev" ? t("types.dev") : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -323,6 +364,7 @@ export interface ScheduledTask {
   enabled: boolean;
   revision: string;
   nextRunAt: string | null;
+  missedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   /** Who created it, in a Family context (contracts/family.md, Authorship). */
@@ -364,9 +406,13 @@ export interface Recording {
     text: string;
   }[];
   speakerReview?: SpeakerReview;
-  location?: { label?: string; spans?: { city?: string; country?: string }[] };
+  location?: {
+    label?: string;
+    spans?: { from?: string; to?: string; city?: string; country?: string; district?: string }[];
+  };
 }
 export interface Connector {
+  author?: MessageAuthor | null;
   id?: string;
   kind?: "custom_mcp";
   revision?: number;
@@ -374,6 +420,7 @@ export interface Connector {
   authType?: string;
   headerNames?: string[];
   toolCount?: number;
+  skippedTools?: { name: string; reason: string }[];
   testedAt?: string;
   pendingEdit?: boolean;
   error?: string;
@@ -449,8 +496,14 @@ export interface Brief {
 export interface Usage {
   percent: number;
   resetsAt: string;
-  scope?: "group";
-  breakdown?: { personalPercent: number; groupsPercent: number };
+  boosts?: number;
+  boostOutlook?: BoostOutlook;
+}
+export interface BoostOutlook {
+  power: boolean;
+  now: { power: boolean; images: boolean };
+  next: { power: boolean; images: boolean; percent: number; times: number };
+  needed: number;
 }
 
 export interface TodaySettings {
@@ -481,6 +534,7 @@ export interface DeliveredFile {
   mediaType: string;
   sizeBytes: number;
   preview?: { fileId: string; width: number; height: number };
+  video?: AttachmentVideo;
 }
 export const record = (value: unknown): ObjectValue | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -488,3 +542,13 @@ export const record = (value: unknown): ObjectValue | undefined =>
     : undefined;
 export const terminal = (status: string) =>
   ["completed", "failed", "cancelled"].includes(status);
+export function replyErrorNotice(code: string | undefined): string | undefined {
+  switch (code) {
+    case "content_policy_violation":
+      return t("types.modelBlockedThisReplyAfter");
+    case "max_steps":
+      return t("types.thisReplyReachedItsStep");
+    default:
+      return undefined;
+  }
+}

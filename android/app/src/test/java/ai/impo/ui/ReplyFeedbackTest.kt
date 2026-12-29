@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ReplyFeedbackTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     @Test fun unratedShowsOutlineThumbs() {
         assertEquals(ReplyFeedbackIcon.THUMBS_UP, replyFeedbackIcon(null, "positive"))
         assertEquals(ReplyFeedbackIcon.THUMBS_DOWN, replyFeedbackIcon(null, "negative"))

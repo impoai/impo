@@ -7,8 +7,15 @@ enum SharedInbox {
     static let group = "group.ai.impo.watch"
     static let maxFiles = 8
     static let maxBytes = 10 * 1024 * 1024
+    static let maxImageBytes = 100 * 1024 * 1024
     /// Any file type is accepted (contracts/attachments.md): the type's MIME type, or application/octet-stream.
     static func mediaType(_ type: UTType?) -> String { type?.preferredMIMEType ?? "application/octet-stream" }
+    static func mediaType(_ type: UTType, fileName: String) -> String {
+        guard type.conforms(to: .movie), !isVideo(mediaType(type)) else { return mediaType(type) }
+        let named = mediaType(fileName: fileName)
+        return isVideo(named) ? named : "video/quicktime"
+    }
+    static func isVideo(_ mediaType: String) -> Bool { mediaType.lowercased().hasPrefix("video/") }
     static func mediaType(fileName: String) -> String { mediaType(UTType(filenameExtension: (fileName as NSString).pathExtension)) }
 
     struct Item: Codable {
@@ -20,7 +27,11 @@ enum SharedInbox {
     }
 
     private static var root: URL? {
+        #if targetEnvironment(macCatalyst)
+        nil
+        #else
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("Shares", isDirectory: true)
+        #endif
     }
 
     /// A fresh folder for one share; files go in it before `save`.

@@ -19,24 +19,58 @@ public struct FamilyLocation: Decodable, Equatable, Hashable, Sendable {
     public var date: Date? { FamilyDates.parse(at) }
 }
 
+public struct FamilyLocationControl: Decodable, Hashable, Sendable {
+    public let point: GroupCoordinate?
+}
+
+public struct GroupCoordinate: Decodable, Hashable, Sendable {
+    public let latitude: Double
+    public let longitude: Double
+
+    public init?(_ input: String) {
+        let values = input.replacingOccurrences(of: "，", with: ",").components(separatedBy: ",")
+        guard values.count == 2,
+              let lat = Double(values[0].trimmingCharacters(in: .whitespacesAndNewlines)), (-90...90).contains(lat),
+              let lon = Double(values[1].trimmingCharacters(in: .whitespacesAndNewlines)), (-180...180).contains(lon) else { return nil }
+        latitude = lat
+        longitude = lon
+    }
+
+    public init(displayLatitude: Double, displayLongitude: Double) {
+        var lat = displayLatitude, lon = displayLongitude
+        for _ in 0..<4 {
+            let shown = FamilyGeo.display(lat, lon)
+            lat += displayLatitude - shown.latitude
+            lon += displayLongitude - shown.longitude
+        }
+        latitude = lat
+        longitude = lon
+    }
+
+    public var text: String { String(format: "%.6f, %.6f", locale: Locale(identifier: "en_US_POSIX"), latitude, longitude) }
+}
+
 /// An active member and their latest point; `location` is nil before their first report and while `sharing` is off.
 public struct FamilyMemberLocation: Decodable, Equatable, Hashable, Identifiable, Sendable {
     public let person: FamilyPerson
     public let role: String
     public let sharing: Bool
     public let location: FamilyLocation?
+    public let locationControl: FamilyLocationControl?
     public var id: String { person.userId }
 
-    public init(person: FamilyPerson, role: String, sharing: Bool = true, location: FamilyLocation?) {
-        self.person = person; self.role = role; self.sharing = sharing; self.location = location
+    public init(person: FamilyPerson, role: String, sharing: Bool = false, location: FamilyLocation?) {
+        self.person = person; self.role = role; self.sharing = sharing; self.location = sharing ? location : nil
+        self.locationControl = nil
     }
 
-    private enum CodingKeys: String, CodingKey { case person, role, sharing, location }
+    private enum CodingKeys: String, CodingKey { case person, role, sharing, location, locationControl }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         person = try c.decode(FamilyPerson.self, forKey: .person); role = try c.decode(String.self, forKey: .role)
-        sharing = try c.decodeIfPresent(Bool.self, forKey: .sharing) ?? true
-        location = try c.decodeIfPresent(FamilyLocation.self, forKey: .location)
+        sharing = try c.decodeIfPresent(Bool.self, forKey: .sharing) ?? false
+        location = sharing ? try c.decodeIfPresent(FamilyLocation.self, forKey: .location) : nil
+        locationControl = person.isSelf ? try c.decodeIfPresent(FamilyLocationControl.self, forKey: .locationControl) : nil
     }
 }
 
@@ -114,6 +148,12 @@ public extension InstantClient {
         return response.stored
     }
 
+    @discardableResult
+    func setFixedGroupLocation(_ point: GroupCoordinate) async throws -> FamilyLocationControl {
+        let value: JSONValue = .object(["latitude": .number(point.latitude), "longitude": .number(point.longitude)])
+        return try await send("PUT", ["family", "locations", "fixed"], body: .object(["point": value]))
+    }
+
     /// Turns the person's own sharing on or off (`PUT /family/locations/sharing`); answers the new value.
     @discardableResult
     func setFamilyLocationSharing(_ sharing: Bool) async throws -> Bool {
@@ -169,11 +209,11 @@ public enum FamilyStays {
         let minutes = Int(max(0, seconds) / 60)
         switch minutes {
         case ..<1: return "1 min"
-        case ..<60: return "\(minutes) min"
+        case ..<60: return String(localized: "\(minutes) min", bundle: .module)
         case ..<(48 * 60):
             let hours = minutes / 60, rest = minutes % 60
-            return rest == 0 || hours >= 10 ? "\(hours) h" : "\(hours) h \(rest) min"
-        default: return "\(minutes / (24 * 60)) days"
+            return rest == 0 || hours >= 10 ? String(localized: "\(hours) h", bundle: .module) : String(localized: "\(hours) h \(rest) min", bundle: .module)
+        default: return String(localized: "\(minutes / (24 * 60)) days", bundle: .module)
         }
     }
 }
@@ -331,11 +371,11 @@ public enum FamilyGeo {
     public static func ago(_ date: Date, now: Date = Date()) -> String {
         let seconds = max(0, now.timeIntervalSince(date))
         switch seconds {
-        case ..<60: return "Now"
-        case ..<3600: return "\(Int(seconds / 60)) min ago"
-        case ..<86_400: return "\(Int(seconds / 3600)) h ago"
-        case ..<172_800: return "Yesterday"
-        default: return "\(Int(seconds / 86_400)) days ago"
+        case ..<60: return String(localized: "Now", bundle: .module)
+        case ..<3600: return String(localized: "\(Int(seconds / 60)) min ago", bundle: .module)
+        case ..<86_400: return String(localized: "\(Int(seconds / 3600)) h ago", bundle: .module)
+        case ..<172_800: return String(localized: "Yesterday", bundle: .module)
+        default: return String(localized: "\(Int(seconds / 86_400)) days ago", bundle: .module)
         }
     }
 }

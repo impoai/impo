@@ -4,6 +4,7 @@ import InstantClient
 
 @MainActor final class FamilyLocationReporter: NSObject, @preconcurrency CLLocationManagerDelegate {
     private let manager = CLLocationManager()
+    private var permissionRequest: CheckedContinuation<Bool, Never>?
     private var queue = FamilyLocationQueue()
     /// The account client while reporting; nil stops.
     private var client: InstantClient?
@@ -37,9 +38,17 @@ import InstantClient
     func use(_ client: InstantClient?, key: String?) {
         if key != self.key { queue.reset(); lastNamed = nil; self.key = key }
         self.client = client
-        if client != nil, manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
         follow()
         if client != nil, authorized { flush() }
+    }
+
+    func requestPermission() async -> Bool {
+        guard manager.authorizationStatus == .notDetermined else { return authorized }
+        guard permissionRequest == nil else { return false }
+        return await withCheckedContinuation { continuation in
+            permissionRequest = continuation
+            manager.requestWhenInUseAuthorization()
+        }
     }
 
     func checkIn(_ client: InstantClient?, key: String?) {
@@ -74,17 +83,22 @@ import InstantClient
             var named = point
             named.place = mark.flatMap(FamilyPlaceNames.name)
             named.named = true
+            guard key == running.key, authorized else { return }
             if (try? await running.client.reportFamilyLocations([named])) != nil { FamilyLocationSent.record([named], key: running.key) }
         }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard client != nil || activeCheckIn != nil else { return }
+        if manager.authorizationStatus != .notDetermined {
+            let request = permissionRequest
+            permissionRequest = nil
+            request?.resume(returning: authorized)
+        }
         follow()
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard client != nil || activeCheckIn != nil else { return }
+        guard authorized, client != nil || activeCheckIn != nil else { return }
         var taken = false
         for location in locations where location.horizontalAccuracy >= 0 && abs(location.timestamp.timeIntervalSinceNow) < 120 {
             let point = FamilyLocationPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
@@ -122,10 +136,11 @@ import InstantClient
 
     /// Sends waiting points, oldest first, one request at a time.
     private func flush() {
-        guard !sending, let client, !queue.next.isEmpty else { return }
+        guard authorized, !sending, let client, !queue.next.isEmpty else { return }
         let points = queue.next, key = key
         sending = true
         Task {
+            guard self.key == key, self.client != nil, authorized else { sending = false; return }
             var more = false
             do {
                 try await client.reportFamilyLocations(points)

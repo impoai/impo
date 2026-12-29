@@ -16,10 +16,12 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
         /// Waiting for the press on the gadget.
         case confirm
         case wifi
-        case joining(String)
+        case joining(Joining)
         case done
         case failed(String)
     }
+
+    enum Joining: Equatable { case preparing, wifi, impo, online }
 
     struct Nearby: Identifiable, Equatable {
         let id: UUID
@@ -34,7 +36,7 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
     private(set) var isScanningWiFi = false
     /// Shown above the Wi-Fi form after a join that did not work.
     private(set) var wifiError: String?
-    private(set) var gadgetName = "Gadget"
+    private(set) var gadgetName = String(localized: "Gadget")
 
     @ObservationIgnored private let client: InstantClient
     @ObservationIgnored private var central: CBCentralManager?
@@ -73,7 +75,7 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
         target.delegate = self
         step = .connecting
         central.connect(target)
-        expect(within: 20, "The gadget didn't answer. Keep it close and try again.")
+        expect(within: 20, String(localized: "The gadget didn't answer. Keep it close and try again."))
     }
 
     func scanWiFi() {
@@ -85,18 +87,18 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
     func join(ssid: String, password: String) {
         guard step == .wifi else { return }
         wifiError = nil
-        step = .joining("Preparing your gadget…")
+        step = .joining(.preparing)
         Task {
             do {
                 // A retry after a wrong password reuses the pairing already issued for this gadget.
                 let record = if let record { record } else { try await client.createGadgetPairing(name: gadgetName) }
                 self.record = record
-                guard step == .joining("Preparing your gadget…") else { return }
+                guard step == .joining(.preparing) else { return }
                 send(sealed: GadgetPairingSession.provisionCommand(record.provisioning(ssid: ssid, password: password)))
-                expect(within: 90, "The gadget didn't finish setting up. Try again.")
+                expect(within: 90, String(localized: "The gadget didn't finish setting up. Try again."))
             } catch {
-                wifiError = "Impo couldn't prepare this gadget. Check your connection and try again."
-                if step == .joining("Preparing your gadget…") { step = .wifi }
+                wifiError = String(localized: "Impo couldn't prepare this gadget. Check your connection and try again.")
+                if step == .joining(.preparing) { step = .wifi }
             }
         }
     }
@@ -136,7 +138,7 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
             guard !Task.isCancelled, let self else { return }
             let name = self.gadgetName
             self.stop()
-            self.step = .failed("\(name) joined that Wi-Fi but couldn't reach Impo from it. It stays in your Gadgets list and connects when it can. To use another network, remove it there and set it up again.")
+            self.step = .failed(String(localized: "\(name) joined that Wi-Fi but couldn't reach Impo from it. It stays in your Gadgets list and connects when it can. To use another network, remove it there and set it up again."))
         }
     }
 
@@ -156,7 +158,7 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
     }
 
     private func send(sealed commandData: Data) {
-        guard let message = try? session?.seal(commandData) else { return fail("The setup session ended. Try again.") }
+        guard let message = try? session?.seal(commandData) else { return fail(String(localized: "The setup session ended. Try again.")) }
         send(message)
     }
 
@@ -188,9 +190,9 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
             default: break
             }
         } catch GadgetPairingError.unsupportedGadget {
-            fail("This gadget's firmware isn't supported by this version of Impo.")
+            fail(String(localized: "This gadget's firmware isn't supported by this version of Impo."))
         } catch {
-            fail("The gadget's setup session couldn't be verified. Try again.")
+            fail(String(localized: "The gadget's setup session couldn't be verified. Try again."))
         }
     }
 
@@ -198,33 +200,33 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
         switch status {
         case "confirm_required":
             step = .confirm
-            expect(within: 75, "The gadget's button wasn't pressed in time. Try again.")
+            expect(within: 75, String(localized: "The gadget's button wasn't pressed in time. Try again."))
         case "pairing_confirmed":
             timeout?.cancel()
             step = .wifi
             scanWiFi()
-        case "wifi_connecting": step = .joining("Joining Wi-Fi…")
-        case "wifi_connected": step = .joining("Connecting to Impo…")
+        case "wifi_connecting": step = .joining(.wifi)
+        case "wifi_connected": step = .joining(.impo)
         case "auth_ok":
             // The gadget has only stored the pairing. It is set up once it reaches Impo over its own Wi-Fi.
             guard let pairingId = record?.pairingId else { return }
             timeout?.cancel()
             provisioned = true
             record = nil
-            step = .joining("Waiting for \(gadgetName) to come online…")
+            step = .joining(.online)
             awaitOnline(pairingId)
         case "wifi_failed":
             timeout?.cancel()
-            wifiError = "The gadget couldn't join that network. Check the name and password."
+            wifiError = String(localized: "The gadget couldn't join that network. Check the name and password.")
             step = .wifi
-        case "auth_failed": fail("The gadget joined Wi-Fi but couldn't reach Impo. Try again.")
-        case "pairing_confirm_timeout": fail("The gadget's button wasn't pressed in time. Try again.")
-        case "error_pairing_unavailable": fail("This gadget is already set up. Hold its button for 5 seconds to reset it, then try again.")
+        case "auth_failed": fail(String(localized: "The gadget joined Wi-Fi but couldn't reach Impo. Try again."))
+        case "pairing_confirm_timeout": fail(String(localized: "The gadget's button wasn't pressed in time. Try again."))
+        case "error_pairing_unavailable": fail(String(localized: "This gadget is already set up. Hold its button for 5 seconds to reset it, then try again."))
         case "error_missing_credentials":
-            wifiError = "Enter the Wi-Fi password. Open networks aren't supported."
+            wifiError = String(localized: "Enter the Wi-Fi password. Open networks aren't supported.")
             step = .wifi
         default:
-            if status.hasPrefix("error_") { fail("The gadget reported a setup problem (\(status.dropFirst(6))). Try again.") }
+            if status.hasPrefix("error_") { fail(String(localized: "The gadget reported a setup problem (\(String(describing: status.dropFirst(6)))). Try again.")) }
         }
     }
 
@@ -235,9 +237,9 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
             guard peripheral == nil else { return }
             step = .searching
             central.scanForPeripherals(withServices: [Self.service])
-        case .unauthorized: step = .unavailable("Allow Bluetooth for Impo in Settings to set up a gadget.")
-        case .poweredOff: step = .unavailable("Turn on Bluetooth to set up a gadget.")
-        case .unsupported: step = .unavailable("This device can't use Bluetooth.")
+        case .unauthorized: step = .unavailable(String(localized: "Allow Bluetooth for Impo in Settings to set up a gadget."))
+        case .poweredOff: step = .unavailable(String(localized: "Turn on Bluetooth to set up a gadget."))
+        case .unsupported: step = .unavailable(String(localized: "This device can't use Bluetooth."))
         default: break
         }
     }
@@ -261,30 +263,30 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
-        fail("Impo couldn't connect to the gadget. Keep it close and try again.")
+        fail(String(localized: "Impo couldn't connect to the gadget. Keep it close and try again."))
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: (any Error)?) {
         // The gadget turns Bluetooth off itself once it has stored its pairing.
         if provisioned { return }
         if case .failed = step { return }
-        fail("The gadget disconnected before setup finished. Try again.")
+        fail(String(localized: "The gadget disconnected before setup finished. Try again."))
     }
 
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
-        guard let service = peripheral.services?.first(where: { $0.uuid == Self.service }) else { return fail("This doesn't look like an Impo gadget.") }
+        guard let service = peripheral.services?.first(where: { $0.uuid == Self.service }) else { return fail(String(localized: "This doesn't look like an Impo gadget.")) }
         peripheral.discoverCharacteristics([Self.commandUUID, Self.eventUUID], for: service)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?) {
         command = service.characteristics?.first { $0.uuid == Self.commandUUID }
-        guard command != nil, let events = service.characteristics?.first(where: { $0.uuid == Self.eventUUID }) else { return fail("This doesn't look like an Impo gadget.") }
+        guard command != nil, let events = service.characteristics?.first(where: { $0.uuid == Self.eventUUID }) else { return fail(String(localized: "This doesn't look like an Impo gadget.")) }
         peripheral.setNotifyValue(true, for: events)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: (any Error)?) {
-        guard error == nil, characteristic.isNotifying else { return fail("Impo couldn't listen to the gadget. Try again.") }
+        guard error == nil, characteristic.isNotifying else { return fail(String(localized: "Impo couldn't listen to the gadget. Try again.")) }
         send(GadgetPairingSession.deviceInfoCommand)
     }
 
@@ -295,7 +297,7 @@ final class GadgetSetupModel: NSObject, @preconcurrency CBCentralManagerDelegate
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: (any Error)?) {
         isWriting = false
-        if error != nil { return fail("The gadget stopped responding. Try again.") }
+        if error != nil { return fail(String(localized: "The gadget stopped responding. Try again.")) }
         writeNext()
     }
 }

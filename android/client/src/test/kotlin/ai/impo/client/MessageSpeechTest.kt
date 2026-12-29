@@ -30,6 +30,17 @@ class MessageSpeechTest {
         assertEquals(admin, ProtocolJson.decodeFromString<ConversationMessage>(ProtocolJson.encodeToString(admin)))
         assertEquals(plain, ProtocolJson.decodeFromString<ConversationMessage>(ProtocolJson.encodeToString(plain)))
     }
+    @Test fun traceLineShowsTheTurnIdOrTheSubmissionAndDecodesWithoutUsage() {
+        val sent = MessageTrace("turn_01JABC", "sub_1")
+        assertEquals("turn_01JABC", sent.copyValue)
+        val unsent = MessageTrace(null, "sub_2")
+        assertEquals("sub_2", unsent.copyValue)
+        val message = ProtocolJson.decodeFromString<ConversationMessage>(
+            """{"id":"m","role":"assistant","sequence":2,"text":"Hi","status":"failed","trace":{"turnId":null,"submissionId":"sub_2","future":1}}""")
+        assertEquals(unsent, message.trace); assertNull(message.usage)
+        assertEquals(message, ProtocolJson.decodeFromString<ConversationMessage>(ProtocolJson.encodeToString(message)))
+        assertNull(ProtocolJson.decodeFromString<ConversationMessage>("""{"id":"m","role":"assistant","sequence":2,"text":"Hi","status":"completed"}""").trace)
+    }
     @Test fun speechLinkIsRequestedWithTheTokenAndResolvedAgainstTheApiOrigin() = runBlocking {
         val server = MockWebServer(); server.start()
         try {

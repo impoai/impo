@@ -1,0 +1,12 @@
+{
+  "engine": "Godot",
+  "version": "4.6.3",
+  "template": "web_nothreads_release.zip, unmodified",
+  "files": {
+    "NOTICES.txt": "d66176f3bc0f65600dc6c73d6569a51b9eaa5b27434484a1f46ab5e9b277f15a",
+    "godot.audio.position.worklet.js": "be33985bc7160d6bf9646f259cd86b259cd67b02ccb297ee5c44f8ac84327bc8",
+    "godot.audio.worklet.js": "5b476a9c9ce642c0ee4256436d1bc31d9c38f868aca0f9a8e2a57c18d2dec2a3",
+    "godot.js": "e3f56ee40e6f84371053db06692cfac15e2c8659547b11c6b2dfa1996dabd981",
+    "godot.wasm": "26b61ce95247012ab3dca3ff51e96d1cdbff44ee91a8c20a83e150afca83f1b6"
+  }
+}

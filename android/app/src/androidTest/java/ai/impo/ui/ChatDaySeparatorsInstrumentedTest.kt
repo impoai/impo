@@ -1,5 +1,6 @@
 package ai.impo.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -9,24 +10,28 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import ai.impo.client.ConversationMessage
 import ai.impo.client.ConversationState
 import ai.impo.data.Appearance
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class) class ChatDaySeparatorsInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
 
     private fun message(id: Int, day: LocalDate, text: String = "Message $id") = ConversationMessage(
         "message-$id", "user", id, text, "completed", day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toString())
 
     @Test fun datesAreAccessibleAndReadableInBothAppearances() {
         val today = LocalDate.now()
+        val noon = if (DateFormat.is24HourFormat(InstrumentationRegistry.getInstrumentation().targetContext)) "12:00" else "12:00 PM"
         val appearance = mutableStateOf(Appearance.Light)
         val state = ConversationState(conversationId = "main", messages = listOf(
             message(1, LocalDate.of(today.year - 1, 1, 15), "A plan from last year."),
@@ -41,12 +46,12 @@ import org.junit.runner.RunWith
         for (mode in listOf(Appearance.Light, Appearance.Dark)) {
             compose.runOnIdle { appearance.value = mode }
             compose.waitForIdle()
-            compose.onNodeWithText("Jan 15, ${today.year - 1}").assertIsDisplayed()
-            compose.onNodeWithText("Yesterday").assertIsDisplayed()
-            compose.onNodeWithText("Today").assertIsDisplayed()
+            compose.onNodeWithText("1/15/${today.year - 1} $noon").assertIsDisplayed()
+            compose.onNodeWithText("Yesterday $noon").assertIsDisplayed()
+            compose.onNodeWithText(noon).assertIsDisplayed()
             compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertCountEquals(3)
-            compose.onNodeWithTag("conversation.day.message-3").assertDoesNotExist()
-            compose.onNodeWithTag("conversation.day.message-4").assertDoesNotExist()
+            compose.onNodeWithTag("chat.timeLabel.message-3").assertDoesNotExist()
+            compose.onNodeWithTag("chat.timeLabel.message-4").assertDoesNotExist()
             saveAppearanceScreenshot("chat-days-${mode.value}.png")
         }
     }
@@ -70,7 +75,7 @@ import org.junit.runner.RunWith
         compose.waitForIdle()
         val after = compose.onNodeWithText(rows.first().text).fetchSemanticsNode().boundsInRoot.top
         assertEquals("Removing a former first-day heading must preserve the message body offset", before, after, 1f)
-        compose.onNodeWithTag("conversation.day.message-11").assertDoesNotExist()
+        compose.onNodeWithTag("chat.timeLabel.message-11").assertDoesNotExist()
         compose.onNodeWithText("Latest reply").assertIsDisplayed()
         compose.onNodeWithText("3 new messages").assertDoesNotExist()
     }

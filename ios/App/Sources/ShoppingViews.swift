@@ -25,7 +25,7 @@ private struct ProductSelectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s3) {
             HStack {
-                ImpoLabel("Products", icon: "bag").font(AppFont.bodySmall.weight(.semibold))
+                ImpoLabel(String(localized: "Products"), icon: "bag").font(AppFont.bodySmall.weight(.semibold))
                 Spacer()
                 Text("Shopify Catalog").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
             }.foregroundStyle(InstantStyle.forest)
@@ -76,15 +76,15 @@ struct ShoppingCards: View {
                             Text(product.merchant).font(AppFont.meta.weight(.medium)).foregroundStyle(InstantStyle.muted).lineLimit(2)
                             Text(product.title).font(AppFont.h3.weight(.medium)).foregroundStyle(InstantStyle.ink)
                                 .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                            Text(product.price?.formatted ?? "See current price").font(AppFont.body.weight(.semibold)).foregroundStyle(InstantStyle.forest)
+                            Text(product.price?.formatted ?? String(localized: "See current price")).font(AppFont.body.weight(.semibold)).foregroundStyle(InstantStyle.forest)
                             HStack(spacing: AppSpace.s1) {
-                                Text(product.available == false ? "Currently unavailable" : "View details")
+                                Text(product.available == false ? String(localized: "Currently unavailable") : String(localized: "View details"))
                                 ImpoIcon("arrow.right", size: 11)
                             }.font(AppFont.scaled(13)).foregroundStyle(InstantStyle.muted).frame(minHeight: 30)
                         }.frame(width: typeSize.isAccessibilitySize ? 280 : 224, alignment: .leading)
                             .multilineTextAlignment(.leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityIdentifier("shopping.product")
-                        .accessibilityLabel("\(product.title), \(product.merchant), \(product.price?.formatted ?? "Price unavailable")")
+                        .accessibilityLabel("\(product.title), \(product.merchant), \(product.price?.formatted ?? String(localized: "Price unavailable"))")
                         .accessibilityHint("Shows product details")
                 }
             }.padding(.bottom, AppSpace.s1)
@@ -106,7 +106,7 @@ private struct ProductImage: View {
             guard let url else { return }
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
             request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-            guard let (data, response) = try? await Self.session.data(for: request), !Task.isCancelled,
+            guard let (data, response) = try? await Self.session.impoData(for: request, template: "/product-images/{id}"), !Task.isCancelled,
                   (response as? HTTPURLResponse)?.statusCode == 200, data.count < 8_000_000,
                   // About three pixels per point of a phone-wide detail image; the full photo can be thousands of pixels wide.
                   let decoded = try? await DeliveredImageDecoder.load(data, maximumPixels: 1200), !Task.isCancelled else { return }
@@ -134,7 +134,7 @@ private struct ProductDetailView: View {
                     ProductImage(url: product.image).frame(height: 285).frame(maxWidth: .infinity)
                     Text(product.merchant).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
                     Text(product.title).font(AppFont.h1).foregroundStyle(InstantStyle.ink)
-                    Text(product.price?.formatted ?? "Price unavailable").font(AppFont.h2.weight(.semibold)).foregroundStyle(InstantStyle.forest)
+                    Text(product.price?.formatted ?? String(localized: "Price unavailable")).font(AppFont.h2.weight(.semibold)).foregroundStyle(InstantStyle.forest)
                     if product.available == false { Text("Currently unavailable").foregroundStyle(InstantStyle.muted) }
                     ForEach(product.options, id: \.name) { option in
                         VStack(alignment: .leading, spacing: AppSpace.s1) {
@@ -150,7 +150,7 @@ private struct ProductDetailView: View {
                                 .lineLimit(expandedDescription || !collapsible ? nil : 6)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                             if collapsible {
-                                Button(expandedDescription ? "Show less" : "Read full description") {
+                                Button(expandedDescription ? String(localized: "Show less") : String(localized: "Read full description")) {
                                     expandedDescription.toggle()
                                 }.font(AppFont.ui.weight(.semibold)).foregroundStyle(InstantStyle.forest)
                                     .frame(minHeight: 44).buttonStyle(.plain).accessibilityIdentifier("shopping.description.toggle")
@@ -166,17 +166,17 @@ private struct ProductDetailView: View {
             do {
                 let result = try await model.shoppingProducts(messageID: messageID, selectionID: selectionID, productID: initial.id)
                 current = result.products.first
-                if current == nil { notice = "This product is no longer available within this selection and budget." }
+                if current == nil { notice = String(localized: "This product is no longer available within this selection and budget.") }
             } catch is CancellationError { }
-            catch { if !Task.isCancelled { notice = "Couldn't refresh details. Open the store to check availability." } }
+            catch { if !Task.isCancelled { notice = String(localized: "Couldn't refresh details. Open the store to check availability.") } }
         }
     }
 
     private var storeAction: some View {
         VStack(spacing: AppSpace.s2) {
             if let url = product.merchantURL {
-                Button { openURL(url) { if !$0 { notice = "Couldn't open the store. Try again." } } } label: {
-                    ImpoLabel("View at \(product.merchant)", icon: "arrow.up.right")
+                Button { openURL(url) { if !$0 { notice = String(localized: "Couldn't open the store. Try again.") } } } label: {
+                    ImpoLabel(String(localized: "View at \(product.merchant)"), icon: "arrow.up.right")
                 }.buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("shopping.openStore")
             }
             Text("From Shopify Catalog. Confirm options, shipping and the final price with the store.")

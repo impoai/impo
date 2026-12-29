@@ -17,6 +17,13 @@ data class Presence(val active: Boolean = false, val viewing: String? = null) {
 }
 
 /**
+ * How long the app waits before it reports that no session is on screen: long enough to go back to the group list,
+ * find the next Group and open it. The account stream that keeps the presence stays open across the switch
+ * ([AccountStream]), so only the session opened is reported: one report for one move (contracts/sync.md, Presence).
+ */
+const val PRESENCE_SETTLE_MILLIS = 5_000L
+
+/**
  * Reports [Presence] when it changes, never on a timer, one report at a time: a state that changed while a report was
  * in flight is sent when that one answers. Opening the stream does not make the device active, and closing it ends the
  * device's presence at once, so after either the server holds "not active": an active state is sent again when the
@@ -25,8 +32,10 @@ data class Presence(val active: Boolean = false, val viewing: String? = null) {
  *
  * A session that comes on screen is reported at once. That no session is on screen any more is reported only when it
  * still holds after [settleMillis]: a move from one session to another passes through "none" while the next page
- * loads, and then only the session opened is reported. Not thread-safe: use it from the one thread [scope] dispatches
- * on.
+ * loads, and then only the session opened is reported. A stream that opens while no session is on screen waits the
+ * same time, since a return to the foreground opens the stream as the chat comes on screen: one report then carries
+ * both. The stream is the account stream ([AccountStream]); a Group's own stream does not touch presence. Not
+ * thread-safe: use it from the one thread [scope] dispatches on.
  */
 class PresenceReporter(private val scope: CoroutineScope, private val settleMillis: Long = 300, private val send: suspend (Presence) -> Unit) {
     private var state = Presence()
@@ -37,7 +46,10 @@ class PresenceReporter(private val scope: CoroutineScope, private val settleMill
     private var settling = false
 
     /** The stream delivered its first event. */
-    fun streamOpened() { open = true; answered = Presence(); flush() }
+    fun streamOpened() {
+        open = true; answered = Presence()
+        if (!settling && state.active && state.viewing == null) settleThenFlush() else flush()
+    }
     /** The stream broke or was closed. */
     fun streamClosed() { open = false; answered = Presence() }
     fun update(active: Boolean, viewing: String?) {
@@ -46,8 +58,14 @@ class PresenceReporter(private val scope: CoroutineScope, private val settleMill
         val left = next.active && next.viewing == null && state.viewing != null
         state = next
         settle?.cancel()
-        settling = left
-        if (left) settle = scope.launch { delay(settleMillis); settling = false; flush() } else flush()
+        settling = false
+        if (left) settleThenFlush() else flush()
+    }
+
+    private fun settleThenFlush() {
+        settle?.cancel()
+        settling = true
+        settle = scope.launch { delay(settleMillis); settling = false; flush() }
     }
 
     private fun flush() {

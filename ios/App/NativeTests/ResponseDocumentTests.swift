@@ -123,6 +123,25 @@ final class ResponseDocumentTests: XCTestCase {
 
 /// Copy blocks and reply links (contracts/reply-parts.md).
 @MainActor final class ReplyPartsTests: XCTestCase {
+    func testLinkUpdateNoticeRequiresAnUnrecognizedImpoAction() {
+        let text = "[Play](ai.impo://arcade/go) and [Read](AI.IMPO://family/books/1)"
+        let parts = ReplyParts(text + "\n\n- [Yes](ai.impo://reply)")
+        XCTAssertTrue(parts.linkNeedsUpdate)
+        XCTAssertEqual(parts.choices, ["Yes"])
+        XCTAssertEqual(ResponseDocument(text).plainText, "Play and Read")
+        XCTAssertTrue(ReplyParts("[Try](ai.impo://reply/v2)").linkNeedsUpdate)
+        XCTAssertTrue(ReplyParts("[One][id]\n\n[id]: ai.impo://later/task").linkNeedsUpdate)
+        for source in ["`[Go](ai.impo://new)`", "~~~\n[Go](ai.impo://new)\n~~~", "![Art](ai.impo://new)",
+                       "[Web](https://example.org/ai.impo://new)", "[Unknown](custom://new)", "[Bad](ai.impo://user@new)",
+                       "[Photo](ai.impo://photos/other/1)", "[Trail](ai.impo://family/trail/person)",
+                       "[Photos](ai.impo://family/photos/1)", "[File](ai.impo://files/file?v=2)", "[Yes](AI.IMPO://reply)"] {
+            XCTAssertFalse(ReplyParts(source).linkNeedsUpdate, source)
+        }
+        for host in ["callback", "share", "join", "triggers", "listening", "photos", "phone", "rewind", "sticker"] {
+            XCTAssertFalse(ResponseDocument.needsUpdate("ai.impo://\(host)"))
+        }
+    }
+
     func testTrailingListOfReplyLinksBecomesChipsInListOrder() {
         let parts = ReplyParts("""
         Here is a draft.
@@ -217,6 +236,24 @@ final class ResponseDocumentTests: XCTestCase {
         XCTAssertEqual(links(active: false), ["docs"])
     }
 
+    func testDriveLinksRenderAsLinksOutsideCodeOnly() {
+        let file = "ai.impo://files/1a671a91-ada4-4ab6-8ccf-ad0c3340494f"
+        let version = file + "?v=c1da03dc-b4b1-4228-9683-25405c56550d"
+        let markdown = "Open [Story.md](\(file)) or [Version 1](\(version)). ` [Code](\(file)) ` [Invalid](ai.impo://files/invalid)"
+        let links = ResponseDocument.driveLinks(in: markdown)
+        XCTAssertEqual(links.map(\.label), ["Story.md", "Version 1"])
+        XCTAssertEqual(links.map { $0.url.absoluteString }, [file, version])
+
+        let theme = ResponseTypography.theme(bodySize: 16, customURLs: Set(links.map { $0.url.absoluteString }))
+        let config = MarkdownStyleConfig.resolve(layers: [.default, theme], traitCollection: .current)
+        let text = MarkdownRenderer.render(markdown, config: config)
+        var found: [String] = []
+        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            if value != nil { found.append((text.string as NSString).substring(with: range)) }
+        }
+        XCTAssertEqual(found, ["Story.md", "Version 1"])
+    }
+
     func testOuterQuotesAreIndexedAndKeepRoomForTheirButton() throws {
         let config = MarkdownStyleConfig.resolve(layers: [.default, ResponseTypography.theme(bodySize: 16)], traitCollection: .current)
         let text = MarkdownRenderer.render("> First\n>\n> > Nested\n\nBetween\n\n> Second", config: config)
@@ -267,6 +304,33 @@ final class ResponseDocumentTests: XCTestCase {
         XCTAssertEqual(layout.segments[4], .text("Done, see [old](ai.impo://widget/gone).", ordinal: 4))
         // Copy and Share read each widget as its summary.
         XCTAssertEqual(layout.readableAfterFirstText, "Spending by month\n\nDining doubled.\n\n{\"not\": \"a widget\"}\n\nAgain\n\nDone, see old.")
+    }
+
+    func testMapFirstCopyIncludesAllLabelsEvenWithoutAMarkdownView() {
+        let link = "[Space Needle, Seattle](ai.impo://map)"
+        let only = ReplyLayout(text: link)
+        XCTAssertTrue(only.mapBeforeFirstText)
+        XCTAssertEqual(only.readableText, "Space Needle, Seattle")
+        let first = ReplyLayout(text: link + "\n\nWalk here.")
+        XCTAssertTrue(first.mapBeforeFirstText)
+        XCTAssertEqual(first.readableText, "Space Needle, Seattle\n\nWalk here.")
+        XCTAssertFalse(ReplyLayout(text: "Walk here.\n\n" + link).mapBeforeFirstText)
+    }
+
+    func testReplyMapGroupsOnlyExplicitPlaceLabelsAndOpensASafeSearch() throws {
+        let names = ["Pike Place Market, Seattle", "Café A+B & Co, Seattle"]
+        let links = names.map { "- [\($0)](ai.impo://map)" }.joined(separator: "\n")
+        let layout = ReplyLayout(text: "Two stops.\n\n\(links)\n\nWalk between them.")
+        XCTAssertEqual(layout.segments.map(\.id), ["text.0", "map.1", "text.2"])
+        XCTAssertEqual(layout.segments[1], .map(places: names, ordinal: 1))
+        XCTAssertEqual(layout.readableText, "Two stops.\n\n\(names.joined(separator: "\n"))\n\nWalk between them.")
+        XCTAssertFalse(try XCTUnwrap(layout.readableAfterFirstText).contains("ai.impo"))
+        let search = try XCTUnwrap(ReplyMapCard.searchURL(names[1]))
+        XCTAssertEqual(search.absoluteString, "https://www.google.com/maps/search/?api=1&query=Caf%C3%A9%20A%2BB%20%26%20Co%2C%20Seattle")
+        for invalid in ["Try \(links.components(separatedBy: "\n")[0])", "~~~\n\(links)\n~~~", "[A|B](ai.impo://map)", "[A](ai.impo://map?x)",
+                        "[https://example.org](ai.impo://map)", "[37.1,-122.4](ai.impo://map)"] {
+            XCTAssertEqual(ReplyLayout(text: invalid).segments, [.text(invalid, ordinal: 0)])
+        }
     }
 
     func testATrailLinkAloneOnItsLineIsAMapCard() throws {
@@ -344,5 +408,45 @@ final class ResponseDocumentTests: XCTestCase {
         XCTAssertEqual(ReplyLayout(text: "Plain answer.").segments, [.text("Plain answer.", ordinal: 0)])
         XCTAssertEqual(ReplyLayout(text: "").segments, [])
         XCTAssertEqual(ReplyLayout(text: "\(block("only"))").segments.map(\.id), ["widget.0.only"])
+    }
+
+    func testMadeStickerLinksPlayWhereverTheModelPutsThem() {
+        let id = "made/0123456789abcdef01234567"
+        let link = "[Boba cat](ai.impo://sticker/\(id))"
+        XCTAssertEqual(ReplyLayout(text: "Here it is.\n\(link)").segments,
+                       [.text("Here it is.", ordinal: 0), .sticker(label: "Boba cat", id: id, ordinal: 1)])
+        XCTAssertEqual(ReplyLayout(text: "做好了：\(link)，喜欢吗？").segments,
+                       [.text("做好了：Boba cat，喜欢吗？", ordinal: 0), .sticker(label: "Boba cat", id: id, ordinal: 1)], "a link in a sentence keeps its label and plays after the line")
+        XCTAssertEqual(ReplyLayout(text: "!\(link)\n\n- **\(link)** 🎉").segments,
+                       [.sticker(label: "Boba cat", id: id, ordinal: 0)], "image syntax, a bullet and emphasis are only the link; the same sticker plays once")
+        XCTAssertEqual(ReplyLayout(text: "```\n\(link)\n```").segments.count, 1, "a code block stays text")
+        XCTAssertEqual(ReplyLayout(text: "[Not made](ai.impo://sticker/impo/cat)").segments, [.text("[Not made](ai.impo://sticker/impo/cat)", ordinal: 0)])
+    }
+
+    func testGameLinksAreCardsOnlyWhereAGameHostRuns() {
+        let id = "u-0123456789abcdef0123"
+        let link = "[Star Hop](ai.impo://game/\(id)/2)"
+        let game = GameLink(id: id, version: 2)
+        XCTAssertEqual(ReplyLayout(text: "Here is Star Hop:\n\n\(link)", hostsGames: true).segments,
+                       [.text("Here is Star Hop:", ordinal: 0), .game(label: "Star Hop", link: game, ordinal: 1)])
+        XCTAssertEqual(ReplyLayout(text: "做好了：\(link)，试试看？", hostsGames: true).segments,
+                       [.text("做好了：Star Hop，试试看？", ordinal: 0), .game(label: "Star Hop", link: game, ordinal: 1)],
+                       "a link in a sentence keeps its label and the card follows the line")
+        XCTAssertEqual(ReplyLayout(text: "- **\(link)**\n\n\(link)", hostsGames: true).segments,
+                       [.game(label: "Star Hop", link: game, ordinal: 0)], "a bullet and emphasis are only the card; one card per link")
+        XCTAssertEqual(ReplyLayout(text: "\(link)\n[Star Hop 1](ai.impo://game/\(id)/1)", hostsGames: true).segments.map(\.id),
+                       ["game.0", "game.1"], "each version has its own card")
+        let sticker = "[Boba cat](ai.impo://sticker/made/0123456789abcdef01234567)"
+        XCTAssertEqual(ReplyLayout(text: "\(sticker) \(link)", hostsGames: true).segments.map(\.id), ["sticker.0", "game.1"])
+        XCTAssertEqual(ReplyLayout(text: "```\n\(link)\n```", hostsGames: true).segments.count, 1, "a code block stays text")
+        for address in ["game/\(id)/0", "game/\(id)/1000000", "game/\(id)", "game/Bad/1", "game/\(id)/1/more", "game/\(id)/1?x=1"] {
+            let text = "[Star Hop](ai.impo://\(address))"
+            XCTAssertEqual(ReplyLayout(text: text, hostsGames: true).segments, [.text(text, ordinal: 0)], address)
+        }
+        XCTAssertEqual(ReplyLayout(text: "Try \(link).", hostsGames: true).readableText, "Try Star Hop.\n\nStar Hop", "Copy drops the address")
+        XCTAssertFalse(ResponseDocument.needsUpdate("ai.impo://game/\(id)/2", hostsGames: true))
+        XCTAssertEqual(ReplyLayout(text: link, hostsGames: false).segments, [.text(link, ordinal: 0)], "without a game host the label stays")
+        XCTAssertTrue(ResponseDocument.needsUpdate("ai.impo://game/\(id)/2", hostsGames: false))
+        XCTAssertEqual(ResponseDocument(link).plainText, "Star Hop")
     }
 }

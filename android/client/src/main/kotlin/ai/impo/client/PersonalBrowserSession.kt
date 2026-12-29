@@ -19,7 +19,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 data class PersonalBrowserState(
-    val status: PersonalBrowserStatus? = null, val viewer: BrowserViewer? = null, val error: String? = null,
+    val status: PersonalBrowserStatus? = null, val viewer: BrowserViewer? = null, val error: ClientNotice? = null,
     val busy: Boolean = false, val domain: String = "", val pageId: String? = null, val touchMode: Boolean = true,
     val controllerId: String? = null,
 ) {
@@ -72,9 +72,9 @@ class PersonalBrowserSession(
                             if (active()) mutable.update { it.copy(status = reopened) }
                             continue
                         }
-                        mutable.update { it.copy(viewer = null, error = SESSION_ENDED) }
+                        mutable.update { it.copy(viewer = null, error = ClientNotice.Local.BrowserSessionEnded) }
                     }
-                    if (next.status == "failed") mutable.update { it.copy(error = next.error ?: "Could not open your browser.") }
+                    if (next.status == "failed") mutable.update { it.copy(error = next.error?.let(ClientNotice::Server) ?: ClientNotice.Local.BrowserOpenFailed) }
                     if (next.status == "ready") {
                         if (mutable.value.viewer?.generation != next.generation) refreshViewer()
                     }
@@ -90,7 +90,7 @@ class PersonalBrowserSession(
                 read = if (due.isEmpty()) { changed.receive(); true } else withTimeoutOrNull(due.min().coerceAtLeast(1)) { changed.receive(); true } ?: false
             }
         } catch (cancelled: CancellationException) { throw cancelled }
-          catch (error: Exception) { if (active()) mutable.update { it.copy(viewer = null, pageId = null, error = message(error)) } }
+          catch (error: Exception) { if (active()) mutable.update { it.copy(viewer = null, pageId = null, error = ClientNotice.from(error, ClientNotice.Local.ConnectionUnavailable)) } }
         finally { listener.cancel() }
     }
     /** Fetches a viewer for the current generation, optionally for another tab. */
@@ -111,10 +111,10 @@ class PersonalBrowserSession(
     suspend fun refreshConnection(selected: String? = null) {
         try { refreshViewer(selected) }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { mutable.update { it.copy(error = message(error)) } }
+        catch (error: Exception) { mutable.update { it.copy(error = ClientNotice.from(error, ClientNotice.Local.ConnectionUnavailable)) } }
     }
     fun setLocation(url: String) { mutable.update { it.copy(domain = domainOf(url)) } }
-    fun disconnected() { mutable.update { it.copy(error = "Connection lost. Refresh the connection to continue.") } }
+    fun disconnected() { mutable.update { it.copy(error = ClientNotice.Local.BrowserConnectionLost) } }
     fun toggleTouchMode() { mutable.update { it.copy(touchMode = !it.touchMode) } }
     suspend fun control(action: String): Boolean {
         if (mutable.value.busy) return false
@@ -125,7 +125,7 @@ class PersonalBrowserSession(
             if (action == "resume") resumeId = UUID.randomUUID().toString()
             mutable.update { it.copy(status = status, error = null) }; true
         } catch (cancelled: CancellationException) { throw cancelled }
-          catch (error: Exception) { mutable.update { it.copy(error = message(error)) }; false }
+          catch (error: Exception) { mutable.update { it.copy(error = ClientNotice.from(error, ClientNotice.Local.ConnectionUnavailable)) }; false }
           finally { mutable.update { it.copy(busy = false) } }
     }
     suspend fun input(command: BrowserCommand): Boolean {
@@ -139,7 +139,7 @@ class PersonalBrowserSession(
             client.browserInput(controllerId, generation, pageId, command)
             mutable.update { it.copy(error = null) }; true
         } catch (cancelled: CancellationException) { throw cancelled }
-          catch (error: Exception) { mutable.update { it.copy(error = message(error)) }; false }
+          catch (error: Exception) { mutable.update { it.copy(error = ClientNotice.from(error, ClientNotice.Local.ConnectionUnavailable)) }; false }
           finally { mutable.update { it.copy(busy = false) } }
     }
     /** Leaves this view without closing other views; the provider timeout bounds session lifetime. */
@@ -151,9 +151,6 @@ class PersonalBrowserSession(
 
     companion object {
         private const val HEARTBEAT_MILLIS = 25_000L
-        const val SESSION_ENDED = "Your browser session ended. Reopen it to continue with your saved profile."
-        fun domainOf(url: String): String = runCatching { URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Your browser"
-        private fun message(error: Exception): String =
-            if (error is ApiException) error.message else "Can't reach Impo. Check your connection and try again."
+        fun domainOf(url: String): String = runCatching { URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: ""
     }
 }

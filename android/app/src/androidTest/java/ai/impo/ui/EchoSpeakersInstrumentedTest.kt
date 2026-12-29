@@ -9,12 +9,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import ai.impo.MainActivity
 import java.io.File
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class) class EchoSpeakersInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private fun waitTag(tag: String) { compose.waitUntil(20_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
     private fun waitText(text: String) { compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
     private fun screenshot(name: String) {
@@ -31,7 +33,7 @@ import org.junit.runner.RunWith
         try { org.junit.Assert.assertEquals(200, reset.responseCode) } finally { reset.disconnect() }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).putExtra("impo.test.api", "http://127.0.0.1:3011")).use { scenario ->
-            waitTag("nav.chat"); compose.openSidebarPage("memories")
+            compose.openGroupPage("memories")
             compose.onNodeWithContentDescription("Rewind settings").performClick()
             compose.onNodeWithText("Original recordings").performScrollTo().performClick()
             compose.waitUntil(20_000) { compose.onAllNodes(hasTestTag("echo.list")).fetchSemanticsNodes().isNotEmpty() }

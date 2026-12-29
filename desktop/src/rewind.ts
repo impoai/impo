@@ -1,8 +1,7 @@
-// Native capture and its durable device outbox have independent lifetimes. Recovery never
-// opens a microphone, changes the owning account, or recreates a confirmed server session.
-import type { DesktopRewindState } from '../../contracts/desktop';
+import { desktopLanguage, t } from "./language";
+import type { DesktopLocalRewind, DesktopRewindScope, DesktopRewindState } from '../../contracts/desktop';
 import { ApiError, DesktopApi } from './api';
-import { RewindStore, sameOwner, matchingReceipt, type RewindManifest, type RewindOwner } from './rewind-store';
+import { RewindStore, digest, sameOwner, type RewindOwner, type RewindPartFile, type RewindSession } from './rewind-store';
 import type { HelperAudioStatus, HelperStatus } from './native/mac-helper';
 export { parsePartName } from './rewind-store';
 
@@ -37,7 +36,7 @@ export class RewindAccount implements RewindContext {
   acceptsRefresh(token: string) { return !this.signal.aborted && loginIdentity(token) === this.login; }
   refresh(token: string) {
     this.signal.throwIfAborted();
-    if (!this.acceptsRefresh(token)) throw new Error('Rewind login session changed');
+    if (!this.acceptsRefresh(token)) throw new Error(t("desktop.rewind.rewindLoginSessionChanged"));
     this.token = token;
   }
   dispose() { this.controller.abort(); this.token = ''; }
@@ -50,6 +49,7 @@ export interface RewindOptions {
   now?: () => number;
   partSeconds?: number;
   microphoneWaitMs?: number;
+  stopUploadMs?: number;
   timeZone?: () => string;
   sleep?: (ms: number) => Promise<void>;
   ended?: (alert: { title: string; body: string }) => void;
@@ -57,60 +57,142 @@ export interface RewindOptions {
   store?: RewindStore;
 }
 type Operation = { context: RewindContext; epoch: number; signal: AbortSignal };
-const issues: Record<string, string> = {
-  session_missing: 'This Rewind is no longer on the server. Its remaining audio is saved on this Mac and will not be registered again.',
-  conflict: 'A saved Rewind could not be matched to its server record. Its audio is still on this Mac.',
-  receipt_mismatch: 'The upload receipt did not match this Rewind. Its audio is still on this Mac.',
-  part_invalid: 'A saved audio part could not be uploaded. Its original file is still on this Mac.',
-  unknown_output: 'An interrupted audio file needs recovery. Its original file is still on this Mac.',
-  storage_error: 'Some saved Rewind files could not be read or saved. Their original files have been retained.',
-  upload_failed: 'Your Rewind is saved on this Mac. Retry sync when a connection is available.',
-  owner_unavailable: 'This Rewind belongs to a group you can no longer use. Its audio is saved on this Mac and is not uploaded.',
-};
-/** The server refused the recording's pinned Family; it is never re-routed to Personal. */
-const ownerUnavailable = (failure: unknown) => failure instanceof ApiError && failure.status === 403 && failure.code === 'owner_unavailable';
+export const rewindCopy = {
+  get planLimit() { return t("desktop.rewind.impoFreeRecords1Hour"); },
+  get consent() { return t("desktop.rewind.allowAiProcessingImpoUse"); },
+  get offline() { return t("desktop.rewind.rewindNeedsConnectionStart"); },
+  get waiting() { return t("desktop.rewind.noConnectionSyncsLater"); },
+  get refused() { return t("desktop.rewind.someAudioRefused"); },
+  get microphoneLost() { return t("desktop.rewind.microphoneLost"); },
+  get macSoundLost() { return t("desktop.rewind.macSoundLost"); },
+  get nothingRecorded() { return t("desktop.rewind.nothingRecorded"); },
+  get stoppedAlone() { return t("desktop.rewind.recordingStoppedItsOwnWhat"); },
+  dropped: (ms: number) => t("desktop.rewind.someAudioDidnTReach", { minutes: Math.round(ms / 60_000) }),
+} as const;
+const uploadInterrupted = () => rewindCopy.waiting;
+const partRefused = () => rewindCopy.refused;
+const duration = (parts: RewindPartFile[]) => parts.reduce((ms, part) => ms + Date.parse(part.endedAt) - Date.parse(part.startedAt), 0);
+const registrationInterrupted = () => t("desktop.rewind.waitingToRegister");
+const deferredRegistration = () => t("desktop.rewind.waitingToSync");
+const audioKept = () => t("desktop.rewind.audioKept");
+const microphoneAlertMs = 5000;
+const partRetryMs = 10_000, endRetryMs = 60_000, endRequestMs = 10_000, endForgetMs = 86_400_000;
+const refused = (failure: unknown) => failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && ![401, 408, 429].includes(failure.status);
+const closedByServer = (failure: unknown) => failure instanceof ApiError && failure.status === 410 && ['batch_deleted', 'session_closed'].includes(failure.code);
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const blockedReason = (failure: unknown): NonNullable<RewindSession['blocked']> =>
+  failure instanceof ApiError && failure.status === 402 ? 'plan' :
+    failure instanceof ApiError && failure.status === 403 ? 'consent' : 'closed';
+
+function rewindPartId(session: string, sequence: number, kind: string) {
+  const hex = digest(`${session}/${sequence}/${kind}`);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 export class DesktopRewind {
   private readonly store: RewindStore;
   private status: DesktopRewindState['status'] = 'idle';
-  private session: RewindManifest | undefined;
+  private session: RewindSession | undefined;
+  private startingId: string | undefined;
+  private delivery = new AbortController();
+  private uploaded = 0;
+  private waiting = 0;
+  private droppedMs = 0;
+  private retryAt = 0;
   private sources: DesktopRewindState['sources'];
+  private microphoneHeard = false;
+  private macSoundHeard = false;
+  private microphoneLostAt: number | undefined;
   private level = 0;
-  private error: string | undefined;
-  private activity = '';
+  private error: string | (() => string) | undefined;
+  private activity: (() => string) | undefined;
   private permissions = { screen: 'unknown', microphone: 'unknown' };
   private timer: NodeJS.Timeout | undefined;
+  private endTimer: NodeJS.Timeout | undefined;
   private epoch = 0;
   private controller = new AbortController();
   private healthWork: Promise<void> | undefined;
-  private uploadWork: { epoch: number; promise: Promise<void>; again: boolean; retry: boolean } | undefined;
+  private uploadWork: Promise<void> | undefined;
+  private finishing: Promise<void> | undefined;
+  private endWork: Promise<void> | undefined;
+  private readonly recovering = new Map<string, Promise<boolean>>();
+  private recoveryNoticeId: string | undefined;
   private captureWork: Promise<unknown> = Promise.resolve();
-  private recovery: DesktopRewindState['recovery'];
-  private recoveryOwner: RewindOwner | undefined;
+  private registrationWork: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly options: RewindOptions) { this.store = options.store ?? new RewindStore(options.directory); }
+
+  async localBytes() {
+    const account = this.options.account();
+    if (!account) return 0;
+    const bytes = await this.store.localBytes(account.owner);
+    return this.options.account() === account ? bytes : 0;
+  }
+  localRecordings(scope: DesktopRewindScope): DesktopLocalRewind[] {
+    const account = this.options.account();
+    if (!account || account.signal.aborted || scope?.account !== account.owner.account) return [];
+    const rows: DesktopLocalRewind[] = [];
+    for (const id of this.store.ids(account.owner)) {
+      const recording = this.localRecording(account.owner, scope, id);
+      if (recording) rows.push(recording.row);
+    }
+    return rows.sort((a, b) => b.startedAt - a.startedAt);
+  }
+  private localRecording(owner: RewindOwner, scope: DesktopRewindScope, id: string) {
+    if (scope?.account !== owner.account || this.session?.id === id || this.startingId === id) return;
+    try {
+      const session = this.store.read(owner, id);
+      if (session.ownerId !== scope.ownerId || (!session.recordFirst && !session.blocked)) return;
+      const parts = this.store.parts(session);
+      if (!parts.length) return;
+      const endedAt = session.ended?.at ?? Math.max(session.heardUntil ?? session.startedAt, ...parts.map(part => Date.parse(part.endedAt)));
+      const row = { id, startedAt: session.startedAt, endedAt, blocked: !!session.blocked, syncing: this.recovering.has(id) };
+      return { session, row };
+    } catch { return; }
+  }
+  async retryLocal(scope: DesktopRewindScope & { id: string }) {
+    const operation = this.operation();
+    const item = this.localRecording(operation.context.owner, scope, scope?.id);
+    if (!item) throw new Error(t("rewind.localMissing"));
+    if (!await this.recoverRecording(operation, this.store.retry(item.session))) {
+      this.retryEndsLater();
+      throw new Error(t("rewind.localRetryFailed"));
+    }
+  }
+  deleteLocal(scope: DesktopRewindScope & { id: string }) {
+    const operation = this.operation();
+    if (scope?.account !== operation.context.owner.account) throw new Error(t("rewind.localMissing"));
+    const item = this.localRecording(operation.context.owner, scope, scope.id);
+    if (!item) return;
+    if (this.recovering.has(scope.id)) throw new Error(t("rewind.localSyncing"));
+    this.store.remove(item.session.owner, item.session.id);
+    this.clearRecoveryNotice(item.session.id);
+  }
+  private clearRecoveryNotice(id: string) {
+    if (this.recoveryNoticeId !== id) return;
+    this.recoveryNoticeId = undefined;
+    this.error = undefined;
+  }
   private now() { return this.options.now?.() ?? Date.now(); }
   private operation(): Operation {
     const context = this.options.account();
-    if (!context) throw new Error('Sign in first');
+    if (!context) throw new Error(t("desktop.main.signFirst"));
     context.signal.throwIfAborted();
     if (new URL(context.api.origin).origin !== context.owner.origin) throw new Error('Rewind account origin does not match its API');
     return { context, epoch: this.epoch, signal: AbortSignal.any([context.signal, this.controller.signal]) };
   }
   private check(operation: Operation) {
     operation.signal.throwIfAborted();
-    if (operation.epoch !== this.epoch || this.options.account() !== operation.context) throw new Error('Rewind account changed');
+    if (operation.epoch !== this.epoch || this.options.account() !== operation.context) throw new Error(t("desktop.rewind.rewindAccountChanged"));
   }
   /** Every request of a recording carries the owner pinned in its manifest. */
-  private async request<T>(operation: Operation, manifest: RewindManifest, path: string, body?: unknown): Promise<T> {
+  private async request<T>(operation: Operation, session: RewindSession, path: string, body: unknown, signal = operation.signal, method?: string): Promise<T> {
     this.check(operation);
     let result: T;
-    try { result = await operation.context.api.request<T>(path, body, operation.signal, manifest.ownerId); }
+    try { result = await operation.context.api.request<T>(path, body, signal, session.ownerId, method); }
     catch (failure) {
       this.check(operation);
-      if (failure instanceof ApiError) throw failure;
-      throw new ApiError(503, 'The upload response is uncertain; saved files will be retried.', 'upload_unavailable');
+      throw failure instanceof ApiError ? failure : new ApiError(503, t("desktop.rewind.impoCouldNotBeReached"), 'unreachable');
     }
     this.check(operation); return result;
   }
@@ -118,52 +200,58 @@ export class DesktopRewind {
     const next = this.captureWork.catch(() => undefined).then(action);
     this.captureWork = next; return next;
   }
+  private recording(session: RewindSession) { return this.status === 'recording' && this.session?.id === session.id; }
+  private captureProblem() {
+    if (this.status !== 'recording' || !this.sources) return;
+    if (this.sources.microphone === 'on') return this.macSoundHeard && this.sources.systemAudio !== 'on' ? rewindCopy.macSoundLost : undefined;
+    if (!this.sources.microphone.startsWith('error')) return;
+    return this.sources.systemAudio === 'on' ? rewindCopy.microphoneLost : rewindCopy.nothingRecorded;
+  }
+  private watchMicrophone() {
+    if (this.sources?.microphone === 'on') { this.microphoneHeard = true; this.microphoneLostAt = undefined; return; }
+    const problem = this.captureProblem();
+    if (!problem || !this.microphoneHeard) return;
+    this.microphoneLostAt ??= this.now();
+    if (this.now() - this.microphoneLostAt < microphoneAlertMs) return;
+    this.microphoneHeard = false;
+    this.options.ended?.({ title: t("app.rewind"), body: problem });
+  }
   state(): DesktopRewindState {
     const account = this.options.account(), session = this.session;
     const owns = account && session && sameOwner(account.owner, session.owner) && !account.signal.aborted;
+    const problem = owns ? this.captureProblem() : undefined;
+    const error = [problem, typeof this.error === "function" ? this.error() : this.error].filter(Boolean).join(" ");
     return {
       status: owns || this.status === 'starting' ? this.status : 'idle', available: !!this.options.helper,
+      ...(owns && session.registrationPending ? { registrationPending: true } : {}),
       ...(owns ? { sessionId: session.id, startedAt: new Date(session.startedAt).toISOString(), plannedEndAt: new Date(session.plannedEndAt).toISOString() } : {}),
-      ...(owns && this.sources ? { sources: this.sources } : {}), uploaded: owns ? session.parts.filter(p => p.receipt).length : 0,
-      pending: owns ? session.parts.filter(p => !p.receipt && !p.deleted).length : 0,
-      level: owns ? this.level : 0, permissions: { ...this.permissions }, activity: this.activity,
-      ...(this.error ? { error: this.error } : {}),
-      ...(account && this.recoveryOwner && sameOwner(account.owner, this.recoveryOwner) ? { recovery: this.recovery } : {}),
+      ...(owns && this.sources ? { sources: this.sources } : {}), uploaded: owns ? this.uploaded : 0, pending: owns ? this.waiting : 0,
+      level: owns ? this.level : 0, permissions: { ...this.permissions },
+      activity: problem && this.sources?.systemAudio !== 'on' && this.sources?.microphone !== 'on' ? t("desktop.rewind.notRecording") : this.activity?.() ?? "",
+      ...(error ? { error } : {}),
     };
-  }
-  private inventory() {
-    const account = this.options.account(); if (!account || account.signal.aborted) return;
-    this.recoveryOwner = account.owner;
-    try {
-      const { sessions, unreadable } = this.store.list(account.owner);
-      const pending = sessions.filter(m => m.id !== this.session?.id);
-      const issue = pending.find(m => m.issue)?.issue;
-      this.recovery = { pendingSessions: pending.length, pendingParts: pending.reduce((sum, m) => sum + m.parts.filter(p => !p.receipt && !p.deleted).length, 0),
-        blockedSessions: pending.filter(m => m.issue && m.issue !== 'upload_failed').length + unreadable,
-        legacySessions: this.store.legacyCount(), ...(unreadable ? { message: issues.storage_error } : issue ? { message: issues[issue] ?? issues.storage_error } : {}) };
-    } catch { this.recovery = { pendingSessions: 0, pendingParts: 0, blockedSessions: 1, legacySessions: 0, message: issues.storage_error }; }
   }
   async refresh(): Promise<DesktopRewindState> {
     const helper = this.options.helper;
     if (helper && this.status === 'idle') {
       try { if (await helper.ready()) { const status = await helper.status(); this.permissions = { screen: status.screen, microphone: status.microphone }; } } catch { /* Preserve the last permission observation. */ }
     }
-    this.inventory(); return this.state();
+    return this.state();
   }
-  async start(hours: number, ownerId?: string): Promise<DesktopRewindState> {
+  async start(hours: number, audioChoice?: 'keep' | 'delete'): Promise<DesktopRewindState> {
     const helper = this.options.helper;
-    if (!helper) throw new Error('Rewind on this computer needs the macOS helper, which this build does not carry');
-    if (![1, 2, 3, 8].includes(hours)) throw new Error('Choose 1, 2, 3 or 8 hours');
-    if (this.status !== 'idle') throw new Error('A Rewind is already running on this Mac');
+    if (!helper) throw new Error(t("desktop.rewind.rewindThisComputerNeedsMacos"));
+    if (![1, 2, 3, 8].includes(hours)) throw new Error(t("desktop.main.choose123Or"));
+    if (this.status !== 'idle') throw new Error(t("desktop.rewind.rewindAlreadyRunningThisMac"));
     const operation = this.operation();
-    this.status = 'starting'; this.error = undefined; this.activity = 'Starting…';
-    let manifest: RewindManifest | undefined;
+    this.status = 'starting'; this.error = undefined; this.recoveryNoticeId = undefined; this.activity = () => t("desktop.rewind.starting");
+    let session: RewindSession | undefined;
     try {
       await this.captureWork.catch(() => undefined); this.check(operation);
-      if (!await helper.ready()) throw new Error(helper.failure() || 'The helper did not start');
+      if (!await helper.ready()) throw new Error(helper.failure() || t("desktop.rewind.helperDidNotStart"));
       this.check(operation); let permissions = await helper.status(); this.check(operation);
       if (permissions.microphone === 'unknown') {
-        this.activity = 'Allow the microphone to record your own voice…';
+        this.activity = () => t("desktop.rewind.allowMicrophoneRecordYourOwn");
         await helper.request('microphone'); this.check(operation);
         const deadline = this.now() + (this.options.microphoneWaitMs ?? 120_000);
         while (permissions.microphone === 'unknown' && this.now() < deadline) {
@@ -172,177 +260,362 @@ export class DesktopRewind {
         }
       }
       this.permissions = { screen: permissions.screen, microphone: permissions.microphone };
-      if (permissions.screen !== 'granted' && permissions.microphone !== 'granted') throw new Error('Screen Recording is off for Impo Computer Use. Allow Screen Recording or Microphone in System Settings.');
+      if (permissions.screen !== 'granted' && permissions.microphone !== 'granted') throw new Error(t("desktop.rewind.screenRecordingOffImpoComputer"));
       const at = this.now();
-      manifest = this.store.create(operation.context.owner, at, at + hours * 3_600_000, this.options.timeZone?.() ?? 'UTC', ownerId);
-      await this.registerInitial(operation, manifest);
+      session = this.store.create(operation.context.owner, at, at + hours * 3_600_000, this.options.timeZone?.() ?? 'UTC', { audioChoice });
+      this.startingId = session.id;
+      const directory = this.store.path(session.owner, session.id);
       const audio = await this.capture(async () => {
         this.check(operation);
-        const result = await helper.audioStart(this.store.path(manifest!.owner, manifest!.id), this.options.partSeconds ?? 30, permissions.microphone === 'granted');
+        const result = await helper.audioStart(directory, this.options.partSeconds ?? 30, permissions.microphone === 'granted');
         try { this.check(operation); } catch (error) { await helper.audioStop().catch(() => undefined); throw error; }
         return result;
       });
       this.check(operation);
-      this.session = this.store.read(manifest.owner, manifest.id); this.sources = { systemAudio: audio.system_audio, microphone: audio.microphone };
-      this.status = 'recording'; this.activity = `Recording · ends at ${this.clock(manifest.plannedEndAt)}`;
+      this.session = session; this.startingId = undefined; this.delivery = new AbortController();
+      this.uploaded = 0; this.waiting = 0; this.droppedMs = 0; this.retryAt = 0;
+      this.sources = { systemAudio: audio.system_audio, microphone: audio.microphone };
+      this.microphoneHeard = audio.microphone === 'on'; this.microphoneLostAt = undefined;
+      this.macSoundHeard = audio.system_audio === 'on';
+      const plannedEndAt = session.plannedEndAt;
+      this.status = 'recording'; this.activity = () => t("desktop.rewind.recordingEndsAtValue", { value: this.clock(plannedEndAt) });
       this.timer = setInterval(() => void this.tick(), 2000); this.timer.unref?.();
-      this.inventory(); return this.state();
+      void this.deliver();
+      void this.resume(); return this.state();
     } catch (failure) {
-      if (operation.epoch === this.epoch && this.options.account() === operation.context) {
-        if (manifest) {
-          try { this.store.close(manifest.owner, manifest.id, this.now()); } catch { /* Preserve all output for recovery. */ }
-        }
-        this.status = 'idle'; this.activity = ''; this.error = this.describe(failure); this.inventory();
+      const message = this.describe(failure);
+      if (session) {
+        try { this.store.remove(session.owner, session.id); }
+        catch { this.options.log?.('rewind: a start that failed left files behind'); }
       }
-      throw new Error(this.describe(failure));
+      this.startingId = undefined;
+      if (operation.epoch === this.epoch && this.options.account() === operation.context) {
+        this.status = 'idle'; this.activity = undefined; this.error = message; void this.resume();
+      }
+      throw new Error(message);
     }
   }
-  /** Stop capture now. Delivery can continue while the recorder is idle. */
   async stop(reason: 'manual' | 'duration' = 'manual'): Promise<DesktopRewindState> {
-    if (this.status !== 'recording') return this.state();
-    const operation = this.operation();
-    await this.finishCapture(operation, reason);
-    await this.sync(false); return this.state();
+    if (this.finishing) await this.finishing;
+    else if (this.status === 'recording') await this.finish(this.operation(), reason);
+    return this.state();
   }
-  private async finishCapture(operation: Operation, reason: 'manual' | 'duration') {
-    const manifest = this.session; if (!manifest) return;
-    const endedAt = reason === 'duration' ? manifest.plannedEndAt : Math.min(this.now(), manifest.plannedEndAt);
-    this.status = 'ending'; this.activity = 'Finishing the last part…';
-    try { await this.capture(() => this.options.helper!.audioStop()); } catch { /* Retain unfinished helper files. */ }
-    this.check(operation);
-    try { this.store.close(manifest.owner, manifest.id, endedAt, reason); }
-    catch { this.error = issues.storage_error; }
-    if (this.timer) clearInterval(this.timer); this.timer = undefined;
-    this.session = undefined; this.sources = undefined; this.level = 0; this.status = 'idle';
-    this.activity = 'Recording stopped. Saved audio will sync when a connection is available.';
-    this.inventory();
+  private finish(operation: Operation, reason: 'manual' | 'duration'): Promise<void> {
+    if (this.finishing) return this.finishing;
+    const session = this.session;
+    if (!session) return Promise.resolve();
+    const work = (async () => {
+      const endedAt = reason === 'duration' ? session.plannedEndAt : Math.min(this.now(), session.plannedEndAt);
+      this.status = 'ending'; this.activity = () => t("desktop.rewind.uploadingLastPart");
+      if (this.timer) clearInterval(this.timer); this.timer = undefined;
+      let lostMs: number | undefined, closed = false, deferred = !!session.registrationPending;
+      try {
+        await this.capture(() => this.options.helper!.audioStop()).catch(() => undefined);
+        this.check(operation);
+        const ended = this.store.end(session, endedAt, reason);
+        if (deferred || ended.registrationPending) {
+          deferred = true;
+          this.store.defer(ended);
+          return;
+        }
+        const delivery = this.delivery;
+        const expired = new Promise<void>(resolve => delivery.signal.addEventListener('abort', () => resolve(), { once: true }));
+        const limit = setTimeout(() => delivery.abort(), this.options.stopUploadMs ?? 20_000);
+        const last = (async () => { await this.uploadWork; await this.sendParts(operation, ended); })().catch(() => undefined);
+        await Promise.race([last, expired]);
+        clearTimeout(limit); delivery.abort();
+        this.check(operation);
+        if (this.store.parts(ended).length) {
+          deferred = true;
+          this.store.defer(ended);
+          return;
+        }
+        lostMs = this.droppedMs;
+        closed = await this.sendEnd(operation, ended);
+      } catch { this.options.log?.('rewind: the stop did not complete; the end is sent later'); }
+      finally {
+        if (operation.epoch === this.epoch && this.session?.id === session.id) {
+          const pending = this.uploadWork;
+          this.delivery.abort(); this.uploadWork = undefined;
+          if (!deferred) {
+            try {
+              if (this.store.parts(session).length) { this.store.defer(session); deferred = true; }
+              else { lostMs ??= this.droppedMs; this.store.dropAudio(session); }
+            } catch { this.options.log?.('rewind: the files of an ended Rewind could not be settled'); }
+          }
+          this.session = undefined; this.sources = undefined; this.level = 0;
+          this.uploaded = 0; this.waiting = 0; this.activity = undefined;
+          this.error = deferred ? deferredRegistration : lostMs ? () => rewindCopy.dropped(lostMs!) : undefined; this.status = 'idle';
+          this.recoveryNoticeId = deferred ? session.id : undefined;
+          if (deferred) void (pending ?? Promise.resolve()).then(() => this.resume());
+          else if (!closed) this.retryEndsLater();
+        }
+      }
+    })().finally(() => { if (this.finishing === work) this.finishing = undefined; });
+    this.finishing = work; return work;
   }
   /** Invalidate first: an old request completion can no longer delete files or send another part. */
   async abandon(): Promise<void> {
     this.controller.abort(); this.controller = new AbortController(); this.epoch++;
-    const manifest = this.session; this.session = undefined;
+    this.delivery.abort(); this.uploadWork = undefined; this.finishing = undefined; this.endWork = undefined;
+    const session = this.session; this.session = undefined; this.startingId = undefined;
     if (this.timer) clearInterval(this.timer); this.timer = undefined;
-    this.sources = undefined; this.level = 0; this.status = 'idle'; this.activity = ''; this.error = undefined;
-    this.recovery = undefined; this.recoveryOwner = undefined;
+    if (this.endTimer) clearTimeout(this.endTimer); this.endTimer = undefined;
+    this.uploaded = 0; this.waiting = 0; this.droppedMs = 0;
+    this.sources = undefined; this.level = 0; this.status = 'idle'; this.activity = undefined; this.error = undefined;
+    this.recoveryNoticeId = undefined;
     await this.capture(async () => { await this.options.helper?.audioStop(); }).catch(() => undefined);
-    if (manifest) { try { this.store.close(manifest.owner, manifest.id, Math.min(this.now(), manifest.plannedEndAt)); } catch { /* Keep original files. */ } }
+    if (session) {
+      try {
+        const ended = this.store.end(session, Math.min(this.now(), session.plannedEndAt), 'manual');
+        if (session.registrationPending) this.store.defer(ended);
+        else this.store.dropAudio(session);
+      }
+      catch { this.options.log?.('rewind: an abandoned Rewind left files behind'); }
+    }
   }
   async tick(): Promise<void> {
     // Health/deadline checks do not wait behind a slow network request.
     if (!this.healthWork) this.healthWork = this.health().catch(() => undefined).finally(() => { this.healthWork = undefined; });
-    await this.healthWork; await this.sync(false);
+    await this.healthWork; await this.deliver();
   }
   private async health() {
     if (this.status !== 'recording' || !this.session || !this.options.helper) return;
-    const operation = this.operation(), manifest = this.session;
-    if (this.now() >= manifest.plannedEndAt) {
-      await this.finishCapture(operation, 'duration');
-      const hours = Math.round((manifest.plannedEndAt - manifest.startedAt) / 3_600_000);
-      this.options.ended?.({ title: 'Rewind saved', body: `It stopped after the ${hours === 1 ? '1 hour' : `${hours} hours`} you chose.` }); return;
+    const operation = this.operation(), session = this.session;
+    if (this.now() >= session.plannedEndAt) {
+      const hours = Math.round((session.plannedEndAt - session.startedAt) / 3_600_000);
+      await this.finish(operation, 'duration');
+      if (operation.epoch !== this.epoch) return;
+      const { error } = this.state(), body = t("desktop.rewind.endedAfterDuration", { hours });
+      this.options.ended?.(error ? { title: t("desktop.rewind.rewindStopped"), body: `${body} ${error}` } : { title: t("desktop.rewind.rewindSaved"), body });
+      return;
     }
-    let audio: HelperAudioStatus;
-    try { audio = await this.options.helper.audioStatus(); }
-    catch { this.check(operation); await this.finishCapture(operation, 'manual'); this.options.ended?.({ title: 'Rewind stopped', body: 'The recording stopped on its own. What it recorded is saved.' }); return; }
+    let audio: HelperAudioStatus | undefined;
+    try { audio = await this.options.helper.audioStatus(); } catch { this.check(operation); }
     this.check(operation);
-    if (this.status !== 'recording' || this.session?.id !== manifest.id) return;
-    this.level = audio.level; this.sources = { systemAudio: audio.system_audio, microphone: audio.microphone };
-    if (!audio.recording) { await this.finishCapture(operation, 'manual'); this.options.ended?.({ title: 'Rewind stopped', body: 'The recording stopped on its own. What it recorded is saved.' }); }
-  }
-  async retryUploads(): Promise<DesktopRewindState> { await this.sync(true); return this.state(); }
-  private async sync(explicit: boolean) {
-    if (!this.options.account()) return;
-    const operation = this.operation();
-    if (this.uploadWork?.epoch === operation.epoch) {
-      this.uploadWork.again = true; this.uploadWork.retry ||= explicit; return this.uploadWork.promise;
+    if (!this.recording(session)) return;
+    if (audio?.recording) {
+      this.level = audio.level;
+      this.sources = { systemAudio: audio.system_audio, microphone: audio.microphone };
+      this.watchMicrophone();
+      return;
     }
-    const previous = this.uploadWork?.promise;
-    const promise = (async () => {
-      await previous?.catch(() => undefined); this.check(operation);
-      do {
-      const retryBlocked = this.uploadWork?.retry === true;
-      if (this.uploadWork) { this.uploadWork.again = false; this.uploadWork.retry = false; }
-      const { sessions } = this.store.list(operation.context.owner);
-      for (const saved of sessions) {
-        this.check(operation);
-        if (this.status === 'starting') break;
-        try {
-          let manifest = this.store.seal(saved.owner, saved.id);
-          if (saved.id !== this.session?.id && !manifest.ended) manifest = this.store.close(saved.owner, saved.id);
-          this.store.cleanup(manifest);
-          if (manifest.endAccepted) { this.store.prune(manifest); continue; }
-          if (manifest.issue === 'session_missing' || (manifest.issue && manifest.issue !== 'upload_failed' && !retryBlocked)) continue;
-          await this.upload(operation, manifest);
-        } catch (failure) {
-          this.check(operation);
-          const issue = ownerUnavailable(failure) ? 'owner_unavailable' : failure instanceof ApiError
-            ? failure.code === 'session_unknown' || failure.code === 'session_deleted' || failure.status === 404 ? 'session_missing'
-              : failure.status === 409 ? 'conflict' : failure.status >= 400 && failure.status < 500 && ![401, 408, 429].includes(failure.status) ? 'part_invalid' : 'upload_failed'
-            : failure instanceof Error && failure.message === 'receipt_mismatch' ? 'receipt_mismatch' : failure instanceof Error && failure.message === 'part_invalid' ? 'part_invalid' : 'storage_error';
-          this.store.update(saved.owner, saved.id, value => { value.issue = issue; });
-          if (saved.id === this.session?.id) this.error = issues[issue];
-          if (failure instanceof ApiError && failure.status === 401) break;
-        }
-      }
-      } while (this.uploadWork?.again && operation.epoch === this.epoch);
-    })().catch(failure => {
-      if (operation.epoch === this.epoch && this.options.account() === operation.context && !operation.signal.aborted) {
-        this.error = issues.storage_error; this.options.log?.('rewind: recovery deferred; saved files retained');
-      }
-    }).finally(() => {
-      if (this.uploadWork?.promise === promise) this.uploadWork = undefined;
-      if (operation.epoch === this.epoch && this.options.account() === operation.context) {
-        if (this.session) { try { this.session = this.store.read(this.session.owner, this.session.id); } catch { this.error = issues.storage_error; } }
-        this.inventory();
-      }
-    });
-    this.uploadWork = { epoch: operation.epoch, promise, again: false, retry: explicit }; return promise;
+    await this.finish(operation, 'manual');
+    if (operation.epoch !== this.epoch || this.state().status !== 'idle') return;
+    this.error ??= () => rewindCopy.stoppedAlone;
+    this.options.ended?.({ title: t("desktop.rewind.rewindStopped"), body: this.state().error ?? rewindCopy.stoppedAlone });
   }
-  private registration(manifest: RewindManifest) {
-    return { sessionId: manifest.id, startedAt: new Date(manifest.startedAt).toISOString(), plannedEndAt: new Date(manifest.plannedEndAt).toISOString(), timeZone: manifest.timeZone, source: 'desktop' };
-  }
-  private async registerInitial(operation: Operation, manifest: RewindManifest) {
-    if (manifest.registered) return;
-    await this.request(operation, manifest, '/listening/sessions', this.registration(manifest));
-    this.store.update(manifest.owner, manifest.id, value => { value.registered = true; });
-  }
-  private async upload(operation: Operation, manifest: RewindManifest) {
-    await this.registerInitial(operation, manifest);
-    if (manifest.batchIds && !manifest.manifestAccepted) {
-      await this.request(operation, manifest, '/listening/sessions', { ...this.registration(manifest), batchIds: manifest.batchIds, existingOnly: true });
-      manifest = this.store.update(manifest.owner, manifest.id, value => { value.manifestAccepted = true; });
-    }
-    for (const part of manifest.parts.filter(p => !p.receipt && !p.deleted)) {
-      this.check(operation);
-      const audio = this.store.audio(manifest, part).toString('base64');
-      if (!audio.length || audio.length > 1_048_576) throw new Error('part_invalid');
-      let receipt: unknown, deleted = false;
+  private deliver(): Promise<void> {
+    if (this.uploadWork) return this.uploadWork;
+    const session = this.session;
+    if (!session || this.status !== 'recording' || this.now() < this.retryAt) return Promise.resolve();
+    let operation: Operation;
+    try { operation = this.operation(); } catch { return Promise.resolve(); }
+    const work = this.sendParts(operation, session).catch(async (failure) => {
+      if (!this.recording(session) || operation.signal.aborted) return;
+      if (!refused(failure)) {
+        this.error = registrationInterrupted;
+        this.retryAt = this.now() + partRetryMs;
+        return;
+      }
+      this.status = 'ending';
+      if (this.timer) clearInterval(this.timer);
+      this.timer = undefined;
+      await this.capture(() => this.options.helper!.audioStop()).catch(() => undefined);
+      if (operation.signal.aborted || this.session?.id !== session.id) return;
       try {
-        receipt = await this.request(operation, manifest, '/listening/batches', { batchId: part.batchId, streamId: manifest.streamId, sequence: part.sequence, sessionId: manifest.id,
-          items: [{ segmentId: part.segmentId, startedAt: part.startedAt, endedAt: part.endedAt, mimeType: 'audio/mp4', audio }] });
+        const ended = this.store.end(session, Math.min(this.now(), session.plannedEndAt), 'manual');
+        this.store.block(ended, blockedReason(failure));
+      } catch { this.options.log?.('rewind: refused recording status could not be saved'); }
+      this.session = undefined;
+      this.sources = undefined;
+      this.level = this.waiting = 0;
+      this.activity = undefined;
+      this.error = () => `${this.describe(failure)} ${audioKept()}`;
+      this.recoveryNoticeId = session.id;
+      this.status = 'idle';
+      this.options.ended?.({ title: t("desktop.rewind.rewindStopped"), body: this.error() });
+    }).catch(() => undefined).finally(() => { if (this.uploadWork === work) this.uploadWork = undefined; });
+    this.uploadWork = work; return work;
+  }
+  private register(operation: Operation, session: RewindSession, signal: AbortSignal) {
+    const registration = this.registrationWork.catch(() => undefined).then(async () => {
+      signal.throwIfAborted();
+      const kept = this.store.read(session.owner, session.id);
+      if (!kept.registrationPending) return kept;
+      const requestSignal = () => AbortSignal.any([signal, AbortSignal.timeout(endRequestMs)]);
+      if (session.audioChoice) await this.request(operation, session, '/profile', {
+        rewindAudio: session.audioChoice,
+      }, requestSignal(), 'PATCH');
+      signal.throwIfAborted();
+      const result = await this.request<{ session: { status: string } }>(operation, session, '/listening/sessions', {
+        sessionId: session.id,
+        startedAt: new Date(session.startedAt).toISOString(),
+        plannedEndAt: new Date(session.plannedEndAt).toISOString(),
+        timeZone: session.timeZone,
+        source: 'desktop',
+      }, requestSignal());
+      signal.throwIfAborted();
+      if (result.session.status !== 'recording')
+        throw new ApiError(410, t("desktop.rewind.rewindCouldNotStart"), 'session_closed');
+      return this.store.markRegistered(session);
+    });
+    this.registrationWork = registration;
+    return registration;
+  }
+  private async sendParts(operation: Operation, session: RewindSession, delivery = this.delivery.signal) {
+    const signal = AbortSignal.any([operation.signal, delivery]);
+    const current = () => this.session?.id === session.id;
+    if (session.registrationPending) {
+      if (current()) this.waiting = this.store.parts(session).length;
+      session = await this.register(operation, session, signal);
+      if (current()) {
+        this.session = session;
+        if (this.error === registrationInterrupted) this.error = undefined;
+      }
+    }
+    const parts = this.store.parts(session);
+    const heard = Math.max(0, ...parts.map(part => Date.parse(part.endedAt)));
+    if (heard > (session.heardUntil ?? session.startedAt)) {
+      try { session = this.store.heard(session, heard); if (this.session?.id === session.id) this.session = session; }
+      catch { this.options.log?.('rewind: the recording progress could not be saved'); }
+    }
+    for (const [index, part] of parts.entries()) {
+      this.check(operation);
+      if (signal.aborted) return;
+      if (current()) this.waiting = parts.length - index;
+      const identity = {
+        batchId: rewindPartId(session.id, part.sequence, 'batch'),
+        segmentId: rewindPartId(session.id, part.sequence, 'segment'),
+      };
+      try {
+        const audio = this.store.audio(session, part).toString('base64');
+        await this.request(operation, session, '/listening/batches', { batchId: identity.batchId, streamId: session.streamId, sequence: part.sequence, sessionId: session.id,
+          items: [{ segmentId: identity.segmentId, startedAt: part.startedAt, endedAt: part.endedAt, mimeType: 'audio/mp4', audio }] }, signal);
+        if (current()) this.uploaded++;
+        if (this.recording(session) && this.error === uploadInterrupted) this.error = undefined;
       } catch (failure) {
         this.check(operation);
-        if (failure instanceof ApiError && failure.status === 410 && failure.code === 'batch_deleted') deleted = true;
-        else throw failure;
+        if (refused(failure) && (session.deferredStart || (session.ended && closedByServer(failure)))) throw failure;
+        const retry = failure instanceof ApiError && !refused(failure);
+        if (this.recording(session)) this.error = retry ? uploadInterrupted : partRefused;
+        if (retry) { if (current()) this.retryAt = this.now() + partRetryMs; return; }
+        if (current()) this.droppedMs += duration([part]);
       }
-      this.check(operation);
-      if (!deleted && !matchingReceipt(receipt, manifest, part)) throw new Error('receipt_mismatch');
-      this.store.acknowledge(manifest, part, receipt, deleted);
+      this.store.removePart(session, part);
     }
-    this.check(operation);
-    manifest = this.store.update(manifest.owner, manifest.id, value => { delete value.issue; });
-    if (manifest.ended) {
-      if (!manifest.batchIds || this.store.hasUnknown(manifest)) { this.store.update(manifest.owner, manifest.id, value => { value.issue = 'unknown_output'; }); return; }
-      if (manifest.parts.some(part => !part.receipt && !part.deleted) || !manifest.manifestAccepted) return;
-      await this.request(operation, manifest, `/listening/sessions/${manifest.id}/end`, { endedAt: new Date(manifest.ended.at).toISOString(), reason: manifest.ended.reason });
-      manifest = this.store.update(manifest.owner, manifest.id, value => { value.endAccepted = true; });
-      this.store.prune(manifest);
-    }
-    if (manifest.id === this.session?.id) this.error = undefined;
+    if (current()) this.waiting = 0;
   }
-  private clock(at: number) { return new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); }
+  private async sendEnd(operation: Operation, session: RewindSession): Promise<boolean> {
+    if (!session.ended) return false;
+    try {
+      await this.request(operation, session, `/listening/sessions/${session.id}/end`, { endedAt: new Date(session.ended.at).toISOString(), reason: session.ended.reason },
+        AbortSignal.any([operation.signal, AbortSignal.timeout(endRequestMs)]));
+    } catch (failure) {
+      this.check(operation);
+      if (!refused(failure)) return false;
+    }
+    this.store.remove(session.owner, session.id); return true;
+  }
+  private retryEndsLater() {
+    if (this.endTimer) return;
+    this.endTimer = setTimeout(() => { this.endTimer = undefined; void this.resume(); }, endRetryMs);
+    this.endTimer.unref?.();
+  }
+  private recoverRecording(operation: Operation, session: RewindSession): Promise<boolean> {
+    const existing = this.recovering.get(session.id);
+    if (existing) return existing;
+    const id = session.id;
+    const work: Promise<boolean> = (async () => {
+      this.check(operation);
+      if (!session.ended) {
+        const heard = Math.max(session.heardUntil ?? session.startedAt, ...this.store.parts(session).map(part => Date.parse(part.endedAt)));
+        session = this.store.end(session, heard, 'manual');
+      }
+      if (!session.deferredStart) session = this.store.defer(session);
+      try {
+        await this.sendParts(operation, session, AbortSignal.timeout(20_000));
+        if (this.store.parts(session).length || !await this.sendEnd(operation, session)) return false;
+        this.clearRecoveryNotice(id);
+        return true;
+      } catch (failure) {
+        this.check(operation);
+        if (!refused(failure)) return false;
+        if (closedByServer(failure)) {
+          const rest = await this.splitUnsent(operation, session);
+          if (!rest) return false;
+          if (rest !== session) {
+            this.clearRecoveryNotice(id);
+            return await this.recoverRecording(operation, rest);
+          }
+        }
+        this.store.block(session, blockedReason(failure));
+        if (!this.session) {
+          this.error = () => `${this.describe(failure)} ${audioKept()}`;
+          this.recoveryNoticeId = id;
+        }
+        throw new Error(this.describe(failure));
+      }
+    })().finally(() => {
+      if (this.recovering.get(id) === work) this.recovering.delete(id);
+    });
+    this.recovering.set(id, work);
+    return work;
+  }
+  private async splitUnsent(operation: Operation, session: RewindSession): Promise<RewindSession | undefined> {
+    let answer: { session: { endReason: string | null; audioRetention?: string | null } };
+    try { answer = await this.request(operation, session, `/listening/sessions/${session.id}`, undefined, AbortSignal.any([operation.signal, AbortSignal.timeout(endRequestMs)])); }
+    catch (failure) { this.check(operation); return refused(failure) ? session : undefined; }
+    if (answer.session.endReason !== 'abandoned') return session;
+    return this.store.splitUnsent(session, answer.session.audioRetention === 'delete' ? 'delete' : undefined, this.now()) ?? session;
+  }
+  resume(): Promise<void> {
+    if (this.endWork) return this.endWork;
+    let operation: Operation;
+    try { operation = this.operation(); } catch { return Promise.resolve(); }
+    const owner = operation.context.owner;
+    const work = (async () => {
+      let unsent = false;
+      for (const id of this.store.ids(owner)) {
+        this.check(operation);
+        if (id === this.session?.id || id === this.startingId) continue;
+        try {
+          let session: RewindSession;
+          try { session = this.store.read(owner, id); } catch { this.store.remove(owner, id); continue; }
+          if (session.blocked) {
+            if (!this.session && !this.error) {
+              this.error = audioKept;
+              this.recoveryNoticeId = id;
+            }
+            continue;
+          }
+          if (session.recordFirst && (session.deferredStart || !session.ended)) {
+            if (session.ownerId) continue;
+            try {
+              if (!await this.recoverRecording(operation, session)) unsent = true;
+            } catch {
+              this.check(operation);
+              if (!this.store.read(owner, id).blocked) unsent = true;
+            }
+            continue;
+          }
+          this.store.dropAudio(session);
+          if (!session.ended) session = this.store.end(session, session.heardUntil ?? session.startedAt, 'manual');
+          if (session.endAccepted || this.now() > session.plannedEndAt + endForgetMs) this.store.remove(owner, id);
+          else if (!await this.sendEnd(operation, session)) unsent = true;
+        } catch { this.check(operation); unsent = true; }
+      }
+      if (unsent) this.retryEndsLater();
+    })().catch(() => this.options.log?.('rewind: earlier Rewinds could not be closed now')).finally(() => { if (this.endWork === work) this.endWork = undefined; });
+    this.endWork = work; return work;
+  }
+  private clock(at: number) { return new Date(at).toLocaleTimeString(desktopLanguage().language, { hour: '2-digit', minute: '2-digit' }); }
   private describe(error: unknown) {
-    if (ownerUnavailable(error)) return 'This group is no longer available. Switch to Personal to start a Rewind.';
-    if (error instanceof ApiError && error.code === 'subscription_required') return 'Rewinds longer than 1 hour are part of Impo Pro. Choose 1 hour, or subscribe on your iPhone.';
-    return error instanceof Error ? error.message : 'Rewind could not start. Saved files have been retained.';
+    if (error instanceof ApiError) {
+      if (error.status === 402) return rewindCopy.planLimit;
+      if (error.status === 403) return rewindCopy.consent;
+      if (error.code === 'unreachable' || error.status >= 500 || error.status === 408 || error.status === 429) return rewindCopy.offline;
+    }
+    return error instanceof Error ? error.message : t("desktop.rewind.rewindCouldNotStart");
   }
 }

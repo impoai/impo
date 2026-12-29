@@ -8,37 +8,50 @@ struct GadgetsView: View {
     @Environment(GadgetsModel.self) private var store
     @Environment(\.dismiss) private var dismiss
     var isTab = false
+    var onBackToHome: (() -> Void)?
     @State private var setup: GadgetSetupModel?
+    @State private var moved: MovedGadget?
+    @State private var buildingOwn = false
+
+    private var missingDetail: Bool {
+        store.navigation != nil && !store.gadgets.contains { $0.id == store.selectedID }
+    }
 
     var body: some View {
         ZStack {
             if let gadget = store.gadgets.first(where: { $0.id == store.selectedID }), setup == nil {
-                GadgetDetailView(gadget: gadget, backLabel: store.navigation?.backLabel ?? "Back to Gadgets") { app.selectedTab = store.closePage() }.id(gadget.id)
+                GadgetDetailView(gadget: gadget, backLabel: store.navigation?.backLabel ?? String(localized: "Back to Gadgets"),
+                                 onMoved: { moved = MovedGadget(gadget: gadget.name, groupID: $0, groupName: $1) }) { closeGadget() }.id(gadget.id)
             } else if let navigation = store.navigation, setup == nil {
                 VStack(alignment: .leading, spacing: AppSpace.s4) {
-                    TopBar(title: "Gadget", onBack: { app.selectedTab = store.closePage() }, space: app.activeFamilyName)
+                    TopBar(title: String(localized: "Gadget"), onBack: { closeGadget() }, space: app.activeFamilyName)
                     if !store.loaded && store.error == nil {
                         ProgressView("Loading gadget…")
                     } else {
-                        StatusLine(text: store.error ?? "This gadget is no longer in this space.", tone: .attention)
+                        StatusLine(text: store.error ?? String(localized: "This gadget is no longer in this space."), tone: .attention)
                         Button("Try again") { Task { await store.refresh(using: app) } }.buttonStyle(SecondaryButtonStyle())
                     }
-                    Button(navigation.backLabel) { app.selectedTab = store.closePage() }.buttonStyle(SecondaryButtonStyle())
+                    Button(navigation.backLabel) { closeGadget() }.buttonStyle(SecondaryButtonStyle())
                     Spacer()
                 }.padding(.horizontal, AppLayout.pageInset)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    TopBar(title: setup == nil ? "Gadgets" : "Set up a gadget",
-                           onBack: setup != nil || !isTab ? { if setup != nil { endSetup() } else { dismiss() } } : nil, space: app.activeFamilyName) {
-                        if setup == nil {
-                            CircleButton(symbol: "plus", label: "Set up a gadget", action: beginSetup)
+                    TopBar(title: pageTitle,
+                           onBack: setup != nil || buildingOwn || !isTab ? { back() } : nil, space: app.activeFamilyName) {
+                        if setup == nil && !buildingOwn {
+                            CircleButton(symbol: "plus", label: String(localized: "Set up a gadget"), action: beginSetup)
                                 .disabled(app.listeningScope == nil).accessibilityIdentifier("gadgets.add")
                         }
                     }
                     ScrollView {
                         if let setup { GadgetSetupView(setup: setup, onDone: endSetup).padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s3).padding(.bottom, AppSpace.s6) }
+                        else if buildingOwn { GadgetsIntroduction(signedIn: app.listeningScope != nil, setUp: nil).padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s3).padding(.bottom, AppSpace.s6) }
                         else { list.padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s3).padding(.bottom, AppSpace.s6) }
-                    }.scrollIndicators(.hidden).refreshable { await store.refresh(using: app) }
+                    }.scrollIndicators(.hidden).refreshable {
+                        async let shop: Void = GadgetShopStore.shared.refresh(ifOlderThan: 0)
+                        await store.refresh(using: app)
+                        await shop
+                    }
                     .overlay(alignment: .top) { ScrollTopFade() }
                 }
             }
@@ -47,24 +60,89 @@ struct GadgetsView: View {
         .foregroundStyle(InstantStyle.ink).tint(InstantStyle.forest)
         .primaryPageTask(id: app.listeningScope) {
             store.configure(scope: app.listeningScope)
-            if !store.loaded { await store.refresh(using: app) }
+            if !app.isFamilyContext, !store.loaded { await store.refresh(using: app, automatic: true) }
             if !store.invitesLoaded && !Task.isCancelled { await store.refreshInvites(using: app) }
         }
+        .primaryPageTask { await GadgetShopStore.shared.refresh(ifOlderThan: 30) }
         // Pairing, renames, online changes and sharing arrive as `gadgets` notices (contracts/sync.md).
         .syncs([SyncResource.gadgets]) {
-            async let gadgets: Void = store.refresh(using: app)
+            async let gadgets: Void = store.refresh(using: app, automatic: true, fromNotice: true)
             async let invites: Void = store.refreshInvites(using: app)
             _ = await (gadgets, invites)
         }
+        .preference(key: GroupInPlaceBack.self, value: setup != nil || store.navigation != nil || buildingOwn)
+        .swipeBack(enabled: setup != nil || missingDetail || buildingOwn, coordinateSpace: .local) {
+            if setup != nil { endSetup() } else if missingDetail { closeGadget() } else { buildingOwn = false }
+        }
         .onDisappear { setup?.stop(); setup = nil }
         .onChange(of: pageActive) { _, active in if !active { setup?.stop(); setup = nil } }
+        .onChange(of: app.listeningScope) { _, _ in moved = nil }
+        .onChange(of: store.selectedID) { _, id in if id != nil { buildingOwn = false } }
+    }
+
+    private var pageTitle: String {
+        if setup != nil { return String(localized: "Set up a gadget") }
+        return buildingOwn ? GadgetShopText.buildYourOwn : String(localized: "Gadgets")
+    }
+
+    private func back() {
+        if setup != nil { endSetup() } else if buildingOwn { buildingOwn = false } else { dismiss() }
+    }
+
+    private struct MovedGadget { let gadget: String; let groupID: String; let groupName: String }
+
+    private func movedNotice(_ moved: MovedGadget) -> some View {
+        VStack(alignment: .leading, spacing: AppSpace.s2) {
+            Text("\(moved.gadget) is now in \(moved.groupName).").font(AppFont.rowTitle).fixedSize(horizontal: false, vertical: true)
+            Text("Everyone in the group can use and manage it.")
+                .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: AppSpace.s3) {
+                Button("Not now") { self.moved = nil }.buttonStyle(SecondaryButtonStyle())
+                Button(String(localized: "Switch to \(moved.groupName)")) {
+                    self.moved = nil
+                    app.switchContext(to: moved.groupID)
+                    app.openGroupPage()
+                }.buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("gadget.moved.switch")
+            }
+        }
+        .padding(AppSpace.s3).paperSurface(cornerRadius: AppRadii.lg)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("gadget.moved")
+    }
+
+    private func closeGadget() {
+        let returnTab = store.closePage()
+        if returnTab == GroupTab.members.rawValue, let onBackToHome { onBackToHome() }
+    }
+
+    private var heading: some View {
+        PageHeading(eyebrow: String(localized: "Gadgets"), title: String(localized: "A space for each gadget."),
+                    subtitle: String(localized: "Keep its task, connection and capabilities together."))
+    }
+
+    @ViewBuilder private var setUpAction: some View {
+        if app.listeningScope != nil {
+            Button(action: beginSetup) { ImpoLabel(String(localized: "Set up a gadget"), icon: "plus") }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("gadgets.setup")
+        } else {
+            Text("Sign in to set up a gadget.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+        }
+    }
+
+    private var buildYourOwnRow: some View {
+        Button { buildingOwn = true } label: {
+            ListRowLabel(icon: "wrench", title: GadgetShopText.buildYourOwn)
+        }
+        .buttonStyle(RowPressStyle()).paperSurface()
+        .accessibilityIdentifier("gadgets.buildYourOwn")
     }
 
     private var list: some View {
-        let unread = app.readState.sessionsByTask
+        let chinese = GadgetShopStore.chineseInterface
+        let products = GadgetShopStore.shared.products
         return VStack(alignment: .leading, spacing: AppSpace.s5) {
-            PageHeading(eyebrow: "Gadgets", title: "A space for each gadget.",
-                        subtitle: "Keep its conversation, connection and capabilities together.")
+            if let moved { movedNotice(moved) }
+            if !chinese { heading }
             if !store.invites.isEmpty || store.inviteError != nil { GadgetInvitesSection() }
             if let error = store.error {
                 VStack(alignment: .leading, spacing: AppSpace.s3) {
@@ -75,16 +153,20 @@ struct GadgetsView: View {
             }
             if !store.loaded && store.error == nil {
                 ProgressView("Loading gadgets…").accessibilityIdentifier("gadgets.loading")
-            } else if store.loaded && store.gadgets.isEmpty && store.error == nil {
+            } else if !chinese && store.loaded && store.gadgets.isEmpty && store.error == nil {
                 // No gadget yet: introduce gadgets and the SDK instead of an empty list.
                 // The identifier sits on the headline: on a container it would replace every child's own identifier.
                 GadgetsIntroduction(signedIn: app.listeningScope != nil, setUp: beginSetup)
+            }
+            if chinese {
+                if !products.isEmpty { GadgetShopSection(products: products) }
+                setUpAction
+                if !store.gadgets.isEmpty { heading }
             }
             // The gadgets in one frosted card, like Today's posts.
             if !store.gadgets.isEmpty {
             LazyVStack(spacing: 0) {
                 ForEach(store.gadgets) { gadget in
-                    let session = gadget.conversation.flatMap { unread[$0.taskId.lowercased()] }
                     Button { store.selectedID = gadget.id } label: {
                         HStack(spacing: AppSpace.s3) {
                             ImpoIcon("waypoints", size: 19)
@@ -92,17 +174,15 @@ struct GadgetsView: View {
                                 .frame(width: 24).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(gadget.name).font(AppFont.rowTitle).foregroundStyle(InstantStyle.ink)
-                                    .accessibilityLabel(ReadStateRules.sessionLabel(gadget.name, session))
                                 if let share = gadget.shareLabel {
                                     Text(share).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                                         .accessibilityIdentifier("gadget.row.share.\(gadget.id)")
                                 }
                                 if let line = gadget.locationLabel { Text(line).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
                                 GadgetConnectionStatus(gadget: gadget, stale: store.error != nil)
-                                Text("\(gadget.originLabel) · Conversation & device").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
+                                Text("\(gadget.originLabel) · Task & device").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                             }
                             Spacer(minLength: 4)
-                            SessionUnreadMark(session: session).accessibilityIdentifier("gadget.row.unread.\(gadget.id)")
                             ImpoIcon("chevron.right", size: 14).foregroundStyle(InstantStyle.icon).accessibilityHidden(true)
                         }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                             .padding(AppSpace.s3).contentShape(Rectangle())
@@ -110,6 +190,7 @@ struct GadgetsView: View {
                 }
             }.padding(AppSpace.s1).paperSurface()
             }
+            if chinese { buildYourOwnRow }
         }
     }
 
@@ -128,24 +209,26 @@ struct GadgetsView: View {
 struct GadgetsIntroduction: View {
     @Environment(\.openURL) private var openURL
     let signedIn: Bool
-    let setUp: () -> Void
+    let setUp: (() -> Void)?
     static let developersURL = URL(string: "https://impo.ai/developers/")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s5) {
             VStack(alignment: .leading, spacing: AppSpace.s3) {
                 Text("agent around you").font(AppFont.h2).accessibilityIdentifier("gadgets.empty")
-                Text("A gadget is a small device that listens, sees or speaks for your agent. Build one with the Impo Gadget SDK on an ESP32 board, or set up a gadget you already have. Each gadget gets its own conversation here, and you can talk to it live.")
+                Text("A gadget is a small device that listens, sees or speaks for your agent. Build one with the Impo Gadget SDK on an ESP32 board, or set up a gadget you already have. Each gadget gets its own task here, and you can talk to it live.")
                     .font(AppFont.body).foregroundStyle(InstantStyle.muted)
             }
-            if signedIn {
-                Button(action: setUp) { ImpoLabel("Set up a gadget", icon: "plus") }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("gadgets.setup")
-            } else {
-                Text("Sign in to set up a gadget.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+            if let setUp {
+                if signedIn {
+                    Button(action: setUp) { ImpoLabel(String(localized: "Set up a gadget"), icon: "plus") }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .accessibilityIdentifier("gadgets.setup")
+                } else {
+                    Text("Sign in to set up a gadget.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
+                }
             }
-            Button { openURL(Self.developersURL) } label: { ImpoLabel("Build a gadget with the SDK", icon: "arrow-up-right") }
+            Button { openURL(Self.developersURL) } label: { ImpoLabel(String(localized: "Build a gadget with the SDK"), icon: "arrow-up-right") }
                 .buttonStyle(TextButtonStyle())
                 .accessibilityIdentifier("gadgets.sdk")
             GadgetDiscoveryLinks()
@@ -162,11 +245,11 @@ private struct GadgetDiscoveryLinks: View {
             Text("Find your hardware.").font(AppFont.h2)
             Text("Start with an ESP32 board, a Raspberry Pi or Linux device, or a ListenAI ARCS board. Explore displays, voice companions, buttons and sensors, then follow the setup guide for your device.")
                 .font(AppFont.body).foregroundStyle(InstantStyle.muted)
-            Button { openURL(URL(string: "https://impo.ai/hardware/#hardware")!) } label: { ImpoLabel("Browse hardware", icon: "arrow-up-right") }
+            Button { openURL(URL(string: "https://impo.ai/hardware/#hardware")!) } label: { ImpoLabel(String(localized: "Browse hardware"), icon: "arrow-up-right") }
                 .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("gadgets.hardware")
-            Button { openURL(URL(string: "https://impo.ai/hardware/#connect")!) } label: { ImpoLabel("Setup guides & SDK", icon: "arrow-up-right") }
+            Button { openURL(URL(string: "https://impo.ai/hardware/#connect")!) } label: { ImpoLabel(String(localized: "Setup guides & SDK"), icon: "arrow-up-right") }
                 .buttonStyle(TextButtonStyle())
-            Button { openURL(URL(string: "https://impo.ai/hardware/#ideas")!) } label: { ImpoLabel("Explore project ideas", icon: "arrow-up-right") }
+            Button { openURL(URL(string: "https://impo.ai/hardware/#ideas")!) } label: { ImpoLabel(String(localized: "Explore project ideas"), icon: "arrow-up-right") }
                 .buttonStyle(TextButtonStyle())
             Text("Check each device’s support status. Catalog entries marked “To review” have not been confirmed compatible with Impo. Project ideas are concepts to prototype.")
                 .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
@@ -180,7 +263,7 @@ private struct GadgetConnectionStatus: View {
     var body: some View {
         HStack(spacing: 7) {
             Circle().frame(width: 6, height: 6).accessibilityHidden(true)
-            Text(stale ? "Connection unknown" : gadget.connectionLabel)
+            Text(stale ? String(localized: "Connection unknown") : gadget.connectionLabel)
         }.font(AppFont.meta.weight(.medium))
             .foregroundStyle(stale || !gadget.online ? InstantStyle.muted : InstantStyle.success)
             .accessibilityElement(children: .combine)
@@ -192,7 +275,8 @@ private struct GadgetDetailView: View {
     @Environment(GadgetsModel.self) private var store
     @Environment(ConversationsModel.self) private var conversations
     let gadget: Gadget
-    var backLabel = "Back to Gadgets"
+    var backLabel = String(localized: "Back to Gadgets")
+    var onMoved: (_ groupID: String, _ groupName: String) -> Void = { _, _ in }
     let onBack: () -> Void
     @State private var deviceDetails = false
     @State private var removing = false
@@ -209,24 +293,25 @@ private struct GadgetDetailView: View {
     /// Person-to-person sharing is for Personal gadgets only (contracts/family.md, Gadgets).
     private var sharesPersonally: Bool { gadget.canManage && !app.isFamilyContext }
     /// The person's own Personal gadget can move into their Family without pairing again.
-    private var movesToFamily: Bool { gadget.canManage && !app.isFamilyContext && app.familyEnabled && app.family.familyContext != nil }
+    private var movesToFamily: Bool { gadget.canManage && !app.isFamilyContext && app.familyEnabled && !app.switchFamilies.isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
                 Text(gadget.name).font(AppFont.navigationTitle).lineLimit(1).truncationMode(.tail)
-                    .padding(.horizontal, 108).accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, ReadAloudPlayer.shared.phase == .playing ? 160 : 108).accessibilityAddTraits(.isHeader)
                 HStack(spacing: AppSpace.s2) {
                 CircleButton(symbol: "arrow-left", label: backLabel, action: onBack)
                     .fixedSize().accessibilityIdentifier("gadget.back")
                 Spacer(minLength: AppSpace.s2)
+                ChatHeaderSpeechButton(identifier: "gadget.header.stopReading") { ImpoIcon("volume-2", size: 19) }
                 Menu {
                     Button("Refresh gadget") { Task { await store.refresh(using: app) } }
                         .accessibilityIdentifier("gadget.refresh")
                     // Only the owner renames, shares or unpairs; a member can leave (contracts/gadget-sharing.md).
                     if gadget.canManage {
                         if sharesPersonally { Button(GadgetSharingText.share, action: beginShare) }
-                        if movesToFamily { Button("Move to \(app.family.familyContext?.name ?? FamilyText.family)") { moving = true } }
+                        if movesToFamily { Button("Move to group") { moving = true } }
                         Button("Rename gadget", action: beginRename)
                         Button("Remove gadget", role: .destructive, action: beginRemove)
                     } else {
@@ -246,15 +331,15 @@ private struct GadgetDetailView: View {
             HStack(spacing: AppSpace.s3) {
                 GadgetConnectionStatus(gadget: gadget, stale: store.error != nil)
                 Spacer(minLength: AppSpace.s2)
-                if gadget.online, store.error == nil {
+                if gadget.online, store.error == nil, app.groupWorkAccess.allowsWork {
                     // Live: talk with the gadget in real time (contracts/client-protocol.md, Gadget Live).
-                    Button { live = true } label: { ImpoLabel(gadget.live != nil ? "Join Live" : "Go Live", icon: "audio-lines") }
-                        .buttonStyle(PrimaryButtonStyle()).fixedSize().accessibilityIdentifier("gadget.live.open")
+                    Button { live = true } label: { ImpoLabel(gadget.live != nil ? String(localized: "Join Live") : String(localized: "Go Live"), icon: "audio-lines") }
+                        .buttonStyle(PrimaryButtonStyle()).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("gadget.live.open")
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, AppLayout.pageInset).padding(.bottom, AppSpace.s3)
             Picker("Gadget view", selection: $deviceDetails) {
-                Text("Conversation").tag(false)
+                Text("Task").tag(false)
                 Text("Device").tag(true)
             }.pickerStyle(.segmented).padding(.horizontal, AppLayout.pageInset).padding(.bottom, AppSpace.s3).accessibilityIdentifier("gadget.sections")
             if let error = store.mutationError, !renaming {
@@ -262,10 +347,13 @@ private struct GadgetDetailView: View {
                     .padding(.horizontal, AppLayout.pageInset).padding(.bottom, AppSpace.s3)
                     .accessibilityIdentifier("gadget.edit.error")
             }
-            if deviceDetails { details }
+            if deviceDetails {
+                if !app.groupWorkAccess.allowsWork { GroupWorkNotice(access: app.groupWorkAccess).padding(.horizontal, AppLayout.pageInset) }
+                details
+            }
             else {
-                if !gadget.online || store.error != nil {
-                    Text(store.error != nil ? "Connection status is unavailable. Device actions may fail." : "Offline · You can keep talking here. Device actions need this gadget online.")
+                if app.groupWorkAccess.allowsWork && (!gadget.online || store.error != nil) {
+                    Text(store.error != nil ? String(localized: "Connection status is unavailable. Device actions may fail.") : String(localized: "Offline · You can keep talking here. Device actions need this gadget online."))
                         .font(AppFont.meta).foregroundStyle(InstantStyle.muted).padding(.horizontal, AppLayout.pageInset).padding(.bottom, AppSpace.s2)
                         .accessibilityIdentifier("gadget.offline")
                 }
@@ -275,14 +363,17 @@ private struct GadgetDetailView: View {
                             .frame(width: viewport.size.width, height: viewport.size.height)
                     }
                 } else if gadget.conversation != nil {
-                    ProgressView("Loading conversation…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView("Loading task…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !app.groupWorkAccess.allowsWork {
+                    GroupWorkNotice(access: app.groupWorkAccess)
+                        .padding(AppLayout.pageInset).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 } else {
                     VStack(alignment: .leading, spacing: AppSpace.s3) {
-                        Text("A conversation for this gadget").font(AppFont.h2)
-                        Text(gadget.hasConnected ? "Start here or speak to your gadget. Its messages and events share this conversation." : "Finish connecting this gadget to start its conversation.")
+                        Text("A task for this gadget").font(AppFont.h2)
+                        Text(gadget.hasConnected ? String(localized: "Start here or speak to your gadget. Its messages and events appear in this task.") : String(localized: "Finish connecting this gadget to start its task."))
                             .foregroundStyle(InstantStyle.muted)
                         if gadget.hasConnected {
-                            Button(opening ? "Opening…" : "Open conversation", action: openConversation)
+                            Button(opening ? String(localized: "Opening…") : String(localized: "Open task"), action: openConversation)
                                 .buttonStyle(PrimaryButtonStyle()).disabled(opening).accessibilityIdentifier("gadget.conversation.open")
                         }
                         if let openError { Text(openError).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted) }
@@ -297,6 +388,7 @@ private struct GadgetDetailView: View {
             thread?.stop()
             thread = conversations.thread(for: reference.taskId, app: app)
         }
+        .onChange(of: app.groupWorkAccess) { _, access in if !access.allowsWork { live = false } }
         // The owner's Sharing section; a member never reads who else uses the gadget.
         .primaryPageTask(id: sharesPersonally) {
             if sharesPersonally && (!store.membersLoaded || store.membersFor != gadget.id) {
@@ -310,16 +402,26 @@ private struct GadgetDetailView: View {
         .onChange(of: deviceDetails) { _, showing in
             if showing { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
         }
-        .alert("Move \(gadget.name) to \(app.family.familyContext?.name ?? FamilyText.family)?", isPresented: $moving) {
-            Button("Move to group") {
-                Task {
-                    if await app.family.moveGadget(gadget, using: app) { await store.refresh(using: app); onBack() }
-                    else { store.mutationError = app.family.actionError }
+        .sheet(isPresented: $moving) {
+            SettingsPage(title: String(localized: "Move \(gadget.name) to a group"), space: false) {
+                PanelScroll {
+                    VStack(alignment: .leading, spacing: AppSpace.s3) {
+                        GroupRulesList(lines: FamilyText.moveRules)
+                        ForEach(app.switchFamilies, id: \.id) { group in
+                            Button(group.name) {
+                                moving = false
+                                Task {
+                                    if await app.family.moveGadget(gadget, to: group.id, using: app) { await store.refresh(using: app); onMoved(group.id, group.name); onBack() }
+                                    else { store.mutationError = app.family.actionError }
+                                }
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+                        }
+                    }
                 }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text(FamilyText.moveGadgetWarning) }
-        .swipeBack(enabled: !renaming && !removing && !sharing && !leaving && !moving && confirmingMember == nil) {
+        }
+        .swipeBack(enabled: !renaming && !removing && !sharing && !leaving && !moving && confirmingMember == nil, coordinateSpace: .local) {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             onBack()
         }
@@ -328,7 +430,7 @@ private struct GadgetDetailView: View {
                 Task { _ = await store.remove(gadget, using: app) }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This disconnects the gadget from \(app.isFamilyContext ? "the group" : "your account"). Its conversation is kept in Conversations. Set it up again to reconnect.") }
+        } message: { Text("This disconnects the gadget from \(app.isFamilyContext ? String(localized: "the group") : String(localized: "your account")). Its task is kept in Tasks. Set it up again to reconnect.") }
         .alert(GadgetSharingText.leaveTitle(gadget.name), isPresented: $leaving) {
             Button(GadgetSharingText.leave, role: .destructive) {
                 Task { _ = await store.leave(gadget, using: app) }
@@ -364,17 +466,18 @@ private struct GadgetDetailView: View {
     private func beginLeave() { store.mutationError = nil; leaving = true }
 
     private func openConversation() {
-        guard let client = app.listeningClient() else { return }
+        guard app.groupWorkAccess.allowsWork, let client = app.listeningClient() else { return }
         let owner = app.listeningScope
         opening = true; openError = nil
         Task {
             defer { opening = false }
             do {
+                guard app.groupWorkAccess.allowsWork, owner == app.listeningScope else { return }
                 _ = try await client.openGadgetConversation(pairingId: gadget.pairingId)
                 guard owner == app.listeningScope else { return }
                 await store.refresh(using: app)
             } catch {
-                if owner == app.listeningScope { openError = "Couldn't open this conversation. Try again." }
+                if owner == app.listeningScope { openError = String(localized: "Couldn't open this task. Try again.") }
             }
         }
     }
@@ -383,12 +486,12 @@ private struct GadgetDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpace.s6) {
                 VStack(alignment: .leading, spacing: AppSpace.s3) {
-                    SectionEyebrow(text: "Connection")
+                    SectionEyebrow(text: String(localized: "Connection"))
                     VStack(spacing: AppSpace.s3) {
-                        LabeledContent("Status") { GadgetConnectionStatus(gadget: gadget, stale: store.error != nil) }
-                        LabeledContent("Type", value: gadget.originLabel).accessibilityIdentifier("gadget.origin")
-                        if let platform = gadget.platform { LabeledContent("Platform", value: platform) }
-                        if let version = gadget.version { LabeledContent("Version", value: version) }
+                        LabeledContent(String(localized: "Status")) { GadgetConnectionStatus(gadget: gadget, stale: store.error != nil) }
+                        LabeledContent(String(localized: "Type"), value: gadget.originLabel).accessibilityIdentifier("gadget.origin")
+                        if let platform = gadget.platform { LabeledContent(String(localized: "Platform"), value: platform) }
+                        if let version = gadget.version { LabeledContent(String(localized: "Version"), value: version) }
                     }.font(AppFont.bodySmall)
                     Text("Device actions use this gadget's connection and capabilities.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
                     if gadget.isShared, let share = gadget.shareLabel {
@@ -402,7 +505,7 @@ private struct GadgetDetailView: View {
                 if sharesPersonally { sharingSection }
                 if let commands = gadget.commands, !commands.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
-                        SectionEyebrow(text: "Commands").padding(.bottom, AppSpace.s1)
+                        SectionEyebrow(text: String(localized: "Commands")).padding(.bottom, AppSpace.s1)
                         ForEach(commands, id: \.name) { command in
                             VStack(alignment: .leading, spacing: AppSpace.s1) {
                                 Text(command.prototype)
@@ -420,7 +523,7 @@ private struct GadgetDetailView: View {
                 }
                 if let events = gadget.events, !events.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
-                        SectionEyebrow(text: "Event triggers").padding(.bottom, AppSpace.s1)
+                        SectionEyebrow(text: String(localized: "Event triggers")).padding(.bottom, AppSpace.s1)
                         ForEach(events, id: \.name) { event in
                             VStack(alignment: .leading, spacing: AppSpace.s1) {
                                 Text(event.name.replacingOccurrences(of: "_", with: " ").capitalized).font(AppFont.rowTitle)
@@ -432,7 +535,7 @@ private struct GadgetDetailView: View {
                 }
                 if let instructions = gadget.instructions, !instructions.isEmpty {
                     VStack(alignment: .leading, spacing: AppSpace.s2) {
-                        SectionEyebrow(text: "About this gadget")
+                        SectionEyebrow(text: String(localized: "About this gadget"))
                         Text(instructions).font(AppFont.body).foregroundStyle(InstantStyle.muted).textSelection(.enabled)
                     }
                 }
@@ -442,7 +545,7 @@ private struct GadgetDetailView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: AppSpace.s1) {
                 if movesToFamily {
-                    Button { moving = true } label: { ImpoLabel("Move to \(app.family.familyContext?.name ?? FamilyText.family)", icon: "users").frame(maxWidth: .infinity, minHeight: 44) }
+                    Button { moving = true } label: { ImpoLabel(String(localized: "Move to group"), icon: "users").frame(maxWidth: .infinity, minHeight: 44) }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("gadget.move.\(gadget.id)")
                 }
@@ -565,6 +668,7 @@ private struct GadgetShareView: View {
     @Environment(AppModel.self) private var app
     @Environment(GadgetsModel.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
     let gadget: Gadget
     @State private var contact = ""
     @State private var sending = false
@@ -576,14 +680,13 @@ private struct GadgetShareView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s4) {
-            ZStack {
-                Text(GadgetSharingText.shareTitle(gadget.name)).font(AppFont.navigationTitle).lineLimit(1).truncationMode(.tail)
-                    .padding(.horizontal, 72).accessibilityAddTraits(.isHeader)
-                HStack {
-                    Button { dismiss() } label: { Text(sent ? "Done" : "Cancel").frame(minWidth: 44, minHeight: 44) }
-                        .disabled(sending).accessibilityIdentifier("gadget.share.close")
-                    Spacer()
-                }
+            TopBarLayout(mayStack: true, mustStack: textSize.isAccessibilitySize) {
+                Text(GadgetSharingText.shareTitle(gadget.name)).font(AppFont.navigationTitle)
+                    .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                Button { dismiss() } label: {
+                    Text(sent ? String(localized: "Done") : String(localized: "Cancel")).frame(minWidth: 44, minHeight: 44)
+                }.disabled(sending).accessibilityIdentifier("gadget.share.close")
+                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: AppSpace.s2) {
                 TextField(GadgetSharingText.contactPlaceholder, text: $contact)
@@ -650,7 +753,7 @@ private struct GadgetRenameView: View {
                 Spacer()
                 Button {
                     Task { if await store.rename(gadget, name: name, using: app) { dismiss() } }
-                } label: { Text(store.changingID != nil ? "Saving…" : "Save").frame(minWidth: 44, minHeight: 44) }
+                } label: { Text(store.changingID != nil ? String(localized: "Saving…") : String(localized: "Save")).frame(minWidth: 44, minHeight: 44) }
                     .disabled(!validName || store.changingID != nil).accessibilityIdentifier("gadget.rename.save")
             }
             VStack(alignment: .leading, spacing: AppSpace.s2) {
@@ -680,41 +783,41 @@ private struct GadgetSetupView: View {
         VStack(alignment: .leading, spacing: AppSpace.s4) {
             switch setup.step {
             case .unavailable(let message):
-                heading("Bluetooth is needed", message)
+                heading(String(localized: "Bluetooth is needed"), message)
             case .searching:
-                heading("Looking for your gadget", "Turn it on and keep it nearby. A gadget that has been used before must be reset first: hold its button for 5 seconds.")
+                heading(String(localized: "Looking for your gadget"), String(localized: "Turn it on and keep it nearby. A gadget that has been used before must be reset first: hold its button for 5 seconds."))
                 if setup.nearby.isEmpty {
-                    progress("Searching…")
+                    progress(String(localized: "Searching…"))
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(setup.nearby.enumerated()), id: \.element.id) { index, gadget in
                             Button { setup.connect(gadget) } label: {
-                                ListRowLabel(icon: "bluetooth", title: gadget.name, detail: gadget.isSetUp ? "Already set up · reset it to pair" : nil)
+                                ListRowLabel(icon: "bluetooth", title: gadget.name, detail: gadget.isSetUp ? String(localized: "Already set up · reset it to pair") : nil)
                             }.buttonStyle(RowPressStyle()).disabled(gadget.isSetUp).accessibilityIdentifier("gadget.nearby.\(gadget.name)")
                         }
                     }
                 }
             case .connecting:
-                heading("Connecting to \(setup.gadgetName)", "Keep your iPhone close to the gadget.")
-                progress("Opening a secure setup session…")
+                heading(String(localized: "Connecting to \(setup.gadgetName)"), String(localized: "Keep your iPhone close to the gadget."))
+                progress(String(localized: "Opening a secure setup session…"))
             case .confirm:
-                heading("Press the button on your gadget", "A short press on \(setup.gadgetName) confirms that this is the gadget you're holding.")
-                progress("Waiting for the press…")
+                heading(String(localized: "Press the button on your gadget"), String(localized: "A short press on \(setup.gadgetName) confirms that this is the gadget you're holding."))
+                progress(String(localized: "Waiting for the press…"))
             case .wifi:
-                heading("Choose Wi-Fi for \(setup.gadgetName)", "The gadget uses this network on its own. The password goes straight to the gadget over the encrypted session.")
+                heading(String(localized: "Choose Wi-Fi for \(setup.gadgetName)"), String(localized: "The gadget uses this network on its own. The password goes straight to the gadget over the encrypted session."))
                 if let error = setup.wifiError {
                     StatusLine(text: error, tone: .attention).accessibilityIdentifier("gadget.wifi.error")
                 }
                 wifiForm
-            case .joining(let status):
-                heading("Setting up \(setup.gadgetName)", "This takes up to a minute.")
-                progress(status)
+            case .joining(let stage):
+                heading(String(localized: "Setting up \(setup.gadgetName)"), String(localized: "This takes up to a minute."))
+                progress(joining(stage))
             case .done:
-                heading("\(setup.gadgetName) is ready", app.activeFamilyName.map { "It's connected to \($0). Everyone in the group can use it. Try saying something to it." } ?? "It's connected to your account. Try saying something to it.")
-                GadgetActionButton(title: "Done", symbol: "checkmark", action: onDone).accessibilityIdentifier("gadget.setup.done")
+                heading(String(localized: "\(setup.gadgetName) is ready"), app.activeFamilyName.map { String(localized: "It's connected to \($0). Everyone in the group can use it. Try saying something to it.") } ?? String(localized: "It's connected to your account. Try saying something to it."))
+                GadgetActionButton(title: String(localized: "Done"), symbol: "checkmark", action: onDone).accessibilityIdentifier("gadget.setup.done")
             case .failed(let message):
-                heading("Setup didn't finish", message)
-                GadgetActionButton(title: "Try again", symbol: "arrow.clockwise") { setup.start() }.accessibilityIdentifier("gadget.setup.retry")
+                heading(String(localized: "Setup didn't finish"), message)
+                GadgetActionButton(title: String(localized: "Try again"), symbol: "arrow.clockwise") { setup.start() }.accessibilityIdentifier("gadget.setup.retry")
             }
             switch setup.step {
             case .searching, .unavailable:
@@ -722,6 +825,15 @@ private struct GadgetSetupView: View {
             default:
                 EmptyView()
             }
+        }
+    }
+
+    private func joining(_ stage: GadgetSetupModel.Joining) -> String {
+        switch stage {
+        case .preparing: String(localized: "Preparing your gadget…")
+        case .wifi: String(localized: "Joining Wi-Fi…")
+        case .impo: String(localized: "Connecting to Impo…")
+        case .online: String(localized: "Waiting for \(setup.gadgetName) to come online…")
         }
     }
 
@@ -733,11 +845,11 @@ private struct GadgetSetupView: View {
             SecureField("Password", text: $password)
                 .padding(.horizontal, AppSpace.s3).frame(minHeight: 44).fieldSurface().accessibilityIdentifier("gadget.wifi.password")
         }
-        GadgetActionButton(title: "Connect", symbol: "wifi") { setup.join(ssid: ssid, password: password) }
+        GadgetActionButton(title: String(localized: "Connect"), symbol: "wifi") { setup.join(ssid: ssid, password: password) }
             .disabled(ssid.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
             .accessibilityIdentifier("gadget.wifi.connect")
         HStack {
-            SectionEyebrow(text: "Networks the gadget can see")
+            SectionEyebrow(text: String(localized: "Networks the gadget can see"))
             Spacer()
             if setup.isScanningWiFi { ProgressView().controlSize(.small).tint(InstantStyle.forest) }
             else { Button("Scan again") { setup.scanWiFi() }.font(AppFont.bodySmall).frame(minHeight: 44) }
@@ -785,6 +897,9 @@ private struct GadgetActionButton: View {
 struct GadgetLivePicker: View {
     let gadgets: [Gadget]
     let choose: (Gadget) -> Void
+    #if targetEnvironment(macCatalyst)
+    @Environment(\.dismiss) private var dismiss
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s2) {
@@ -810,11 +925,15 @@ struct GadgetLivePicker: View {
                             }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                                 .padding(AppSpace.s3).contentShape(Rectangle())
                         }.buttonStyle(RowPressStyle())
-                            .accessibilityLabel(gadget.live != nil ? "Join Live on \(gadget.name)" : "Go Live with \(gadget.name)")
+                            .accessibilityLabel(gadget.live != nil ? String(localized: "Join Live on \(gadget.name)") : String(localized: "Go Live with \(gadget.name)"))
                             .accessibilityIdentifier("live.pick.\(gadget.id)")
                     }
                 }
             }
+            #if targetEnvironment(macCatalyst)
+            Button("Cancel") { dismiss() }.buttonStyle(TextButtonStyle(fills: false)).fixedSize()
+                .keyboardShortcut(.cancelAction).padding(.horizontal, AppSpace.s3).padding(.bottom, AppSpace.s3)
+            #endif
         }.padding(.horizontal, AppSpace.s2).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("live.picker")
     }
@@ -824,11 +943,191 @@ extension View {
     /// Gadget Live opened from the composer's Live tile: the picker when several gadgets are online, then the Live.
     func gadgetLive(gadget: Binding<Gadget?>, picks: Binding<[Gadget]?>, onDismiss: @escaping () -> Void) -> some View {
         fullScreenCover(item: gadget, onDismiss: onDismiss) { gadget in
-            GadgetLiveView(gadget: gadget, backTitle: "Back to chat").swipeToDismiss()
+            GadgetLiveView(gadget: gadget, backTitle: String(localized: "Back to chat")).swipeToDismiss()
         }
         .sheet(isPresented: Binding(get: { picks.wrappedValue != nil }, set: { if !$0 { picks.wrappedValue = nil } })) {
             GadgetLivePicker(gadgets: picks.wrappedValue ?? []) { chosen in picks.wrappedValue = nil; gadget.wrappedValue = chosen }
                 .presentationDetents([.medium]).presentationDragIndicator(.visible).presentationBackground(InstantStyle.paper)
         }
+    }
+}
+
+enum GadgetShopText {
+    static var official: String { String(localized: "Official gadgets") }
+    static var buildYourOwn: String { String(localized: "Build your own gadget") }
+    static var offer: String { String(localized: "You can buy a gadget") }
+    static func offer(_ products: [GadgetShopCatalog.Product]) -> String {
+        guard products.count == 1, let name = products.first?.name else { return offer }
+        return String(localized: "You can buy \(name)")
+    }
+}
+
+@MainActor @Observable
+final class GadgetShopStore {
+    static let shared = GadgetShopStore()
+
+    private(set) var catalog: GadgetShopCatalog?
+    private(set) var images: [URL: UIImage] = [:]
+    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var readKept = false
+    @ObservationIgnored private var refreshedAt: Date?
+    @ObservationIgnored private var imageLoads: [URL: Task<Void, Never>] = [:]
+    @ObservationIgnored private var checkedImages: Set<URL> = []
+
+    nonisolated static var chineseInterface: Bool { InterfaceLanguage.isChinese(InterfaceLanguage.current) }
+
+    var products: [GadgetShopCatalog.Product] {
+        guard Self.chineseInterface else { return [] }
+        return catalog?.products(for: InterfaceLanguage.current) ?? []
+    }
+
+    nonisolated private static var folder: URL { URL.cachesDirectory.appending(path: "GadgetShop", directoryHint: .isDirectory) }
+    nonisolated private static var catalogFile: URL { folder.appending(path: "shop.v1.json") }
+    nonisolated private static func imageFile(_ url: URL) -> URL { folder.appending(path: GadgetShopCatalog.keptName(for: url)) }
+
+    func refresh(ifOlderThan age: TimeInterval) async {
+        guard Self.chineseInterface else { return }
+        if let running { return await running.value }
+        let task = Task { await fill(age: age) }
+        running = task
+        await task.value
+        running = nil
+    }
+
+    private func fill(age: TimeInterval) async {
+        if !readKept {
+            readKept = true
+            if let kept = await Task.detached(priority: .utility, operation: { Self.keptCatalog() }).value {
+                if catalog == nil { catalog = kept.catalog }
+                if refreshedAt == nil { refreshedAt = kept.saved }
+            }
+        }
+        if let refreshedAt, Date().timeIntervalSince(refreshedAt) < age { return }
+        guard let fresh = try? await GadgetShopCatalog.fetch() else { return }
+        catalog = fresh.catalog
+        refreshedAt = Date()
+        let data = fresh.data
+        Task.detached(priority: .utility) { Self.keep(data, at: Self.catalogFile) }
+    }
+
+    func loadImage(_ url: URL) async {
+        if let load = imageLoads[url] { return await load.value }
+        guard images[url] == nil || !checkedImages.contains(url) else { return }
+        let task = Task { await fillImage(url) }
+        imageLoads[url] = task
+        await task.value
+        imageLoads[url] = nil
+    }
+
+    private func fillImage(_ url: URL) async {
+        let file = Self.imageFile(url)
+        if images[url] == nil, let data = await Task.detached(priority: .utility, operation: { try? Data(contentsOf: file) }).value,
+           let image = UIImage(data: data) {
+            images[url] = image
+        }
+        let fetched = try? await GadgetShopCatalog.fetchImage(url)
+        checkedImages.insert(url)
+        guard let fetched, let image = UIImage(data: fetched) else { return }
+        images[url] = image
+        await Task.detached(priority: .utility) { Self.keep(fetched, at: file) }.value
+    }
+
+    nonisolated private static func keptCatalog() -> (catalog: GadgetShopCatalog, saved: Date)? {
+        guard let data = try? Data(contentsOf: catalogFile),
+              let catalog = try? JSONDecoder().decode(GadgetShopCatalog.self, from: data) else { return nil }
+        let saved = (try? catalogFile.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        return (catalog, saved)
+    }
+
+    nonisolated private static func keep(_ data: Data, at file: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
+    }
+}
+
+private struct GadgetShopPicture: View {
+    let url: URL
+
+    var body: some View {
+        let store = GadgetShopStore.shared
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image = store.images[url] {
+                    Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
+                }
+            }
+            .background(InstantStyle.secondary)
+            .clipped()
+            .task(id: url) { await store.loadImage(url) }
+            .accessibilityHidden(true)
+    }
+}
+
+struct GadgetShopOffer: View {
+    var inCard = false
+
+    var body: some View {
+        let products = GadgetShopStore.shared.products
+        if !products.isEmpty { GadgetShopSection(products: products, title: GadgetShopText.offer(products), inCard: inCard) }
+    }
+}
+
+private struct GadgetShopSection: View {
+    let products: [GadgetShopCatalog.Product]
+    var title = GadgetShopText.official
+    var inCard = false
+    @Environment(\.openURL) private var openURL
+    @State private var opening: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpace.s3) {
+            SectionEyebrow(text: title)
+            if inCard { cards } else { cards.padding(AppSpace.s1).paperSurface() }
+        }
+    }
+
+    private var cards: some View {
+        VStack(spacing: 0) {
+            ForEach(products) { product in
+                Button { buy(product) } label: { card(product) }
+                    .buttonStyle(RowPressStyle()).disabled(opening != nil)
+                    .accessibilityIdentifier("gadgets.shop.\(product.id)")
+            }
+        }
+    }
+
+    private func buy(_ product: GadgetShopCatalog.Product) {
+        Haptics.tap()
+        guard let address = product.openlink else { return openURL(product.url) }
+        opening = product.id
+        Task {
+            defer { opening = nil }
+            if let link = try? await GadgetShopCatalog.fetchOpenlink(address), await UIApplication.shared.open(link) { return }
+            openURL(product.url)
+        }
+    }
+
+    private func card(_ product: GadgetShopCatalog.Product) -> some View {
+        HStack(alignment: .center, spacing: AppSpace.s3) {
+            GadgetShopPicture(url: product.image)
+                .frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: AppRadii.md, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(product.name).font(AppFont.rowTitle).foregroundStyle(InstantStyle.ink)
+                if !product.summary.isEmpty {
+                    Text(product.summary).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted).lineLimit(2)
+                }
+                if !product.price.isEmpty {
+                    Text(product.price).font(AppFont.rowTitle).foregroundStyle(InstantStyle.accent)
+                }
+                if !product.seller.isEmpty {
+                    Text(product.seller).font(AppFont.meta).foregroundStyle(InstantStyle.muted).lineLimit(1)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+            if opening == product.id { ProgressView().controlSize(.small) }
+            else { ImpoIcon("arrow-up-right", size: 14).foregroundStyle(InstantStyle.icon).accessibilityHidden(true) }
+        }
+        .padding(.horizontal, inCard ? 0 : AppSpace.s3).padding(.vertical, AppSpace.s3).contentShape(Rectangle())
     }
 }

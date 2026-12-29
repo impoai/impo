@@ -1,22 +1,6 @@
 import SwiftUI
 import InstantClient
 
-struct NotificationPermissionButton: View {
-    @Environment(ClientPermissions.self) private var permissions
-    var body: some View {
-        if permissions.notificationNeedsAttention {
-            Button { permissions.showNotifications() } label: {
-                ImpoIcon("bell.slash", size: 19)
-                    .frame(width: 44, height: 44)
-                    .overlay(alignment: .topTrailing) { Circle().fill(InstantStyle.attention).frame(width: 7, height: 7).padding(9) }
-                    .contentShape(Circle())
-            }.buttonStyle(GlassCircleButtonStyle()).accessibilityLabel("Notifications are off")
-                .accessibilityHint("View notification permissions")
-                .accessibilityIdentifier("permissions.notifications")
-        }
-    }
-}
-
 struct NotificationPermissionView: View {
     @Environment(ClientPermissions.self) private var permissions
     @Environment(\.dismiss) private var dismiss
@@ -28,21 +12,21 @@ struct NotificationPermissionView: View {
                     ImpoIcon(permissions.notificationNeedsAttention ? "bell.slash" : "bell.badge", size: 26).foregroundStyle(InstantStyle.forest)
                         .frame(width: 56, height: 56)
                         .background(InstantStyle.accentMuted, in: RoundedRectangle(cornerRadius: AppRadii.lg, style: .continuous))
-                    Text(permissions.notification == .denied ? "Notifications are off" : "A place for your updates")
+                    Text(permissions.notification == .denied ? String(localized: "Notifications are off") : String(localized: "A place for your updates"))
                         .font(AppFont.h1).fixedSize(horizontal: false, vertical: true)
                     Text(permissions.notification == .denied
-                         ? "Open iPhone Settings, choose Notifications, and turn on Allow Notifications for Impo. You can choose sounds, badges, and where alerts appear."
-                         : "Allow Impo to show notifications on your iPhone. You can change how they appear at any time in Settings.")
+                         ? String(localized: "Open iPhone Settings, choose Notifications, and turn on Allow Notifications for Impo. You can choose sounds, badges, and where alerts appear.")
+                         : String(localized: "Allow Impo to show notifications on your iPhone. You can change how they appear at any time in Settings."))
                         .font(AppFont.body).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                     if permissions.notification == .notDetermined {
-                        PillButton(title: "Enable notifications") { Task { await permissions.requestNotifications() } }
+                        PillButton(title: String(localized: "Enable notifications")) { Task { await permissions.requestNotifications() } }
                             .disabled(permissions.requestingNotifications).accessibilityIdentifier("permissions.enable-notifications")
                     } else if permissions.notification == .denied {
-                        PillButton(title: "Open notification settings") {
+                        PillButton(title: String(localized: "Open notification settings")) {
                             if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                         }.accessibilityIdentifier("permissions.notification-settings")
                     } else if permissions.notification != nil {
-                        ImpoLabel("Notifications are allowed", icon: "checkmark.circle").foregroundStyle(InstantStyle.forest)
+                        ImpoLabel(String(localized: "Notifications are allowed"), icon: "checkmark.circle").foregroundStyle(InstantStyle.forest)
                     }
                     if let error = permissions.notificationError { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.destructive) }
                     Button("Not now") { dismiss() }.buttonStyle(TextButtonStyle())
@@ -68,8 +52,8 @@ struct ManualCityView: View {
             Form {
                 Section {
                     Text(permissions.cityPermission == .restricted
-                         ? "Location access is restricted on this iPhone. You can choose a city for Moments instead."
-                         : "Without location access, choose the city you'd like Impo to use for Moments.")
+                         ? String(localized: "Location access is restricted on this iPhone. You can choose a city for Moments instead.")
+                         : String(localized: "Without location access, choose the city you'd like Impo to use for Moments."))
                         .foregroundStyle(.secondary)
                     TextField("City", text: $city).textContentType(.addressCity).accessibilityIdentifier("permissions.city-field")
                     TextField("Country or region", text: $country).textContentType(.countryName).accessibilityIdentifier("permissions.country-field")
@@ -91,7 +75,7 @@ struct ManualCityView: View {
                                 try await model.updateLocation(TodayLocation(city: city.trimmingCharacters(in: .whitespacesAndNewlines), country: country.trimmingCharacters(in: .whitespacesAndNewlines), capturedAt: ISO8601DateFormatter().string(from: Date()), source: .manual), clear: false)
                                 ListeningDiagnostics.shared.record("permissions.city_synced", ["phase": "manual"])
                                 dismiss()
-                            } catch { self.error = "Couldn't save your city. Check your connection and try again." }
+                            } catch { self.error = String(localized: "Couldn't save your city. Check your connection and try again.") }
                             saving = false
                         } }.disabled(saving || !model.isLive || city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || city.count > 100 || country.count > 100)
                             .accessibilityIdentifier("permissions.save-city")

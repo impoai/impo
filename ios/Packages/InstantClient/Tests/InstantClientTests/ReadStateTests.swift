@@ -72,6 +72,29 @@ final class ReadStateTests: XCTestCase {
         XCTAssertNil(ReadStateRules.chatReadTarget(visible: [], known: 0))
     }
 
+    func testOpeningReadsToTheNewestItemItHoldsOrKnowsToBeUnread() {
+        let held: [(sequence: Int?, status: String?)] = [(3, "completed"), (5, "completed"), (6, "streaming")]
+        XCTAssertEqual(ReadStateRules.openTarget(messages: held, newestUnread: nil, known: 2), 5, "the newest finished item held")
+        XCTAssertEqual(ReadStateRules.openTarget(messages: held, newestUnread: 9, known: 2), 9, "history not yet on the device is read too")
+        XCTAssertEqual(ReadStateRules.openTarget(messages: [], newestUnread: 9, known: nil), 9)
+        XCTAssertNil(ReadStateRules.openTarget(messages: held, newestUnread: 4, known: 5), "a position never moves back or repeats")
+        XCTAssertNil(ReadStateRules.openTarget(messages: [], newestUnread: nil, known: nil), "nothing known: nothing to read yet")
+    }
+
+    func testAPendingReadCountsFromTheDevicesOwnPosition() {
+        XCTAssertEqual(ReadStateRules.pendingCount(lastRead: 3, unreadCount: 4, newestUnread: 9, pending: nil), 4)
+        XCTAssertEqual(ReadStateRules.pendingCount(lastRead: 3, unreadCount: 4, newestUnread: 9, pending: 2), 4, "behind the server's cursor")
+        XCTAssertEqual(ReadStateRules.pendingCount(lastRead: 3, unreadCount: 4, newestUnread: 9, pending: 9), 0)
+        XCTAssertEqual(ReadStateRules.pendingCount(lastRead: 3, unreadCount: 4, newestUnread: 9, pending: 7), 2)
+        XCTAssertEqual(ReadStateRules.pendingCount(lastRead: 3, unreadCount: 4, newestUnread: 30, pending: 7), 4, "never above the server's count")
+        XCTAssertEqual(ReadStateRules.pendingCount(lastRead: 3, unreadCount: 4, newestUnread: nil, pending: 7), 4, "an older server keeps its count")
+        let listed = SessionReadState(sessionId: "s", lastReadSeq: 3, unreadCount: 4, newestUnreadSeq: 9)
+        XCTAssertNil(ReadStateRules.sessionAfterPending(listed, pending: 9))
+        XCTAssertEqual(ReadStateRules.sessionAfterPending(listed, pending: 7)?.unreadCount, 2)
+        XCTAssertEqual(ReadStateRules.sessionAfterPending(listed, pending: 7)?.lastReadSeq, 7)
+        XCTAssertEqual(ReadStateRules.sessionAfterPending(listed, pending: nil), listed)
+    }
+
     func testTodayMarksPostsOfAnyDayAfterTheSnapshot() throws {
         let morning = try brief("00000000-0000-4000-8000-000000000001", day: "2026-10-21", at: "2026-10-21T08:00:00.000Z")
         let noon = try brief("00000000-0000-4000-8000-000000000002", day: "2026-10-21", at: "2026-10-21T12:00:00Z")
@@ -211,16 +234,33 @@ final class ReadStateTests: XCTestCase {
         let state = try JSONDecoder().decode(ReadState.self, from: Data(#"""
         {"mainChat":{"conversationId":"c1","lastReadSequence":4,"hasUnread":false},
          "today":{"lastReadAt":null,"lastReadBriefId":null,"hasUnread":true},
-         "spaces":[{"ownerId":"u1","chatUnread":0,"todayNew":true},{"ownerId":"F1","chatUnread":3,"todayNew":false}],
+         "spaces":[{"ownerId":"u1","chatUnread":0,"todayNew":true,"lastActivityAt":null},
+                   {"ownerId":"F1","chatUnread":3,"todayNew":false,"lastActivityAt":"2026-12-05T09:00:00Z"}],
          "appBadge":3}
         """#.utf8))
-        XCTAssertEqual(state.spaces, [SpaceReadState(ownerId: "u1", todayNew: true), SpaceReadState(ownerId: "F1", chatUnread: 3)])
+        XCTAssertEqual(state.spaces, [SpaceReadState(ownerId: "u1", todayNew: true),
+                                      SpaceReadState(ownerId: "F1", chatUnread: 3, lastActivityAt: "2026-12-05T09:00:00Z")])
         XCTAssertEqual(state.appBadge, 3)
         let put = try JSONDecoder().decode(TodayReadAnswer.self, from: Data(#"""
         {"today":{"lastReadAt":"2026-11-19T08:00:00.000Z","lastReadBriefId":"b1","hasUnread":false},"appBadge":3}
         """#.utf8))
         XCTAssertEqual(put.appBadge, 3)
         XCTAssertEqual(put.today.lastReadBriefId, "b1")
+    }
+
+    func testASpaceCarriesItsMuteAndMention() throws {
+        let state = try JSONDecoder().decode(ReadState.self, from: Data(#"""
+        {"mainChat":{"conversationId":"c1","lastReadSequence":4,"hasUnread":false},
+         "today":{"lastReadAt":null,"lastReadBriefId":null,"hasUnread":false},
+         "spaces":[{"ownerId":"u1","chatUnread":0,"todayNew":false,"lastActivityAt":null,"muted":false,"mentioned":false},
+                   {"ownerId":"F1","chatUnread":2,"todayNew":false,"lastActivityAt":null,"muted":true,"mentioned":true}],
+         "appBadge":0}
+        """#.utf8))
+        XCTAssertEqual(state.spaces, [SpaceReadState(ownerId: "u1"), SpaceReadState(ownerId: "F1", chatUnread: 2, muted: true, mentioned: true)])
+        let kept = try JSONDecoder().decode(SpaceReadState.self, from: JSONEncoder().encode(state.spaces[1]))
+        XCTAssertEqual(kept, state.spaces[1], "a kept space keeps its mute and mention")
+        let marks = ReadStateRules.marks(sessions: [], spaces: state.spaces, open: nil)
+        XCTAssertEqual(marks.total, 0)
     }
 
     func testAnAnswerWithoutTheNewFieldsNeverFails() throws {
@@ -282,6 +322,8 @@ final class ReadStateTests: XCTestCase {
     func testPlaceDecodesAndFallsBackToTheTask() throws {
         let decode = { (json: String) in try JSONDecoder().decode(SessionReadState.self, from: Data(json.utf8)) }
         XCTAssertEqual(try decode(#"{"sessionId":"g","taskId":"t","place":"gadget","lastReadSeq":1,"unreadCount":2}"#).place, .gadget)
+        XCTAssertNil(try decode(#"{"sessionId":"g","lastReadSeq":1,"unreadCount":2}"#).newestUnreadSeq)
+        XCTAssertEqual(try decode(#"{"sessionId":"g","lastReadSeq":1,"unreadCount":2,"newestUnreadSeq":7}"#).newestUnreadSeq, 7)
         XCTAssertEqual(try decode(#"{"sessionId":"m","taskId":null,"lastReadSeq":1}"#).place, .mainChat, "a server before place")
         XCTAssertEqual(try decode(#"{"sessionId":"c","taskId":"t","lastReadSeq":1}"#).place, .conversation)
         XCTAssertEqual(try decode(#"{"sessionId":"c","taskId":"t","place":"later","lastReadSeq":1}"#).place, .conversation, "an unknown place")

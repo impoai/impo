@@ -13,11 +13,11 @@ struct PasswordSignInView: View {
 
     private var title: String {
         switch flow.step {
-        case .credentials: "Sign in with email"
-        case .resetEmail: "Reset your password"
-        case .code: "Verify your account"
-        case .newPassword: "Choose a new password"
-        case .complete: "You're signed in"
+        case .credentials: String(localized: "Sign in with email")
+        case .resetEmail: String(localized: "Reset your password")
+        case .code: String(localized: "Verify your account")
+        case .newPassword: String(localized: "Choose a new password")
+        case .complete: String(localized: "You're signed in")
         }
     }
 
@@ -29,8 +29,8 @@ struct PasswordSignInView: View {
                     switch flow.step {
                     case .credentials, .resetEmail:
                         Text(flow.step == .credentials
-                             ? "Use the email and password for your Impo account. New here? Go back to continue with Apple or Google."
-                             : "We'll send a code to the email on your account.")
+                             ? String(localized: "Use the email and password for your Impo account. New here? Go back to continue with Apple or Google.")
+                             : String(localized: "We'll send a code to the email on your account."))
                             .foregroundStyle(InstantStyle.muted)
                         TextField("Email address", text: $email)
                             .textContentType(.username).keyboardType(.emailAddress)
@@ -41,7 +41,7 @@ struct PasswordSignInView: View {
                             SecureField("Password", text: $password).textContentType(.password)
                                 .accessibilityIdentifier("auth.password").passwordFormField()
                         }
-                        action(flow.step == .credentials ? "Sign in" : "Send reset code", enabled: !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (flow.step == .resetEmail || !password.isEmpty)) {
+                        action(flow.step == .credentials ? String(localized: "Sign in") : String(localized: "Send reset code"), enabled: !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (flow.step == .resetEmail || !password.isEmpty)) {
                             let secret = password; password = ""
                             if flow.step == .credentials { await flow.signIn(email: email, password: secret) }
                             else { await flow.sendReset(email: email) }
@@ -55,11 +55,11 @@ struct PasswordSignInView: View {
                         TextField("Verification code", text: $code).textContentType(.oneTimeCode)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .accessibilityIdentifier("auth.code").passwordFormField()
-                        action("Verify", enabled: !code.isEmpty && flow.codeSent) {
+                        action(String(localized: "Verify"), enabled: !code.isEmpty && flow.codeSent) {
                             let entered = code; code = ""; await flow.verify(code: entered)
                         }
                         if flow.canResend {
-                            Button(flow.codeSent ? "Resend code" : "Send code") { Task { await flow.resend() } }
+                            Button(flow.codeSent ? String(localized: "Resend code") : String(localized: "Send code")) { Task { await flow.resend() } }
                                 .frame(minHeight: 44).accessibilityIdentifier("auth.resend")
                         }
                         if flow.factors.count > 1 {
@@ -74,7 +74,7 @@ struct PasswordSignInView: View {
                             .foregroundStyle(InstantStyle.muted)
                         SecureField("New password", text: $password).textContentType(.newPassword)
                             .accessibilityIdentifier("auth.newPassword").passwordFormField()
-                        action("Save password and sign in", enabled: !password.isEmpty) {
+                        action(String(localized: "Save password and sign in"), enabled: !password.isEmpty) {
                             let secret = password; password = ""; await flow.reset(password: secret)
                         }
                     case .complete: ProgressView()

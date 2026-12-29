@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_parity_ask_impo">Ask Impo</string>
+    <string name="chat_parity_capture_day">Capture your day with Rewind</string>
+    <string name="chat_parity_clear_gadget">Remove gadget target</string>
+    <string name="chat_parity_delete_local_confirm">The message may already have reached Impo. Deleting it here does not cancel server work.</string>
+    <string name="chat_parity_gadget_unavailable">This gadget is unavailable. Choose a gadget again or remove the target.</string>
+    <string name="chat_parity_join_code">Join with invite code</string>
+    <string name="chat_parity_no_speech">No speech detected.</string>
+    <string name="chat_parity_not_sent">Not sent</string>
+    <string name="chat_parity_quoted">Quoted: %1$s</string>
+    <string name="chat_parity_retry_earlier">Retry earlier messages</string>
+    <string name="chat_parity_size_b">%1$s B</string>
+    <string name="chat_parity_size_eb">%1$s EB</string>
+    <string name="chat_parity_size_gb">%1$s GB</string>
+    <string name="chat_parity_size_kb">%1$s kB</string>
+    <string name="chat_parity_size_mb">%1$s MB</string>
+    <string name="chat_parity_size_pb">%1$s PB</string>
+    <string name="chat_parity_size_tb">%1$s TB</string>
+    <string name="chat_parity_task_empty_detail">Add your instructions below to continue.</string>
+    <string name="chat_parity_task_empty_title">How would you like to handle this?</string>
+    <string name="chat_parity_unsaved_message">Couldn’t save your message on this device.</string>
+    <string name="chat_parity_waiting_device">Waiting for your phone to read the requested data…</string>
+    <string name="device_read_calendar">Reading your calendar…</string>
+    <string name="device_read_health">Reading your health data…</string>
+    <string name="device_read_contacts">Looking up your contacts…</string>
+    <string name="chat_parity_not_sent_file_gone">Not sent. The file is no longer on this device.</string>
+    <string name="chat_parity_delete_unsent_confirm">Delete this unsent message?</string>
+    <string name="chat_parity_not_confirmed">Couldn\'t confirm this message.</string>
+    <string name="chat_parity_delete_unsent_body">This removes the unsent message from this device.</string>
+    <string name="chat_parity_gadget_named_unavailable">%1$s is unavailable. Choose a gadget from the @ list or delete its mention.</string>
+</resources>

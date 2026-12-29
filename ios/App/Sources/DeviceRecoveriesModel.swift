@@ -80,9 +80,9 @@ final class DeviceRecoveriesModel {
         guard let client, let scope, changingID == nil,
               let current = recoveries.first(where: { $0.id == recovery.id }),
               current.status == .pending || (current.status == .running && unconfirmed[current.id] != nil) else { return nil }
-        guard foreground else { actionErrors[recovery.id] = "Keep Impo open to continue this request."; return nil }
-        guard deviceID == recovery.deviceId else { actionErrors[recovery.id] = "Open Impo on the device where you made this request to continue."; return nil }
-        guard capabilityAvailable else { actionErrors[recovery.id] = "Review this connection on your iPhone, then continue. No permission changes automatically."; return nil }
+        guard foreground else { actionErrors[recovery.id] = String(localized: "Keep Impo open to continue this request."); return nil }
+        guard deviceID == recovery.deviceId else { actionErrors[recovery.id] = String(localized: "Open Impo on the device where you made this request to continue."); return nil }
+        guard capabilityAvailable else { actionErrors[recovery.id] = String(localized: "Review this connection on your iPhone, then continue. No permission changes automatically."); return nil }
         let epoch = generation
         request = UUID(); loading = false; changingID = recovery.id; actionErrors.removeValue(forKey: recovery.id)
         defer { if generation == epoch { changingID = nil } }
@@ -162,12 +162,12 @@ final class DeviceRecoveriesModel {
     }
 
     private static func message(_ error: any Error) -> String {
-        guard let api = error as? InstantAPIError else { return "Couldn't update this device request. Try again; your request won't be sent twice." }
+        guard let api = error as? InstantAPIError else { return String(localized: "Couldn't update this device request. Try again; your request won't be sent twice.") }
         switch api.code {
-        case "device_mismatch", "recovery_device_mismatch": return "Open Impo on the device where you made this request to continue."
-        case "permission_revoked", "permission_required", "device_capability_unavailable": return "Review this connection on your iPhone, then try again."
-        case "recovery_expired", "device_recovery_expired", "invocation_expired": return "This request expired. Send a new message to try again."
-        case "conversation_busy", "config_upgrade_pending", "recovery_busy": return "Wait for the current reply to finish, then continue this request."
+        case "device_mismatch", "recovery_device_mismatch": return String(localized: "Open Impo on the device where you made this request to continue.")
+        case "permission_revoked", "permission_required", "device_capability_unavailable": return String(localized: "Review this connection on your iPhone, then try again.")
+        case "recovery_expired", "device_recovery_expired", "invocation_expired": return String(localized: "This request expired. Send a new message to try again.")
+        case "conversation_busy", "config_upgrade_pending", "recovery_busy": return String(localized: "Wait for the current reply to finish, then continue this request.")
         default: return api.message
         }
     }

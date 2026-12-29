@@ -1,3 +1,5 @@
+import { GroupRulesList } from "./GroupRulesList";
+import { t } from "./i18n/runtime";
 import { gadgetLocationLabel } from "./gadget-location";
 
 import { ConversationCallButton } from "./ConversationCallButton";
@@ -5,25 +7,27 @@ import { conversationCallTarget } from "./conversation-call";
 import { gadgetBackTarget, gadgetPage } from "./gadget-navigation";
 import {
   useActiveOwner,
+  useContexts,
   useFamily,
   useFamilyEnabled,
   useInFamily,
+  useOpenGroupWork,
   useSpaceLine,
 } from "./FamilyContext";
 import {
-  moveGadgetDescription,
   moveGadgetError,
-  moveGadgetLabel,
-  moveGadgetTitle,
+  switchFamilies,
 } from "./family";
 import { useState } from "react";
 import {
+  Navigate,
   useLocation,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router";
 import { Banner } from "@astryxdesign/core/Banner";
+import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -32,7 +36,6 @@ import {
   Plus,
   AudioLines,
   RefreshCw,
-  Settings2,
   Smartphone,
   Trash2,
   Users,
@@ -52,6 +55,7 @@ import {
   ErrorNotice,
   TextInput,
   Confirm,
+  ConfirmDialog,
   Dialog,
   DialogBody,
   DialogHeader,
@@ -85,17 +89,21 @@ import {
 } from "./gadget-sharing";
 import Chat from "./Chat";
 import GadgetLive from "./GadgetLive";
-import { TaskUnreadMark } from "./read-state";
+import { useAccountUnread } from "./read-state";
 import { GadgetDiscovery } from "./GadgetDiscovery";
+import { GroupWorkNotice } from "./GroupWorkNotice";
+import { HeaderSpeaking } from "./HeaderSpeaking";
+import { liveChatReturn } from "./live-choice";
+import { macDesktop, useNativeConfirm } from "./desktop-chrome";
 
 function connectionLabel(gadget: Gadget, stale = false) {
   return stale
-    ? "Connection unknown"
+    ? t("gadgets.connectionUnknown")
     : !gadget.nodeId
-      ? "Setup incomplete"
+      ? t("gadgets.setupIncomplete")
       : gadget.online
-        ? "Connected"
-        : "Offline";
+        ? t("chat.connected")
+        : t("gadgets.offline");
 }
 
 function Connection({
@@ -143,7 +151,7 @@ export default function Gadgets() {
       <GadgetDetail
         key={gadget.pairingId}
         gadget={gadget}
-        stale={!!query.error}
+        stale={!!query.error || !!gadget.unread}
         refresh={() => void query.refetch()}
       />
     );
@@ -154,39 +162,27 @@ export default function Gadgets() {
   const setUp = () => navigate("/gadgets?view=setup");
   return (
     <Page
-      topTitle="Gadgets"
+      topTitle={t("app.gadgets")}
       onBack={pairingId ? () => navigate(backTo) : undefined}
       space={space}
-      eyebrow="Gadgets"
-      title="A space for each gadget."
-      description="Keep its conversation, connection and capabilities together."
+      eyebrow={t("app.gadgets")}
+      title={t("gadgets.spaceEachGadget")}
+      description={t("gadgets.keepItsTaskConnectionCapabilities")}
     >
       {/* Gadget sharing lives in Personal (contracts/family.md, Gadgets). */}
       {!pairingId && <MovedNotice />}
       {!pairingId && !inFamily && <GadgetInvites />}
+      {query.error ? <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+        : query.data?.incomplete && <ErrorNotice error={t("gadgets.listIncomplete")} retry={() => void query.refetch()} />}
       {query.isPending ? (
-        <Loading label="Loading gadgets…" />
-      ) : query.error ? (
-        <VStack gap={4} className="surface gadget-card" role="alert">
-          <span className="status attention">
-            {query.error instanceof Error
-              ? query.error.message
-              : String(query.error)}
-          </span>
-          <Button
-            label="Try again"
-            variant="primary"
-            width="100%"
-            onClick={() => void query.refetch()}
-          />
-        </VStack>
-      ) : pairingId ? (
+        <Loading label={t("gadgets.loadingGadgets")} />
+      ) : !query.data || (pairingId && query.data.incomplete) ? null : pairingId ? (
         <Empty
-          title="Gadget not found"
-          body="This gadget is no longer connected to your account."
+          title={t("gadgets.gadgetNotFound")}
+          body={t("gadgets.thisGadgetNoLongerConnected")}
         >
           <Button
-            label={backTo === "/location" ? "Back to Home" : "Back to Gadgets"}
+            label={backTo === "/location" ? t("gadgets.backHome") : t("gadgets.backGadgets")}
             onClick={() => navigate(backTo)}
           />
         </Empty>
@@ -194,20 +190,17 @@ export default function Gadgets() {
         <VStack gap={5}>
           <h2>agent around you</h2>
           <p className="muted">
-            A gadget is a small device that listens, sees or speaks for your
-            agent. Build one with the Impo Gadget SDK on an ESP32 board, or set
-            up a gadget you already have. Each gadget gets its own conversation
-            here, and you can talk to it live.
+            {t("gadgets.gadgetSmallDeviceThatListens")}
           </p>
           <Button
-            label="Set up a gadget"
+            label={t("gadgets.setGadget")}
             icon={<Plus />}
             variant="primary"
             width="100%"
             onClick={setUp}
           />
           <Button
-            label="Build a gadget with the SDK"
+            label={t("gadgets.buildGadgetWithSdk")}
             icon={<ArrowUpRight />}
             variant="ghost"
             width="100%"
@@ -224,15 +217,15 @@ export default function Gadgets() {
               <HStack gap={4} vAlign="center">
                 <GadgetTile />
                 <VStack gap={2} className="grow">
-                  <Connection gadget={featured} />
-                  <h2>{featured.name}<TaskUnreadMark taskId={featured.conversation?.taskId} /></h2>
+                  <Connection gadget={featured} stale={featured.unread} />
+                  <h2>{featured.name}</h2>
                   {gadgetLocationLabel(featured.location) && <small>{gadgetLocationLabel(featured.location)}</small>}
                   <small>{gadgetOriginLabel(featured)}</small>
                   {featuredShare && <small>{featuredShare}</small>}
                 </VStack>
               </HStack>
               <Button
-                label="Open gadget"
+                label={t("gadgets.openGadget")}
                 icon={<ArrowUpRight />}
                 variant="primary"
                 width="100%"
@@ -248,8 +241,8 @@ export default function Gadgets() {
                 <li key={value.pairingId}>
                   <Row
                     icon={Waypoints}
-                    title={<>{value.name}<TaskUnreadMark taskId={value.conversation?.taskId} /></>}
-                    detail={<>{[connectionLabel(value), gadgetOriginLabel(value), gadgetShareLabel(value)].filter(Boolean).join(" · ")}
+                    title={value.name}
+                    detail={<>{[connectionLabel(value, value.unread), gadgetOriginLabel(value), gadgetShareLabel(value)].filter(Boolean).join(" · ")}
                       {gadgetLocationLabel(value.location) && <><br />{gadgetLocationLabel(value.location)}</>}</>}
                     onClick={() => {
                       const page = gadgetPage(value.pairingId);
@@ -260,9 +253,9 @@ export default function Gadgets() {
               ))}
           </ul>
           <Button
-            label="Set up a gadget"
+            label={t("gadgets.setGadget")}
             icon={<Plus />}
-            variant="ghost"
+            variant="secondary"
             width="100%"
             onClick={setUp}
           />
@@ -304,8 +297,8 @@ function GadgetInvites() {
     }
   };
   return (
-    <VStack gap={3} as="section" aria-label="Invites">
-      <Eyebrow>Invites</Eyebrow>
+    <VStack gap={3} as="section" aria-label={t("familySettings.invites")}>
+      <Eyebrow>{t("familySettings.invites")}</Eyebrow>
       <ul className="gadget-list">
         {invites.map((invite) => (
           <li key={invite.id} className="surface gadget-card">
@@ -315,14 +308,14 @@ function GadgetInvites() {
             </HStack>
             <HStack gap={2} wrap="wrap">
               <Button
-                label="Accept"
+                label={t("familySettings.accept")}
                 variant="primary"
                 isLoading={answering?.id === invite.id && answering.accept}
                 isDisabled={!!answering}
                 onClick={() => void respond(invite, true)}
               />
               <Button
-                label="Decline"
+                label={t("familySettings.decline")}
                 variant="secondary"
                 isLoading={answering?.id === invite.id && !answering.accept}
                 isDisabled={!!answering}
@@ -342,10 +335,10 @@ function GadgetSetup() {
   const navigate = useNavigate();
   return (
     <Page
-      topTitle="Set up a gadget"
-      eyebrow="Gadget setup"
+      topTitle={t("gadgets.setGadget")}
+      eyebrow={t("gadgets.gadgetSetup")}
       title="agent around you"
-      description="Give your agent a place in everyday life."
+      description={t("gadgets.giveYourAgentPlaceEveryday")}
       onBack={() => navigate("/gadgets")}
     >
       <VStack
@@ -357,20 +350,18 @@ function GadgetSetup() {
       >
         <HStack gap={3} vAlign="center">
           <Smartphone strokeWidth={1.4} aria-hidden="true" />
-          <h3 id="gadget-pairing-title">Pair with your iPhone.</h3>
+          <h3 id="gadget-pairing-title">{t("gadgets.pairWithYourIphone")}</h3>
         </HStack>
         <HStack gap={5} wrap="wrap" vAlign="center">
           <VStack gap={4} className="gadget-pairing-copy">
             <p>
-              Bluetooth pairing requires the Impo app for iPhone. Web, Desktop
-              and Android do not support pairing yet.
+              {t("gadgets.bluetoothPairingRequiresImpoApp")}
             </p>
             <p className="muted">
-              Then sign in here with the same account to see its connection,
-              open its conversation and go Live.
+              {t("gadgets.thenSignHereWithSame")}
             </p>
             <Button
-              label="Get Impo for iPhone"
+              label={t("gadgets.getImpoIphone")}
               href="https://apps.apple.com/app/id6816377222"
               target="_blank"
               rel="noopener noreferrer"
@@ -381,17 +372,17 @@ function GadgetSetup() {
           <VStack gap={2} className="gadget-pairing-qr" hAlign="center">
             <img
               src="/app/assets/download-ios-app-store.svg"
-              alt="Scan to get Impo for iPhone on the App Store"
+              alt={t("gadgets.scanGetImpoIphoneApp")}
               width="200"
               height="200"
             />
-            <small>Scan with your iPhone</small>
+            <small>{t("gadgets.scanWithYourIphone")}</small>
           </VStack>
         </HStack>
       </VStack>
       <GadgetDiscovery />
       <Button
-        label="Back to Gadgets"
+        label={t("gadgets.backGadgets")}
         variant="ghost"
         onClick={() => navigate("/gadgets")}
       />
@@ -409,12 +400,13 @@ function GadgetTabs({
   return (
     <HStack
       role="tablist"
-      aria-label="Gadget view"
+      aria-label={t("gadgets.gadgetView")}
       gap={2}
+      wrap="wrap"
       className="gadget-tabs"
     >
       <Button
-        label="Conversation"
+        label={t("gadgets.task")}
         role="tab"
         aria-selected={!device}
         aria-controls="gadget-conversation"
@@ -422,7 +414,7 @@ function GadgetTabs({
         onClick={() => onChange(false)}
       />
       <Button
-        label="Device"
+        label={t("gadgets.device")}
         role="tab"
         aria-selected={device}
         aria-controls="gadget-device"
@@ -430,29 +422,6 @@ function GadgetTabs({
         onClick={() => onChange(true)}
       />
     </HStack>
-  );
-}
-
-/** Mirrors the iOS gadget options: refresh sits beside Settings in the detail header. */
-function DetailActions({ refresh }: { refresh: () => void }) {
-  const navigate = useNavigate();
-  return (
-    <>
-      <Button
-        label="Refresh gadget"
-        icon={<RefreshCw />}
-        isIconOnly
-        variant="ghost"
-        onClick={refresh}
-      />
-      <Button
-        label="Settings"
-        icon={<Settings2 />}
-        isIconOnly
-        variant="ghost"
-        onClick={() => navigate("/settings")}
-      />
-    </>
   );
 }
 
@@ -476,14 +445,30 @@ function GadgetDetail({
   const view = params.get("view");
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [management, setManagement] = useState<"share" | "move" | "leave">();
+  const [notice, setNotice] = useState<string>();
   const taskId = gadget.conversation?.taskId;
   const show = (device: boolean) =>
     changeView(device ? { view: "device" } : {});
-  const toDevice = () => changeView({ view: "device" });
+  const editFromHere = (target: "edit" | "remove") =>
+    changeView(view === "device" ? { view: target } : { view: target, from: "task" });
+  const closeEdit = () => show(params.get("from") !== "task");
   // Only the owner renames, unpairs or shares a gadget; a member can leave (contracts/gadget-sharing.md).
   const share = gadget.share;
   const member = share?.role === "member" ? share : undefined;
   const inFamily = useInFamily();
+  const canShare = !member && !inFamily;
+  const familyEnabled = useFamilyEnabled();
+  const family = useFamily(canShare && familyEnabled).data?.family;
+  const contexts = useContexts(canShare && familyEnabled).data?.contexts;
+  const keptContexts = useAccountUnread()?.groupContexts;
+  const groups = canShare && familyEnabled ? switchFamilies(contexts ?? keptContexts, family, undefined, undefined) : [];
+  const moveTo = groups.length ? groups : undefined;
+  const { locked } = useOpenGroupWork();
+  const liveAction = gadget.online && !stale && !locked && <Button
+    label={gadget.live ? t("gadgets.joinLive") : t("gadgets.goLive")}
+    icon={<AudioLines />} variant="primary"
+    onClick={() => changeView(view === "device" ? { view: "live", from: "device" } : { view: "live" })} />;
   const leave = async () => {
     if (!member) return;
     await api.mutate(
@@ -505,22 +490,61 @@ function GadgetDetail({
     navigate("/gadgets", { replace: true });
     void cache.invalidateQueries({ queryKey: ["/gadgets"] });
   };
+  const startShare = () => {
+    setNotice(undefined);
+    setManagement("share");
+  };
+  const closeManagement = () => setManagement(undefined);
+  const actions = <>
+    <MoreMenu label={t("gadgets.options")} variant="toolbar" items={[
+      { label: t("gadgets.refreshGadget"), icon: <RefreshCw />, onClick: refresh },
+      ...(canShare ? [{ label: t("gadgets.share"), icon: <Users />, onClick: startShare }] : []),
+      ...(moveTo ? [{ label: t("family.moveToGroup"), icon: <Waypoints />, onClick: () => setManagement("move") }] : []),
+      ...(!member ? [
+        { label: t("gadgets.renameGadget"), icon: <Pencil />, onClick: () => editFromHere("edit") },
+        { label: t("gadgets.removeGadget"), icon: <Trash2 />, onClick: () => editFromHere("remove") },
+      ] : [{ label: t("gadgets.leave"), onClick: () => setManagement("leave") }]),
+    ]} />
+    <ConversationCallButton target={conversationCallTarget({ taskId, name: gadget.name, gadgetId: gadget.pairingId,
+      gadgetView: view === "device" ? "device" : undefined, family: !!api.owner })} />
+  </>;
+  const managementContent = <>
+    {notice && <p className="muted" role="status">{notice}</p>}
+    {canShare && management === "share" && <ShareGadgetDialog
+      gadget={gadget}
+      path={`/gadgets/pairings/${encodeURIComponent(gadget.pairingId)}/members`}
+      onClose={closeManagement}
+      onSent={() => {
+        closeManagement();
+        setNotice(t("gadgets.inviteSent"));
+        void cache.invalidateQueries({ queryKey: ["gadget-members", gadget.pairingId] });
+        void cache.invalidateQueries({ queryKey: ["/gadgets"] });
+      }}
+    />}
+    {moveTo && management === "move" && <MoveToGroup gadget={gadget} groups={moveTo} onClose={closeManagement} />}
+    {member && management === "leave" && <ConfirmDialog open onOpenChange={closeManagement}
+      label={t("gadgets.leave")} title={leaveTitle(gadget.name)} description={leaveDescription()} action={leave} />}
+  </>;
   if (view === "edit" && !member)
-    return <RenameGadget gadget={gadget} stale={stale} onDone={toDevice} />;
+    return <RenameGadget gadget={gadget} stale={stale} onDone={closeEdit}
+      onRemove={() => changeView(params.get("from") === "task" ? { view: "remove", from: "task" } : { view: "remove" })} />;
+  if (view === "live" && locked) return <Navigate to={location.pathname} state={location.state} replace />;
   if (view === "live")
     return (
       <GadgetLive
         key={gadget.pairingId}
         gadget={gadget}
-        onDone={() => changeView({})}
+        backToChat={params.get("from") === "chat"}
+        onDone={() => params.get("from") === "chat" ? navigate(liveChatReturn(location.state) ?? "/")
+          : changeView(params.get("from") === "device" ? { view: "device" } : {})}
       />
     );
   if (view === "remove" && !member)
     return (
       <>
-        <TopBar title="Remove gadget" onBack={toDevice} />
+        <TopBar title={t("gadgets.removeGadget")} onBack={closeEdit} />
         <VStack className="page">
-          <RemoveGadget gadget={gadget} onCancel={toDevice} />
+          <RemoveGadget gadget={gadget} onCancel={closeEdit} />
         </VStack>
       </>
     );
@@ -530,72 +554,76 @@ function GadgetDetail({
         <TopBar
           title={gadget.name}
           onBack={() => navigate(backTo)}
-          trailing={<>
-            <DetailActions refresh={refresh} />
-            <ConversationCallButton target={conversationCallTarget({ taskId: gadget.conversation?.taskId, name: gadget.name, gadgetId: gadget.pairingId, gadgetView: view === "device" ? "device" : undefined, family: !!api.owner })} />
-          </>}
+          trailing={actions}
         />
         <VStack
           id="gadget-device"
           role="tabpanel"
-          aria-label="Device"
+          aria-label={t("gadgets.device")}
           className="page"
         >
           <VStack className="gadget-stage small-stage">
             <GadgetTile large />
           </VStack>
           <PageHeading title={gadget.name} />
-          <Connection gadget={gadget} stale={stale} />
+          <HStack gap={3} wrap="wrap" vAlign="center">
+            <Connection gadget={gadget} stale={stale} />
+            {liveAction}
+          </HStack>
+          {managementContent}
           {gadgetLocationLabel(gadget.location) && <small>{gadgetLocationLabel(gadget.location)}</small>}
           {member && <small>{gadgetShareLabel(gadget)}</small>}
           <GadgetTabs device onChange={show} />
           <VStack gap={2}>
             <p className="muted">
-              Device actions use this gadget's connection and capabilities.
+              {t("gadgets.deviceActionsUseThisGadget")}
             </p>
             {!gadgetIsSetUp(gadget) && !member && (
               <small data-testid="gadget-setup-hint">
-                Describe this gadget on the{" "}
+                {t("gadgets.describeThisGadget")}{" "}
                 <a
                   href="https://impo.ai/developers/"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Impo developer platform
+                  {t("gadgets.impoDeveloperPlatform")}
                 </a>{" "}
-                to give the agent its instructions.
+                {t("gadgets.giveAgentItsInstructions")}
               </small>
             )}
           </VStack>
           <Row
-            title="Open conversation"
+            title={t("outgoingMessages.openTask")}
             icon={MessageCircle}
             onClick={() => show(false)}
           />
           <hr className="rule" />
           <VStack gap={3}>
-            <Eyebrow>Device</Eyebrow>
+            <Eyebrow>{t("gadgets.device")}</Eyebrow>
             {!member && (
               <Row
-                title="Rename gadget"
+                title={t("gadgets.renameGadget")}
                 detail={gadget.name}
                 icon={Pencil}
                 onClick={() => changeView({ view: "edit" })}
               />
             )}
             <VStack gap={1}>
-              <small>Type · {gadgetOriginLabel(gadget)}</small>
-              {gadget.platform && <small>Platform · {gadget.platform}</small>}
-              {gadget.version && <small>Version · {gadget.version}</small>}
+              <small>{t("gadgets.type")} {gadgetOriginLabel(gadget)}</small>
+              {gadget.platform && <small>{t("gadgets.platform")} {gadget.platform}</small>}
+              {gadget.version && <small>{t("gadgets.version")} {gadget.version}</small>}
             </VStack>
           </VStack>
           {/* A Family gadget is the whole Family's; it is never shared person to person. */}
-          {!member && !inFamily && <GadgetSharing gadget={gadget} />}
-          {!member && !inFamily && <MoveToFamily gadget={gadget} />}
+          {canShare && <GadgetSharing gadget={gadget} onShare={startShare} />}
+          {moveTo && <VStack gap={3} as="section" aria-label={t("settings.group")}>
+            <Eyebrow>{t("settings.group")}</Eyebrow>
+            <Button label={t("family.moveToGroup")} variant="secondary" onClick={() => setManagement("move")} />
+          </VStack>}
           {/* Every command the gadget runs, as the server's prototype (contracts/client-protocol.md, Gadgets). */}
           {!!gadget.commands?.length && (
             <VStack gap={3}>
-              <Eyebrow>Commands</Eyebrow>
+              <Eyebrow>{t("desktop.commands")}</Eyebrow>
               {gadget.commands.map((command) => (
                 <VStack gap={1} key={command.name}>
                   <pre className="prototype">{command.prototype}</pre>
@@ -608,7 +636,7 @@ function GadgetDetail({
           )}
           {!!gadget.events?.length && (
             <VStack gap={3}>
-              <Eyebrow>Event triggers</Eyebrow>
+              <Eyebrow>{t("gadgets.eventTriggers")}</Eyebrow>
               {gadget.events.map((event) => (
                 <VStack gap={1} key={event.name}>
                   <strong>{humanStatus(event.name)}</strong>
@@ -619,21 +647,19 @@ function GadgetDetail({
           )}
           {gadget.instructions && (
             <VStack gap={3}>
-              <Eyebrow>About this gadget</Eyebrow>
+              <Eyebrow>{t("gadgets.aboutThisGadget")}</Eyebrow>
               <p className="muted">{gadget.instructions}</p>
             </VStack>
           )}
           {member ? (
-            <Confirm
-              label="Leave"
-              triggerVariant="destructive"
-              title={leaveTitle(gadget.name)}
-              description={leaveDescription}
-              action={leave}
+            <Button
+              label={t("gadgets.leave")}
+              variant="destructive"
+              onClick={() => setManagement("leave")}
             />
           ) : (
             <Button
-              label="Remove gadget"
+              label={t("gadgets.removeGadget")}
               icon={<Trash2 />}
               variant="ghost"
               width="100%"
@@ -648,10 +674,7 @@ function GadgetDetail({
       <TopBar
         title={gadget.name}
         onBack={() => navigate(backTo)}
-        trailing={<>
-            <DetailActions refresh={refresh} />
-            <ConversationCallButton target={conversationCallTarget({ taskId: gadget.conversation?.taskId, name: gadget.name, gadgetId: gadget.pairingId, gadgetView: view === "device" ? "device" : undefined, family: !!api.owner })} />
-          </>}
+        trailing={<><HeaderSpeaking />{actions}</>}
       />
       <HStack className="gadget-chat-bar" gap={4} vAlign="center" wrap="wrap">
         <GadgetTabs device={false} onChange={show} />
@@ -659,25 +682,21 @@ function GadgetDetail({
         {!gadget.online || stale ? (
           <span className="status attention grow">
             {stale
-              ? "Connection status is unavailable. Device actions may fail."
-              : "Offline · You can keep talking here. Device actions need this gadget online."}
+              ? t("gadgets.connectionStatusUnavailableDeviceActions")
+              : t("gadgets.offlineYouCanKeepTalking")}
           </span>
         ) : (
           <>
             <Connection gadget={gadget} />
-            <Button
-              label={gadget.live ? "Join Live" : "Go Live"}
-              icon={<AudioLines />}
-              variant="primary"
-              onClick={() => changeView({ view: "live" })}
-            />
+            {liveAction}
           </>
         )}
       </HStack>
+      {managementContent}
       <VStack
         id="gadget-conversation"
         role="tabpanel"
-        aria-label="Conversation"
+        aria-label={t("gadgets.task")}
         className="chat-page"
         gap={0}
       >
@@ -688,17 +707,17 @@ function GadgetDetail({
             embedded
             gadgetName={gadget.name}
           />
-        ) : (
+        ) : locked ? <GroupWorkNotice /> : (
           <VStack gap={4} className="page">
-            <h2>A conversation for this gadget</h2>
+            <h2>{t("gadgets.taskThisGadget")}</h2>
             <p className="muted">
               {gadget.nodeId
-                ? "Start here or speak to your gadget. Its messages and events share this conversation."
-                : "Finish connecting this gadget on your iPhone to start its conversation."}
+                ? t("gadgets.startHereOrSpeakYour")
+                : t("gadgets.finishConnectingThisGadgetYour")}
             </p>
             {!!gadget.nodeId && (
               <Button
-                label="Open conversation"
+                label={t("outgoingMessages.openTask")}
                 variant="primary"
                 width="100%"
                 isLoading={opening}
@@ -743,52 +762,62 @@ function GadgetDetail({
  * Move to Family (contracts/family.md, Gadgets): the owner of a Personal gadget gives it to their
  * Family without pairing it again. Shown only behind the Family gate and once there is a Family.
  */
-function MoveToFamily({ gadget }: { gadget: Gadget }) {
+function MoveToGroup({ gadget, groups, onClose }: {
+  gadget: Gadget;
+  groups: { id: string; name: string }[];
+  onClose: () => void;
+}) {
   const { api } = useSession();
   const cache = useQueryClient();
   const navigate = useNavigate();
-  const enabled = useFamilyEnabled();
-  const family = useFamily(enabled).data?.family;
-  if (!enabled || !family) return null;
+  const [moving, setMoving] = useState<string>();
+  const [error, setError] = useState<string>();
+  const move = async (group: { id: string; name: string }) => {
+    setMoving(group.id);
+    setError(undefined);
+    try {
+      await api.mutate(
+        `/gadgets/pairings/${encodeURIComponent(gadget.pairingId)}/move`,
+        { ownerId: group.id },
+      );
+    } catch (cause) {
+      setError(moveGadgetError(cause));
+      setMoving(undefined);
+      return;
+    }
+    await cache.cancelQueries({ queryKey: ["/gadgets"] });
+    cache.setQueryData<{ gadgets: Gadget[] }>(
+      ["/gadgets"],
+      (page) =>
+        page && {
+          ...page,
+          gadgets: page.gadgets.filter(
+            (value) => value.pairingId !== gadget.pairingId,
+          ),
+        },
+    );
+    const moved: MovedGadget = {
+      gadget: gadget.name,
+      familyId: group.id,
+      familyName: group.name,
+    };
+    navigate("/gadgets", { replace: true, state: { moved } });
+    void cache.invalidateQueries({ queryKey: ["/gadgets"] });
+  };
   return (
-    <VStack gap={3} as="section" aria-label="Group">
-      <Eyebrow>Group</Eyebrow>
-      <Confirm
-        label={moveGadgetLabel(family)}
-        triggerVariant="secondary"
-        title={moveGadgetTitle(gadget, family)}
-        description={moveGadgetDescription(gadget, family)}
-        action={async () => {
-          try {
-            await api.mutate(
-              `/gadgets/pairings/${encodeURIComponent(gadget.pairingId)}/move`,
-              { ownerId: family.id },
-            );
-          } catch (cause) {
-            throw new Error(moveGadgetError(cause));
-          }
-          await cache.cancelQueries({ queryKey: ["/gadgets"] });
-          cache.setQueryData<{ gadgets: Gadget[] }>(
-            ["/gadgets"],
-            (page) =>
-              page && {
-                ...page,
-                gadgets: page.gadgets.filter(
-                  (value) => value.pairingId !== gadget.pairingId,
-                ),
-              },
-          );
-          // The gadget has left Personal, so the list says where it went.
-          const moved: MovedGadget = {
-            gadget: gadget.name,
-            familyId: family.id,
-            familyName: family.name,
-          };
-          navigate("/gadgets", { replace: true, state: { moved } });
-          void cache.invalidateQueries({ queryKey: ["/gadgets"] });
-        }}
-      />
-    </VStack>
+    <Dialog isOpen purpose="form" width={420} onOpenChange={(open) => { if (!open && !moving) onClose(); }}>
+      <DialogHeader title={t("family.moveGadgetToGroup", { name: gadget.name })} onOpenChange={() => { if (!moving) onClose(); }} />
+      <DialogBody>
+        <VStack gap={3}>
+          <GroupRulesList kind="move" />
+          {groups.map((group) => (
+            <Button key={group.id} label={group.name} variant="secondary" width="100%" className="fills-width"
+              isLoading={moving === group.id} isDisabled={!!moving} onClick={() => void move(group)} />
+          ))}
+          {error && <ErrorNotice error={error} />}
+        </VStack>
+      </DialogBody>
+    </Dialog>
   );
 }
 
@@ -808,14 +837,14 @@ function MovedNotice() {
   return (
     <Banner
       status="success"
-      title={`${moved.gadget} is now in ${moved.familyName}.`}
-      description="Everyone in the group can use and manage it."
+      title={t("gadgets.gadgetNowFamilyname", { gadget: moved.gadget, familyName: moved.familyName })}
+      description={t("gadgets.everyoneGroupCanUseManage")}
       collapsible={false}
       isDismissable
       onDismiss={dismiss}
       endContent={
         <Button
-          label={`Switch to ${moved.familyName}`}
+          label={t("gadgets.switchFamilyname", { familyName: moved.familyName })}
           variant="primary"
           onClick={() => switchTo(moved.familyId)}
         />
@@ -826,12 +855,10 @@ function MovedNotice() {
 }
 
 /** The owner's people for a gadget: who uses it, who is invited, and Share… (contracts/gadget-sharing.md). */
-function GadgetSharing({ gadget }: { gadget: Gadget }) {
+function GadgetSharing({ gadget, onShare }: { gadget: Gadget; onShare: () => void }) {
   const { api } = useSession();
   const cache = useQueryClient();
   const query = useGadgetMembers(gadget.pairingId);
-  const [sharing, setSharing] = useState(false);
-  const [notice, setNotice] = useState<string>();
   const members = query.data?.members ?? [];
   const path = `/gadgets/pairings/${encodeURIComponent(gadget.pairingId)}/members`;
   // The list's "Shared with" line counts the same members.
@@ -843,11 +870,11 @@ function GadgetSharing({ gadget }: { gadget: Gadget }) {
       cache.invalidateQueries({ queryKey: ["/gadgets"] }),
     ]);
   return (
-    <VStack gap={3} as="section" aria-label="Sharing">
-      <Eyebrow>Sharing</Eyebrow>
+    <VStack gap={3} as="section" aria-label={t("gadgets.sharing")}>
+      <Eyebrow>{t("gadgets.sharing")}</Eyebrow>
       {query.isPending ? (
         <small className="muted" role="status">
-          Loading…
+          {t("settings.loading")}
         </small>
       ) : query.error ? (
         <ErrorNotice error={query.error} retry={() => void query.refetch()} />
@@ -872,7 +899,6 @@ function GadgetSharing({ gadget }: { gadget: Gadget }) {
                         {},
                         "DELETE",
                       );
-                      setNotice(undefined);
                       await refresh();
                     }}
                   />
@@ -882,33 +908,13 @@ function GadgetSharing({ gadget }: { gadget: Gadget }) {
           </ul>
         )
       )}
-      {notice && (
-        <p className="muted" role="status">
-          {notice}
-        </p>
-      )}
       <Button
-        label="Share…"
+        label={t("gadgets.share")}
         icon={<Users />}
         variant="secondary"
         width="100%"
-        onClick={() => {
-          setNotice(undefined);
-          setSharing(true);
-        }}
+        onClick={onShare}
       />
-      {sharing && (
-        <ShareGadgetDialog
-          gadget={gadget}
-          path={path}
-          onClose={() => setSharing(false)}
-          onSent={() => {
-            setSharing(false);
-            setNotice("Invite sent.");
-            void refresh();
-          }}
-        />
-      )}
     </VStack>
   );
 }
@@ -950,9 +956,9 @@ function ShareGadgetDialog({
       <DialogHeader title={shareTitle(gadget.name)} onOpenChange={close} />
       <DialogBody>
         <TextInput
-          label="Email or phone number"
+          label={t("gadgets.emailOrPhoneNumber")}
           isLabelHidden
-          placeholder="Email or phone number"
+          placeholder={t("gadgets.emailOrPhoneNumber")}
           value={contact}
           onChange={(value) => {
             setContact(value);
@@ -967,7 +973,7 @@ function ShareGadgetDialog({
         />
         <HStack hAlign="end" gap={2}>
           <Button
-            label="Send invite"
+            label={t("gadgets.sendInvite")}
             variant="primary"
             isLoading={busy}
             isDisabled={!body}
@@ -991,28 +997,37 @@ function RemoveGadget({
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const removeGadget = async () => {
+    await api.mutate(`/gadgets/pairings/${gadget.pairingId}`, {}, "DELETE");
+    await cache.cancelQueries({ queryKey: ["/gadgets"] });
+    cache.setQueryData<{ gadgets: Gadget[] }>(
+      ["/gadgets"],
+      (page) =>
+        page && {
+          gadgets: page.gadgets.filter(
+            (value) => value.pairingId !== gadget.pairingId,
+          ),
+        },
+    );
+    navigate("/gadgets", { replace: true });
+    void cache.invalidateQueries({ queryKey: ["/gadgets"] });
+  };
   const remove = async () => {
     setBusy(true);
     setError(undefined);
     try {
-      await api.mutate(`/gadgets/pairings/${gadget.pairingId}`, {}, "DELETE");
-      await cache.cancelQueries({ queryKey: ["/gadgets"] });
-      cache.setQueryData<{ gadgets: Gadget[] }>(
-        ["/gadgets"],
-        (page) =>
-          page && {
-            gadgets: page.gadgets.filter(
-              (value) => value.pairingId !== gadget.pairingId,
-            ),
-          },
-      );
-      navigate("/gadgets", { replace: true });
-      void cache.invalidateQueries({ queryKey: ["/gadgets"] });
+      await removeGadget();
     } catch (error) {
       setError(error);
       setBusy(false);
     }
   };
+  useNativeConfirm(macDesktop, {
+    title: `${t("familySettings.remove")} ${gadget.name}?`,
+    detail: t("gadgets.thisDisconnectsGadgetFromYour"),
+    confirm: t("gadgets.removeGadget"),
+  }, removeGadget, onCancel);
+  if (macDesktop) return null;
   return (
     <VStack
       gap={5}
@@ -1025,22 +1040,21 @@ function RemoveGadget({
         strokeWidth={1.5}
         aria-hidden="true"
       />
-      <h2 id="gadget-remove-title">Remove {gadget.name}?</h2>
+      <h2 id="gadget-remove-title">{t("familySettings.remove")} {gadget.name}?</h2>
       <p className="muted">
-        This disconnects the gadget from your account. Its conversation is kept
-        in Conversations. Set it up again to reconnect.
+        {t("gadgets.thisDisconnectsGadgetFromYour")}
       </p>
       {!!error && <ErrorNotice error={error} />}
       <VStack gap={2}>
         <Button
-          label="Remove gadget"
+          label={t("gadgets.removeGadget")}
           variant="destructive"
           width="100%"
           isLoading={busy}
           onClick={() => void remove()}
         />
         <Button
-          label="Cancel"
+          label={t("settings.cancel")}
           variant="ghost"
           width="100%"
           isDisabled={busy}
@@ -1055,18 +1069,19 @@ function RenameGadget({
   gadget,
   stale,
   onDone,
+  onRemove,
 }: {
   gadget: Gadget;
   stale: boolean;
   onDone: () => void;
+  onRemove: () => void;
 }) {
   const { api } = useSession();
   const cache = useQueryClient();
-  const [, setParams] = useSearchParams();
-  const location = useLocation();
   const [name, setName] = useState(gadget.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [removing, setRemoving] = useState(false);
   const trimmedName = name.trim();
   const invalidName =
     !trimmedName ||
@@ -1104,8 +1119,8 @@ function RenameGadget({
   };
   return (
     <Page
-      topTitle="Rename gadget"
-      eyebrow="Rename gadget"
+      topTitle={t("gadgets.renameGadget")}
+      eyebrow={t("gadgets.renameGadget")}
       title={gadget.name}
       onBack={onDone}
     >
@@ -1114,19 +1129,19 @@ function RenameGadget({
         <Connection gadget={gadget} stale={stale} />
       </HStack>
       <TextInput
-        label="Gadget name"
+        label={t("gadgets.gadgetName")}
         value={name}
         onChange={setName}
         onEnter={() => void save()}
         isDisabled={busy}
         hasAutoFocus
-        description="Use a name you can recognize across your devices."
+        description={t("gadgets.useNameYouCanRecognize")}
         status={
           invalidName
             ? {
                 type: "error",
                 message:
-                  "Enter a name between 1 and 80 characters on one line.",
+                  t("gadgets.enterNameBetween180"),
               }
             : undefined
         }
@@ -1134,7 +1149,7 @@ function RenameGadget({
       {!!error && <ErrorNotice error={error} />}
       <VStack gap={2}>
         <Button
-          label="Save name"
+          label={t("gadgets.saveName")}
           variant="primary"
           width="100%"
           isLoading={busy}
@@ -1142,7 +1157,7 @@ function RenameGadget({
           onClick={() => void save()}
         />
         <Button
-          label="Cancel"
+          label={t("settings.cancel")}
           variant="ghost"
           width="100%"
           isDisabled={busy}
@@ -1151,10 +1166,11 @@ function RenameGadget({
       </VStack>
       <hr className="rule" />
       <Row
-        title="Remove gadget"
+        title={t("gadgets.removeGadget")}
         icon={Trash2}
-        onClick={() => setParams({ view: "remove" }, { state: location.state })}
+        onClick={macDesktop ? () => setRemoving(true) : onRemove}
       />
+      {removing && <RemoveGadget gadget={gadget} onCancel={() => setRemoving(false)} />}
     </Page>
   );
 }

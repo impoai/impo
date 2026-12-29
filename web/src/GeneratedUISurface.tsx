@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import {
   useEffect,
   useRef,
@@ -109,7 +110,7 @@ export default function GeneratedUISurface({
           connect();
         } catch (error) { dispose(); setError(error); }
       }).catch(() => {
-        if (alive) setError(new Error("This interactive content could not be loaded. Try again."));
+        if (alive) setError(new Error(t("generatedUISurface.thisInteractiveContentCouldNot")));
       });
     }
     return () => {
@@ -167,7 +168,7 @@ export default function GeneratedUISurface({
         <VStack gap={0} style={{ width: "100%", height: "100%" }}>
           <VStack gap={0} style={{ minHeight: 48 }}>
             <SegmentedControl
-              label="Tabs"
+              label={t("personalBrowser.tabs")}
               value={selected}
               onChange={(value) =>
                 setTabs((previous) => ({ ...previous, [id]: value }))
@@ -205,7 +206,7 @@ export default function GeneratedUISurface({
       const triggerLabel =
         triggerNode?.component === "Button"
           ? buttonLabel(nodes, trigger)
-          : String(triggerNode?.text ?? "Open details");
+          : String(triggerNode?.text ?? t("generatedUISurface.openDetails"));
       content = (
         <>
           <Button
@@ -331,7 +332,7 @@ export default function GeneratedUISurface({
           {root
             ? render("root")
             : !error && (
-                <small role="status">Loading interactive content…</small>
+                <small role="status">{t("generatedUISurface.loadingInteractiveContent")}</small>
               )}
         </VStack>
       </VStack>

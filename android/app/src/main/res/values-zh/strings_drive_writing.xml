@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cowrite_new_document">新建文档</string>
+    <string name="cowrite_edit">编辑</string>
+    <string name="cowrite_comment">在聊天里评论</string>
+    <string name="cowrite_ask">向 %1$s 提问</string>
+    <string name="cowrite_not_saved">还没保存</string>
+    <string name="cowrite_unfinished_short">有没写完的修改</string>
+    <string name="cowrite_kept_short">已保存在此设备上</string>
+    <string name="cowrite_saved_new">这个文件已不在了。你的文字已存为一份新文档。</string>
+    <string name="cowrite_combined">已和更新的修改合并。</string>
+    <string name="cowrite_combined_named">已和%1$s的修改合并。</string>
+    <string name="cowrite_same">同样的段落被改了两次，两份都保留了。需要看一下的地方：%1$d 处。</string>
+    <string name="cowrite_same_named">你和%1$s改了同样的段落，两份都保留了。需要看一下的地方：%2$d 处。</string>
+    <string name="cowrite_conflict">没能把你的文字和最新版本合并。你的文字保存在此设备上。</string>
+    <string name="cowrite_refused">没能保存你的文字。它还在此设备上。</string>
+    <string name="cowrite_unfinished">此设备上有你没写完的修改。</string>
+    <string name="cowrite_kept">已保存在此设备上，联网后会自动发送。</string>
+    <string name="cowrite_use_mine">用我的文字</string>
+    <string name="cowrite_discard">丢弃</string>
+    <string name="cowrite_discard_text">丢弃你的文字？</string>
+    <string name="cowrite_discard_changes_question">丢弃这次修改？</string>
+    <string name="cowrite_discard_changes">丢弃修改</string>
+    <string name="cowrite_keep_editing">继续编辑</string>
+    <string name="cowrite_too_long">文字太长，无法保存。请删短后再完成。</string>
+    <string name="cowrite_empty">文件不能为空。</string>
+    <string name="cowrite_newer_named">%1$s保存了修改。你写完后会和你的合并。</string>
+    <string name="cowrite_newer">有了更新的版本。你写完后会和你的合并。</string>
+    <string name="cowrite_remove_file">移除文件</string>
+    <string name="cowrite_you_started">你新建了%1$s</string>
+    <string name="cowrite_you_changed">你修改了%1$s</string>
+    <string name="cowrite_person_started">%1$s新建了%2$s</string>
+    <string name="cowrite_person_changed">%1$s修改了%2$s</string>
+    <string name="cowrite_chat_gone">这个文件已不在了。</string>
+    <string name="cowrite_send_without">不带文件发送</string>
+    <string name="cowrite_saved_new_short">已另存为新文档</string>
+    <string name="cowrite_both_kept_short">两处修改都已保留</string>
+</resources>

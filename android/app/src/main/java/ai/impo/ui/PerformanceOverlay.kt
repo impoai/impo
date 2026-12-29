@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import ai.impo.appString
+import ai.impo.R
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Debug
@@ -32,7 +34,7 @@ import java.io.File
  */
 @Composable fun PerformanceOverlay() {
     val context = LocalContext.current
-    var fps by remember { mutableStateOf("– fps") }
+    var fps by remember { mutableStateOf(appString(R.string.performance_overlay_fps)) }
     var memory by remember { mutableStateOf(emptyList<String>()) }
     DisposableEffect(Unit) {
         val choreographer = Choreographer.getInstance()
@@ -45,7 +47,7 @@ import java.io.File
                 last = now; frames++
                 val elapsed = now - since
                 if (elapsed >= 500_000_000L) {
-                    fps = "%.0f fps · %d slow".format(frames * 1e9 / elapsed, slow)
+                    fps = appString(R.string.performance_fps_and_slow_frames, frames * 1e9 / elapsed, slow)
                     frames = 0; slow = 0; since = now
                 }
                 choreographer.postFrameCallback(this)
@@ -62,10 +64,10 @@ import java.io.File
             memory = withContext(Dispatchers.Default) {
                 manager.getMemoryInfo(info)
                 listOf(
-                    "rss ${megabytes(residentBytes())}",
-                    "java ${megabytes(runtime.totalMemory() - runtime.freeMemory())} / ${megabytes(runtime.maxMemory())}",
-                    "native ${megabytes(Debug.getNativeHeapAllocatedSize())}",
-                    "device ${megabytes(info.availMem)} free / ${megabytes(info.totalMem)}" + if (info.lowMemory) " low" else "",
+                    appString(R.string.performance_overlay_rss_1_s, megabytes(residentBytes())),
+                    appString(R.string.performance_overlay_java_1_s_2_s, megabytes(runtime.totalMemory() - runtime.freeMemory()), megabytes(runtime.maxMemory())),
+                    appString(R.string.performance_overlay_native_1_s, megabytes(Debug.getNativeHeapAllocatedSize())),
+                    appString(R.string.performance_overlay_device_1_s_free_2, megabytes(info.availMem), megabytes(info.totalMem)) + if (info.lowMemory) appString(R.string.performance_overlay_low) else "",
                 )
             }
             delay(500)

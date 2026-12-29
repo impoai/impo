@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="web_plan_auto_renews">Se renueva automáticamente cada mes hasta que se cancele. Pagas con tarjeta en una página segura de tu navegador. Administra o cancela aquí cuando quieras.</string>
+    <string name="web_plan_billed_by_card">Se cobra a tu tarjeta. Tu plan funciona en todos los dispositivos.</string>
+    <string name="web_plan_billing_link_invalid">El enlace de facturación no es válido. Inténtalo de nuevo.</string>
+    <string name="web_plan_could_not_open_billing">No se pudo abrir la facturación. Inténtalo de nuevo.</string>
+    <string name="web_plan_manage_other">Administrar la suscripción de impo.ai</string>
+    <string name="web_plan_needs_attention">Tu suscripción necesita atención. Toca Administrar suscripción para revisar tu pago.</string>
+    <string name="web_plan_no_subscription_found">No se encontró ninguna suscripción para esta cuenta de Impo. Si acabas de pagar, toca Restaurar compras en un momento.</string>
+    <string name="web_plan_opening_billing">Abriendo la facturación…</string>
+    <string name="web_plan_opening_checkout">Abriendo el pago…</string>
+</resources>

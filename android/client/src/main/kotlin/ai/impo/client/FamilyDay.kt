@@ -57,19 +57,7 @@ object FamilyStays {
         return since
     }
 
-    /** "4 min", "2 h 5 min", "17 h", "3 days": how long a stay has lasted. */
-    fun duration(seconds: Long): String {
-        val minutes = max(0L, seconds) / 60
-        return when {
-            minutes < 1 -> "1 min"
-            minutes < 60 -> "$minutes min"
-            minutes < 48 * 60 -> {
-                val hours = minutes / 60; val rest = minutes % 60
-                if (rest == 0L || hours >= 10) "$hours h" else "$hours h $rest min"
-            }
-            else -> "${minutes / (24 * 60)} days"
-        }
-    }
+
 }
 
 /** A point with its time read once: a trail has up to 1,000 of them. */
@@ -174,61 +162,5 @@ object FamilyDayPlaces {
         val start = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
         val today = points.filter { (it.instant ?: Instant.MIN) >= start }
         return if (today.size > 1) today else points
-    }
-}
-
-/** The Home tab's words (iOS FamilyMapText): the questions it asks Impo and how it says when. */
-object FamilyMapText {
-    const val askEveryone = "Where is everyone now?"
-    const val askToday = "Where did everyone go today?"
-    fun askAbout(name: String) = "Where has $name been today?"
-
-    private fun time(locale: Locale, zone: ZoneId) = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone)
-    private fun weekday(locale: Locale, zone: ZoneId) = DateTimeFormatter.ofPattern("EEE", locale).withZone(zone)
-
-    /** "Since 14:53" today, "Since Thu 14:53" this week, "Since Nov 12, 14:53" before. */
-    fun since(date: Instant, now: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
-        val time = time(locale, zone).format(date)
-        if (date.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate()) return "Since $time"
-        if (Duration.between(date, now).seconds < 6 * 86_400) return "Since ${weekday(locale, zone).format(date)} $time"
-        return "Since ${DateTimeFormatter.ofPattern("MMM d", locale).withZone(zone).format(date)}, $time"
-    }
-
-    /** "Leo" for Leo Chen; a person without a name keeps the app's word for them. */
-    fun firstName(person: FamilyPerson): String = person.name.split(' ').firstOrNull { it.isNotEmpty() } ?: person.displayName
-
-    /** "You 9:40 AM–11:20 AM · David since 2:05 PM": who was at a place today and when, most recent first. */
-    fun visits(visits: List<FamilyDayPlace.Visit>, now: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
-        visits.joinToString(" · ") { "${if (it.person.self) "You" else firstName(it.person)} ${span(it.start, it.end, now, zone, locale)}" }
-
-    /**
-     * A stay that had a point in the last 30 minutes is still going on: "since 2:05 PM". One that began before today
-     * says so: "yesterday 9:10 PM–7:30 AM".
-     */
-    fun span(start: Instant, end: Instant, now: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
-        val time = time(locale, zone)
-        val day = start.atZone(zone).toLocalDate(); val today = now.atZone(zone).toLocalDate()
-        val began = when (day) {
-            today -> time.format(start)
-            today.minusDays(1) -> "yesterday ${time.format(start)}"
-            else -> "${weekday(locale, zone).format(start)} ${time.format(start)}"
-        }
-        if (Duration.between(end, now).seconds < 30 * 60) return "since $began"
-        return if (start == end) began else "$began–${time.format(end)}"
-    }
-
-    /** What a member's row says under their name: "Near <place>", or why there is no place. */
-    fun placeLine(member: FamilyMemberLocation, namedPlace: String?): String {
-        val place = member.location?.place ?: namedPlace
-        return if (member.sharing && member.location != null && place != null) "Near $place" else familyMemberLine(member, null)
-    }
-
-    /**
-     * Beside the chosen member's pin (or the only one): "Here for 2 h 5 min" once they have stayed 10 minutes; how old
-     * the point is when it is older than 30 minutes, or the stay is not known yet.
-     */
-    fun callout(at: Instant, since: Instant?, now: Instant): String {
-        if (Duration.between(at, now).seconds >= 30 * 60 || since == null || Duration.between(since, now).seconds < 10 * 60) return FamilyGeo.ago(at, now)
-        return "Here for ${FamilyStays.duration(Duration.between(since, now).seconds)}"
     }
 }

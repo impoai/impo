@@ -1,17 +1,20 @@
 package ai.impo.photos
 
+import ai.impo.appString
+import ai.impo.R
 import ai.impo.client.OutgoingDelivery
 import ai.impo.client.OutgoingMessage
 import ai.impo.client.MessageCommand
 import ai.impo.client.MessageReceipt
 import ai.impo.client.ApiException
+import ai.impo.client.definitiveSendRefusal
 import ai.impo.client.ImpoClient
 import ai.impo.client.PhotoLife
 import ai.impo.client.PhotoLifeEvidence
 import ai.impo.client.PhotoLifeSource
 import ai.impo.client.PhotoLifeSourceResult
 import ai.impo.client.PhotoLifeStatement
-import ai.impo.client.PhotoLifeText
+import ai.impo.PhotoLifeText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -116,10 +119,10 @@ class PhotoLifeServices(
 
 /** Why a question or the profile cannot start now, in the person's words. Nothing is refused silently. */
 enum class PhotoLifeBlock(val text: String) {
-    NoAccount("Impo isn't connected to your account right now. Try again in a moment."),
-    ConsentUnknown("Couldn't check your account yet. Check your connection and try again."),
-    ConsentMissing("Allow AI processing in Settings > AI data sharing first."),
-    NotConnected("This phone isn't connected to Impo yet. Try again in a moment."),
+    NoAccount(appString(R.string.photo_life_model_impo_isnt_connected_to_your)),
+    ConsentUnknown(appString(R.string.photo_life_model_couldnt_check_your_account_yet)),
+    ConsentMissing(appString(R.string.photo_life_model_allow_ai_processing_in_settings)),
+    NotConnected(appString(R.string.photo_life_model_this_phone_isnt_connected_to)),
 }
 
 /**
@@ -141,9 +144,9 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
     sealed class Phase { data object Idle : Phase(); data object Working : Phase(); data class Failed(val text: String) : Phase() }
     /** What waits for a connection. */
     enum class Pending(val text: String) {
-        Upload("Your profile updates when this phone is online."),
-        Withdrawal("Your profile is hidden here and will be deleted from Impo when this phone is online."),
-        Consent("Allow AI processing to update your profile."),
+        Upload(appString(R.string.photo_life_model_your_profile_updates_when_this)),
+        Withdrawal(appString(R.string.photo_life_model_your_profile_is_hidden_here)),
+        Consent(appString(R.string.photo_life_model_allow_ai_processing_to_update)),
     }
 
     /** The server's view; null until it was read once. */
@@ -177,13 +180,23 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
     private val questionFile get() = stateFile?.parentFile?.let { File(it, "impo-photo-question.json") }
     val outgoing: OutgoingMessage? get() = questionCommand?.takeIf { it.scope == account }?.let { OutgoingMessage(it.delivery, it.command.clientContext?.currentDate) }
     private fun saveQuestion(command: PhotoQuestionCommand) {
-        val file = questionFile ?: error("This account's message storage is unavailable")
+        val file = questionFile ?: error(appString(R.string.photo_life_model_this_accounts_message_storage_is))
         file.parentFile?.mkdirs()
         val temporary = File(file.parentFile, file.name + ".tmp")
         java.io.FileOutputStream(temporary).use { it.write(json.encodeToString(PhotoQuestionCommand.serializer(), command).toByteArray(Charsets.UTF_8)); it.fd.sync() }
         java.nio.file.Files.move(temporary.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
         questionCommand = command
     }
+    fun dismissFailedQuestion(clientId: String) {
+        val command = questionCommand ?: return
+        if (command.scope != account || command.command.clientMessageId != clientId ||
+            command.delivery.phase != "failed" || command.receipt != null || asking?.isActive == true) return
+        val file = questionFile ?: return
+        if (file.exists() && !file.delete()) return
+        questionCommand = null
+        asked = null
+    }
+
     fun retryAsk(): Boolean {
         val command = questionCommand?.takeIf { it.scope == account && (it.delivery.canRetry || it.receipt != null) } ?: return false
         return startQuestion(command)
@@ -354,7 +367,7 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
             if (phase is Phase.Failed) phase = Phase.Idle
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
             if (!alive(token)) return
-            if (view == null) phase = Phase.Failed("Couldn't load your profile. Check your connection.")
+            if (view == null) phase = Phase.Failed(appString(R.string.photo_life_model_couldnt_load_your_profile_check))
         }
     }
 
@@ -397,7 +410,7 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
         online { token ->
             flushWithdrawals(token)
             if (!alive(token)) return@online
-            if (local.hasPendingWithdrawal) { phase = Phase.Failed("This phone is offline. Try again when it is connected."); return@online }
+            if (local.hasPendingWithdrawal) { phase = Phase.Failed(appString(R.string.photo_life_model_this_phone_is_offline_try)); return@online }
             val client = services.transport(); val deviceId = services.deviceId()
             if (client == null || deviceId == null) { phase = Phase.Failed((block ?: PhotoLifeBlock.NotConnected).text); return@online }
             // At most two tries: the epoch may have moved since this phone last heard of it.
@@ -428,7 +441,7 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
                     phase = Phase.Failed(message(error)); return@online
                 }
             }
-            phase = Phase.Failed("Couldn't turn the profile on. Try again.")
+            phase = Phase.Failed(appString(R.string.photo_life_model_couldnt_turn_the_profile_on))
         }
     }
 
@@ -663,7 +676,7 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
         val owner = account ?: return false
         val command = PhotoAskCommand.create(question)
         val pending = PhotoQuestionCommand(owner, command, deviceId, OutgoingDelivery(owner, command.clientMessageId, question))
-        try { saveQuestion(pending) } catch (_: Exception) { asked = Asked(question, working = false, failed = "Couldn't save this message. Your draft is kept."); return false }
+        try { saveQuestion(pending) } catch (_: Exception) { asked = Asked(question, working = false, failed = appString(R.string.photo_life_model_couldnt_save_this_message_your)); return false }
         captured()
         return startQuestion(pending, onAccepted)
     }
@@ -675,7 +688,7 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
         try { saveQuestion(command) } catch (_: Exception) {
             if (command.receipt == null) {
                 questionCommand = command.copy(delivery = command.delivery.event("attemptFailed", attempt = command.delivery.attempt, code = "storage", retryable = true))
-                asked = Asked(command.command.text, working = false, failed = "Couldn't save this attempt. Retry this message.")
+                asked = Asked(command.command.text, working = false, failed = appString(R.string.photo_life_model_couldnt_save_this_attempt_retry))
                 return true
             }
         }
@@ -695,7 +708,7 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
                     }
                     if (!opened) { opened = true; onAccepted() }
                     calls.addAll(update.toolCalls); answer = update.text
-                    asked = asked?.copy(answer = PhotoLifeRules.withoutPhotoLinks(answer), status = if (update.toolsRunning) "Looking through your photos…" else null)
+                    asked = asked?.copy(answer = PhotoLifeRules.withoutPhotoLinks(answer), status = if (update.toolsRunning) appString(R.string.photo_life_model_looking_through_your_photos) else null)
                 }
                 if (!alive(token)) return@launch
                 val links = PhotoLifeRules.photoLinks(answer).mapIndexedNotNull { number, link ->
@@ -707,10 +720,13 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
             } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) {
                 if (!alive(token)) return@launch
                 command = command.copy(delivery = command.delivery.event("attemptFailed", attempt = command.delivery.attempt,
-                    code = (error as? ApiException)?.code ?: "unconfirmed", retryable = true))
+                    code = (error as? ApiException)?.code ?: "unconfirmed", retryable = !definitiveSendRefusal(error)))
+                questionCommand = command
                 runCatching { saveQuestion(command) }
-                asked = asked?.copy(working = false, status = null, failed = if ((error as? ApiException)?.code == "ai_consent_required") PhotoLifeBlock.ConsentMissing.text
-                    else "Couldn't get an answer. Check your connection and try again.")
+                val apiError = error as? ApiException
+                val reason = if (apiError?.code == "ai_consent_required") PhotoLifeBlock.ConsentMissing.text
+                    else apiError?.serverMessage ?: appString(R.string.photo_life_model_couldnt_get_an_answer_check)
+                asked = asked?.copy(working = false, status = null, failed = reason)
             }
         }
         return true
@@ -719,10 +735,10 @@ class PhotoLifeModel(private val index: MyPhotosIndex, private val services: Pho
     fun clearAsked() { asking?.cancel(); asked = null }
 
     private fun message(error: Exception): String = when ((error as? ApiException)?.code) {
-        "ai_consent_required" -> "Allow AI processing first."
-        "no_evidence" -> "There is nothing indexed to write a profile from yet."
-        "device_not_found" -> "This phone isn't registered yet. Try again in a moment."
-        else -> "Couldn't reach Impo. Try again."
+        "ai_consent_required" -> appString(R.string.photo_life_model_allow_ai_processing_first)
+        "no_evidence" -> appString(R.string.photo_life_model_there_is_nothing_indexed_to)
+        "device_not_found" -> appString(R.string.photo_life_model_this_phone_isnt_registered_yet)
+        else -> appString(R.string.photo_life_model_couldnt_reach_impo_try_again)
     }
 
     companion object {

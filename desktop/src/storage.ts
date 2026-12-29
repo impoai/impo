@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, closeSync, fsyncSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -22,7 +23,7 @@ export class Receipts {
   private path(id: string) { return join(this.directory, `${storageKey(id)}.json`); }
   get(id: string) {
     const value = readJSON<Receipt>(this.path(id));
-    if (value && (typeof value.executionId !== 'string' || typeof value.success !== 'boolean' || (value.success ? !('output' in value) : typeof value.error !== 'string'))) throw new Error('Invalid saved desktop receipt; execution is stopped');
+    if (value && (typeof value.executionId !== 'string' || typeof value.success !== 'boolean' || (value.success ? !('output' in value) : typeof value.error !== 'string'))) throw new Error(t("desktop.storage.invalidSavedDesktopReceiptExecution"));
     return value;
   }
   put(id: string, value: Receipt) { saveJSON(this.path(id), value); }

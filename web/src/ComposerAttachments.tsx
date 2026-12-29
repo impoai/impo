@@ -1,13 +1,20 @@
+import { t } from "./i18n/runtime";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { AudioLines, Camera, CircleAlert, FileText, Image, Phone, SwitchCamera, X } from "lucide-react";
+import { AudioLines, Camera, CircleAlert, Image, Paperclip, Phone, Plus, SwitchCamera, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
+import { DropdownMenu, type DropdownMenuOption } from "@astryxdesign/core/DropdownMenu";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Dialog, DialogBody, DialogHeader, HStack, VStack } from "./ui";
 import { cameraProblem, photoFileName, type CameraProblem } from "./camera";
 import type { Attachment } from "./attachments";
 import { composerThumbnail, isComposerImage } from "./composer-thumbnails";
+import { isComposerVideo } from "./composer-video";
+import { ComposerVideoTile } from "./ChatVideo";
 import { useBlobURL } from "./DeliveredImageGallery";
+import { FileTypeTile } from "./FileTypeTile";
+import { macDesktop } from "./desktop-chrome";
 
 /**
  * The composer's camera (docs/composer.md). A browser with getUserMedia shows a
@@ -102,21 +109,21 @@ function CameraDialog({ onClose, onPhoto }: { onClose: () => void; onPhoto: (fil
 
   return (
     <Dialog isOpen width={560} onOpenChange={(value) => !value && onClose()} purpose="info">
-      <DialogHeader title="Take a photo" onOpenChange={(value) => !value && onClose()} />
+      <DialogHeader title={t("chat.takePhoto")} onOpenChange={(value) => !value && onClose()} />
       <DialogBody className="camera-dialog">
         {problem ? (
           <Banner status="warning" title={problem.title} description={problem.description} collapsible={false}>
             {problem.retry && (
-              <Button label="Try camera again" variant="secondary" onClick={() => setAttempt((value) => value + 1)} />
+              <Button label={t("composerAttachments.tryCameraAgain")} variant="secondary" onClick={() => setAttempt((value) => value + 1)} />
             )}
           </Banner>
         ) : (
-          <video ref={video} className="camera-preview" data-facing={facing} playsInline muted aria-label="Camera preview" />
+          <video ref={video} className="camera-preview" data-facing={facing} playsInline muted aria-label={t("composerAttachments.cameraPreview")} />
         )}
         <HStack gap={2} hAlign="center" vAlign="center">
           {cameras > 1 && !problem && (
             <Button
-              label="Switch camera"
+              label={t("composerAttachments.switchCamera")}
               isIconOnly
               icon={<SwitchCamera />}
               variant="secondary"
@@ -124,7 +131,7 @@ function CameraDialog({ onClose, onPhoto }: { onClose: () => void; onPhoto: (fil
             />
           )}
           <Button
-            label="Take photo"
+            label={t("composerAttachments.takePhoto")}
             icon={<Camera />}
             variant="primary"
             isDisabled={!ready || !!problem}
@@ -156,36 +163,99 @@ export function AttachmentPanel({
   onLive?: () => void;
   onEscape: () => void;
 }) {
+  const tiles: { label: string; Icon: LucideIcon; onClick: () => void; disabled?: boolean }[] = [
+    { label: t("composerAttachments.camera"), Icon: Camera, onClick: onCamera, disabled },
+    { label: t("composerAttachments.photos"), Icon: Image, onClick: onPhotos, disabled },
+    { label: t("composerAttachments.files"), Icon: Paperclip, onClick: onFiles, disabled },
+  ];
+  if (onCall) tiles.push({ label: t("composerAttachments.call"), Icon: Phone, onClick: onCall });
+  if (onLive) tiles.push({ label: t("composerAttachments.live"), Icon: AudioLines, onClick: onLive });
   return (
-    <div
+    <HStack
       ref={panelRef}
       className="attachment-panel"
+      gap={2}
       role="group"
-      aria-label="Add to message"
+      aria-label={t("composerAttachments.addMessage")}
       onKeyDown={(event) => {
         if (event.key === "Escape") onEscape();
       }}
     >
-      <Button label="Camera" icon={<Camera />} variant="secondary" isDisabled={disabled} onClick={onCamera} />
-      <Button label="Photos" icon={<Image />} variant="secondary" isDisabled={disabled} onClick={onPhotos} />
-      <Button label="Files" icon={<FileText />} variant="secondary" isDisabled={disabled} onClick={onFiles} />
-      {onCall && <Button label="Call" icon={<Phone />} variant="secondary" onClick={onCall} />}
-      {onLive && <Button label="Live" icon={<AudioLines />} variant="secondary" onClick={onLive} />}
-    </div>
+      {tiles.map(({ label, Icon, onClick, disabled }) => (
+        <Button key={label} className="attachment-panel-tile" label={label} variant="secondary" isDisabled={disabled} onClick={onClick}>
+          <span className="attachment-panel-tile-content">
+            <Icon aria-hidden="true" />
+            {label}
+          </span>
+        </Button>
+      ))}
+    </HStack>
   );
 }
 
-export function ComposerAttachment({
-  attachment,
-  removeDisabled,
-  onRetry,
-  onRemove,
+export function AttachmentMenu({
+  open,
+  onOpenChange,
+  isDisabled,
+  attachDisabled,
+  onCamera,
+  onPhotos,
+  onFiles,
+  onCall,
+  onLive,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  isDisabled: boolean;
+  attachDisabled: boolean;
+  onCamera: () => void;
+  onPhotos: () => void;
+  onFiles: () => void;
+  onCall?: () => void;
+  onLive?: () => void;
+}) {
+  const label = t("chat.attach");
+  const items: DropdownMenuOption[] = [
+    { id: "camera", label: t("composerAttachments.camera"), icon: <Camera />, isDisabled: attachDisabled, onClick: onCamera },
+    { id: "photos", label: t("composerAttachments.photos"), icon: <Image />, isDisabled: attachDisabled, onClick: onPhotos },
+    { id: "files", label: t("composerAttachments.files"), icon: <Paperclip />, isDisabled: attachDisabled, onClick: onFiles },
+  ];
+  if (onCall || onLive) items.push({ type: "divider" });
+  if (onCall) items.push({ id: "call", label: t("composerAttachments.call"), icon: <Phone />, onClick: onCall });
+  if (onLive) items.push({ id: "live", label: t("composerAttachments.live"), icon: <AudioLines />, onClick: onLive });
+  return (
+    <DropdownMenu
+      button={{
+        label,
+        isIconOnly: true,
+        icon: <Plus className="composer-icon composer-attach-icon" strokeWidth={1.5} />,
+        variant: "composer-attach",
+        className: "composer-attach",
+        isDisabled,
+        ...(macDesktop ? ({ title: label } as object) : { tooltip: label }),
+      }}
+      hasChevron={false}
+      placement="above"
+      alignment="start"
+      isMenuOpen={open}
+      onOpenChange={onOpenChange}
+      items={items}
+    />
+  );
+}
+
+type ComposerAttachmentProps = {
   attachment: Attachment;
   removeDisabled: boolean;
   onRetry: () => void;
   onRemove: () => void;
-}) {
+};
+
+export function ComposerAttachment(props: ComposerAttachmentProps) {
+  return isComposerVideo(props.attachment.file) ? <ComposerVideoTile {...props} /> : <ComposerFileTile {...props} />;
+}
+
+function ComposerFileTile({ attachment, removeDisabled, onRetry, onRemove }: ComposerAttachmentProps) {
   const { file, status } = attachment;
   const image = isComposerImage(file);
   const pixelRatio = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
@@ -205,7 +275,7 @@ export function ComposerAttachment({
   }, []);
   const remove = (
     <Button
-      label={`Remove ${file.name}`}
+      label={t("composerAttachments.removeName", { name: file.name })}
       isIconOnly
       icon={<X />}
       variant="ghost"
@@ -217,9 +287,9 @@ export function ComposerAttachment({
   );
   const retry = status === "failed" && (
     <Button
-      label={image && !thumbnail.error ? "Retry" : "Retry upload"}
-      aria-label={image && !thumbnail.error ? `Retry ${file.name}` : undefined}
-      tooltip={image && !thumbnail.error ? attachment.error : undefined}
+      label={t("app.retry")}
+      aria-label={t("composerAttachments.retryName", { name: file.name })}
+      tooltip={attachment.error}
       size="sm"
       onClick={onRetry}
     />
@@ -228,13 +298,13 @@ export function ComposerAttachment({
     return (
       <HStack ref={root} className="composer-image" gap={1} vAlign="center">
         <VStack className="composer-thumbnail" data-state={status} hAlign="center" vAlign="center">
-          {url ? <img src={url} alt={`Image, ${file.name}`} /> : <Image role="img" aria-label={`Image, ${file.name}`} />}
+          {url ? <img src={url} alt={t("composerAttachments.imageName", { name: file.name })} /> : <Image role="img" aria-label={t("composerAttachments.imageName", { name: file.name })} />}
           {status !== "ready" && (
             <VStack className="composer-thumbnail-state" hAlign="center" vAlign="center">
               {status === "failed" ? (
-                <CircleAlert role="img" aria-label="Upload failed" />
+                <CircleAlert role="img" aria-label={t("composerAttachments.uploadFailed")} />
               ) : (
-                <Spinner size="sm" shade="onMedia" aria-label="Uploading" />
+                <Spinner size="sm" shade="onMedia" aria-label={t("composerAttachments.uploading")} />
               )}
             </VStack>
           )}
@@ -244,11 +314,11 @@ export function ComposerAttachment({
       </HStack>
     );
   return (
-    <HStack ref={root} className="attachment" gap={1} vAlign="center">
-      <FileText />
-      <small>
-        {file.name} · {status === "uploading" ? "Uploading…" : status === "failed" ? attachment.error : "Ready"}
-      </small>
+    <HStack ref={root} className="attachment" gap={1} vAlign="center" data-state={status}>
+      <FileTypeTile name={file.name} mediaType={file.type} />
+      <small title={status === "failed" ? attachment.error : undefined}>{file.name}</small>
+      {status === "uploading" && <Spinner size="sm" aria-label={t("composerAttachments.uploading")} />}
+      {status === "failed" && <CircleAlert className="attachment-failed" role="img" aria-label={t("composerAttachments.uploadFailed")} />}
       {retry}
       {remove}
     </HStack>

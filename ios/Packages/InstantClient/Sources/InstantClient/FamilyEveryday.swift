@@ -5,7 +5,7 @@ import Foundation
 // be in several); photo bytes and uploads use a client scoped to the Family (`owner(familyId)`).
 
 /// Who made an item: a member (with `self` for the reader's own) or a deleted account.
-public struct FamilyAuthor: Decodable, Equatable, Hashable, Sendable {
+public struct FamilyAuthor: Codable, Equatable, Hashable, Sendable {
     public let userId: String?
     public let name: String
     public let imageUrl: String?
@@ -23,6 +23,14 @@ public struct FamilyAuthor: Decodable, Equatable, Hashable, Sendable {
         self.name = name.isEmpty ? (kind == "member" ? FamilyText.impoUser : FamilyText.formerMember) : name
         imageUrl = (try? c.decodeIfPresent(String.self, forKey: .imageUrl)).flatMap { $0?.isEmpty == false ? $0 : nil }
         isSelf = (try? c.decodeIfPresent(Bool.self, forKey: .isSelf)) ?? false
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(userId, forKey: .userId)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(imageUrl, forKey: .imageUrl)
+        try c.encode(isSelf, forKey: .isSelf)
     }
 }
 
@@ -118,9 +126,10 @@ public struct FamilyPlan: Decodable, Equatable, Hashable, Identifiable, Sendable
 }
 
 /// What a valid code shows before anyone signs in (`POST /family/codes/check`).
-public struct CodeInvite: Decodable, Equatable, Sendable {
+public struct GroupInvitePreview: Decodable, Equatable, Sendable {
     public struct Group: Decodable, Equatable, Sendable {
         public struct Person: Decodable, Equatable, Sendable { public let name: String; public let imageUrl: String? }
+        public let ownerId: String?
         public let name: String
         public let people: [Person]
     }
@@ -129,11 +138,16 @@ public struct CodeInvite: Decodable, Equatable, Sendable {
     public let expiresAt: String
 }
 
-/// A new invite's code, shown once (`POST /family/members`, `POST /family/members/{id}/code`).
-public struct InviteCode: Decodable, Equatable, Sendable {
+public struct GroupCode: Codable, Equatable, Sendable {
     public let value: String
+    public let link: String
     public let expiresAt: String
-    public init(value: String, expiresAt: String) { self.value = value; self.expiresAt = expiresAt }
+
+    public init(value: String, link: String, expiresAt: String) {
+        self.value = value
+        self.link = link
+        self.expiresAt = expiresAt
+    }
 }
 
 /// One photo the client shares: its uploads and sizes (`PhotoInput`).
@@ -288,18 +302,22 @@ public extension InstantClient {
     }
 
 
-    /// Makes an invite that is only a code: whoever enters it, signed in any way, joins. The code is answered once.
-    func createFamilyInvite() async throws -> (member: FamilyMember, code: InviteCode?) {
-        struct Response: Decodable { let member: FamilyMember; let code: InviteCode? }
-        let response: Response = try await send("POST", ["family", "members"], body: .object([:]))
-        return (response.member, response.code)
-    }
-    /// A new code for a pending invite; the old one stops working.
-    func newInviteCode(memberId: String) async throws -> InviteCode {
-        struct Response: Decodable { let code: InviteCode }
-        let response: Response = try await send("POST", ["family", "members", memberId, "code"], body: .object([:]))
+    func familyCode() async throws -> GroupCode? {
+        struct Response: Decodable { let code: GroupCode? }
+        let response: Response = try await send("GET", ["family", "code"])
         return response.code
     }
+
+    func createFamilyCode() async throws -> GroupCode {
+        let response: GroupCodeResponse = try await send("POST", ["family", "code"], body: .object([:]))
+        return response.code
+    }
+
+    func resetFamilyCode() async throws -> GroupCode {
+        let response: GroupCodeResponse = try await send("POST", ["family", "code", "reset"], body: .object([:]))
+        return response.code
+    }
+
     /// Joins with a code as the signed-in account. A retry after a lost answer returns the same Family.
     func redeemInviteCode(_ code: String) async throws -> Family {
         let response: FamilyEverydayResponse = try await send("POST", ["family", "codes", "redeem"], body: .object(["code": .string(code)]))
@@ -307,23 +325,26 @@ public extension InstantClient {
     }
 
     /// Checks a code before anyone signs in: no account and no token are sent.
-    static func checkInviteCode(_ code: String, baseURL: URL, session: URLSession = .shared) async throws -> CodeInvite {
+    static func checkInviteCode(_ code: String, baseURL: URL, session: URLSession = .shared) async throws -> GroupInvitePreview {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/family/codes/check"))
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(InterfaceLanguage.current, forHTTPHeaderField: InterfaceLanguage.header)
         request.httpBody = try JSONEncoder().encode(JSONValue.object(["code": .string(code)]))
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.impoData(for: request)
         guard let http = response as? HTTPURLResponse else { throw InstantClientError.invalidResponse }
         guard http.statusCode == 200 else {
             struct Envelope: Decodable { struct Detail: Decodable { let code: String; let message: String; let retryable: Bool? }; let error: Detail; let requestId: String? }
             guard let body = try? JSONDecoder().decode(Envelope.self, from: data) else { throw InstantClientError.unexpectedHTTPStatus(http.statusCode) }
             throw InstantAPIError(statusCode: http.statusCode, code: body.error.code, message: body.error.message, retryable: body.error.retryable ?? false, requestId: body.requestId)
         }
-        struct Response: Decodable { let invite: CodeInvite }
+        struct Response: Decodable { let invite: GroupInvitePreview }
         return try JSONDecoder().decode(Response.self, from: data).invite
     }
 }
+
+private struct GroupCodeResponse: Decodable { let code: GroupCode }
 
 private struct FamilyEverydayResponse: Decodable { let family: Family }
 
@@ -346,6 +367,14 @@ public enum FamilyEverydayRules {
     public static func codeFieldText(_ raw: String) -> String {
         let letters = raw.uppercased().filter { alphabet.contains($0) }.prefix(8)
         return letters.count > 4 ? String(letters.prefix(4)) + "-" + String(letters.dropFirst(4)) : String(letters)
+    }
+    public static func codeFieldEdit(previous: String, _ text: String) -> String {
+        if text.count - previous.count > 1 {
+            let link = text.range(of: #"https://(www\.)?impo\.ai/join/[A-Za-z0-9-]+"#, options: [.regularExpression, .caseInsensitive])
+                .flatMap { URL(string: String(text[$0])) }.flatMap(inviteCode(in:))
+            if let code = link ?? codeIn(text) { return code }
+        }
+        return codeFieldText(text)
     }
     /// The invite link for a code (contracts/family-everyday.md, Invite links). On an iPhone with Impo it opens the
     /// join screen; anywhere else impo.ai shows the code and how to join.
@@ -384,20 +413,22 @@ public enum FamilyEverydayRules {
     public static func showsOwnTools(onboarded: Bool) -> Bool { onboarded }
 
     /// The person-facing message for a code or album error.
-    public static func message(for error: any Error) -> String {
+    public static func message(for error: any Error, invite: GroupInvitePreview? = nil) -> String {
         guard let error = error as? InstantAPIError else { return FamilyText.message(for: error) }
         switch error.code {
-        case "invalid_code": return "That isn't an invite code. It has 8 letters and numbers, like ABCD-EF23."
-        case "code_not_found": return "That code doesn't match an invite. Check it against your invite."
-        case "code_expired": return "This code has expired. Ask the person who invited you for a new one."
-        case "code_used": return "This code was already used. Ask the person who invited you for a new one."
-        case "already_in_this_family": return "You're already in this group."
-        case "rate_limited": return "Too many tries. Wait a few minutes, then try again."
-        case "invalid_photo": return "A photo couldn't be shared. Try choosing it again."
-        case "id_conflict": return "This was changed somewhere else. Pull to refresh and try again."
-        case "album_full": return "An album holds up to 500 photos. Start a new album."
-        case "author_only": return "Only the person who added this can change it."
-        case "ai_consent_required": return "Allow AI processing in Settings to add to your group."
+        case "invalid_code": return String(localized: "That isn't an invite code. It has 8 letters and numbers, like ABCD-EF23.", bundle: .module)
+        case "code_not_found": return String(localized: "That code doesn't match an invite. Check it against your invite.", bundle: .module)
+        case "code_expired": return String(localized: "This code has expired. Ask the person who invited you for a new one.", bundle: .module)
+        case "member_limit":
+            guard let invite else { return String(localized: "This group is full.", bundle: .module) }
+            return String(localized: "\(String(describing: invite.family.name)) is full. Ask \(String(describing: invite.from.name)) to make room.", bundle: .module)
+        case "already_in_this_family": return String(localized: "You're already in this group.", bundle: .module)
+        case "rate_limited": return String(localized: "Too many tries. Wait a few minutes, then try again.", bundle: .module)
+        case "invalid_photo": return String(localized: "A photo couldn't be shared. Try choosing it again.", bundle: .module)
+        case "id_conflict": return String(localized: "This was changed somewhere else. Pull to refresh and try again.", bundle: .module)
+        case "album_full": return String(localized: "An album holds up to 500 photos. Start a new album.", bundle: .module)
+        case "author_only": return String(localized: "Only the person who added this can change it.", bundle: .module)
+        case "ai_consent_required": return String(localized: "Allow AI processing in Settings to add to your group.", bundle: .module)
         default: return FamilyText.message(for: error)
         }
     }
@@ -501,18 +532,27 @@ public enum FamilySharePublisher {
     }
 }
 
-/// Metadata only: each clipboard change is detected once, and a stale async result never replaces a newer hint.
 public struct CopiedInviteLinkHint: Equatable, Sendable {
     public private(set) var change: Int?
     public private(set) var hasLink = false
-    public init() {}
+    public private(set) var handled: Int?
+    public init(handled: Int? = nil) { self.handled = handled }
+    public var offers: Bool { hasLink && change != nil && change != handled }
     public mutating func begin(change: Int) -> Bool {
         guard self.change != change else { return false }
         self.change = change; hasLink = false
-        return true
+        return change != handled
     }
     public mutating func detected(change: Int, hasLink: Bool) {
         guard self.change == change else { return }
         self.hasLink = hasLink
+    }
+    public mutating func close() {
+        guard let change else { return }
+        handled = change; hasLink = false
+    }
+    public mutating func leaving(change: Int) {
+        guard let current = self.change, current != change else { return }
+        self.change = change; handled = change; hasLink = false
     }
 }

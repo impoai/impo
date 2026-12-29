@@ -3,22 +3,26 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { JSDOM } from "jsdom";
 import type { ReactNode } from "react";
 import { featureNames } from "../src/feature-names.ts";
+import { t } from "../src/i18n/runtime.ts";
 import {
   MOMENTS_CARD_VERSION,
   briefListPath,
   cardMedia,
   mediaDownloadName,
   mediaRatio,
+  momentGame,
   momentTimeLabel,
   namesOrigin,
+  printMomentPost,
 } from "../src/moments.ts";
-import { MomentsCardFooter, MomentsPostHeader } from "../src/MomentsPost.tsx";
-import { MomentsMedia, MomentsPictureContent } from "../src/MomentsMedia.tsx";
+import { MomentsCardFooter, MomentsPostHeader, originIcon } from "../src/MomentsPost.tsx";
+import { MomentsGameCover, MomentsMedia, MomentsPictureContent } from "../src/MomentsMedia.tsx";
+import { MomentScoreSend, momentGroups, momentShareBody } from "../src/MomentGame.tsx";
 import { SessionContext, type Session } from "../src/session.tsx";
 import { spaceMark, spaceMarkLabel } from "../src/read-state-logic.ts";
-import { modelFooter } from "../src/models.ts";
 import type { FeedCard } from "../src/api/types.ts";
 
 const source = (path: string) =>
@@ -29,11 +33,15 @@ const fileId = `${"1".repeat(8)}-1111-4111-8111-${"1".repeat(12)}_med_${"ab".rep
 function render(node: ReactNode) {
   const cache = new QueryClient();
   const session = { api: {}, account: "alice" } as unknown as Session;
-  return renderToStaticMarkup(
-    <SessionContext.Provider value={session}>
-      <QueryClientProvider client={cache}>{node}</QueryClientProvider>
-    </SessionContext.Provider>,
-  );
+  try {
+    return renderToStaticMarkup(
+      <SessionContext.Provider value={session}>
+        <QueryClientProvider client={cache}>{node}</QueryClientProvider>
+      </SessionContext.Provider>,
+    );
+  } finally {
+    cache.clear();
+  }
 }
 
 const card = (patch: Partial<FeedCard> = {}): FeedCard => ({
@@ -48,6 +56,43 @@ const card = (patch: Partial<FeedCard> = {}): FeedCard => ({
   ...patch,
 });
 
+test("capturing a Moments post or a full day prints only those posts and restores the feed", () => {
+  const { window } = new JSDOM(`<main>
+    <time datetime="2026-12-08">Yesterday</time>
+    <section data-moment-post-id="morning">Morning</section>
+    <section data-moment-post-id="afternoon">Afternoon</section>
+    <section data-moment-post-id="older">Older</section>
+    <button>Earlier posts</button>
+  </main>`);
+  const feed = window.document.querySelector("main")!;
+  let prints = 0;
+  try {
+    window.print = () => {
+      prints++;
+      const included = [...feed.children].filter((child) => !child.hasAttribute("data-print-excluded"));
+      assert.deepEqual(included.map((child) => child.textContent), ["Afternoon"]);
+      assert.ok(included[0].hasAttribute("data-print-selected-post"));
+    };
+    printMomentPost(feed, "missing");
+    printMomentPost(feed, "afternoon");
+    assert.equal(prints, 1);
+    window.dispatchEvent(new window.Event("afterprint"));
+    assert.equal(feed.querySelector("[data-print-excluded], [data-print-selected-post]"), null);
+    window.print = () => {
+      prints++;
+      const included = [...feed.children].filter((child) => !child.hasAttribute("data-print-excluded"));
+      assert.deepEqual(included.map((child) => child.textContent), ["Morning", "Afternoon"]);
+      assert.ok(included.every((child) => child.hasAttribute("data-print-selected-post")));
+    };
+    printMomentPost(feed, ["morning", "afternoon"]);
+    assert.equal(prints, 2);
+    window.dispatchEvent(new window.Event("afterprint"));
+    assert.equal(feed.querySelector("[data-print-excluded], [data-print-selected-post]"), null);
+  } finally {
+    window.close();
+  }
+});
+
 test("the background feed is named Moments everywhere people read it, as the feature-name table says", () => {
   assert.equal(featureNames.moments, "Moments");
   const table = readFileSync(
@@ -59,20 +104,18 @@ test("the background feed is named Moments everywhere people read it, as the fea
     spaceMarkLabel(spaceMark({ ownerId: "o", chatUnread: 0, todayNew: true })),
     "New posts in Moments",
   );
-  assert.match(modelFooter(), /next reply and Moments post/);
   const app = source("App.tsx");
-  assert.match(app, /"\/feed": \{ to: "\/feed", label: featureNames\.moments/);
+  assert.match(app, /"\/feed": \{ to: "\/feed", get label\(\) \{ return featureNames\.moments/);
   const settings = source("Settings.tsx");
-  assert.match(settings, /today: featureNames\.moments/);
-  assert.match(settings, /Suggestions in \$\{featureNames\.moments\}/);
-  assert.match(settings, /brief: featureNames\.moments/);
-  assert.match(
-    settings,
-    /Turning off Moments alerts does not stop suggestions in Moments\./,
-  );
+  assert.match(settings, /get today\(\) \{ return featureNames\.moments/);
+  assert.match(settings, /t\("settings\.suggestionsMoments", \{ moments: featureNames\.moments \}\)/);
+  assert.equal(t("settings.suggestionsMoments", { moments: featureNames.moments }), "Suggestions in Moments");
+  assert.match(settings, /\["brief",\s*featureNames\.moments\]/);
+  assert.match(settings, /t\("settings\.thesePreferencesSyncAcrossYour"\)/);
+  assert.match(t("settings.thesePreferencesSyncAcrossYour"), /Turning off Moments alerts does not stop suggestions in Moments\./);
   const feed = source("Feed.tsx");
   assert.match(feed, /title=\{featureNames\.moments\}/);
-  assert.match(feed, /\$\{featureNames\.moments\} preferences/);
+  assert.match(feed, /t\("feed\.momentsPreferences", \{ moments: featureNames\.moments \}\)/);
   for (const file of [
     "App.tsx",
     "Settings.tsx",
@@ -91,26 +134,26 @@ test("the background feed is named Moments everywhere people read it, as the fea
     ])
       assert.ok(!text.includes(old), `${file} still says ${old}`);
   }
-  assert.match(source("SharePage.tsx"), /post: "Moments"/);
-  assert.match(source("SharedLinks.tsx"), /post: "Moments"/);
+  assert.match(source("SharePage.tsx"), /get post\(\) \{ return t\("featureNames\.moments"\)/);
+  assert.match(source("SharedLinks.tsx"), /get post\(\) \{ return t\("featureNames\.moments"\)/);
 });
 
-test("Moments reads ask for card version 5, the first that carries pictures", () => {
-  assert.equal(MOMENTS_CARD_VERSION, 5);
+test("Moments reads ask for card version 6, the first that opens games", () => {
+  assert.equal(MOMENTS_CARD_VERSION, 6);
   assert.equal(
     briefListPath({ limit: 10 }),
-    "/today/briefs?limit=10&cardVersion=5",
+    "/today/briefs?limit=10&cardVersion=6",
   );
   assert.equal(
     briefListPath({ limit: 10, cursor: "a+b/c=" }),
-    "/today/briefs?limit=10&cardVersion=5&cursor=a%2Bb%2Fc%3D",
+    "/today/briefs?limit=10&cardVersion=6&cursor=a%2Bb%2Fc%3D",
   );
   const feed = source("Feed.tsx");
   assert.match(feed, /briefListPath\(/);
   assert.doesNotMatch(feed, /cardVersion=4/);
 });
 
-test("a card's pictures are images only, each once, at most four, and never without alt text", () => {
+test("a card's pictures are images only, each once, at most nine, and never without alt text", () => {
   const image = {
     fileId,
     mediaType: "image/png",
@@ -142,11 +185,14 @@ test("a card's pictures are images only, each once, at most four, and never with
     cardMedia(card({ media: [{ ...image, fileId: "a/b" }] })),
     [],
   );
-  const many = Array.from({ length: 6 }, (_, index) => ({
+  const many = Array.from({ length: 10 }, (_, index) => ({
     ...image,
     fileId: `${fileId}${index}`,
   }));
-  assert.equal(cardMedia(card({ media: many })).length, 4);
+  assert.deepEqual(
+    cardMedia(card({ media: many })).map((item) => item.fileId),
+    many.slice(0, 9).map((item) => item.fileId),
+  );
   assert.deepEqual(
     cardMedia({ title: "x", media: "nope" as unknown as FeedCard["media"] }),
     [],
@@ -258,14 +304,13 @@ test("a post's header is the agent's chosen look, its name and the time; only an
         createdAt,
         completedAt: createdAt,
       }}
-      look={{ assistantName: "impo", avatarIndex: 1 }}
       isNew
     />,
   );
-  assert.match(impo, /src="\/app\/assets\/avatar-mist\.png"/);
+  assert.match(impo, /src="\/app\/assets\/avatar-impo\.png"/);
   assert.match(impo, /personal-agent-avatar/);
   assert.doesNotMatch(impo, /moments-avatar/);
-  assert.match(impo, /class="moments-author">impo</);
+  assert.match(impo, /class="moments-author">Impo</);
   assert.match(impo, /data-testid="brief-new"/);
   assert.match(impo, new RegExp(`datetime="${createdAt}"`, "i"));
   assert.doesNotMatch(impo, /moments-origin"/);
@@ -281,15 +326,6 @@ test("a post's header is the agent's chosen look, its name and the time; only an
   );
   assert.doesNotMatch(rewind, /brief-new/);
   assert.match(rewind, /src="\/app\/assets\/avatar-impo\.png"/);
-  const devicePhoto = render(
-    <MomentsPostHeader
-      brief={{ origin: "impo", label: "Impo", createdAt }}
-      look={{ avatarIndex: 6 }}
-    />,
-  );
-  assert.match(devicePhoto, /class="brand-mark moments-avatar"/);
-  assert.match(devicePhoto, /class="impo-mark/);
-  assert.doesNotMatch(devicePhoto, /personal-agent-avatar/);
   assert.equal(namesOrigin(undefined), false);
   assert.equal(namesOrigin("impo"), false);
   assert.equal(namesOrigin("trigger"), true);
@@ -323,7 +359,7 @@ test("a post's title, body and bullets are selectable; its header, eyebrow and f
   assert.doesNotMatch(article, /onClick|onPointer|onMouse|onTouch/);
 });
 
-test("a post's footer is a quiet row of icon buttons for Discuss, Star, the card's action and completion", () => {
+test("a post's footer is a quiet row of icon buttons for Discuss, Star, the card's action and completion, and every card but Rewind and event posts can be hidden", () => {
   const noop = async () => {};
   const html = render(
     <MomentsCardFooter
@@ -345,18 +381,38 @@ test("a post's footer is a quiet row of icon buttons for Discuss, Star, the card
       hide={() => {}}
     />,
   );
-  assert.match(html, /aria-label="Discuss"/);
+  assert.match(html, />Discuss</);
   assert.match(
     html,
     /aria-label="Starred"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Starred"/,
   );
-  assert.match(
-    html,
-    /aria-label="Done"[^>]*aria-pressed="false"|aria-pressed="false"[^>]*aria-label="Done"/,
-  );
+  assert.match(html, /aria-pressed="false"[^>]*>(?:(?!<\/button>).)*>Mark done</);
   assert.match(html, /Reply with Impo/);
   assert.doesNotMatch(html, /data-variant="primary"/);
-  assert.doesNotMatch(html, /Suggestion options/);
+  assert.match(html, /Suggestion options/);
+  const event = render(
+    <MomentsCardFooter
+      card={card({})}
+      feedback={false}
+      discuss={noop}
+      star={noop}
+      action={noop}
+      complete={() => {}}
+      hide={() => {}}
+    />,
+  );
+  assert.doesNotMatch(event, /Suggestion options/);
+  const rewind = render(
+    <MomentsCardFooter
+      card={card({ action: { id: "open", kind: "open_rewind", target: "r", label: "Open Rewind" } })}
+      discuss={noop}
+      star={noop}
+      action={noop}
+      complete={() => {}}
+      hide={() => {}}
+    />,
+  );
+  assert.doesNotMatch(rewind, /Suggestion options/);
   const suggestion = render(
     <MomentsCardFooter
       card={card({ type: "suggestion" })}
@@ -400,6 +456,25 @@ test("a picture opens full screen from a button named by its alt text and keeps 
   assert.equal(render(<MomentsMedia media={[]} title="A walk" />), "");
 });
 
+test("two and nine pictures use square tiles in reading order", () => {
+  const media = Array.from({ length: 9 }, (_, index) => ({
+    fileId: `photo-${index}`,
+    mediaType: "image/png",
+    alt: `Picture ${index}`,
+    width: 1200,
+    height: 800,
+  }));
+  for (const [count, columns] of [[2, 2], [9, 3]]) {
+    const gallery = render(<MomentsMedia media={media.slice(0, count)} title="" />);
+    assert.match(gallery, new RegExp(`data-columns="${columns}"`));
+    assert.equal((gallery.match(/aspect-ratio:1"/g) ?? []).length, count);
+    assert.deepEqual(
+      [...gallery.matchAll(/aria-label="Open picture: (Picture \d+)"/g)].map((match) => match[1]),
+      media.slice(0, count).map((item) => item.alt),
+    );
+  }
+});
+
 test("a loaded picture is the image itself with the card's alt text; a failed one offers the viewer", () => {
   const alt = "A red sun over blue hills";
   const loaded = renderToStaticMarkup(
@@ -417,4 +492,51 @@ test("a loaded picture is the image itself with the card's alt text; a failed on
     <MomentsPictureContent loading alt={alt} />,
   );
   assert.match(loading, /Loading…/);
+});
+
+test("a game card opens one system game with Play, under a small cover, and a game post has the dice origin", () => {
+  const play = { id: "game:orbit", kind: "open_game", target: "orbit", label: "Play" };
+  assert.equal(momentGame({ action: play }), "orbit");
+  assert.equal(momentGame({ action: { ...play, target: "u-0123456789abcdef0123" } }), undefined);
+  assert.equal(momentGame({ action: { ...play, target: "Orbit/1" } }), undefined);
+  assert.equal(momentGame({ action: { ...play, kind: "open_rewind" } }), undefined);
+  assert.equal(momentGame({}), undefined);
+  const footer = render(
+    <MomentsCardFooter card={card({ action: play })} feedback={false} discuss={async () => {}} star={async () => {}}
+      action={async () => {}} complete={() => {}} hide={() => {}} />,
+  );
+  assert.match(footer, />Play</);
+  assert.doesNotMatch(footer, /Suggestion options/);
+  const cover = render(<MomentsGameCover media={{ fileId: "game_orbit_3", mediaType: "image/png", alt: "", width: 160, height: 160 }} />);
+  assert.match(cover, /class="moments-game-cover"/);
+  assert.match(cover, /aria-hidden="true"/);
+  assert.doesNotMatch(cover, /moments-picture/);
+  assert.notEqual(originIcon("game"), originIcon("impo"));
+  assert.equal(originIcon("later"), originIcon("impo"));
+  const feed = source("Feed.tsx");
+  assert.match(feed, /a\.kind === "open_game" && !api\.owner && card\.id && momentGame\(\{ action: a \}\)/);
+  assert.match(feed, /momentGame\(card\) \? \(/);
+  const dialog = source("MomentGame.tsx");
+  assert.match(dialog, /"\/mini-games\/moment-pack", \{ version: 1, moment: \{ post: launch\.post, card: launch\.card \} \}/);
+  assert.match(dialog, /readGamePackage\(response, \{ game: launch\.game, kind: "score" \}/);
+  assert.match(dialog, /chatDeliveryClient\(account, group\.owner\)\.mutate\("\/mini-games\/share"/);
+});
+
+test("a score goes to one of the person's groups, named by the card, with one message ID per group", () => {
+  assert.deepEqual(momentGroups([
+    { owner: undefined, title: "My Impo" },
+    { owner: "g1", title: "Family" },
+    { owner: "g2", title: "Invite only", inviteRequired: true },
+    { owner: "g3", title: "Team" },
+  ]), [{ owner: "g1", name: "Family" }, { owner: "g3", name: "Team" }]);
+  assert.deepEqual(momentShareBody({ post: "p", card: "c", game: "orbit" }, 12, "m"),
+    { version: 1, clientMessageId: "m", game: "orbit", score: 12, moment: { post: "p", card: "c" } });
+  const send = () => {};
+  assert.equal(render(<MomentScoreSend groups={[]} sent={[]} send={send} />), "");
+  const one = render(<MomentScoreSend groups={[{ owner: "g1", name: "Family" }]} sent={[]} send={send} />);
+  assert.match(one, /Send score to Family/);
+  const done = render(<MomentScoreSend groups={[{ owner: "g1", name: "Family" }]} sent={["g1"]} send={send} />);
+  assert.match(done, /disabled/);
+  const many = render(<MomentScoreSend groups={[{ owner: "g1", name: "Family" }, { owner: "g3", name: "Team" }]} sent={[]} send={send} />);
+  assert.match(many, /Send score to a group/);
 });

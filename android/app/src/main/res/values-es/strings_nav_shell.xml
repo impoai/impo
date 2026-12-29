@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_shell_chat">Chat</string>
+    <string name="nav_shell_more">Más</string>
+    <string name="nav_shell_search_groups">Buscar grupos</string>
+    <string name="nav_shell_join_with_code">Unirse con un código</string>
+    <string name="nav_shell_create_or_join">Crear un círculo o unirse a uno</string>
+    <string name="nav_shell_just_you">Solo tú</string>
+    <string name="nav_shell_just_you_and_1">Solo tú y %1$s</string>
+    <string name="nav_shell_people_with_agent_2">%1$s · con %2$s</string>
+    <string name="nav_shell_with_agent_1">Con %1$s</string>
+    <string name="nav_shell_me_detail">Cuenta, notificaciones, idioma</string>
+    <string name="nav_shell_me_settings">Yo, Configuración</string>
+    <string name="nav_shell_groups">Grupos</string>
+    <string name="nav_shell_clear_search">Borrar búsqueda</string>
+    <string name="nav_shell_no_matching_groups">No hay grupos que coincidan</string>
+    <string name="nav_shell_group_invitations">Invitaciones a círculos</string>
+    <string name="nav_shell_back_to_groups">Volver a los grupos</string>
+    <string name="nav_shell_members_invite">Miembros e invitaciones</string>
+    <string name="nav_shell_agent_settings">Configuración del agente</string>
+    <string name="nav_shell_rewind_recording">Grabando Rewind</string>
+    <string name="nav_shell_agent_working_1">%1$s está trabajando en una tarea</string>
+    <string name="nav_shell_one_task_running_1">1 tarea en curso · %1$s</string>
+    <string name="nav_shell_tasks_running_2">%1$d tareas en curso · %2$s</string>
+    <string name="nav_shell_new_task_replies_1">Nuevas respuestas de tareas · %1$s</string>
+    <string name="nav_shell_agent_settings_1">Configuración de %1$s</string>
+    <string name="nav_shell_sign_in_failed">No se pudo iniciar sesión. Intenta de nuevo.</string>
+    <string name="nav_shell_app_language">Idioma de la app</string>
+    <string name="nav_shell_app_language_name">Español</string>
+    <string name="nav_shell_app_language_footer">Cambia el idioma de las pantallas de Impo.</string>
+    <string name="nav_shell_app_language_footer_phone">Las pantallas de Impo usan el idioma de este teléfono. Cámbialo en la Configuración del teléfono.</string>
+    <string name="nav_shell_no_invites">Sin invitaciones</string>
+    <string name="nav_shell_reply_language">Idioma de respuesta</string>
+    <string name="nav_shell_reply_language_detail">El idioma en el que responde el agente.</string>
+    <string name="nav_shell_also_understands">También entiende</string>
+    <string name="nav_shell_also_understands_detail">La entrada de voz también reconoce estos idiomas.</string>
+    <string name="nav_shell_personal_region_detail">Estos ajustes se aplican a tu agente Personal. La región y la zona horaria se usan para fechas, números y Momentos.</string>
+    <string name="nav_shell_location_sets_city">Define la ciudad de tu agente Personal cuando lo pides y agrega lugares a los Rewinds mientras Rewind está activado. Las coordenadas se quedan en tu teléfono.</string>
+    <string name="nav_shell_invite_to_start_chatting">Invita a alguien para empezar a chatear.</string>
+    <string name="nav_shell_agent_speaking">Impo está hablando</string>
+    <string name="nav_shell_minimize_rewind_controls">Minimizar los controles de Rewind</string>
+    <string name="nav_shell_expand_rewind_controls">Expandir los controles de Rewind</string>
+</resources>

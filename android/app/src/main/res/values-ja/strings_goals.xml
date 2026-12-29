@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="goals_title">目標</string>
+    <string name="goals_empty">目標はまだありません。チャットで話したやりたいことや追いかけたいことが、ここに表示されます。</string>
+    <string name="goals_done">「%1$s」を完了にする</string>
+    <string name="goals_remove">目標を削除</string>
+    <string name="goals_remove_question">この目標を削除しますか？</string>
+    <string name="goals_remove_detail">%1$sは「%2$s」を追いかけるのをやめ、最新情報も投稿しなくなります。</string>
+</resources>

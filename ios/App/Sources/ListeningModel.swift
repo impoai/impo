@@ -6,6 +6,27 @@ import UIKit
 import UserNotifications
 import Network
 
+@MainActor enum RewindStartDefaults {
+    static func length(saved: TimeInterval?, isPro: Bool) -> TimeInterval {
+        let length = saved.flatMap { ListeningModel.sessionLengths.contains($0) ? $0 : nil } ?? 3600
+        return isPro ? length : min(length, ListeningModel.freeMaxLength)
+    }
+
+    static func audio(saved: RewindAudioChoice?) -> RewindAudioChoice { saved ?? .keep }
+}
+
+struct ActiveRewind: Equatable {
+    let id: UUID
+    let ownerID: String?
+    let startedAt: Date?
+    let plannedEndAt: Date?
+
+    var countdown: ClosedRange<Date>? {
+        guard let startedAt, let plannedEndAt, startedAt <= plannedEndAt else { return nil }
+        return startedAt...plannedEndAt
+    }
+}
+
 @MainActor @Observable
 final class ListeningModel: NSObject {
     var isRecording = false
@@ -14,30 +35,17 @@ final class ListeningModel: NSObject {
     let meter = EchoMeterPresentation()
     var isFinishing = false
     var isListening: Bool { listeningSessionID != nil }
+    private var recordingOwnerID: String?
+    var activeRewind: ActiveRewind? {
+        listeningSessionID.map { ActiveRewind(id: $0, ownerID: recordingOwnerID, startedAt: startedAt, plannedEndAt: plannedEndAt) }
+    }
     private(set) var pauseReason: String?
     private(set) var pausedAt: Date?
-    var wifiOnly = false {
-        didSet {
-            if let scope { UserDefaults.standard.set(wifiOnly, forKey: "instant.listening.wifiOnly.\(scope)") }
-            if oldValue != wifiOnly {
-                lastAutomaticAttempt = .distantPast
-                liveRetry.reset()
-                if !uploadsOnly { RewindEnergyMonitor.shared.setContext(["wifiOnly": String(wifiOnly)]) }
-                if uploading { retrySyncOnCompletion = true }
-                else { background { await $0.sync(force: false) } }
-            }
-        }
-    }
+    private(set) var partsFailing = false
+    private(set) var endingSessionID: String?
     var localSessions: [LocalEchoSession] = []
     let sessions = EchoSessionsModel()
     var sealedBatchCount = 0
-    var uploadStatus: String {
-        if wifiOnly && network != .wifi { return "Waiting for Wi-Fi · Rewinds saved on this iPhone" }
-        if network == .offline { return "Offline · Rewinds saved on this iPhone" }
-        if isRecording { return "Uploading while Rewind is on · notes are written live" }
-        if uploading { return "Syncing Rewinds…" }
-        return "Rewinds upload while they run. The summary is written when a Rewind ends."
-    }
     var startedAt: Date?
     /// Every recording is a session with a length chosen at start; it ends on its own at `plannedEndAt`
     /// (contracts/echo-sessions.md).
@@ -50,12 +58,11 @@ final class ListeningModel: NSObject {
     func allows(_ length: TimeInterval) -> Bool { isPro || length <= Self.freeMaxLength }
     var sessionLength: TimeInterval = 3600
     private(set) var plannedEndAt: Date?
-    var showLengthPicker = false
+    var showStartPage = false
     /// A running Rewind stops from the app only after "Stop Rewind?"; the widget, Live Activity and watch stop at once.
     var confirmingStop = false
     @ObservationIgnored private var plannedEndTask: Task<Void, Never>?
     var notice: String?
-    var uploadError: String?
     var loadError: String?
     var selectedDate = Date()
     var segments: [ListeningSegment] = []
@@ -76,7 +83,9 @@ final class ListeningModel: NSObject {
     @ObservationIgnored private var calendarOperation: UUID?
     var activityNotice: String?
     var pending: [PendingRecording] = []
-    var showIntroduction = false
+    private(set) var audioChoice: RewindAudioChoice?
+    private(set) var savingAudioChoice: RewindAudioChoice?
+    @ObservationIgnored private var audioChoiceWrite = 0
     var hasConsent: Bool { scope.map { UserDefaults.standard.bool(forKey: "instant.listening.consent.\($0)") } ?? false }
     @ObservationIgnored private let storageRoot: URL?
     @ObservationIgnored private let uploadsOnly: Bool
@@ -90,33 +99,40 @@ final class ListeningModel: NSObject {
     @ObservationIgnored private let isAppActive: () -> Bool
     @ObservationIgnored private var startAttempt = UUID()
     @ObservationIgnored private var automaticResumeAllowed = true
+    @ObservationIgnored private var pausedByUser = false
     @ObservationIgnored private var systemInterruptionActive = false
     @ObservationIgnored private var mediaServicesAvailable = true
     @ObservationIgnored private let resumeRetryDelays: [Duration]
+    @ObservationIgnored private let stopBudget: (uploads: TimeInterval, end: TimeInterval)
     @ObservationIgnored private var preparation: Task<Void, Error>?
     @ObservationIgnored private var recovery: Task<Void, Never>?
+    @ObservationIgnored private var repairing: Task<Bool, Never>?
+    @ObservationIgnored private var unsavedStops: [String: (at: Date, reason: EchoSessionEndReason, live: Task<Void, Never>?)] = [:]
     @ObservationIgnored private let networkMonitor = NWPathMonitor()
     @ObservationIgnored private var network = ListeningUploadPolicy.Network.offline
-    @ObservationIgnored private var lastAutomaticAttempt = Date.distantPast
+    private(set) var networkPathAvailable: Bool?
+    var networkAvailable: Bool { networkPathAvailable == true }
     @ObservationIgnored private var liveRetry = RewindUploadRetry()
+    @ObservationIgnored private var liveUpload: Task<Void, Never>?
+    @ObservationIgnored private var ending: Task<Void, Never>?
+    @ObservationIgnored private var sendingEnds = false
+    @ObservationIgnored private var sendRequested = false
+    @ObservationIgnored private var retryOnNextPass = false
+    @ObservationIgnored private var deliveryRetries: [String: RewindUploadRetry] = [:]
+    @ObservationIgnored private var deliveryRetryTask: Task<Void, Never>?
     @ObservationIgnored private var audioSetupTimedOut = false
     @ObservationIgnored private var deactivation: Task<Void, Never>?
     /// Syncs and registrations this model starts by itself; `drain()` ends them.
     @ObservationIgnored private var backgroundWork: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var resumeRetry: Task<Void, Never>?
-    @ObservationIgnored private let vad = ListeningVAD()
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var lastLogHeartbeat = Date.distantPast
-    @ObservationIgnored private var uploading = false
-    @ObservationIgnored private var retrySyncOnCompletion = false
-    @ObservationIgnored private var retrySyncForced = false
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var authorizationID: String?
     @ObservationIgnored private var isAuthorizationCurrent: @MainActor () -> Bool = { true }
     @ObservationIgnored private var captureGeneration = UUID()
-    @ObservationIgnored private var retryRequested: Set<String> = []
     @ObservationIgnored private var deletedSegmentIDs: Set<String> = []
     @ObservationIgnored private let liveActivity = ListeningLiveActivity()
     private(set) var listeningSessionID: UUID? { didSet { refreshQuickAction() } }
@@ -127,13 +143,15 @@ final class ListeningModel: NSObject {
          requestPermission: @escaping () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
          isAppActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active },
          observeAudio: Bool = true, observeNetwork: Bool = true, uploadsOnly: Bool = false,
-         resumeRetryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(15), .seconds(30)]) {
+         resumeRetryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(15), .seconds(30)],
+         stopBudget: (uploads: TimeInterval, end: TimeInterval) = (RewindStopBudget.uploads, RewindStopBudget.end)) {
         self.storageRoot = storageRoot
         self.uploadsOnly = uploadsOnly
         self.captureFactory = captureFactory
         self.requestPermission = requestPermission
         self.isAppActive = isAppActive
         self.resumeRetryDelays = resumeRetryDelays
+        self.stopBudget = stopBudget
         super.init()
         networkMonitor.pathUpdateHandler = { [weak self] path in
             let network: ListeningUploadPolicy.Network = path.status != .satisfied ? .offline : path.usesInterfaceType(.wifi) ? .wifi : .cellular
@@ -141,10 +159,7 @@ final class ListeningModel: NSObject {
         }
         if observeNetwork { networkMonitor.start(queue: DispatchQueue(label: "ai.impo.listening.network")) }
         guard !uploadsOnly else { return }
-        if storageRoot == nil {
-            ListeningBackgroundUpload.shared.reconnect()
-            RewindEnergyMonitor.shared.start()
-        }
+        if storageRoot == nil { RewindEnergyMonitor.shared.start() }
         UIDevice.current.isBatteryMonitoringEnabled = true
         ListeningIntentBridge.model = self
         liveActivity.clearOrphans()
@@ -209,59 +224,49 @@ final class ListeningModel: NSObject {
         timeline.configure(scope: newScope, client: client)
         // Storage belongs to the account, while in-flight responses belong to one login.
         // The live predicate fences cleanup even before SwiftUI observes a replacement login.
+        if !uploadsOnly, newScope != scope || (scope != nil && self.authorizationID != authorizationID) { stop() }
         if self.authorizationID != authorizationID {
-            if !uploadsOnly, scope != nil, newScope == scope { stop() }
             generation = UUID()
-            liveRetry.reset(); lastAutomaticAttempt = .distantPast
-            if uploading { retrySyncOnCompletion = true }
+            savingAudioChoice = nil
+            liveRetry.reset(); resetDeliveryRetry()
         }
         self.authorizationID = authorizationID
         isAuthorizationCurrent = isCurrent
-        guard newScope != scope else { self.client = client; return }
-        if !uploadsOnly { stop() }
+        guard newScope != scope else { self.client = client; flushSessionEnds(); return }
         generation = UUID(); scope = newScope; self.client = client; store = nil
-        liveRetry.reset()
-        segments = []; pending = []; localSessions = []; notice = nil; uploadError = nil; loadError = nil
+        unsavedStops.removeAll()
+        liveRetry.reset(); resetDeliveryRetry(); partsFailing = false
+        segments = []; pending = []; localSessions = []; sealedBatchCount = 0; notice = nil; loadError = nil
         history = []; historyCursor = nil; historyLoaded = false; historyLoading = false; historyError = nil
         historyNewerCursor = nil; historyDays = []; historyCalendarError = nil; historyCalendarLoading = false
         historyOperation = nil; calendarOperation = nil; historyBrowsingDate = nil; historyNavigationID = UUID()
-        deletedSegmentIDs = []; retryRequested = []
+        deletedSegmentIDs = []
         let savedLength = newScope.map { UserDefaults.standard.double(forKey: "impo.echo.sessionLength.\($0)") } ?? 0
-        sessionLength = Self.sessionLengths.contains(savedLength) ? savedLength : 3600; showLengthPicker = false
-        guard let newScope else { wifiOnly = false; return }
-        wifiOnly = UserDefaults.standard.bool(forKey: "instant.listening.wifiOnly.\(newScope)")
+        sessionLength = RewindStartDefaults.length(saved: savedLength, isPro: true); showStartPage = false
+        audioChoice = newScope.flatMap { UserDefaults.standard.string(forKey: Self.audioChoiceKey + $0) }.flatMap(RewindAudioChoice.init(rawValue:))
+        savingAudioChoice = nil
+        guard let newScope else { return }
         do {
             let storage = try ListeningStore(scope: newScope, root: storageRoot)
             store = storage
-            let token = generation
-            let previousStop = deactivation
+            let token = generation, systemTransfers = storageRoot == nil
+            let previousStop = deactivation, previousEnd = ending, previousRepair = repairing, previousRecovery = recovery
             recovery = Task { [weak self] in
+                await previousRecovery?.value
                 await previousStop?.value
-                let error = await Task.detached { () -> String? in
-                    do {
-                        for var item in try storage.recordings() where item.streaming == true && !item.ready {
-                            try ListeningSegmentWriter.finalize(&item, store: storage)
-                        }
-                        try EchoSessionStore(store: storage).recover()
-                        return nil
-                    } catch { return "An interrupted Rewind is saved on this iPhone but couldn't be recovered yet." }
+                await previousEnd?.value
+                _ = await previousRepair?.value
+                if systemTransfers { await ListeningBackgroundUpload.shared.cancelUploads(directory: storage.directory) }
+                let interrupted = await Task.detached { () -> Bool in
+                    do { return try EchoSessionStore(store: storage).recoverInterrupted() }
+                    catch { ListeningDiagnostics.shared.error("session.recovery_failed", error); return false }
                 }.value
                 guard let self, token == self.generation else { return }
-                if let error { self.uploadError = error }
+                if interrupted, !self.uploadsOnly { self.notice = RewindCopy.stoppedWhenClosed }
                 self.reloadPending()
             }
-            // An OS termination cannot be resumed automatically. Recover finalized readable audio only.
-            for var item in try storage.recordings() where !item.ready && item.streaming != true {
-                if (item.requiresVAD == true || item.hasSpeech), let file = try? AVAudioFile(forReading: storage.audioURL(item.id)), file.length > 0 {
-                    let duration = Double(file.length) / file.processingFormat.sampleRate
-                    item.endedAt = item.startedAt.addingTimeInterval(min(duration, 600))
-                    item.ready = true
-                    try storage.save(item)
-                } else { try storage.remove(item.id) }
-                notice = "Rewind stopped when the app closed. Tap Rewind to start again."
-            }
-            reloadPending()
-        } catch { notice = "Couldn't open saved Rewinds. Please restart Impo." }
+            flushSessionEnds()
+        } catch { notice = String(localized: "Couldn't open Rewind storage. Please restart Impo.") }
     }
 
     private func uploadIsCurrent(_ token: UUID) -> Bool {
@@ -271,34 +276,54 @@ final class ListeningModel: NSObject {
     func toggle() {
         if isStarting { stop(); return }
         if isListening { confirmingStop = true; return }
-        if isFinishing { notice = "Finishing your last Rewind…"; return }
-        guard !uploadsOnly, canStart() else { return }
-        guard client != nil, store != nil else { notice = "Sign in or connect your Impo server in Settings to use Rewind."; return }
-        guard isAuthorizationCurrent() else { return }
-        if !hasConsent { showIntroduction = true; return }
-        // A dialog the system closed without SwiftUI noticing leaves this true, and setting true again shows nothing.
-        if showLengthPicker { showLengthPicker = false; Task { @MainActor in self.showLengthPicker = true }; return }
-        showLengthPicker = true
+        openStartPage()
     }
 
-    /// Signed in with a server and consent given: a start from the watch can be honored.
-    var canRecord: Bool { !uploadsOnly && canStart() && isAuthorizationCurrent() && client != nil && store != nil && hasConsent && !isFinishing }
+    func openStartPage() {
+        guard canChooseStart() else { return }
+        showStartPage = true
+    }
 
-    /// The length menu's choice. The intro sheet starts with the current `sessionLength` instead.
-    func start(length: TimeInterval) {
+    private func canChooseStart() -> Bool {
+        if isFinishing || endingSessionID != nil { notice = String(localized: "Finishing your last Rewind…"); return false }
+        guard !uploadsOnly, canStart() else { return false }
+        guard client != nil, store != nil else { notice = String(localized: "Sign in or connect your Impo server in Settings to use Rewind."); return false }
+        return isAuthorizationCurrent() && !isListening && !isStarting
+    }
+
+    func closeStartPage() {
+        showStartPage = false
+    }
+
+    var canRecord: Bool { !uploadsOnly && canStart() && isAuthorizationCurrent() && client != nil && store != nil && hasConsent && audioChoice != nil && !isFinishing && endingSessionID == nil }
+
+    var startDefaults: (length: TimeInterval, audio: RewindAudioChoice) {
+        (RewindStartDefaults.length(saved: sessionLength, isPro: isPro), RewindStartDefaults.audio(saved: audioChoice))
+    }
+
+    func start(length: TimeInterval) { start(length: length, delivery: RewindLocalDelivery(audioChoice: audioChoice)) }
+
+    private func start(length: TimeInterval, delivery: RewindLocalDelivery) {
         guard !uploadsOnly, canStart(), isAuthorizationCurrent(), Self.sessionLengths.contains(length) else { return }
-        guard allows(length) else { showLengthPicker = false; paywallRequested = true; return }
-        sessionLength = length; showLengthPicker = false
+        guard allows(length) else { paywallRequested = true; return }
+        sessionLength = length
         if let scope { UserDefaults.standard.set(length, forKey: "impo.echo.sessionLength.\(scope)") }
-        beginListening()
+        beginListening(delivery: delivery)
+    }
+
+    func startFromPage(length: TimeInterval, audio: RewindAudioChoice, confirmAudio: Bool = false) {
+        guard showStartPage, canChooseStart(), Self.sessionLengths.contains(length) else { return }
+        guard allows(length) else { paywallRequested = true; return }
+        if let scope { UserDefaults.standard.set(true, forKey: "instant.listening.consent.\(scope)") }
+        closeStartPage()
+        start(length: length, delivery: RewindLocalDelivery(audioChoice: audio, confirmAudioChoice: confirmAudio ? true : nil))
     }
 
     static func lengthLabel(_ length: TimeInterval) -> String {
         let hours = Int(length / 3600)
-        return hours == 1 ? "1 hour" : "\(hours) hours"
+        return String(localized: "\(hours) hours")
     }
-    /// The dialog label: Pro lengths carry a tag for a Free account.
-    func lengthChoiceLabel(_ length: TimeInterval) -> String { Self.lengthLabel(length) + (allows(length) ? "" : " · Pro") }
+    func lengthChoiceLabel(_ length: TimeInterval) -> String { allows(length) ? Self.lengthLabel(length) : String(localized: "\(Self.lengthLabel(length)) · Pro") }
 
     private func armPlannedEnd() {
         plannedEndTask?.cancel(); plannedEndTask = nil
@@ -315,7 +340,7 @@ final class ListeningModel: NSObject {
     @discardableResult func checkPlannedEnd(now: Date = Date()) -> Bool {
         guard isListening, let deadline = plannedEndAt, now >= deadline else { return false }
         let length = Self.lengthLabel(sessionLength)
-        stop(reason: "Rewind stopped after \(length).", endReason: .duration, alert: ("Rewind saved", "It stopped after the \(length) you chose."))
+        stop(reason: String(localized: "Rewind stopped after \(length)."), endReason: .duration, alert: (String(localized: "Rewind saved"), String(localized: "It stopped after the \(length) you chose.")))
         return true
     }
 
@@ -323,34 +348,62 @@ final class ListeningModel: NSObject {
     func deleteLocalAccountData(scope deletedScope: String) async throws {
         if scope == deletedScope { configure(scope: nil, client: nil) }
         await deactivation?.value
+        await ending?.value
         await recovery?.value
+        _ = await repairing?.value
         let storage = try ListeningStore(scope: deletedScope, root: storageRoot)
         await ListeningBackgroundUpload.shared.cancelUploads(directory: storage.directory)
         if FileManager.default.fileExists(atPath: storage.directory.path) { try FileManager.default.removeItem(at: storage.directory) }
-        for prefix in ["instant.listening.wifiOnly.", "instant.listening.consent.", "impo.echo.location.", "impo.echo.locationExplained.", "impo.echo.sessionLength.", "impo.echo.pendingEnds."] {
+        try Self.deleteTrialRecordings(besides: storage.directory)
+        for prefix in ["instant.listening.wifiOnly.", "instant.listening.consent.", "impo.echo.location.", "impo.echo.locationExplained.", "impo.echo.sessionLength.", "impo.echo.pendingEnds.", Self.audioChoiceKey] {
             UserDefaults.standard.removeObject(forKey: prefix + deletedScope)
         }
     }
 
-    func agreeAndStart() {
-        showIntroduction = false
-        guard !uploadsOnly, canStart(), isAuthorizationCurrent() else { return }
-        if let scope {
-            UserDefaults.standard.set(true, forKey: "instant.listening.consent.\(scope)")
-        }
-        beginListening()
+    private static func deleteTrialRecordings(besides directory: URL) throws {
+        let trial = directory.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DeviceRewinds", isDirectory: true).appendingPathComponent(directory.lastPathComponent, isDirectory: true)
+        if FileManager.default.fileExists(atPath: trial.path) { try FileManager.default.removeItem(at: trial) }
     }
 
-    private func beginListening() {
-        guard !uploadsOnly, canStart(), isAuthorizationCurrent(), !isStarting, !isListening, !isFinishing,
+    static let audioChoiceKey = "impo.echo.audio."
+
+    @discardableResult func refreshAudioChoice() async -> Bool {
+        guard let client, let scope else { return false }
+        let token = generation
+        let write = audioChoiceWrite
+        guard let profile = try? await client.profile(), uploadIsCurrent(token),
+              profile.rewindAudioSupported, write == audioChoiceWrite, savingAudioChoice == nil else { return false }
+        remember(profile.rewindAudio, scope: scope)
+        return true
+    }
+
+    func saveAudioChoice(_ choice: RewindAudioChoice) async -> Bool {
+        guard isAuthorizationCurrent(), let client, let scope, savingAudioChoice == nil else { return false }
+        let token = generation
+        savingAudioChoice = choice
+        defer { if generation == token { savingAudioChoice = nil } }
+        guard let profile = try? await client.updateProfile(rewindAudio: choice), uploadIsCurrent(token) else { return false }
+        audioChoiceWrite += 1
+        remember(profile.rewindAudio ?? choice, scope: scope)
+        return true
+    }
+
+    private func remember(_ choice: RewindAudioChoice?, scope: String) {
+        if audioChoice != choice { audioChoice = choice }
+        UserDefaults.standard.set(choice?.rawValue, forKey: Self.audioChoiceKey + scope)
+    }
+
+    private func beginListening(delivery: RewindLocalDelivery) {
+        guard !uploadsOnly, canStart(), isAuthorizationCurrent(), !isStarting, !isListening, !isFinishing, endingSessionID == nil,
               client != nil, store != nil, isAppActive() else { return }
-        guard !audioSetupTimedOut else { notice = "The microphone isn't responding. Restart Impo and try again."; return }
+        guard !audioSetupTimedOut else { notice = String(localized: "The microphone isn't responding. Restart Impo and try again."); return }
         let attempt = UUID(); startAttempt = attempt
         isStarting = true; notice = nil
-        startTask = Task { [weak self] in await self?.start(attempt: attempt) }
+        startTask = Task { [weak self] in await self?.start(attempt: attempt, delivery: delivery) }
     }
 
-    private func start(attempt: UUID) async {
+    private func start(attempt: UUID, delivery: RewindLocalDelivery) async {
         defer { if startAttempt == attempt { isStarting = false } }
         let allowed = await requestPermission()
         // A permission sheet may still be dismissing. Initial recording requires
@@ -360,64 +413,38 @@ final class ListeningModel: NSObject {
             if startAttempt != attempt || Task.isCancelled { return }
         }
         guard startAttempt == attempt, !Task.isCancelled, isAuthorizationCurrent(), isAppActive() else { return }
-        guard allowed else { notice = "Microphone access is off. Enable it in iPhone Settings → Impo to start listening."; return }
-        let sessionID = UUID(); listeningSessionID = sessionID
-        let started = Date(); startedAt = started; automaticResumeAllowed = true; systemInterruptionActive = false
-        // A saved Pro length on an account that is Free now records the Free length instead of being refused.
+        guard allowed else { notice = String(localized: "Microphone access is off. Enable it in iPhone Settings → Impo to start listening."); return }
+        await recovery?.value
+        guard startAttempt == attempt, !Task.isCancelled, isAuthorizationCurrent(), let store else { return }
         if !allows(sessionLength) { sessionLength = Self.freeMaxLength }
-        let plannedEnd = started.addingTimeInterval(sessionLength); plannedEndAt = plannedEnd
+        let sessionID = UUID(), started = Date(), plannedEnd = started.addingTimeInterval(sessionLength)
+        let session = LocalEchoSession(id: sessionID.uuidString.lowercased(), startedAt: started, plannedEndAt: plannedEnd,
+                                       timeZone: TimeZone.current.identifier, delivery: delivery)
+        do { try EchoSessionStore(store: store).save(session) } catch {
+            notice = String(localized: "Couldn’t save this Rewind. Check iPhone storage.")
+            return
+        }
+        recordingOwnerID = client?.ownerID
+        listeningSessionID = sessionID
+        startedAt = started; automaticResumeAllowed = true; pausedByUser = false; systemInterruptionActive = false
+        plannedEndAt = plannedEnd; partsFailing = false; liveRetry.reset()
+        reloadPending()
         armPlannedEnd()
-        do {
-            guard let store else { return }
-            try EchoSessionStore(store: store).save(LocalEchoSession(id: sessionID.uuidString.lowercased(), startedAt: started,
-                plannedEndAt: plannedEnd, timeZone: TimeZone.current.identifier))
-            reloadPending()
-        } catch { stop(reason: "Couldn’t save this Rewind. Check iPhone storage.", alert: ("Rewind stopped", "Couldn’t save this Rewind. Check iPhone storage.")); return }
-        announceSession(sessionID, startedAt: started, plannedEndAt: plannedEnd)
+        guard listeningSessionID == sessionID else { return }
         await prepareCapture(sessionID: sessionID, attempt: attempt, resuming: false)
     }
 
-    /// The server learns the session at start, before any of its audio (contracts/echo-sessions.md, Starting).
-    /// A failed registration is retried by the live sync before its first upload; the manifest registration on stop repeats it.
-    private func announceSession(_ id: UUID, startedAt: Date, plannedEndAt: Date) {
-        guard let client, let store else { return }
-        background { _ = await $0.registerSession(id.uuidString.lowercased(), client: client, store: store) }
-    }
-
-    /// Registers the local session on the server once and remembers the receipt. False when the server could not be reached.
-    private func registerSession(_ id: String, client: InstantClient, store: ListeningStore) async -> Bool {
-        let token = generation
-        guard uploadIsCurrent(token) else { return false }
-        let sessionStore = EchoSessionStore(store: store)
-        guard let session = try? sessionStore.sessions().first(where: { $0.id == id }) else { return false }
-        if session.registered { return true }
-        do {
-            _ = try await client.startEchoSession(id: session.id, startedAt: session.startedAt, plannedEndAt: session.plannedEndAt, timeZone: session.timeZone, source: session.serverSource)
-            guard uploadIsCurrent(token) else { return false }
-            // Stop or live sealing can update the file while registration awaits.
-            guard var current = try sessionStore.sessions().first(where: { $0.id == id }) else { return false }
-            current.registered = true
-            try sessionStore.save(current)
-            return true
-        } catch let error as InstantAPIError where error.code == "subscription_required" {
-            guard uploadIsCurrent(token) else { return false }
-            // The safety net behind the picker's gate: the server will never take this session's audio.
-            ListeningDiagnostics.shared.error("session.start_failed", error, ["session": id])
-            if listeningSessionID?.uuidString.lowercased() == id {
-                stop(reason: "Rewinds longer than 1 hour are part of Impo Pro.", alert: ("Rewind stopped", "Rewinds longer than 1 hour are part of Impo Pro."))
-                paywallRequested = true
-            }
-            return false
-        } catch {
-            ListeningDiagnostics.shared.error("session.start_failed", error, ["session": id])
-            return false
-        }
+    func pauseRecording() {
+        guard isRecording else { return }
+        pausedByUser = true
+        automaticResumeAllowed = false
+        pause(reason: String(localized: "Microphone paused"))
     }
 
     /// Only called for a session the user has already started. A paused session
     /// retains its identity even while the system owns the microphone.
     func resume() {
-        automaticResumeAllowed = true; systemInterruptionActive = false
+        pausedByUser = false; automaticResumeAllowed = true; systemInterruptionActive = false
         beginResume()
     }
 
@@ -429,7 +456,7 @@ final class ListeningModel: NSObject {
     private func beginResume(retryIndex: Int = 0) {
         if checkPlannedEnd() { return }
         guard isAuthorizationCurrent(), isListening, !isRecording, !isStarting, let sessionID = listeningSessionID else { return }
-        guard !audioSetupTimedOut else { pauseReason = "The microphone isn't responding. Restart Impo to continue."; return }
+        guard !audioSetupTimedOut else { pauseReason = String(localized: "The microphone isn't responding. Restart Impo to continue."); return }
         automaticResumeAllowed = true
         resumeRetry?.cancel(); resumeRetry = nil
         let attempt = UUID(); startAttempt = attempt
@@ -463,9 +490,9 @@ final class ListeningModel: NSObject {
                     case .saved:
                         self.reloadPending()
                         // A finished audio file uploads at once while recording, so the note grows as the conversation goes on.
-                        if self.isRecording { self.background { await $0.sync(force: false, live: true) } }
+                        self.uploadLive()
                     case .interrupted: self.audioInputChanged()
-                    case .failed(let message): self.stop(reason: message, alert: ("Rewind stopped", message))
+                    case .failed(let message): self.stop(reason: message, alert: (String(localized: "Rewind stopped"), message))
                     }
                 }
             }
@@ -473,6 +500,7 @@ final class ListeningModel: NSObject {
             next.setMeterForeground(isAppActive())
             let preparing = Task.detached { try Task.checkCancellation(); try await next.start() }
             preparation = preparing
+            if !resuming { flushSessionEnds() }
             try await listeningDeadline(preparing)
             // A delayed OS activation must not revive a stopped or interrupted attempt.
             guard startAttempt == attempt, listeningSessionID == sessionID, !Task.isCancelled else { return }
@@ -494,8 +522,8 @@ final class ListeningModel: NSObject {
             guard startAttempt == attempt, listeningSessionID == sessionID else { return }
             ListeningDiagnostics.shared.error("capture.start_failed", error, ["attempt":String(retryIndex),"resuming":String(resuming)])
             if (error as? URLError)?.code == .timedOut { audioSetupTimedOut = true }
-            let message = audioSetupTimedOut ? "The microphone isn't responding. Restart Impo to continue."
-                : "Microphone still unavailable. We'll retry when audio becomes available or you return to Impo."
+            let message = audioSetupTimedOut ? String(localized: "The microphone isn't responding. Restart Impo to continue.")
+                : String(localized: "Microphone still unavailable. We'll retry when audio becomes available or you return to Impo.")
             if resuming {
                 pause(reason: message)
                 if retryIndex < resumeRetryDelays.count, !audioSetupTimedOut {
@@ -511,24 +539,24 @@ final class ListeningModel: NSObject {
                     }
                 }
             }
-            else { stop(reason: "Couldn't start the microphone. Close other apps that use the microphone and try again.") }
+            else { stop(reason: String(localized: "Couldn't start the microphone. Close other apps that use the microphone and try again.")) }
         }
     }
 
     func audioInterrupted() {
         log("audio.interrupted")
-        guard isListening else { return }
+        guard isListening, !pausedByUser else { return }
         automaticResumeAllowed = true; systemInterruptionActive = true
-        pause(reason: "Audio interrupted. Resumes automatically when available.", deactivateSession: false)
+        pause(reason: String(localized: "Audio interrupted. Resumes automatically when available."), deactivateSession: false)
     }
 
     func audioInterruptionEnded(shouldResume: Bool) {
         log("audio.interruption_ended", ["shouldResume":String(shouldResume)])
-        guard isListening, !isRecording else { return }
+        guard isListening, !isRecording, !pausedByUser else { return }
         systemInterruptionActive = false
         automaticResumeAllowed = shouldResume
         if shouldResume { resumeAutomatically() }
-        else { pause(reason: "Audio is available. Tap Resume to continue.", deactivateSession: false) }
+        else { pause(reason: String(localized: "Audio is available. Tap Resume to continue."), deactivateSession: false) }
     }
 
     func resumeOnForeground() {
@@ -545,7 +573,7 @@ final class ListeningModel: NSObject {
     func audioInputChanged() {
         log("audio.input_changed")
         guard isListening, automaticResumeAllowed, !systemInterruptionActive, mediaServicesAvailable else { return }
-        pause(reason: "Microphone changed. Reconnecting…")
+        pause(reason: String(localized: "Microphone changed. Reconnecting…"))
         resumeAutomatically()
     }
 
@@ -560,15 +588,16 @@ final class ListeningModel: NSObject {
     func audioServicesLost() {
         log("audio.services_lost")
         mediaServicesAvailable = false
-        pause(reason: "Audio is temporarily unavailable. Waiting to reconnect…", deactivateSession: false)
+        guard !pausedByUser else { return }
+        pause(reason: String(localized: "Audio is temporarily unavailable. Waiting to reconnect…"), deactivateSession: false)
     }
 
     func audioServicesReset() {
         log("audio.services_reset")
         mediaServicesAvailable = true
         systemInterruptionActive = false
-        guard isListening else { return }
-        pause(reason: "Audio restarted. Reconnecting…", deactivateSession: false)
+        guard isListening, !pausedByUser else { return }
+        pause(reason: String(localized: "Audio restarted. Reconnecting…"), deactivateSession: false)
         resumeAutomatically()
     }
 
@@ -582,7 +611,7 @@ final class ListeningModel: NSObject {
         guard isListening else { return }
         if pausedAt == nil { pausedAt = Date() }
         pauseReason = reason
-        haltCapture(deactivateSession: deactivateSession, syncAfter: false)
+        haltCapture(deactivateSession: deactivateSession)
         RewindEnergyMonitor.shared.setPhase("paused", sessionID: listeningSessionID?.uuidString.lowercased())
         liveActivity.setRecording(false, startedAt: startedAt)
         ensureHeartbeat()
@@ -595,15 +624,13 @@ final class ListeningModel: NSObject {
                 guard let self, self.isListening else { return }
                 self.checkCaptureHealth()
                 self.liveActivity.heartbeat()
-                if self.isRecording, !self.uploading, self.sealedBatchCount > 0 || !self.pending.isEmpty {
-                    self.background { await $0.sync(force: false, live: true) }
-                }
+                if self.partsFailing || self.sealedBatchCount > 0 || !self.pending.isEmpty { self.uploadLive() }
             }
         }
         timer?.tolerance = 2
     }
 
-    private func haltCapture(deactivateSession: Bool, syncAfter: Bool) {
+    private func haltCapture(deactivateSession: Bool) {
         startAttempt = UUID(); captureGeneration = UUID()
         resumeRetry?.cancel(); resumeRetry = nil
         startTask?.cancel(); preparation?.cancel()
@@ -615,7 +642,7 @@ final class ListeningModel: NSObject {
         isFinishing = true
         // Without live mic input iOS may suspend us. Finish accepted audio under
         // a finite background task; resumption waits only for local finalization.
-        let background = UIApplication.shared.beginBackgroundTask(withName: "Save interrupted speech")
+        let background = UIApplication.shared.beginBackgroundTask(withName: String(localized: "Save interrupted speech"))
         deactivation = Task { [weak self] in
             defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
             _ = await preparing?.result
@@ -627,7 +654,7 @@ final class ListeningModel: NSObject {
             guard token == self.generation else { return }
             if let finishingError { self.notice = finishingError }
             self.reloadPending()
-            if syncAfter { self.background { await $0.sync() } }
+            self.uploadLive()
         }
     }
 
@@ -637,15 +664,24 @@ final class ListeningModel: NSObject {
         log("capture.stop", ["reason":reason ?? "user", "end":endReason.rawValue])
         let hadSession = isListening || isStarting || capture != nil
         if hadSession { RewindEnergyMonitor.shared.setPhase("idle") }
-        if let ending = listeningSessionID { endSession(ending, endedAt: Date(), reason: endReason) }
-        listeningSessionID = nil; automaticResumeAllowed = false; systemInterruptionActive = false
+        let ended = listeningSessionID?.uuidString.lowercased()
+        let endedAt = (endReason == .duration ? plannedEndAt : nil) ?? Date()
+        let registered = ended.map { markEnded($0, endedAt: endedAt, reason: endReason) } ?? false
+        listeningSessionID = nil; recordingOwnerID = nil; automaticResumeAllowed = false; pausedByUser = false; systemInterruptionActive = false
         plannedEndTask?.cancel(); plannedEndTask = nil; plannedEndAt = nil
-        haltCapture(deactivateSession: true, syncAfter: true)
+        haltCapture(deactivateSession: true)
         timer?.invalidate(); timer = nil
-        startedAt = nil; pausedAt = nil; pauseReason = nil
+        startedAt = nil; pausedAt = nil; pauseReason = nil; partsFailing = false
         activityNotice = nil; liveActivity.end()
         if hadSession, let reason { notice = reason }
-        if hadSession, let alert { Self.announceEnd(alert, duration: endReason == .duration) }
+        if hadSession, let alert, authorizationID == nil || isAuthorizationCurrent() {
+            Self.announceEnd(alert, duration: endReason == .duration)
+        }
+        if let ended {
+            if registered { finish(ended, endedAt: endedAt, reason: endReason, reportDropped: reason == nil || endReason == .duration) }
+            else { flushSessionEnds() }
+        }
+        reloadPending()
     }
 
     /// In front, the notice shows and the phone taps; otherwise a local alert says the Rewind stopped.
@@ -657,17 +693,325 @@ final class ListeningModel: NSObject {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "impo.rewind.stopped", content: content, trigger: nil))
     }
 
-    // The recording intent is local. Server registration happens only after capture finalization.
-    private func endSession(_ id: UUID, endedAt: Date, reason: EchoSessionEndReason) {
-        guard let store else { return }
+    private func markEnded(_ id: String, endedAt: Date, reason: EchoSessionEndReason) -> Bool {
+        guard let store else { return false }
+        let sessions = EchoSessionStore(store: store)
         do {
+            var session = try sessions.session(id)
+            session.endedAt = endedAt
+            session.reason = reason
+            try sessions.save(session)
+            return session.isRegistered
+        } catch {
+            unsavedStops[id] = (endedAt, reason, liveUpload)
+            liveUpload?.cancel()
+            ListeningDiagnostics.shared.error("session.stop_save_failed", error, ["sessionId": id])
+            return false
+        }
+    }
+
+    private func finish(_ id: String, endedAt: Date, reason: EchoSessionEndReason, reportDropped: Bool) {
+        guard let store else { return }
+        let client = client, authorized = isAuthorizationCurrent, token = generation, budget = stopBudget
+        let finalizing = deactivation, live = liveUpload, previous = ending
+        live?.cancel()
+        endingSessionID = id
+        let task = UIApplication.shared.beginBackgroundTask(withName: String(localized: "Finish Rewind"))
+        ending = Task { [weak self] in
+            defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+            await previous?.value
+            await finalizing?.value
+            await live?.value
+            guard let self else { return }
+            var ended = false
+            let current: @MainActor () -> Bool = { self.generation == token && authorized() && !Task.isCancelled }
             let sessions = EchoSessionStore(store: store)
-            if var session = try sessions.sessions().first(where: { $0.id == id.uuidString.lowercased() }) {
-                session.endedAt = endedAt; session.reason = reason
-                try sessions.save(session)
+            var outcome = PartsOutcome.failed
+            if let client, current() {
+                outcome = await RewindDeadline.run(seconds: budget.uploads) {
+                    await self.uploadParts(of: id, client: client, store: store, stopped: true, isCurrent: current)
+                }
             }
+            if current(), outcome == .failed || outcome == .closed {
+                ListeningDiagnostics.shared.record("session.kept", ["sessionId": id])
+                self.endingSessionID = nil
+                self.reloadPending()
+                if outcome == .failed { self.scheduleDeliveryRetry(for: id) }
+                if self.notice == nil { self.notice = RewindCopy.queuedToSync }
+                self.flushSessionEnds()
+                return
+            }
+            if let client, current() {
+                ended = await RewindDeadline.run(seconds: budget.end) {
+                    guard current() else { return false }
+                    return await self.sendEnd(id, endedAt: endedAt, reason: reason, client: client)
+                }
+            }
+            var dropped = 0
+            if outcome != .sent {
+                ListeningBatchStore(store: store).discard(sessionID: id)
+                dropped = store.discard(sessionID: id)
+            }
+            if ended { try? sessions.remove(id) }
+            else if var session = try? sessions.session(id) {
+                session.delivery = nil
+                try? sessions.save(session)
+            }
+            ListeningDiagnostics.shared.record("session.ended", ["sessionId": id, "pending": String(dropped), "status": ended ? "ended" : "end_pending"])
+            if self.endingSessionID == id { self.endingSessionID = nil }
+            guard token == self.generation else { return }
+            if dropped > 0, reportDropped { self.notice = RewindCopy.partsDropped }
+            self.reloadPending()
+            self.background { await $0.refreshAfterEnd(token) }
+        }
+    }
+
+    private func refreshAfterEnd(_ token: UUID) async {
+        guard uploadIsCurrent(token) else { return }
+        await sessions.refresh()
+        if uploadIsCurrent(token), historyLoaded { await refreshHistory(); await refreshHistoryCalendar() }
+        if uploadIsCurrent(token), timeline.loaded { await timeline.refresh() }
+    }
+
+    private func sendEnd(_ id: String, endedAt: Date, reason: EchoSessionEndReason, client: InstantClient) async -> Bool {
+        do {
+            _ = try await client.endEchoSession(id: id, endedAt: endedAt, reason: reason)
+            return true
+        } catch let error as InstantAPIError where (400..<500).contains(error.statusCode) && ![401, 408, 429].contains(error.statusCode) {
+            ListeningDiagnostics.shared.error("session.end_refused", error, ["sessionId": id])
+            return true
+        } catch {
+            ListeningDiagnostics.shared.error("session.end_failed", error, ["sessionId": id])
+            return false
+        }
+    }
+
+    func flushSessionEnds() {
+        guard !sendingEnds else { sendRequested = true; return }
+        sendingEnds = true
+        background { await $0.sendPendingEnds() }
+    }
+
+    private func sendPendingEnds() async {
+        defer {
+            sendingEnds = false
+            if !Task.isCancelled { armDeliveryRetry() }
+            if sendRequested && !Task.isCancelled { sendRequested = false; flushSessionEnds() }
+        }
+        let token = generation
+        await recovery?.value
+        guard uploadIsCurrent(token), let client, let store else { return }
+        if retryOnNextPass {
+            retryOnNextPass = false
+            resetDeliveryRetry()
+        }
+        let sessions = EchoSessionStore(store: store)
+        guard let queued = try? sessions.sessions() else {
+            resetDeliveryRetry()
+            return
+        }
+        let live = listeningSessionID?.uuidString.lowercased()
+        if let live, let session = queued.first(where: { $0.id == live && $0.delivery?.state == .waiting }),
+           canRetryDelivery(live) {
+            if await register(session, client: client, sessions: sessions, token: token) {
+                uploadLive(force: true)
+            }
+        }
+        for candidate in queued where candidate.id != live {
+            guard uploadIsCurrent(token) else { return }
+            let id = candidate.id
+            if candidate.delivery != nil { await deactivation?.value }
+            guard uploadIsCurrent(token) else { return }
+            if let stop = unsavedStops[id] {
+                guard canRetryDelivery(id) else { continue }
+                await stop.live?.value
+                guard uploadIsCurrent(token) else { return }
+                do {
+                    var record = try sessions.session(id)
+                    record.endedAt = stop.at
+                    record.reason = stop.reason
+                    try sessions.save(record)
+                    unsavedStops[id] = nil
+                    deliveryRetries[id] = nil
+                } catch {
+                    retryLocalSave(candidate)
+                    continue
+                }
+            }
+            guard id != endingSessionID, let record = try? sessions.session(id),
+                  let endedAt = record.endedAt, record.delivery?.state != .unavailable else { continue }
+            if record.delivery != nil {
+                if canRetryDelivery(id) { await syncStopped(record, endedAt: endedAt, client: client, store: store, token: token) }
+                continue
+            }
+            guard Date() < record.plannedEndAt.addingTimeInterval(RewindStopBudget.endRetryWindow) else { try? sessions.remove(id); continue }
+            guard await sendEnd(id, endedAt: endedAt, reason: record.reason, client: client) else { return }
+            guard uploadIsCurrent(token) else { return }
+            try? sessions.remove(id)
+        }
+    }
+
+    private func register(_ session: LocalEchoSession, client: InstantClient, sessions: EchoSessionStore, token: UUID) async -> Bool {
+        guard uploadIsCurrent(token) else { return false }
+        if let choice = session.delivery?.audioChoice,
+           session.delivery?.confirmAudioChoice == true || choice != audioChoice || savingAudioChoice != nil {
+            guard await saveAudioChoice(choice), audioChoice == choice, uploadIsCurrent(token) else {
+                if uploadIsCurrent(token) { scheduleDeliveryRetry(for: session.id) }
+                return false
+            }
+        }
+        do {
+            let registered = try await client.startEchoSession(id: session.id, startedAt: session.startedAt,
+                plannedEndAt: session.plannedEndAt, timeZone: session.timeZone)
+            guard uploadIsCurrent(token) else { return false }
+            guard registered.status == "recording", registered.endedAt == nil else {
+                if session.endedAt == nil || !splitUnsent(session, closed: registered, sessions: sessions) {
+                    try markDeliveryUnavailable(session.id, sessions: sessions, message: RewindCopy.queuedUnavailable)
+                }
+                return false
+            }
+            var current = try sessions.session(session.id)
+            current.delivery?.state = .registered
+            try sessions.save(current)
+            deliveryRetries[session.id] = nil
             reloadPending()
-        } catch { uploadError = "Couldn’t finish saving this Rewind. Audio remains on this iPhone." }
+            return true
+        } catch {
+            guard uploadIsCurrent(token) else { return false }
+            ListeningDiagnostics.shared.error("session.start_failed", error, ["sessionId": session.id])
+            if let failure = error as? InstantAPIError,
+               (400..<500).contains(failure.statusCode), ![401, 408, 429].contains(failure.statusCode) {
+                let message: String
+                switch failure.statusCode {
+                case 402: message = RewindCopy.freeLimit; paywallRequested = true
+                case 403 where failure.code == "ai_consent_required": message = RewindCopy.consentRequired
+                default: message = RewindCopy.queuedUnavailable
+                }
+                do { try markDeliveryUnavailable(session.id, sessions: sessions, message: message) }
+                catch { scheduleDeliveryRetry(for: session.id) }
+            } else {
+                scheduleDeliveryRetry(for: session.id)
+            }
+            return false
+        }
+    }
+
+    private func splitUnsent(_ session: LocalEchoSession, closed: EchoSession, sessions: EchoSessionStore) -> Bool {
+        guard closed.endReason == "abandoned" else { return false }
+        do {
+            guard let rest = try sessions.splitUnsent(session, audioChoice: closed.audioRetention == RewindAudioChoice.delete.rawValue ? .delete : nil) else { return false }
+            ListeningDiagnostics.shared.record("session.split", ["sessionId": session.id, "restId": rest.id])
+            deliveryRetries[session.id] = nil
+            reloadPending()
+            sendRequested = true
+            return true
+        } catch {
+            ListeningDiagnostics.shared.error("session.split_failed", error, ["sessionId": session.id])
+            return false
+        }
+    }
+
+    private func markDeliveryUnavailable(_ id: String, sessions: EchoSessionStore, message: String) throws {
+        var session = try sessions.session(id)
+        session.delivery?.state = .unavailable
+        try sessions.save(session)
+        deliveryRetries[id] = nil
+        if listeningSessionID?.uuidString.lowercased() == id {
+            stop(reason: message, alert: (String(localized: "Rewind stopped"), message))
+        } else {
+            notice = message
+            reloadPending()
+        }
+    }
+
+    private func syncStopped(_ record: LocalEchoSession, endedAt: Date, client: InstantClient, store: ListeningStore, token: UUID) async {
+        let sessions = EchoSessionStore(store: store)
+        do {
+            let pending = try store.recordings().filter { $0.listeningSessionId == record.id && !$0.ready }
+            if !pending.isEmpty {
+                let repair = Task.detached { sessions.finalizePending(pending) }
+                repairing = repair
+                let complete = await repair.value
+                repairing = nil
+                guard uploadIsCurrent(token) else { return }
+                guard complete else {
+                    try markDeliveryUnavailable(record.id, sessions: sessions, message: RewindCopy.queuedUnavailable)
+                    return
+                }
+            }
+        } catch {
+            retryLocalSave(record)
+            return
+        }
+        if !record.isRegistered {
+            guard await register(record, client: client, sessions: sessions, token: token) else { return }
+        }
+        guard uploadIsCurrent(token) else { return }
+        let outcome = await uploadParts(of: record.id, client: client, store: store, stopped: true) { self.uploadIsCurrent(token) }
+        guard uploadIsCurrent(token) else { return }
+        if outcome == .closed, await closedByServer(record, client: client, sessions: sessions, token: token) { return }
+        switch outcome {
+        case .sent:
+            guard await sendEnd(record.id, endedAt: endedAt, reason: record.reason, client: client) else {
+                if uploadIsCurrent(token) { scheduleDeliveryRetry(for: record.id) }
+                return
+            }
+            guard uploadIsCurrent(token) else { return }
+            try? sessions.remove(record.id)
+            deliveryRetries[record.id] = nil
+            reloadPending()
+            background { await $0.refreshAfterEnd(token) }
+        case .failed: scheduleDeliveryRetry(for: record.id)
+        case .closed, .consentRequired, .subscriptionRequired:
+            let message = outcome == .consentRequired ? RewindCopy.consentRequired
+                : outcome == .subscriptionRequired ? RewindCopy.freeLimit : RewindCopy.queuedUnavailable
+            do { try markDeliveryUnavailable(record.id, sessions: sessions, message: message) }
+            catch { scheduleDeliveryRetry(for: record.id) }
+        }
+    }
+
+    private func closedByServer(_ record: LocalEchoSession, client: InstantClient, sessions: EchoSessionStore, token: UUID) async -> Bool {
+        do {
+            let closed = try await client.echoSession(id: record.id, transcription: false)
+            guard uploadIsCurrent(token) else { return true }
+            return splitUnsent(record, closed: closed, sessions: sessions)
+        } catch let error as InstantAPIError where [404, 410].contains(error.statusCode) {
+            return !uploadIsCurrent(token)
+        } catch {
+            if uploadIsCurrent(token) { scheduleDeliveryRetry(for: record.id) }
+            return true
+        }
+    }
+
+    private func canRetryDelivery(_ id: String) -> Bool {
+        deliveryRetries[id]?.allowsAttempt() ?? true
+    }
+
+    private func retryLocalSave(_ record: LocalEchoSession) {
+        if Date() < record.plannedEndAt.addingTimeInterval(RewindStopBudget.registrationWindow) {
+            scheduleDeliveryRetry(for: record.id)
+        } else {
+            deliveryRetries[record.id] = nil
+        }
+    }
+
+    private func resetDeliveryRetry() {
+        deliveryRetries.removeAll()
+        deliveryRetryTask?.cancel(); deliveryRetryTask = nil
+    }
+
+    private func scheduleDeliveryRetry(for id: String) {
+        deliveryRetries[id, default: RewindUploadRetry()].failed()
+    }
+
+    private func armDeliveryRetry() {
+        deliveryRetryTask?.cancel(); deliveryRetryTask = nil
+        guard network != .offline, client != nil, isAuthorizationCurrent(),
+              let delay = deliveryRetries.values.map(\.delay).min() else { return }
+        deliveryRetryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(1, delay))) } catch { return }
+            self?.flushSessionEnds()
+        }
     }
 
     /// Starts work that uses the client without anyone awaiting it, and keeps it until it ends.
@@ -683,14 +1027,17 @@ final class ListeningModel: NSObject {
     /// itself, so whoever owns the client's session can close it.
     func drain() async {
         await deactivation?.value
+        deliveryRetryTask?.cancel(); deliveryRetryTask = nil
+        sendRequested = false; retryOnNextPass = false
+        liveUpload?.cancel()
+        await liveUpload?.value
+        await ending?.value
         while let work = backgroundWork.first {
             work.value.cancel()
             await work.value.value
             backgroundWork[work.key] = nil
         }
     }
-
-    func flushSessionEnds() { background { await $0.sync(force: false) } }
 
     private func refreshQuickAction() {
         guard !uploadsOnly else { return }
@@ -710,235 +1057,150 @@ final class ListeningModel: NSObject {
     func previewListeningActivity() {
         guard !isRecording else { return }
         startedAt = Date().addingTimeInterval(-65); isRecording = true
+        if let startedAt { plannedEndAt = startedAt.addingTimeInterval(sessionLength) }
+        recordingOwnerID = client?.ownerID
         let sessionID = UUID(); listeningSessionID = sessionID
         activityNotice = liveActivity.start(sessionID: sessionID, startedAt: startedAt!, isPreview: true)
         isSpeaking = !ProcessInfo.processInfo.arguments.contains("--preview-echo-quiet")
         meter.levels = isSpeaking ? [12, 24, 48, 80, 130, 185, 230, 196, 140, 92, 52, 28, 18, 38, 75, 126, 188, 248, 220, 178, 108, 60, 34, 68, 130, 205, 250, 210, 145, 82, 45, 24] : [UInt8](repeating: 0, count: 32)
         liveActivity.setWaveform(meter.levels, isSpeaking: isSpeaking)
-        notice = "UI preview only · microphone is off."
+        notice = String(localized: "UI preview only · microphone is off.")
     }
     #endif
 
     private func reloadPending() {
-        do {
-            localSessions = try store.map { try EchoSessionStore(store: $0).sessions().filter { !$0.synced }.reversed() } ?? []
-            pending = try store?.recordings().filter(\.ready) ?? []
-            sealedBatchCount = try store.map { try ListeningBatchStore(store:$0).batches().count } ?? 0
-        }
-        catch { uploadError = "Couldn't read saved Rewinds. They remain on this iPhone." }
+        guard let store else { localSessions = []; pending = []; sealedBatchCount = 0; return }
+        let live = listeningSessionID?.uuidString.lowercased()
+        localSessions = ((try? EchoSessionStore(store: store).sessions()) ?? [])
+            .filter { $0.id == live || ($0.delivery != nil && $0.id != endingSessionID) }.reversed()
+        pending = ((try? store.recordings()) ?? []).filter(\.ready)
+        sealedBatchCount = (try? ListeningBatchStore(store: store).batches().count) ?? 0
     }
 
     func networkChanged(_ newNetwork: ListeningUploadPolicy.Network) {
         let changed = network != newNetwork
         network = newNetwork
-        if !uploadsOnly {
-            RewindEnergyMonitor.shared.setContext(["network": String(describing: newNetwork), "wifiOnly": String(wifiOnly)])
-        }
-        if changed { log("network.changed", ["network":String(describing:newNetwork),"wifiOnly":String(wifiOnly)]) }
-        guard changed, newNetwork != .offline else { return }
-        // Reevaluate a saved queue as soon as connectivity returns. Batching and
-        // Wi-Fi-only still apply, and this never changes microphone state.
-        lastAutomaticAttempt = .distantPast
-        liveRetry.reset()
-        if uploading { retrySyncOnCompletion = true; return }
-        background { await $0.sync(force: false) }
+        let available = newNetwork != .offline
+        if networkPathAvailable != available { networkPathAvailable = available }
+        if !uploadsOnly { RewindEnergyMonitor.shared.setContext(["network": String(describing: newNetwork)]) }
+        guard changed else { return }
+        log("network.changed", ["network":String(describing:newNetwork)])
+        guard newNetwork != .offline else { if isListening { partsFailing = true }; return }
+        liveRetry.reset(); retryOnNextPass = true
+        uploadLive(force: true)
+        flushSessionEnds()
     }
 
-    func sync(force: Bool = true) async { await sync(force: force, live: false) }
+    private enum PartsOutcome { case sent, failed, closed, consentRequired, subscriptionRequired }
 
-    /// `live` uploads the recording session's finished audio while it records; otherwise completed sessions sync after capture ends.
-    func sync(force: Bool, live: Bool) async {
-        guard let client, let store, uploadIsCurrent(generation) else { return }
-        if uploading { if !live { retrySyncOnCompletion = true; retrySyncForced = retrySyncForced || force }; return }
-        let liveID = listeningSessionID?.uuidString.lowercased()
-        if live { guard liveID != nil, isRecording else { return } }
-        else { guard !isListening, !isStarting, !isFinishing else { return } }
-        let entryToken = generation
-        await recovery?.value
-        guard uploadIsCurrent(entryToken), !uploading, live ? (isRecording && listeningSessionID?.uuidString.lowercased() == liveID) : (!isListening && !isStarting && !isFinishing) else { return }
-        uploading = true
-        defer {
-            uploading = false
-            if retrySyncOnCompletion { let forced = retrySyncForced; retrySyncOnCompletion = false; retrySyncForced = false; background { await $0.sync(force: forced) } }
-        }
-        if live, let liveID { await syncLive(liveID, client: client, store: store, force: force); return }
+    private func uploadLive(force: Bool = false) {
+        guard liveUpload == nil, isListening, let client, let store, let id = listeningSessionID?.uuidString.lowercased() else { return }
+        guard localSessions.contains(where: { $0.id == id && $0.isRegistered }) else { return }
+        guard network != .offline else { partsFailing = true; return }
+        guard force || liveRetry.allowsAttempt() else { return }
         let token = generation
-        let batches = ListeningBatchStore(store:store)
-        let background = UIApplication.shared.beginBackgroundTask(withName:"Save and sync speech batches")
-        defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
-        do {
-            let sessionStore = EchoSessionStore(store: store)
-            let completed = try sessionStore.sessions().filter { !$0.synced && $0.endedAt != nil }
-            var readySessions: [LocalEchoSession] = []
-            var deferredError: String?
-            // Local preparation also belongs to one session: a large or unreadable part
-            // must not keep an unrelated, already-readable recording from syncing.
-            for var session in completed {
-                guard uploadIsCurrent(token) else { return }
-                do {
-                    for var item in try store.recordings() where item.listeningSessionId == session.id && item.ready && item.requiresVAD == true {
-                        if item.speechAnalysis == nil {
-                            item.speechAnalysis = try await vad.analyze(url: store.audioURL(item.id))
-                            guard uploadIsCurrent(token) else { return }
-                            item.hasSpeech = item.speechAnalysis?.hasSpeech == true
-                            try store.save(item)
-                        }
-                        if !item.hasSpeech { try store.remove(item.id); log("segment.no_speech", ["segmentId": item.id]) }
-                    }
-                    _ = try batches.seal(completedSessionIDs: [session.id])
-                    guard try !store.recordings().contains(where: { $0.listeningSessionId == session.id && !$0.ready }) else { continue }
-                    if session.batchIds == nil {
-                        let sealed = try batches.batches().filter { $0.sessionId == session.id }
-                        session.batchIds = Array(Set((session.liveBatchIds ?? []) + sealed.map(\.batchId))).sorted()
-                        try sessionStore.save(session)
-                    }
-                    readySessions.append(session)
-                } catch {
-                    guard uploadIsCurrent(token) else { return }
-                    deferredError = "Some Rewinds could not be prepared for sync. Their audio is saved on this iPhone."
-                    ListeningDiagnostics.shared.error("sync.prepare_deferred", error)
-                }
+        liveUpload = Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.uploadParts(of: id, client: client, store: store) {
+                self.uploadIsCurrent(token) && self.network != .offline
             }
-            reloadPending(); diagnosticHeartbeat()
-            if let deferredError { uploadError = deferredError }
-            if wifiOnly && network != .wifi { return }
-            if !force { guard network != .offline, Date().timeIntervalSince(lastAutomaticAttempt) >= 3 else { return } }
-            lastAutomaticAttempt = Date()
-            guard !readySessions.isEmpty else { return }
-            for var session in readySessions {
-                guard uploadIsCurrent(token), !wifiOnly || network == .wifi else { return }
-                do {
-                    if session.source == "Recovered" {
-                        // Its original registration times are unknown. An owned lookup may
-                        // authorize existing stable batches, but a 404 never authorizes recreation.
-                        _ = try await client.echoSession(id: session.id)
-                    } else {
-                        if !session.registered {
-                            _ = try await client.startEchoSession(id: session.id, startedAt: session.startedAt, plannedEndAt: session.plannedEndAt,
-                                timeZone: session.timeZone, source: session.serverSource)
-                            guard uploadIsCurrent(token) else { return }
-                            session.registered = true
-                            try sessionStore.save(session)
-                        }
-                        // The server checks existence atomically with manifest adoption. A
-                        // separate GET followed by an ordinary start could resurrect a deletion.
-                        _ = try await client.startEchoSession(id: session.id, startedAt: session.startedAt, plannedEndAt: session.plannedEndAt,
-                            timeZone: session.timeZone, source: session.serverSource, batchIds: session.batchIds, existingOnly: true)
-                    }
-                    guard uploadIsCurrent(token) else { return }
-                    for batch in try batches.batches() where batch.sessionId == session.id {
-                        guard try await upload(batch, client: client, store: store, batches: batches, token: token) else { return }
-                    }
-                    guard uploadIsCurrent(token), !wifiOnly || network == .wifi else { return }
-                    _ = try await client.endEchoSession(id: session.id, endedAt: session.endedAt!, reason: session.reason)
-                    guard uploadIsCurrent(token) else { return }
-                    session.synced = true; try sessionStore.save(session)
-                } catch {
-                    guard uploadIsCurrent(token), !(error is CancellationError) else { return }
-                    ListeningDiagnostics.shared.error("sync.session_deferred", error)
-                    if let failure = error as? InstantAPIError, ["session_unknown", "session_deleted", "session_conflict"].contains(failure.code) {
-                        deferredError = "A saved Rewind could not be matched to its server record. Its audio is still on this iPhone."
-                    } else {
-                        deferredError = "Some Rewinds are saved on this iPhone and still need to sync. Retry when a connection is available."
-                    }
-                    uploadError = deferredError
-                    if let failure = error as? InstantAPIError, failure.statusCode == 401 { break }
-                    if wifiOnly && network != .wifi || !force && network == .offline { break }
-                }
-            }
-            if uploadIsCurrent(token) {
-                uploadError = deferredError; reloadPending(); await sessions.refresh()
-            }
-        } catch {
-            if uploadIsCurrent(token) {
-                ListeningDiagnostics.shared.error("sync.deferred", error)
-                uploadError = "Saved Rewinds could not be read. Their files remain on this iPhone."
-                reloadPending()
+            self.liveUpload = nil
+            guard !Task.isCancelled, self.generation == token, self.listeningSessionID?.uuidString.lowercased() == id else { return }
+            self.reloadPending()
+            switch outcome {
+            case .sent: self.liveRetry.reset(); self.partsFailing = false
+            case .failed, .closed: self.liveRetry.failed(); self.partsFailing = true
+            case .consentRequired:
+                self.stop(reason: RewindCopy.consentRequired, alert: (String(localized: "Rewind stopped"), RewindCopy.consentRequired))
+            case .subscriptionRequired:
+                self.stop(reason: RewindCopy.freeLimit, alert: (String(localized: "Rewind stopped"), RewindCopy.freeLimit))
+                self.paywallRequested = true
             }
         }
-        if uploadIsCurrent(token), historyLoaded { await refreshHistory(); await refreshHistoryCalendar() }
-        if uploadIsCurrent(token), timeline.loaded { await timeline.refresh() }
     }
 
-    /// One batch to the server, then its audio leaves this iPhone. False when this sync was superseded.
-    private func upload(_ batch: StoredListeningBatch, client: InstantClient, store: ListeningStore, batches: ListeningBatchStore, token: UUID) async throws -> Bool {
-        guard uploadIsCurrent(token) else { return false }
-        if wifiOnly && network != .wifi { return false }
+    private func uploadParts(of sessionID: String, client: InstantClient, store: ListeningStore, stopped: Bool = false, isCurrent: @escaping @MainActor () -> Bool) async -> PartsOutcome {
+        guard isCurrent() else { return .failed }
+        let batches = ListeningBatchStore(store: store)
+        do {
+            guard try EchoSessionStore(store: store).session(sessionID).isRegistered else { return .failed }
+            try batches.seal(completedSessionIDs: [sessionID])
+            for batch in try batches.batches() where batch.sessionId == sessionID {
+                guard isCurrent(), !Task.isCancelled else { return .failed }
+                try await upload(batch, client: client, store: store, batches: batches, keepIfClosed: stopped, isCurrent: isCurrent)
+            }
+            guard isCurrent(), !Task.isCancelled else { return .failed }
+            if stopped {
+                guard try !store.recordings().contains(where: { $0.listeningSessionId == sessionID }),
+                      try !batches.batches().contains(where: { $0.sessionId == sessionID }) else { return .failed }
+            }
+            return .sent
+        } catch let error as InstantAPIError where error.statusCode == 410 && error.code == "batch_deleted" {
+            return .closed
+        } catch let error as InstantAPIError where error.statusCode == 402 {
+            return .subscriptionRequired
+        } catch let error as InstantAPIError where error.statusCode == 403 && error.code == "ai_consent_required" {
+            return .consentRequired
+        } catch {
+            if !(error is CancellationError) { ListeningDiagnostics.shared.error("upload.failed", error, ["sessionId": sessionID]) }
+            return .failed
+        }
+    }
+
+    private func upload(_ batch: StoredListeningBatch, client: InstantClient, store: ListeningStore, batches: ListeningBatchStore,
+                        keepIfClosed: Bool, isCurrent: @escaping @MainActor () -> Bool) async throws {
         log("upload.started", ["batchId":batch.batchId,"sequence":String(batch.sequence),"segments":String(batch.segmentIDs.count),"bytes":String(batch.audioBytes)])
         RewindEnergyMonitor.shared.count("uploadAttempts")
         RewindEnergyMonitor.shared.count("uploadAudioBytes", by: batch.audioBytes)
         do {
             if storageRoot == nil {
-                try await ListeningObjectUpload.sync(client: client, batch: batch, store: store, wifiOnly: wifiOnly, isCurrent: { self.uploadIsCurrent(token) }) { request, file in
-                    guard self.uploadIsCurrent(token) else { throw CancellationError() }
-                    let pending = await ListeningBackgroundUpload.shared.hasPendingBatch(batch.batchId, objectUpload: true)
-                    guard self.uploadIsCurrent(token) else { throw CancellationError() }
-                    if pending || (!self.isAppActive() && !self.isRecording) {
-                        try await ListeningBackgroundUpload.shared.uploadObject(request: request, batch: batch, store: store)
-                    } else { try await ListeningObjectUpload.upload(request, file: file) }
+                try await ListeningObjectUpload.sync(client: client, batch: batch, store: store, isCurrent: isCurrent) { request, file in
+                    try await ListeningObjectUpload.upload(request, file: file)
                 }
             } else {
                 // Isolated local protocol fixtures retain their deterministic HTTP transport.
-                let receipt = try await client.uploadListeningBatch(Data(contentsOf:batches.payloadURL(batch.batchId)), allowsCellularAccess: !wifiOnly)
+                let receipt = try await client.uploadListeningBatch(Data(contentsOf:batches.payloadURL(batch.batchId)))
                 try batches.verify(receipt,for:batch)
                 log("upload.receipt", ["batchId":batch.batchId,"sequence":String(batch.sequence),"status":"202"])
             }
-        } catch let error as InstantAPIError where error.statusCode == 410 && error.code == "batch_deleted" { }
-        catch { RewindEnergyMonitor.shared.count("uploadFailures"); throw error }
-        guard uploadIsCurrent(token) else { return false }
+        } catch let error as InstantAPIError where !keepIfClosed && error.statusCode == 410 && error.code == "batch_deleted" {
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+        } catch { RewindEnergyMonitor.shared.count("uploadFailures"); throw error }
         try batches.removeConfirmed(batch)
+    }
+
+    var activeSyncStatus: String? {
+        let live = listeningSessionID?.uuidString.lowercased()
+        return partsFailing || localSessions.contains(where: { $0.id == live && !$0.isRegistered }) ? RewindCopy.queuedToSync : nil
+    }
+
+    func retryUnavailableRewind(_ id: String) {
+        guard let store else { return }
+        let sessions = EchoSessionStore(store: store)
+        guard var session = try? sessions.session(id), session.delivery?.state == .unavailable else { return }
+        session.delivery?.state = .waiting
+        session.delivery?.recovered = nil
+        guard (try? sessions.save(session)) != nil else { return }
+        deliveryRetries[id] = nil
         reloadPending()
-        return true
+        flushSessionEnds()
     }
 
-    /// While recording: seal the session's finished audio and upload it. The server refuses audio of a session it
-    /// does not have, so the registration made at start is confirmed (or repeated) before the first part goes up.
-    private func syncLive(_ sessionID: String, client: InstantClient, store: ListeningStore, force: Bool) async {
-        // Check transport eligibility before scanning, sealing and reloading files.
-        // Stop still seals offline sessions for durable recovery.
-        if wifiOnly && network != .wifi { return }
-        if !force { guard network != .offline, liveRetry.allowsAttempt(), Date().timeIntervalSince(lastAutomaticAttempt) >= 15 else { return } }
-        let token = generation
-        let batches = ListeningBatchStore(store: store)
-        do {
-            let sessionStore = EchoSessionStore(store: store)
-            let sealed = try batches.seal(completedSessionIDs: [sessionID])
-            if !sealed.isEmpty, var session = try sessionStore.sessions().first(where: { $0.id == sessionID }) {
-                session.liveBatchIds = Array(Set((session.liveBatchIds ?? []) + sealed.map(\.batchId))).sorted()
-                try sessionStore.save(session)
-            }
-            reloadPending()
-            let pending = try batches.batches().filter { $0.sessionId == sessionID }
-            guard !pending.isEmpty else { return }
-            lastAutomaticAttempt = Date()
-            let registered = await registerSession(sessionID, client: client, store: store)
-            guard uploadIsCurrent(token) else { return }
-            guard registered else { liveRetry.failed(); return }
-            for batch in pending {
-                guard try await upload(batch, client: client, store: store, batches: batches, token: token) else { return }
-            }
-            if uploadIsCurrent(token) { liveRetry.reset(); uploadError = nil; reloadPending() }
-        } catch {
-            if uploadIsCurrent(token) {
-                ListeningDiagnostics.shared.error("sync.live_deferred", error)
-                liveRetry.failed()
-                reloadPending()
-            }
-        }
-    }
-
-    func retryBatch(_ id: String) async {
-        do {
-            try await client?.retryListeningBatch(id); retryRequested.insert(id); log("batch.retry_requested",["batchId":id])
-            if historyLoaded { await refreshHistory() }
-            timeline.poll(retrying: retryRequested)
-        }
-        catch { ListeningDiagnostics.shared.error("batch.retry_failed",error,["batchId":id]); loadError = "Couldn't request retry. Please try again." }
+    func deleteUnavailableRewind(_ id: String) {
+        guard let store else { return }
+        let sessions = EchoSessionStore(store: store)
+        guard (try? sessions.session(id))?.delivery?.state == .unavailable else { return }
+        ListeningBatchStore(store: store).discard(sessionID: id)
+        store.discard(sessionID: id)
+        try? sessions.remove(id)
+        reloadPending()
     }
 
     var diagnosticSummary: String {
         let receiving = capture?.isReceivingAudio == true
-        return "Mic: \(isRecording ? (receiving ? "receiving audio" : "waiting for input") : isListening ? "paused" : "off")\nNetwork: \(network) · Wi-Fi only: \(wifiOnly)\nOn iPhone: \(pending.count) segments · \(sealedBatchCount) batches\n\(pauseReason ?? uploadError ?? "")"
+        let microphone = isRecording ? (receiving ? String(localized: "receiving audio") : String(localized: "waiting for input")) : isListening ? String(localized: "Paused") : String(localized: "Off")
+        let status = pauseReason ?? activeSyncStatus ?? ""
+        return String(localized: "Mic: \(microphone)\nNetwork: \(String(describing: network))\nOn iPhone: \(pending.count) segments · \(sealedBatchCount) batches\n\(status)")
     }
     func diagnosticHeartbeat() {
         guard Date().timeIntervalSince(lastLogHeartbeat) >= 60 else { return }
@@ -952,13 +1214,6 @@ final class ListeningModel: NSObject {
         ListeningDiagnostics.shared.record(event,fields)
     }
 
-    func pollTranscripts() async {
-        retryRequested.subtract(timeline.records.values.filter { $0.status != "failed" }.compactMap(\.batchId))
-        timeline.poll(retrying: retryRequested)
-        if segments.contains(where: { $0.status == "pending" || $0.status == "transcribing" }) { await refresh() }
-        if historyLoaded && (!retryRequested.isEmpty || history.contains(where: { $0.status == "pending" || $0.status == "transcribing" })) { await refreshHistory() }
-    }
-
     func refreshHistoryCalendar() async {
         guard let client, !historyCalendarLoading else { return }
         let token = generation, operation = UUID(); calendarOperation = operation; historyCalendarLoading = true
@@ -968,7 +1223,7 @@ final class ListeningModel: NSObject {
             guard token == generation, calendarOperation == operation, !Task.isCancelled else { return }
             historyDays = calendar.days; historyCalendarError = nil
         } catch {
-            if token == generation, !Task.isCancelled, !Self.historyCancelled(error) { historyCalendarError = "Couldn't load the date index. Tap to retry." }
+            if token == generation, !Task.isCancelled, !Self.historyCancelled(error) { historyCalendarError = String(localized: "Couldn't load the date index. Tap to retry.") }
         }
     }
 
@@ -985,7 +1240,7 @@ final class ListeningModel: NSObject {
             historyLoaded = true; historyBrowsingDate = day; historyNavigationID = UUID()
             ListeningDiagnostics.shared.record("echo.jump", ["records": String(history.count), "dated": String(day != nil)])
         } catch {
-            if token == generation, historyOperation == operation, !Task.isCancelled, !Self.historyCancelled(error) { historyError = "Couldn't open this part of Rewind. Try again." }
+            if token == generation, historyOperation == operation, !Task.isCancelled, !Self.historyCancelled(error) { historyError = String(localized: "Couldn't open this part of Rewind. Try again.") }
         }
     }
 
@@ -1012,10 +1267,9 @@ final class ListeningModel: NSObject {
                     history = incoming; historyCursor = page.nextCursor; historyNewerCursor = page.previousCursor
                 } else { mergeHistory(incoming); trimHistory(keepingNewer: true) }
             }
-            retryRequested.subtract(history.filter { $0.status != "failed" }.compactMap(\.batchId))
             historyLoaded = true; historyError = nil
         } catch {
-            if token == generation, historyOperation == operation, !Task.isCancelled, !Self.historyCancelled(error) { historyError = "Couldn't refresh Rewind. Pull down to try again." }
+            if token == generation, historyOperation == operation, !Task.isCancelled, !Self.historyCancelled(error) { historyError = String(localized: "Couldn't refresh Rewind. Pull down to try again.") }
         }
     }
 
@@ -1032,7 +1286,7 @@ final class ListeningModel: NSObject {
             trimHistory(keepingNewer: newer); historyError = nil
             ListeningDiagnostics.shared.record("echo.page", ["records": String(page.segments.count), "window": String(history.count), "direction": newer ? "newer" : "older"])
         } catch {
-            if token == generation, historyOperation == operation, !Task.isCancelled, !Self.historyCancelled(error) { historyError = "Couldn't load more of Rewind. Tap to retry." }
+            if token == generation, historyOperation == operation, !Task.isCancelled, !Self.historyCancelled(error) { historyError = String(localized: "Couldn't load more of Rewind. Tap to retry.") }
         }
     }
 
@@ -1067,7 +1321,7 @@ final class ListeningModel: NSObject {
             guard token == generation, Calendar.current.isDate(day, inSameDayAs: selectedDate) else { return }
             segments = result.filter { !deletedSegmentIDs.contains($0.id) }; loadError = nil
         } catch {
-            if token == generation, !Task.isCancelled { loadError = "Couldn't load Rewinds. Pull down to try again." }
+            if token == generation, !Task.isCancelled { loadError = String(localized: "Couldn't load Rewinds. Pull down to try again.") }
         }
     }
 
@@ -1114,6 +1368,6 @@ final class ListeningModel: NSObject {
                 await refreshHistoryCalendar()
             }
             return token == generation
-        } catch { if token == generation { loadError = "Couldn't delete this Rewind. Please try again." }; return false }
+        } catch { if token == generation { loadError = String(localized: "Couldn't delete this Rewind. Please try again.") }; return false }
     }
 }

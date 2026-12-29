@@ -19,24 +19,17 @@ public struct OutgoingDelivery: Codable, Equatable, Sendable {
         case none
         /// A small indicator beside the bubble that adds no height; nothing is drawn under the bubble.
         case indicator
-        /// The inline reason under the bubble, with Retry when allowed. Only a failed record has it.
-        case line
+        /// A mark in the indicator's place. The reason, Retry and Delete open from it; nothing is drawn under the bubble.
+        case failed
     }
 
-    /// Preparing and sending never add a line, so acceptance leaves the row's height unchanged.
+    /// No phase adds a line, so the row has one height from the tap to the end.
     public var presentation: Presentation {
         switch phase {
         case .preparing, .sending: .indicator
-        case .failed: .line
+        case .failed: .failed
         case .accepted: .none
         }
-    }
-
-    /// Whether Thinking… shows below a conversation. It appears as soon as one's own message is preparing or
-    /// sending and stays while the reply runs, so acceptance adds no row (contracts/outgoing-delivery.md,
-    /// "Impo rows keep their height across a send"). `outgoing` is the phase of the message being sent, if any.
-    public static func showsThinking(outgoing: Phase?, running: Bool) -> Bool {
-        running || outgoing == .preparing || outgoing == .sending
     }
 
     public init(scope: String, clientId: String, text: String) {

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_games_title">Mini Games</string>
+    <string name="mini_game_open_failed">Couldn\'t open this game.</string>
+    <string name="mini_game_score">Score</string>
+    <string name="mini_game_downloading">Downloading game…</string>
+    <string name="mini_game_unavailable">This game is unavailable.</string>
+    <string name="mini_game_play_again">Play again</string>
+    <string name="mini_game_sent_to">Sent to %1$s</string>
+    <string name="mini_game_send_score_to">Send score to %1$s</string>
+    <string name="mini_game_send_score_to_group">Send score to a group</string>
+    <string name="mini_game_webview_fps">WebView %1$d fps</string>
+    <string name="mini_game_send_failed">Couldn\'t send the score. Try again.</string>
+    <string name="mini_game_join">Join game</string>
+    <string name="mini_game_play_now">Start game</string>
+    <string name="mini_game_play">Play</string>
+    <string name="moments_update_suggestion">Update Impo to open this suggestion.</string>
+    <string name="mini_game_start_group">Start a group round</string>
+    <string name="mini_game_new_round_notice">A new round invites “%1$s” and posts the result there automatically.</string>
+    <string name="mini_game_join_notice">The final result is posted to “%1$s” automatically.</string>
+    <string name="mini_game_no_auto_share">Your score won’t be shared automatically.</string>
+    <string name="mini_game_skip">Don’t share</string>
+    <string name="mini_game_camera_title">“%1$s” wants to use the camera</string>
+    <string name="mini_game_camera_body">The game sees the picture while you play. The picture stays on this phone and is not saved. There is no sound.</string>
+    <string name="mini_game_camera_use">Use camera</string>
+    <string name="mini_game_camera_off">The camera is off for Impo</string>
+    <string name="mini_game_camera_off_body">“%1$s” wants to use the camera. You can turn it on for Impo in Settings.</string>
+</resources>

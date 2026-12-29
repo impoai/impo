@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_images_me">나</string>
+    <string name="chat_images_show_in_chat">채팅에서 보기</string>
+    <string name="chat_images_loading_more">사진을 더 불러오는 중…</string>
+    <string name="chat_images_couldnt_load_more">사진을 더 불러오지 못했어요.</string>
+    <string name="chat_images_load_more">사진 더 불러오기</string>
+</resources>

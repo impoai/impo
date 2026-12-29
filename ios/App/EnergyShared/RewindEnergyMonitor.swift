@@ -69,7 +69,7 @@ struct RewindEnergyTracker {
     private var tracker = RewindEnergyTracker()
     private var context = ["phase": "idle", "sessionId": "none"]
     private var counters: [String: Int] = [:]
-    private(set) var summary = "Energy sampling starts when Impo opens."
+    private(set) var summary = String(localized: "Energy sampling starts when Impo opens.")
 
     func start() {
         guard timer == nil else { return }
@@ -159,8 +159,8 @@ struct RewindEnergyTracker {
         #endif
         ListeningDiagnostics.shared.record("energy.sample", fields)
         let batteryLabel = fields["batteryPercent"] == "unknown" ? "unknown" : "\(fields["batteryPercent"] ?? "unknown")%"
-        summary = "Battery: \(batteryLabel) · \(charging)\nThermal: \(thermal) · Low Power Mode: \(process.isLowPowerModeEnabled ? "on" : "off")"
-        if let cpu = fields["cpuPercentOneCore"] { summary += "\nApp CPU: \(cpu)% of one core (interval average)" }
-        if let rate = fields["batteryPercentagePointsPerHour"] { summary += "\nDevice battery drop: \(rate) percentage points/hour" }
+        summary = String(localized: "Battery: \(String(describing: batteryLabel)) · \(String(describing: charging))\nThermal: \(String(describing: thermal)) · Low Power Mode: \(process.isLowPowerModeEnabled ? "on" : "off")")
+        if let cpu = fields["cpuPercentOneCore"] { summary += String(localized: "\nApp CPU: \(String(describing: cpu))% of one core (interval average)") }
+        if let rate = fields["batteryPercentagePointsPerHour"] { summary += String(localized: "\nDevice battery drop: \(String(describing: rate)) percentage points/hour") }
     }
 }

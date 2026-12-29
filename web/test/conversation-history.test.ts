@@ -8,6 +8,11 @@ import {
   TolerantConversationCache,
   type ConversationCache,
 } from "../src/api/conversation-cache.ts";
+import { MessageSync } from "../src/api/message-sync.ts";
+import { MainChatWindow } from "../src/api/main-chat-window.ts";
+import type { StoredSpace } from "../src/api/message-sync-types.ts";
+import { awaitingOpeningHistory, ConversationFeed } from "../src/conversation-view.ts";
+import { openingAnchor } from "../src/read-state-logic.ts";
 import type { Message, MessageAuthor } from "../src/api/types.ts";
 
 const message = (sequence: number, status = "completed"): Message => ({
@@ -205,6 +210,24 @@ function fixture(count: number, cache?: ConversationCache) {
   };
 }
 
+test("a first group message remains visible when the initial history read is still pending", async () => {
+  const f = fixture(0);
+  let release!: () => void;
+  f.delayReads(new Promise<void>((resolve) => { release = resolve; }));
+  try {
+    const initial = f.controller.refresh();
+    assert.equal(f.controller.state.loading, true);
+    f.controller.acceptedGroupMessage({ messageId: "m1", sequence: 1, text: "Hello" }, message(1).createdAt);
+    assert.deepEqual(f.controller.state.messages.map((row) => row.text), ["Hello"]);
+    release();
+    await initial;
+    assert.deepEqual(f.controller.state.messages.map((row) => row.text), ["Hello"]);
+  } finally {
+    release();
+    f.close();
+  }
+});
+
 test("group receipts appear during a stale history read and merge by server sequence", async () => {
   const f = fixture(1);
   try {
@@ -216,10 +239,12 @@ test("group receipts appear during a stale history read and merge by server sequ
       { messageId: "m2", sequence: 2, text: "Transcribed group message" },
       createdAt,
       parts,
+      undefined,
+      "client-photo",
     );
     assert.deepEqual(f.controller.state.messages.at(-1), {
       id: "m2", sequence: 2, role: "user", text: "Transcribed group message",
-      status: "completed", createdAt, parts,
+      status: "completed", createdAt, parts, clientMessageId: "client-photo",
     });
     assert.deepEqual(f.controller.state.active, []);
 
@@ -388,6 +413,76 @@ test("a reopened chat shows the stored tail before any request and syncs only wh
     assert.equal(f.controller.state.messages.length, PAGE_SIZE + 2);
     assert.equal(f.controller.state.hasOlder, true);
   } finally {
+    f.close();
+  }
+});
+
+test("a confirmed empty chat is visible on reopen while the newest page is pending", async () => {
+  const cache = new MemoryConversationCache();
+  const first = fixture(0, cache);
+  try {
+    await first.controller.refresh();
+    assert.equal(await cache.confirmedEmpty(), true);
+  } finally {
+    first.close();
+  }
+  const reopened = fixture(0, cache);
+  const other = fixture(0);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    reopened.delayReads(gate);
+    other.delayReads(gate);
+    reopened.messages.push(message(1));
+    const reads = [reopened.controller.refresh(), other.controller.refresh()];
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(reopened.requests.length, 1);
+    assert.equal(reopened.requests[0].searchParams.has("afterSequence"), false);
+    assert.equal(reopened.controller.state.loading, false);
+    assert.equal(reopened.controller.state.conversationId, "main");
+    assert.deepEqual(reopened.controller.state.messages, []);
+    assert.equal(other.controller.state.loading, true);
+    release();
+    await Promise.all(reads);
+    assert.deepEqual(reopened.controller.state.messages, [message(1)]);
+    assert.equal(await cache.confirmedEmpty(), false);
+  } finally {
+    release();
+    reopened.close();
+    other.close();
+  }
+});
+
+test("a history with an unstorable message does not become a kept empty chat", async () => {
+  const cache = new MemoryConversationCache();
+  const f = fixture(1, cache);
+  try {
+    f.messages[0] = message(1, "in_progress");
+    await f.controller.refresh();
+    assert.deepEqual(await cache.latest(), []);
+    assert.equal(await cache.reachedStart(), true);
+    assert.equal(await cache.confirmedEmpty(), false);
+  } finally {
+    f.close();
+  }
+});
+
+test("a Group message receipt clears the kept empty state while history is pending", async () => {
+  const cache = new MemoryConversationCache();
+  const f = fixture(0, cache);
+  let release!: () => void;
+  try {
+    await f.controller.refresh();
+    assert.equal(await cache.confirmedEmpty(), true);
+    f.delayReads(new Promise<void>((resolve) => { release = resolve; }));
+    const pending = f.controller.refresh();
+    f.controller.acceptedGroupMessage({ messageId: "m1", sequence: 1, text: "Hello" }, message(1).createdAt);
+    assert.equal(await cache.confirmedEmpty(), false);
+    release();
+    await pending;
+    assert.equal(await cache.confirmedEmpty(), false);
+  } finally {
+    release?.();
     f.close();
   }
 });
@@ -716,5 +811,133 @@ test("a read that ends after the view left does not mark the kept history as cur
     assert.equal(f.controller.state.catchingUp, true);
   } finally {
     f.close();
+  }
+});
+
+test("a refresh during an unread seek shows the expanded window before the seek finishes", async (t) => {
+  const api = new ImpoClient("alice", async () => "test", undefined, "/api/v1", "group");
+  const sync = new MessageSync(api, async () => undefined);
+  const space: StoredSpace = {
+    ownerId: "group", kind: "family", name: "Group", role: "member", membershipId: "grant",
+    conversationId: "chat", lastReadSequence: 80, unreadCount: 100, newestUnreadSequence: 500,
+    active: [], gaps: [], ready: true, imported: true,
+  };
+  let revision = 1;
+  let publish = () => {};
+  let first = 0;
+  let releaseRefresh!: () => void;
+  const blocked = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  let starting!: () => void;
+  const seeking = new Promise<void>((resolve) => { starting = resolve; });
+  t.mock.method(sync, "subscribe", (listener: () => void) => {
+    publish = listener;
+    return () => { publish = () => {}; };
+  });
+  t.mock.method(sync, "getSnapshot", () => ({
+    phase: "syncing", revision, spaces: revision > 1 ? [space] : [], complete: revision > 1, confirmed: false,
+  }));
+  t.mock.method(sync, "space", () => revision > 1 ? space : undefined);
+  t.mock.method(sync, "wakeIfIdle", () => {});
+  t.mock.method(sync, "refreshAuthors", () => Promise.resolve());
+  t.mock.method(sync, "omittedHistory", async () => ({ afterSequence: 130, beforeSequence: 451 }));
+  t.mock.method(sync, "read", async (_owner: string, from?: number) => {
+    if (from === 81) {
+      if (revision === 2) starting();
+      else await blocked;
+    }
+    return { space, messages: [message(from ?? 451), message(500)], deleted: [], hasOlder: true };
+  });
+  const view = new MainChatWindow(sync, "group", ({ window }) => {
+    if (window) first = window.messages[0].sequence;
+  });
+  try {
+    view.attach();
+    assert.equal(view.local, true);
+    revision++;
+    publish();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(first, 451);
+    const opened = view.openUnread(80).then(() => first);
+    await seeking;
+    revision++;
+    publish();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    releaseRefresh();
+    assert.equal(await opened, 81);
+  } finally {
+    view.detach();
+    sync.close();
+  }
+});
+
+test("the kept Group window opens before network reconciliation and clears on revocation", async (t) => {
+  const api = new ImpoClient("alice", async () => "test", undefined, "/api/v1", "group");
+  const sync = new MessageSync(api, async () => undefined);
+  const space: StoredSpace = {
+    ownerId: "group", kind: "family", name: "Group", role: "member", membershipId: "grant",
+    conversationId: "chat", lastReadSequence: 3, unreadCount: 0,
+    active: [], gaps: [], ready: true, imported: true,
+  };
+  const messages = [message(2), message(3)];
+  let finishLocal!: () => void;
+  const local = new Promise<void>((resolve) => { finishLocal = resolve; });
+  let finishSync!: () => void;
+  const fetched = new Promise<void>((resolve) => { finishSync = resolve; });
+  let confirmed = false;
+  let publish = () => {};
+  t.mock.method(sync, "subscribe", (listener: () => void) => {
+    publish = listener;
+    return () => { publish = () => {}; };
+  });
+  t.mock.method(sync, "getSnapshot", () => ({
+    phase: confirmed ? "current" : "syncing",
+    revision: confirmed ? 2 : 1,
+    spaces: confirmed ? [] : [space],
+    complete: true,
+    confirmed,
+  }));
+  t.mock.method(sync, "space", () => confirmed ? undefined : space);
+  t.mock.method(sync, "revoked", () => confirmed);
+  t.mock.method(sync, "read", async () => {
+    await local;
+    return { space, messages, deleted: [], hasOlder: false };
+  });
+  t.mock.method(sync, "wakeIfIdle", () => {});
+  t.mock.method(sync, "refreshAuthors", () => Promise.resolve());
+  const controller = new ConversationController(api, "/conversation", () => {});
+  const feed = new ConversationFeed(controller.state);
+  let showKept!: () => void;
+  const ready = new Promise<void>((resolve) => { showKept = resolve; });
+  const stop = feed.subscribeSummary(() => {
+    if (feed.getSummary().hasMessages) showKept();
+  });
+  try {
+    controller.useMainChatSync(sync);
+    controller.attach(feed.set);
+    assert.equal(feed.getSummary().loading, true);
+    void fetched.then(() => {
+      confirmed = true;
+      publish();
+    });
+
+    finishLocal();
+    await ready;
+    const opening = feed.get();
+    assert.equal(opening.catchingUp, true);
+    assert.equal(feed.getSummary().loading, false);
+    assert.equal(feed.getSummary().keptReadSequence, 3);
+    assert.deepEqual(opening.entries.map((entry) => entry.server?.id), ["m2", "m3"]);
+    assert.deepEqual(openingAnchor(opening.messages, 3, false, 0, awaitingOpeningHistory(opening)), { kind: "bottom" });
+    assert.deepEqual(openingAnchor(opening.messages, 2, false, 0, awaitingOpeningHistory(opening)),
+      { kind: "message", id: "m3", index: 1 });
+
+    finishSync();
+    await fetched;
+    assert.deepEqual(feed.get().messages, []);
+    assert.equal(feed.getSummary().keptReadSequence, undefined);
+  } finally {
+    stop();
+    controller.close();
+    sync.close();
   }
 });

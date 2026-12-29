@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="web_plan_auto_renews">취소할 때까지 매월 자동으로 갱신돼요. 결제는 브라우저의 보안 페이지에서 카드로 해요. 언제든 여기에서 관리하거나 취소할 수 있어요.</string>
+    <string name="web_plan_billed_by_card">카드로 결제돼요. 요금제는 모든 기기에서 사용할 수 있어요.</string>
+    <string name="web_plan_billing_link_invalid">결제 관리 링크가 올바르지 않아요. 다시 시도해 주세요.</string>
+    <string name="web_plan_could_not_open_billing">결제 관리 페이지를 열지 못했어요. 다시 시도해 주세요.</string>
+    <string name="web_plan_manage_other">impo.ai 구독 관리</string>
+    <string name="web_plan_needs_attention">구독을 확인해야 해요. 구독 관리를 눌러 결제를 확인하세요.</string>
+    <string name="web_plan_no_subscription_found">이 Impo 계정의 구독을 찾지 못했어요. 방금 결제했다면 잠시 후 구매 항목 복원을 눌러 주세요.</string>
+    <string name="web_plan_opening_billing">결제 관리 페이지를 여는 중…</string>
+    <string name="web_plan_opening_checkout">결제 페이지를 여는 중…</string>
+</resources>

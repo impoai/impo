@@ -1,0 +1,5681 @@
+{
+ "version": 1,
+ "base": "https://impo.ai/stickers/v1/",
+ "credit": "Animated emoji: Noto Emoji Animation by Google, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Converted to TGS (gzipped Lottie) by Impo.",
+ "source": "https://googlefonts.github.io/noto-emoji-animation/",
+ "packs": [
+  {
+   "id": "impo",
+   "title": "Impo",
+   "stickers": [
+    {
+     "id": "impo/hello",
+     "emoji": "👋",
+     "name": "hello",
+     "format": "tgs",
+     "file": "impo/hello.tgs",
+     "sha256": "ed77f52c887dd36d066cb09c9139da2ed952051164667a07afbe692a1132ee2d",
+     "bytes": 943
+    },
+    {
+     "id": "impo/love",
+     "emoji": "😍",
+     "name": "love",
+     "format": "tgs",
+     "file": "impo/love.tgs",
+     "sha256": "7268b7f0602b10b80bd6ae8b9a4ccd2ca2fed948ec13089e5cf2f8a955f2145e",
+     "bytes": 1243
+    },
+    {
+     "id": "impo/haha",
+     "emoji": "😂",
+     "name": "haha",
+     "format": "tgs",
+     "file": "impo/haha.tgs",
+     "sha256": "25da0d40076723c56ede29c4bbe590a9348da6b55af7488ccbdab82c96603c0c",
+     "bytes": 1296
+    },
+    {
+     "id": "impo/thumbs-up",
+     "emoji": "👍",
+     "name": "thumbs up",
+     "format": "tgs",
+     "file": "impo/thumbs-up.tgs",
+     "sha256": "ecde15871938356979d24f19c0e11a5b619871d39c20c692fad0182ebc0eeb7b",
+     "bytes": 1132
+    },
+    {
+     "id": "impo/thanks",
+     "emoji": "🙏",
+     "name": "thank you",
+     "format": "tgs",
+     "file": "impo/thanks.tgs",
+     "sha256": "8d1e05eaa367d2c52bf0c709a29c304b04ed3f8d3b0b3b53e786a350354a08dd",
+     "bytes": 858
+    },
+    {
+     "id": "impo/sad",
+     "emoji": "😢",
+     "name": "sad",
+     "format": "tgs",
+     "file": "impo/sad.tgs",
+     "sha256": "067ffc18e71b3b15b50f2ea5c66d65c0b682023b9d03ae5ae8a5c7856c6d26e3",
+     "bytes": 1117
+    },
+    {
+     "id": "impo/angry",
+     "emoji": "😠",
+     "name": "angry",
+     "format": "tgs",
+     "file": "impo/angry.tgs",
+     "sha256": "d028d5d82b2dbd2eaadab2e1bf9cad675a34e4d4d7a998bcd12c3346b8c82a02",
+     "bytes": 1063
+    },
+    {
+     "id": "impo/wow",
+     "emoji": "😮",
+     "name": "wow",
+     "format": "tgs",
+     "file": "impo/wow.tgs",
+     "sha256": "c3d19e192fdecf6ee0785b15f0529dac98d83fead866240234eb74aceba243d6",
+     "bytes": 1071
+    },
+    {
+     "id": "impo/thinking",
+     "emoji": "🤔",
+     "name": "thinking",
+     "format": "tgs",
+     "file": "impo/thinking.tgs",
+     "sha256": "721e1bfcffdf4509e0d549670455f3557d92c27ce6224395a4597a78f2585494",
+     "bytes": 924
+    },
+    {
+     "id": "impo/sleepy",
+     "emoji": "😴",
+     "name": "sleepy",
+     "format": "tgs",
+     "file": "impo/sleepy.tgs",
+     "sha256": "9b374cd13b73611a1143d4f609f9297644068b83c9517634457bd2ded12f081f",
+     "bytes": 1051
+    },
+    {
+     "id": "impo/party",
+     "emoji": "🎉",
+     "name": "party",
+     "format": "tgs",
+     "file": "impo/party.tgs",
+     "sha256": "33b1ccb6ce862f28eac75ad180b53b383d030228fcdcb094b332ccf28a695f98",
+     "bytes": 1686
+    },
+    {
+     "id": "impo/hug",
+     "emoji": "🤗",
+     "name": "hug",
+     "format": "tgs",
+     "file": "impo/hug.tgs",
+     "sha256": "000c80a2f1241ca927f9ac020ba334134380c150bb25a9cacd219d66a939a38b",
+     "bytes": 1072
+    },
+    {
+     "id": "impo/no",
+     "emoji": "🙅",
+     "name": "no",
+     "format": "tgs",
+     "file": "impo/no.tgs",
+     "sha256": "9752a309d2f5685b7cfaf2b2162a987721a875627e0caeea13d77db451328568",
+     "bytes": 898
+    },
+    {
+     "id": "impo/yes",
+     "emoji": "👌",
+     "name": "yes",
+     "format": "tgs",
+     "file": "impo/yes.tgs",
+     "sha256": "e932359006627edf9fa3617e9466edeba8a7e8e56e8babaf21718356f4b5cc0b",
+     "bytes": 1002
+    },
+    {
+     "id": "impo/heart",
+     "emoji": "❤️",
+     "name": "heart",
+     "format": "tgs",
+     "file": "impo/heart.tgs",
+     "sha256": "37062199ee0138ef8e142f5cdad715d1d61426468a84978d6beb9becb2837082",
+     "bytes": 993
+    },
+    {
+     "id": "impo/dance",
+     "emoji": "💃",
+     "name": "dance",
+     "format": "tgs",
+     "file": "impo/dance.tgs",
+     "sha256": "2eaac72f7369d60b56e15d7d2314e4c18f977dc9796ad57f27493a2f13390ddd",
+     "bytes": 1138
+    }
+   ]
+  },
+  {
+   "id": "noto-smileys",
+   "title": "Smileys",
+   "stickers": [
+    {
+     "id": "noto/1f600",
+     "emoji": "😀",
+     "name": "smile",
+     "format": "tgs",
+     "file": "noto/1f600.tgs",
+     "sha256": "4a430f699b658bfeba2ac38b5ffd06c67fc4b52bef5d1063a2ba5ce44e88cabb",
+     "bytes": 3710
+    },
+    {
+     "id": "noto/1f603",
+     "emoji": "😃",
+     "name": "smile with big eyes",
+     "format": "tgs",
+     "file": "noto/1f603.tgs",
+     "sha256": "ee83b62bb2bbcda694196fa230eb70afc09bd91c0be35604e86e9e9c2214f191",
+     "bytes": 4305
+    },
+    {
+     "id": "noto/1f604",
+     "emoji": "😄",
+     "name": "grin",
+     "format": "tgs",
+     "file": "noto/1f604.tgs",
+     "sha256": "5b81c3ed4d30511cf460db2d84832a2c68dd34299551b9ffbf0bf71766ce3068",
+     "bytes": 5800
+    },
+    {
+     "id": "noto/1f601",
+     "emoji": "😁",
+     "name": "grinning",
+     "format": "tgs",
+     "file": "noto/1f601.tgs",
+     "sha256": "7950794810d86f19143eb77d5cc605894c8d0117fe7da7eaaac8e6ee0861b1a5",
+     "bytes": 7895
+    },
+    {
+     "id": "noto/1f606",
+     "emoji": "😆",
+     "name": "laughing",
+     "format": "tgs",
+     "file": "noto/1f606.tgs",
+     "sha256": "56ec69d0a54c87094833ca6958eb2bb367255f476f1dfdc5e22f66fcafca9397",
+     "bytes": 3428
+    },
+    {
+     "id": "noto/1f605",
+     "emoji": "😅",
+     "name": "grin sweat",
+     "format": "tgs",
+     "file": "noto/1f605.tgs",
+     "sha256": "6b3cf2361526c7d9b6151d4728449b6c32101c29e3e6a6b71004787823b3549d",
+     "bytes": 8848
+    },
+    {
+     "id": "noto/1f602",
+     "emoji": "😂",
+     "name": "joy",
+     "format": "tgs",
+     "file": "noto/1f602.tgs",
+     "sha256": "00e9071f096bbdebec0370c9303a7543afaf9d8a5e799f190f0b455d49274553",
+     "bytes": 5093
+    },
+    {
+     "id": "noto/1f923",
+     "emoji": "🤣",
+     "name": "rofl",
+     "format": "tgs",
+     "file": "noto/1f923.tgs",
+     "sha256": "297d3a2fc340d8bff8f7c43677aee71d177efe9900945c85729e4fc86bc5a676",
+     "bytes": 14028
+    },
+    {
+     "id": "noto/1f62d",
+     "emoji": "😭",
+     "name": "loudly crying",
+     "format": "tgs",
+     "file": "noto/1f62d.tgs",
+     "sha256": "fcd886c6048548087fb86e0be00badfd11b1865e8128bee246f406c26a335ed8",
+     "bytes": 16193
+    },
+    {
+     "id": "noto/1f609",
+     "emoji": "😉",
+     "name": "wink",
+     "format": "tgs",
+     "file": "noto/1f609.tgs",
+     "sha256": "9c2dbd24ab31ab89e4ee2a4f861eaec7c4f0a1f312f97ef364b5867f56ea6927",
+     "bytes": 4121
+    },
+    {
+     "id": "noto/1f617",
+     "emoji": "😗",
+     "name": "kissing",
+     "format": "tgs",
+     "file": "noto/1f617.tgs",
+     "sha256": "a3644ffcbe5e9416fa11b8cfbd4970f70d064b1587d60a193b2365f5c85147b7",
+     "bytes": 3604
+    },
+    {
+     "id": "noto/1f619",
+     "emoji": "😙",
+     "name": "kissing smiling eyes",
+     "format": "tgs",
+     "file": "noto/1f619.tgs",
+     "sha256": "852d3da13bb765c6c914c273d7b86038cb1fcee66704482f6b9f4b82c8851efd",
+     "bytes": 2427
+    },
+    {
+     "id": "noto/1f61a",
+     "emoji": "😚",
+     "name": "kissing closed eyes",
+     "format": "tgs",
+     "file": "noto/1f61a.tgs",
+     "sha256": "166666d030dd51a55a004241a181cd06818e09af16197d5cad81b7a2248e7eda",
+     "bytes": 3481
+    },
+    {
+     "id": "noto/1f618",
+     "emoji": "😘",
+     "name": "kissing heart",
+     "format": "tgs",
+     "file": "noto/1f618.tgs",
+     "sha256": "41c5367b2f1eff0a1e19487a2376da3a1e12b7f27fb776970c51182949db6050",
+     "bytes": 10444
+    },
+    {
+     "id": "noto/1f970",
+     "emoji": "🥰",
+     "name": "heart face",
+     "format": "tgs",
+     "file": "noto/1f970.tgs",
+     "sha256": "dee74600fa0da88225ebe2979f584f89b26291bdf744ef57238c4e2d63089bc1",
+     "bytes": 4933
+    },
+    {
+     "id": "noto/1f60d",
+     "emoji": "😍",
+     "name": "heart eyes",
+     "format": "tgs",
+     "file": "noto/1f60d.tgs",
+     "sha256": "d05abecbb600daaba839409b17370b1124692bfb88763329ee0b4394904cf632",
+     "bytes": 4334
+    },
+    {
+     "id": "noto/1f929",
+     "emoji": "🤩",
+     "name": "star struck",
+     "format": "tgs",
+     "file": "noto/1f929.tgs",
+     "sha256": "20b587429cdd3a01b697811a875dc11268cd32d2861d552518104d09af70cba7",
+     "bytes": 5594
+    },
+    {
+     "id": "noto/1f973",
+     "emoji": "🥳",
+     "name": "partying face",
+     "format": "tgs",
+     "file": "noto/1f973.tgs",
+     "sha256": "a2a63e46b367c52177883530e2e951f5fd625059ae807195e997dd7c59547768",
+     "bytes": 10147
+    },
+    {
+     "id": "noto/1fae0",
+     "emoji": "🫠",
+     "name": "melting",
+     "format": "tgs",
+     "file": "noto/1fae0.tgs",
+     "sha256": "4ad6ff48878e77a91ce21e4b0549d192b91706384f2e2cd47106c766473d76ba",
+     "bytes": 20103
+    },
+    {
+     "id": "noto/1f643",
+     "emoji": "🙃",
+     "name": "upside down face",
+     "format": "tgs",
+     "file": "noto/1f643.tgs",
+     "sha256": "eacd4f8653d0bfd2d9d218ab62ef207a01f419b85b41e4c28766b4395a92da43",
+     "bytes": 1776
+    },
+    {
+     "id": "noto/1f642",
+     "emoji": "🙂",
+     "name": "slightly happy",
+     "format": "tgs",
+     "file": "noto/1f642.tgs",
+     "sha256": "ac806dfbf117447fb838e465c30813500c6b728e8b4b56a0ac0f7119b137e6ee",
+     "bytes": 3408
+    },
+    {
+     "id": "noto/1f972",
+     "emoji": "🥲",
+     "name": "happy cry",
+     "format": "tgs",
+     "file": "noto/1f972.tgs",
+     "sha256": "3eb3f4aa23d2acf72284f93dff9838cbd3b4e01c1bd9656669b26668397936c3",
+     "bytes": 5255
+    },
+    {
+     "id": "noto/1f979",
+     "emoji": "🥹",
+     "name": "holding back tears",
+     "format": "tgs",
+     "file": "noto/1f979.tgs",
+     "sha256": "873f8b2b0e0f53092b2502ef30974d7404c6e09743f9d6e0a188b51a918c1f61",
+     "bytes": 7723
+    },
+    {
+     "id": "noto/1f60a",
+     "emoji": "😊",
+     "name": "blush",
+     "format": "tgs",
+     "file": "noto/1f60a.tgs",
+     "sha256": "b21492fda2eaa18e3ac77aa4b75d5edfd3a0104fbc9839c3c20e210b2bd0ea6b",
+     "bytes": 4140
+    },
+    {
+     "id": "noto/263a_fe0f",
+     "emoji": "☺️",
+     "name": "warm smile",
+     "format": "tgs",
+     "file": "noto/263a_fe0f.tgs",
+     "sha256": "2900cf09ddaeb52986d087da100439660e09aa32f95c9f3a7b87a81919545d11",
+     "bytes": 3077
+    },
+    {
+     "id": "noto/1f60c",
+     "emoji": "😌",
+     "name": "relieved",
+     "format": "tgs",
+     "file": "noto/1f60c.tgs",
+     "sha256": "334c10f79faa81cda928127a6bd82871f0b5600dbdc51240fbe651e873af970b",
+     "bytes": 3840
+    },
+    {
+     "id": "noto/1f642_200d_2195_fe0f",
+     "emoji": "🙂‍↕️",
+     "name": "head nod",
+     "format": "tgs",
+     "file": "noto/1f642_200d_2195_fe0f.tgs",
+     "sha256": "7b9f33b006a8469ed770e515829071884b327a15e2f36dba72a301182b27c5b5",
+     "bytes": 2241
+    },
+    {
+     "id": "noto/1f642_200d_2194_fe0f",
+     "emoji": "🙂‍↔️",
+     "name": "head shake",
+     "format": "tgs",
+     "file": "noto/1f642_200d_2194_fe0f.tgs",
+     "sha256": "7e2d950e89343aa7511eafd098a658b99a5dfef11a678885b6704783663653bf",
+     "bytes": 3863
+    },
+    {
+     "id": "noto/1f60f",
+     "emoji": "😏",
+     "name": "smirk",
+     "format": "tgs",
+     "file": "noto/1f60f.tgs",
+     "sha256": "98459214bd6d1c1932ad771fce8cf3683d1bd87872651b9c88033b82cd61bbf3",
+     "bytes": 4449
+    },
+    {
+     "id": "noto/1f924",
+     "emoji": "🤤",
+     "name": "drool",
+     "format": "tgs",
+     "file": "noto/1f924.tgs",
+     "sha256": "8893f2bc7d743fe9f2ccf740713417211730940ac6817ee5388679c0dbf7cfa6",
+     "bytes": 6541
+    },
+    {
+     "id": "noto/1f60b",
+     "emoji": "😋",
+     "name": "yum",
+     "format": "tgs",
+     "file": "noto/1f60b.tgs",
+     "sha256": "42b6a49fc326fe3a1471f4f11f3e7c07197022f1883463e7b526403491a4d5f6",
+     "bytes": 4930
+    },
+    {
+     "id": "noto/1f61b",
+     "emoji": "😛",
+     "name": "stuck out tongue",
+     "format": "tgs",
+     "file": "noto/1f61b.tgs",
+     "sha256": "9fef32e9c1a73f0d50534b2ca23b70ada1cea15e2d1945588da7b4becb2508f5",
+     "bytes": 5749
+    },
+    {
+     "id": "noto/1f61d",
+     "emoji": "😝",
+     "name": "squinting tongue",
+     "format": "tgs",
+     "file": "noto/1f61d.tgs",
+     "sha256": "20ce9e2a41b2798698ecd146d750ec81e99b73785bad958e8872322c6be0599c",
+     "bytes": 7007
+    },
+    {
+     "id": "noto/1f61c",
+     "emoji": "😜",
+     "name": "winky tongue",
+     "format": "tgs",
+     "file": "noto/1f61c.tgs",
+     "sha256": "8ebddc402611e837d06a9e7955687cae3f5931eba4c195d027f6425ad24e46b8",
+     "bytes": 8794
+    },
+    {
+     "id": "noto/1f92a",
+     "emoji": "🤪",
+     "name": "zany face",
+     "format": "tgs",
+     "file": "noto/1f92a.tgs",
+     "sha256": "b2871dd0ca9fe040446bd98b380d17fe92f650430e98418305319b66f8295913",
+     "bytes": 9346
+    },
+    {
+     "id": "noto/1faea",
+     "emoji": "🫪",
+     "name": "distorted face",
+     "format": "tgs",
+     "file": "noto/1faea.tgs",
+     "sha256": "8f436da3c8011f603e8ab89cda8a8d148b3eae96af622cdfefa3b273a1860df1",
+     "bytes": 4765
+    },
+    {
+     "id": "noto/1f614",
+     "emoji": "😔",
+     "name": "pensive",
+     "format": "tgs",
+     "file": "noto/1f614.tgs",
+     "sha256": "e2da7ac9efaafd0afcd035252e220071ccf076557bee194762bec85da40fae88",
+     "bytes": 3163
+    },
+    {
+     "id": "noto/1f97a",
+     "emoji": "🥺",
+     "name": "pleading",
+     "format": "tgs",
+     "file": "noto/1f97a.tgs",
+     "sha256": "596f7380cd7702c890d4f46a69eeac91357c94522bfc5a789e12af16e7af7cb1",
+     "bytes": 3523
+    },
+    {
+     "id": "noto/1f62c",
+     "emoji": "😬",
+     "name": "grimacing",
+     "format": "tgs",
+     "file": "noto/1f62c.tgs",
+     "sha256": "b690acd287b93bd595c8633cff3d4df36325eecc26bf45fb674529df8ba231ea",
+     "bytes": 5078
+    },
+    {
+     "id": "noto/1f611",
+     "emoji": "😑",
+     "name": "expressionless",
+     "format": "tgs",
+     "file": "noto/1f611.tgs",
+     "sha256": "3a80087f2fedb01e97858924dbc89cafbff38c0f2136680de9c1637caddbc151",
+     "bytes": 1857
+    },
+    {
+     "id": "noto/1f610",
+     "emoji": "😐",
+     "name": "neutral face",
+     "format": "tgs",
+     "file": "noto/1f610.tgs",
+     "sha256": "34558c0b76f08bca04fdbbc0d0fadb1937c45585a74502b8f514168c5517a923",
+     "bytes": 2171
+    },
+    {
+     "id": "noto/1f636",
+     "emoji": "😶",
+     "name": "mouth none",
+     "format": "tgs",
+     "file": "noto/1f636.tgs",
+     "sha256": "0043d69e276a02ca4b7568ebf2a5fb34128887af41ed300b38b649d01210e11c",
+     "bytes": 2138
+    },
+    {
+     "id": "noto/1f636_200d_1f32b_fe0f",
+     "emoji": "😶‍🌫️",
+     "name": "face in clouds",
+     "format": "tgs",
+     "file": "noto/1f636_200d_1f32b_fe0f.tgs",
+     "sha256": "48d90ebdc24907b1c527d7ffb62c5411660cbee194f244c3e7c7a3dbe4afb050",
+     "bytes": 16519
+    },
+    {
+     "id": "noto/1fae5",
+     "emoji": "🫥",
+     "name": "dotted line face",
+     "format": "tgs",
+     "file": "noto/1fae5.tgs",
+     "sha256": "bd3c0b0d0d078fde804572bc87b7fb9066167326bde446b3084ff7f4d0b7dc82",
+     "bytes": 3029
+    },
+    {
+     "id": "noto/1f910",
+     "emoji": "🤐",
+     "name": "zipper face",
+     "format": "tgs",
+     "file": "noto/1f910.tgs",
+     "sha256": "2f7a7fea3376b9a38ec1a2abe3b2eda2f6bdb5d03f350fca22ad058ff2b66e41",
+     "bytes": 6735
+    },
+    {
+     "id": "noto/1fae1",
+     "emoji": "🫡",
+     "name": "salute",
+     "format": "tgs",
+     "file": "noto/1fae1.tgs",
+     "sha256": "87be0a526f55afa44dc3f6ea49fd760c9a581db9890dec3b1f15b777f8016ca6",
+     "bytes": 6343
+    },
+    {
+     "id": "noto/1f914",
+     "emoji": "🤔",
+     "name": "thinking face",
+     "format": "tgs",
+     "file": "noto/1f914.tgs",
+     "sha256": "2e415a1a5eb0c391dffb781a70d4517f57ca9c781bcdfdb22e4b021ad423320a",
+     "bytes": 7574
+    },
+    {
+     "id": "noto/1f92b",
+     "emoji": "🤫",
+     "name": "shushing face",
+     "format": "tgs",
+     "file": "noto/1f92b.tgs",
+     "sha256": "ecc22e4dd566f9946311450523586ba6a1904badc656cc3662079f9214b45714",
+     "bytes": 6894
+    },
+    {
+     "id": "noto/1fae2",
+     "emoji": "🫢",
+     "name": "hand over mouth",
+     "format": "tgs",
+     "file": "noto/1fae2.tgs",
+     "sha256": "368a0a08e8f42740968db8f150b8cac218f8b199f5a727b55408b7bd03592955",
+     "bytes": 4538
+    },
+    {
+     "id": "noto/1f92d",
+     "emoji": "🤭",
+     "name": "smiling eyes with hand over mouth",
+     "format": "tgs",
+     "file": "noto/1f92d.tgs",
+     "sha256": "80f31cd972098a96e2b085419e68d1f1cfe111efe7f735b1675aa25d349959c0",
+     "bytes": 8051
+    },
+    {
+     "id": "noto/1f971",
+     "emoji": "🥱",
+     "name": "yawn",
+     "format": "tgs",
+     "file": "noto/1f971.tgs",
+     "sha256": "5473f2c7f3dcd126643150a9144118fbafd66cc4ed139eab61ac825676f3770b",
+     "bytes": 5641
+    },
+    {
+     "id": "noto/1f917",
+     "emoji": "🤗",
+     "name": "hug face",
+     "format": "tgs",
+     "file": "noto/1f917.tgs",
+     "sha256": "d96f05a8e5a12c4e57f524e1e5db7c66c0731b49b0cd8106fadce68b320b20ed",
+     "bytes": 8031
+    },
+    {
+     "id": "noto/1fae3",
+     "emoji": "🫣",
+     "name": "peeking",
+     "format": "tgs",
+     "file": "noto/1fae3.tgs",
+     "sha256": "3ea9837eb031f290b6788c98e06402f10468bccfae7fbcbb734b18a01b051246",
+     "bytes": 27608
+    },
+    {
+     "id": "noto/1f631",
+     "emoji": "😱",
+     "name": "screaming",
+     "format": "tgs",
+     "file": "noto/1f631.tgs",
+     "sha256": "a27deaebcd54278f56a5ac95adc9570b520ba6027211c35e97c6d06b592c75c9",
+     "bytes": 8428
+    },
+    {
+     "id": "noto/1f928",
+     "emoji": "🤨",
+     "name": "raised eyebrow",
+     "format": "tgs",
+     "file": "noto/1f928.tgs",
+     "sha256": "9ff373474c0a1357800201d5e8b2bc6428ec39f2542c03fb516addf38c47e25d",
+     "bytes": 2746
+    },
+    {
+     "id": "noto/1f9d0",
+     "emoji": "🧐",
+     "name": "monocle",
+     "format": "tgs",
+     "file": "noto/1f9d0.tgs",
+     "sha256": "bf6e861d316b0b0eae2ea2e7dc69eaf11ac204c093498e39631ae8bec5441ef9",
+     "bytes": 5759
+    },
+    {
+     "id": "noto/1f612",
+     "emoji": "😒",
+     "name": "unamused",
+     "format": "tgs",
+     "file": "noto/1f612.tgs",
+     "sha256": "1de8abe8669319b8251a82d70a78126c2cfd149084024a0ff1208d7d2fdd268d",
+     "bytes": 3999
+    },
+    {
+     "id": "noto/1f644",
+     "emoji": "🙄",
+     "name": "rolling eyes",
+     "format": "tgs",
+     "file": "noto/1f644.tgs",
+     "sha256": "b23ca8f736477d90af877886199071a3e959def72cbedf22134072014319acb6",
+     "bytes": 3019
+    },
+    {
+     "id": "noto/1f62e_200d_1f4a8",
+     "emoji": "😮‍💨",
+     "name": "exhale",
+     "format": "tgs",
+     "file": "noto/1f62e_200d_1f4a8.tgs",
+     "sha256": "60762674deb235ce19591c424fd665b99006668448b3150fe5116e78fe60fd58",
+     "bytes": 7130
+    },
+    {
+     "id": "noto/1f624",
+     "emoji": "😤",
+     "name": "triumph",
+     "format": "tgs",
+     "file": "noto/1f624.tgs",
+     "sha256": "475357266bfef423797b559c9b3b259fbbd7328361dbebf1f283d7b10d8fc2e8",
+     "bytes": 13547
+    },
+    {
+     "id": "noto/1f620",
+     "emoji": "😠",
+     "name": "angry",
+     "format": "tgs",
+     "file": "noto/1f620.tgs",
+     "sha256": "3b4ff218af78e05c975ca76fc221b0dfc62e6f54ad402175038f58e1dd68294f",
+     "bytes": 5204
+    },
+    {
+     "id": "noto/1f621",
+     "emoji": "😡",
+     "name": "rage",
+     "format": "tgs",
+     "file": "noto/1f621.tgs",
+     "sha256": "a235c4c509e6cb8915f1a15fedfc8b96a2e35d2ea241d913d3421b35af8d8be0",
+     "bytes": 7588
+    },
+    {
+     "id": "noto/1f92c",
+     "emoji": "🤬",
+     "name": "cursing",
+     "format": "tgs",
+     "file": "noto/1f92c.tgs",
+     "sha256": "7aba7f99479848c7b03b5c29931a73e1949df9d4b9ded6a5d7ac72d5fc350e2f",
+     "bytes": 8973
+    },
+    {
+     "id": "noto/1f61e",
+     "emoji": "😞",
+     "name": "sad",
+     "format": "tgs",
+     "file": "noto/1f61e.tgs",
+     "sha256": "4d8e1b4d2452a7481736073db93cd265135df64b788f6a6bc1b1bd2e5917333a",
+     "bytes": 5615
+    },
+    {
+     "id": "noto/1f613",
+     "emoji": "😓",
+     "name": "sweat",
+     "format": "tgs",
+     "file": "noto/1f613.tgs",
+     "sha256": "9d0d5a1bfcd51ed4e136abc91b599f622a6a411ea75fa294a4102a3beeb569a6",
+     "bytes": 4824
+    },
+    {
+     "id": "noto/1f61f",
+     "emoji": "😟",
+     "name": "worried",
+     "format": "tgs",
+     "file": "noto/1f61f.tgs",
+     "sha256": "5f894c4e10e8db68078a4311e66cf1b44eccfdf6639a3ae60eac877c10d7d785",
+     "bytes": 2933
+    },
+    {
+     "id": "noto/1f625",
+     "emoji": "😥",
+     "name": "concerned",
+     "format": "tgs",
+     "file": "noto/1f625.tgs",
+     "sha256": "5d90867bcca949e12270f44fa1905de94c07789d092fddefffe947f37e6777ce",
+     "bytes": 6738
+    },
+    {
+     "id": "noto/1f622",
+     "emoji": "😢",
+     "name": "cry",
+     "format": "tgs",
+     "file": "noto/1f622.tgs",
+     "sha256": "f1e04e275b8d4e8c6fc790f181515812448c56c5bf11cd823ca21e2386b9805a",
+     "bytes": 8996
+    },
+    {
+     "id": "noto/2639_fe0f",
+     "emoji": "☹️",
+     "name": "big frown",
+     "format": "tgs",
+     "file": "noto/2639_fe0f.tgs",
+     "sha256": "a061bf032268a3e6fa1956ee36f405f7a551089c70c10c0e081af1b1d03199ee",
+     "bytes": 2490
+    },
+    {
+     "id": "noto/1f641",
+     "emoji": "🙁",
+     "name": "frown",
+     "format": "tgs",
+     "file": "noto/1f641.tgs",
+     "sha256": "f3804e76ef6a0259e422dce0d0641751acf24ac459e294655e4aae76a639734f",
+     "bytes": 2450
+    },
+    {
+     "id": "noto/1fae4",
+     "emoji": "🫤",
+     "name": "diagonal mouth",
+     "format": "tgs",
+     "file": "noto/1fae4.tgs",
+     "sha256": "661b94447cb043619577a9097d5211663c1fe622e7ceb1d4cbb8d6a728dc76a5",
+     "bytes": 2553
+    },
+    {
+     "id": "noto/1f615",
+     "emoji": "😕",
+     "name": "slightly frowning",
+     "format": "tgs",
+     "file": "noto/1f615.tgs",
+     "sha256": "c67a0c9ebd12da8ef3c3aaab60860cf828aebf954805409ee9a45d7f771b1766",
+     "bytes": 2703
+    },
+    {
+     "id": "noto/1f630",
+     "emoji": "😰",
+     "name": "anxious with sweat",
+     "format": "tgs",
+     "file": "noto/1f630.tgs",
+     "sha256": "1be88d18b686e772024dfe9328bd9acd91b5c59691259265bb37a8b17aa006b6",
+     "bytes": 4789
+    },
+    {
+     "id": "noto/1f628",
+     "emoji": "😨",
+     "name": "scared",
+     "format": "tgs",
+     "file": "noto/1f628.tgs",
+     "sha256": "bfa482c8e4c9f51f18b93eec5ba7404944295c2b12bdfa662b679c265dedb0e0",
+     "bytes": 2865
+    },
+    {
+     "id": "noto/1f627",
+     "emoji": "😧",
+     "name": "anguished",
+     "format": "tgs",
+     "file": "noto/1f627.tgs",
+     "sha256": "534f1f1d3ab86a3201f4143e6db64875c473faab7f080f007526ae27fe2ec09a",
+     "bytes": 2646
+    },
+    {
+     "id": "noto/1f626",
+     "emoji": "😦",
+     "name": "gasp",
+     "format": "tgs",
+     "file": "noto/1f626.tgs",
+     "sha256": "2b142c3916f05f03fe9be19c302bb864ed07d1b6b2a0364ab34300505d4b3686",
+     "bytes": 2314
+    },
+    {
+     "id": "noto/1f62e",
+     "emoji": "😮",
+     "name": "mouth open",
+     "format": "tgs",
+     "file": "noto/1f62e.tgs",
+     "sha256": "150f588b8100831a84f8568614aa2c2aa0ad9b5faf8dcfe1108305710804b4f5",
+     "bytes": 2188
+    },
+    {
+     "id": "noto/1f62f",
+     "emoji": "😯",
+     "name": "surprised",
+     "format": "tgs",
+     "file": "noto/1f62f.tgs",
+     "sha256": "9bf28dd71917da7d356a0fabda71099c618176ad4def87987e096e83573006d0",
+     "bytes": 2376
+    },
+    {
+     "id": "noto/1f632",
+     "emoji": "😲",
+     "name": "astonished",
+     "format": "tgs",
+     "file": "noto/1f632.tgs",
+     "sha256": "21f7c64920ba535dd66e42550ef1b6c5ffcdfe500f6aec8fa948e814dd010d0d",
+     "bytes": 3000
+    },
+    {
+     "id": "noto/1f633",
+     "emoji": "😳",
+     "name": "flushed",
+     "format": "tgs",
+     "file": "noto/1f633.tgs",
+     "sha256": "83be4c0a1abb537dd4c9a066ea88713cdc63ec555d0ae1fbbcac4e7b2759688f",
+     "bytes": 4855
+    },
+    {
+     "id": "noto/1f92f",
+     "emoji": "🤯",
+     "name": "mind blown",
+     "format": "tgs",
+     "file": "noto/1f92f.tgs",
+     "sha256": "9c9ad66b55b1da348ee84f4ed4c625ad3e813c8b9c411abadc02d9dcdc394ff7",
+     "bytes": 21091
+    },
+    {
+     "id": "noto/1f616",
+     "emoji": "😖",
+     "name": "scrunched mouth",
+     "format": "tgs",
+     "file": "noto/1f616.tgs",
+     "sha256": "66c45ab5f4afba2ac64df73996f9a0586f15f62cbc78b4e31e50d4633f4b6e25",
+     "bytes": 3212
+    },
+    {
+     "id": "noto/1f623",
+     "emoji": "😣",
+     "name": "scrunched eyes",
+     "format": "tgs",
+     "file": "noto/1f623.tgs",
+     "sha256": "ab571e7cf68108f74cfe08f804a8f8c6485d6624ddf35d74022b85d3671fbaf5",
+     "bytes": 5585
+    },
+    {
+     "id": "noto/1f629",
+     "emoji": "😩",
+     "name": "weary",
+     "format": "tgs",
+     "file": "noto/1f629.tgs",
+     "sha256": "50c9de0c2c65977ffa50e12914d825f7214890396a68f8f44427d164cfa4c23d",
+     "bytes": 6043
+    },
+    {
+     "id": "noto/1f62b",
+     "emoji": "😫",
+     "name": "distraught",
+     "format": "tgs",
+     "file": "noto/1f62b.tgs",
+     "sha256": "f7f97b91fa40370b338d879cd52f532208b0a5ff26ee1347033bf1a336ec9f7b",
+     "bytes": 7973
+    },
+    {
+     "id": "noto/1f635",
+     "emoji": "😵",
+     "name": "x eyes",
+     "format": "tgs",
+     "file": "noto/1f635.tgs",
+     "sha256": "02d0348c32b4e0fe00b0c11a92cd14c8eeeca3670bffed4592afa42b0b06bfbd",
+     "bytes": 4591
+    },
+    {
+     "id": "noto/1f635_200d_1f4ab",
+     "emoji": "😵‍💫",
+     "name": "dizzy face",
+     "format": "tgs",
+     "file": "noto/1f635_200d_1f4ab.tgs",
+     "sha256": "6c6fd514661812f2b8223df51ac077e3316dab66713809e05eec5358b71b4707",
+     "bytes": 5051
+    },
+    {
+     "id": "noto/1fae8",
+     "emoji": "🫨",
+     "name": "shaking face",
+     "format": "tgs",
+     "file": "noto/1fae8.tgs",
+     "sha256": "76e21eb620904c78726ee4b18a2840ccdb69c5bbafc251810de527aac25d1e05",
+     "bytes": 5582
+    },
+    {
+     "id": "noto/1f974",
+     "emoji": "🥴",
+     "name": "woozy",
+     "format": "tgs",
+     "file": "noto/1f974.tgs",
+     "sha256": "44b6376b5092c4660450744f8fd944eb9f066ef43f38fa8a8e9953bb750a2749",
+     "bytes": 4306
+    },
+    {
+     "id": "noto/1f975",
+     "emoji": "🥵",
+     "name": "hot face",
+     "format": "tgs",
+     "file": "noto/1f975.tgs",
+     "sha256": "3665bb3ebcfade097c20063060007f7e256f1102f4cd532fd0bd1e7a0f89c18e",
+     "bytes": 6646
+    },
+    {
+     "id": "noto/1f976",
+     "emoji": "🥶",
+     "name": "cold face",
+     "format": "tgs",
+     "file": "noto/1f976.tgs",
+     "sha256": "c1c0a46199eae48165ff6fab38c1ae813e1b343ff9bab37f629b621f6c4d9f20",
+     "bytes": 6066
+    },
+    {
+     "id": "noto/1f922",
+     "emoji": "🤢",
+     "name": "sick",
+     "format": "tgs",
+     "file": "noto/1f922.tgs",
+     "sha256": "b7c799a7f9ad43ebe38c821256c99a61eae4f24da0eaa0af16ef7631a5593615",
+     "bytes": 3565
+    },
+    {
+     "id": "noto/1f92e",
+     "emoji": "🤮",
+     "name": "vomit",
+     "format": "tgs",
+     "file": "noto/1f92e.tgs",
+     "sha256": "077d6e3bd597b4edec4b4eb3a2e124c886fbada8e3544ae718b803d43e8a0293",
+     "bytes": 11004
+    },
+    {
+     "id": "noto/1fae9",
+     "emoji": "🫩",
+     "name": "tired",
+     "format": "tgs",
+     "file": "noto/1fae9.tgs",
+     "sha256": "1835dc43cb3da3bca7b0e921ac7cb74d6f254290acd6f5d355cd85961d5941ab",
+     "bytes": 3093
+    },
+    {
+     "id": "noto/1f634",
+     "emoji": "😴",
+     "name": "sleep",
+     "format": "tgs",
+     "file": "noto/1f634.tgs",
+     "sha256": "c75a41fcca3cc8b31d1ed105c4286fafd08a287968af703847fbb453d11afdfa",
+     "bytes": 3599
+    },
+    {
+     "id": "noto/1f62a",
+     "emoji": "😪",
+     "name": "sleepy",
+     "format": "tgs",
+     "file": "noto/1f62a.tgs",
+     "sha256": "5d2c934c84115e83fffb9d167e8e8995239c88c988d75545f9ef3d71f04acee8",
+     "bytes": 5551
+    },
+    {
+     "id": "noto/1f927",
+     "emoji": "🤧",
+     "name": "sneeze",
+     "format": "tgs",
+     "file": "noto/1f927.tgs",
+     "sha256": "74e8434de63c87f4ba62eedee09b12abf26c3a68173e14ef94a74c6e2fd5662f",
+     "bytes": 12061
+    },
+    {
+     "id": "noto/1f912",
+     "emoji": "🤒",
+     "name": "thermometer face",
+     "format": "tgs",
+     "file": "noto/1f912.tgs",
+     "sha256": "100974d51780edc83cfa4418fb76182d4fdf1f1a8293dbdb51dc74ee28a9e3f8",
+     "bytes": 3539
+    },
+    {
+     "id": "noto/1f915",
+     "emoji": "🤕",
+     "name": "bandage face",
+     "format": "tgs",
+     "file": "noto/1f915.tgs",
+     "sha256": "1d2cbdad6834989c8f57486fa3ad8c1525d3e39d127a948fc5ad247749a3dad3",
+     "bytes": 3396
+    },
+    {
+     "id": "noto/1f637",
+     "emoji": "😷",
+     "name": "mask",
+     "format": "tgs",
+     "file": "noto/1f637.tgs",
+     "sha256": "f74bf8c2a646a113542c0ec57e4d4f75d482e0aae52916936e5825e79718f043",
+     "bytes": 3978
+    },
+    {
+     "id": "noto/1f925",
+     "emoji": "🤥",
+     "name": "liar",
+     "format": "tgs",
+     "file": "noto/1f925.tgs",
+     "sha256": "851c503af5b3b595673d3551b8de4ca3f3022aa55538cea0358bb6b9414473b1",
+     "bytes": 13645
+    },
+    {
+     "id": "noto/1f607",
+     "emoji": "😇",
+     "name": "halo",
+     "format": "tgs",
+     "file": "noto/1f607.tgs",
+     "sha256": "247443e014e8a09a90979360719b04c24b27e860552939edbef461fd920efb44",
+     "bytes": 6724
+    },
+    {
+     "id": "noto/1f920",
+     "emoji": "🤠",
+     "name": "cowboy",
+     "format": "tgs",
+     "file": "noto/1f920.tgs",
+     "sha256": "4ea41a9da96560f1df0e1e8a9d9d286fab33a085a35dd9a8f3034fee3ad0e0f6",
+     "bytes": 11312
+    },
+    {
+     "id": "noto/1f911",
+     "emoji": "🤑",
+     "name": "money face",
+     "format": "tgs",
+     "file": "noto/1f911.tgs",
+     "sha256": "858645cdb926e604f46d46fe25443390306fb1c9b7b3e8f859f5880e24e77069",
+     "bytes": 6888
+    },
+    {
+     "id": "noto/1f913",
+     "emoji": "🤓",
+     "name": "nerd face",
+     "format": "tgs",
+     "file": "noto/1f913.tgs",
+     "sha256": "456ae4438ef2a0a79022b29eb6d1a774800231d5be789cf62b7204f0aa721662",
+     "bytes": 4658
+    },
+    {
+     "id": "noto/1f60e",
+     "emoji": "😎",
+     "name": "sunglasses face",
+     "format": "tgs",
+     "file": "noto/1f60e.tgs",
+     "sha256": "53f68ab251fd935150f1efac54099bcbb831fcfd7e947c76a4d780a3191df3b4",
+     "bytes": 4007
+    },
+    {
+     "id": "noto/1f978",
+     "emoji": "🥸",
+     "name": "disguise",
+     "format": "tgs",
+     "file": "noto/1f978.tgs",
+     "sha256": "e398dbccdcf95c11ab82a85264fc72ee33cb53a9620ecd8c3260bf0a36b06e6f",
+     "bytes": 5108
+    },
+    {
+     "id": "noto/1f921",
+     "emoji": "🤡",
+     "name": "clown",
+     "format": "tgs",
+     "file": "noto/1f921.tgs",
+     "sha256": "fbd5db50b30d27a40189a674102b3bad224f41e5e418226253926d545c18a641",
+     "bytes": 4806
+    },
+    {
+     "id": "noto/1f4a9",
+     "emoji": "💩",
+     "name": "poop",
+     "format": "tgs",
+     "file": "noto/1f4a9.tgs",
+     "sha256": "5f32b001f8ec0fa5a4d9bd932c48c7aa72f1fb1e9709adfa077b55784225cfa3",
+     "bytes": 17578
+    },
+    {
+     "id": "noto/1f608",
+     "emoji": "😈",
+     "name": "imp smile",
+     "format": "tgs",
+     "file": "noto/1f608.tgs",
+     "sha256": "af21ce1ac861b0f6ebaa682ffc5539599a8b795a8ba364882e4bed571b7076db",
+     "bytes": 6757
+    },
+    {
+     "id": "noto/1f47f",
+     "emoji": "👿",
+     "name": "imp frown",
+     "format": "tgs",
+     "file": "noto/1f47f.tgs",
+     "sha256": "bee7b89f3ff26d693e1b10614202a799f638f6736c17ebeebb7a397c5865a546",
+     "bytes": 6024
+    },
+    {
+     "id": "noto/1f47b",
+     "emoji": "👻",
+     "name": "ghost",
+     "format": "tgs",
+     "file": "noto/1f47b.tgs",
+     "sha256": "0423e1212f553fc5101ef6699ea77bbf07b4d23e793343ed7ed8acad74baff00",
+     "bytes": 32113
+    },
+    {
+     "id": "noto/1f480",
+     "emoji": "💀",
+     "name": "skull",
+     "format": "tgs",
+     "file": "noto/1f480.tgs",
+     "sha256": "ac37c037fc75e1028744d35b94c30954505238722849f899cfc178e4fe05dfae",
+     "bytes": 31286
+    },
+    {
+     "id": "noto/1f916",
+     "emoji": "🤖",
+     "name": "robot",
+     "format": "tgs",
+     "file": "noto/1f916.tgs",
+     "sha256": "08dbc72de3f9fa2d9beb5ba378e902329db921c814496ba917f185391ed9891b",
+     "bytes": 10472
+    },
+    {
+     "id": "noto/1f479",
+     "emoji": "👹",
+     "name": "ogre",
+     "format": "tgs",
+     "file": "noto/1f479.tgs",
+     "sha256": "746bcbf1b3becd73891fe8fe2091ce504ee92c13a43e319c3c7ce1d56af470e5",
+     "bytes": 11393
+    },
+    {
+     "id": "noto/2603_fe0f",
+     "emoji": "☃️",
+     "name": "snowman with snow",
+     "format": "tgs",
+     "file": "noto/2603_fe0f.tgs",
+     "sha256": "37f086e2cdb61ff3bf15078994892b9e38fdf79a594b3208077b0f165054533f",
+     "bytes": 7439
+    },
+    {
+     "id": "noto/26c4",
+     "emoji": "⛄",
+     "name": "snowman",
+     "format": "tgs",
+     "file": "noto/26c4.tgs",
+     "sha256": "3f5f1d5a3678b17ca3e2ff6e561c2c3a391101209d13646edea47d95a756efac",
+     "bytes": 5373
+    },
+    {
+     "id": "noto/1f47d",
+     "emoji": "👽",
+     "name": "alien",
+     "format": "tgs",
+     "file": "noto/1f47d.tgs",
+     "sha256": "d8e2e469a123ffdcf672379a3f9a65f8c7db4e67c87033eb802b424dc4622cf3",
+     "bytes": 19580
+    },
+    {
+     "id": "noto/1f47e",
+     "emoji": "👾",
+     "name": "alien monster",
+     "format": "tgs",
+     "file": "noto/1f47e.tgs",
+     "sha256": "7708c787283acb3a22ee1fcef60af58a77952d102cda0dbb917b7482b3d7fcc7",
+     "bytes": 1647
+    },
+    {
+     "id": "noto/1f31a",
+     "emoji": "🌚",
+     "name": "moon face new",
+     "format": "tgs",
+     "file": "noto/1f31a.tgs",
+     "sha256": "0c4419ede12a45acb5bd3da2448092b79a9fad5aeb8cb6f9a93a5f06a867adf1",
+     "bytes": 6390
+    },
+    {
+     "id": "noto/1f31d",
+     "emoji": "🌝",
+     "name": "moon face full",
+     "format": "tgs",
+     "file": "noto/1f31d.tgs",
+     "sha256": "8a00aee3e968068560b736a5cd978249b5e3618c0cd3a83939a5fe4dcbd4ecc0",
+     "bytes": 6395
+    },
+    {
+     "id": "noto/1f31e",
+     "emoji": "🌞",
+     "name": "sun with face",
+     "format": "tgs",
+     "file": "noto/1f31e.tgs",
+     "sha256": "942df2f3a01ae3f010176536918d6bc585e8fcc8906e4461a997e00a630f1fd8",
+     "bytes": 2974
+    },
+    {
+     "id": "noto/1f31b",
+     "emoji": "🌛",
+     "name": "moon face first quarter",
+     "format": "tgs",
+     "file": "noto/1f31b.tgs",
+     "sha256": "72b077019d911a1f80d504e4331f3c3d22a9e6ee6b8ae8aed7f46745ac877b06",
+     "bytes": 5512
+    },
+    {
+     "id": "noto/1f31c",
+     "emoji": "🌜",
+     "name": "moon face last quarter",
+     "format": "tgs",
+     "file": "noto/1f31c.tgs",
+     "sha256": "08ded5f75c221a91c9a6f046dbc886dfeffa9746e8ec0d9eff17702e6a74ed18",
+     "bytes": 2999
+    },
+    {
+     "id": "noto/1f63a",
+     "emoji": "😺",
+     "name": "smiley cat",
+     "format": "tgs",
+     "file": "noto/1f63a.tgs",
+     "sha256": "621e9a9633f720db16374e66e52ca124d6d886332479202cb1447b854d13947e",
+     "bytes": 4254
+    },
+    {
+     "id": "noto/1f638",
+     "emoji": "😸",
+     "name": "smile cat",
+     "format": "tgs",
+     "file": "noto/1f638.tgs",
+     "sha256": "573ca13d3240b4fd60438ca68412dc3392b7e8739ee397060b1cf6b31cb44e5e",
+     "bytes": 5852
+    },
+    {
+     "id": "noto/1f639",
+     "emoji": "😹",
+     "name": "joy cat",
+     "format": "tgs",
+     "file": "noto/1f639.tgs",
+     "sha256": "6cd9cf4e95c9f31027fc48d27e711a92c63a169cb978e4f852827247f739caf7",
+     "bytes": 10587
+    },
+    {
+     "id": "noto/1f63b",
+     "emoji": "😻",
+     "name": "heart eyes cat",
+     "format": "tgs",
+     "file": "noto/1f63b.tgs",
+     "sha256": "7f3189f896edd4e9b2e1bf89ff27bb01edfd782d710047e8bd810c6baa61f8cf",
+     "bytes": 6936
+    },
+    {
+     "id": "noto/1f63c",
+     "emoji": "😼",
+     "name": "smirk cat",
+     "format": "tgs",
+     "file": "noto/1f63c.tgs",
+     "sha256": "db29ac17b42052519106778fea43976114b865362c5fc14d6a7569342e49491b",
+     "bytes": 4953
+    },
+    {
+     "id": "noto/1f63d",
+     "emoji": "😽",
+     "name": "kissing cat",
+     "format": "tgs",
+     "file": "noto/1f63d.tgs",
+     "sha256": "95c4244b0d2d4bae7dba80a76fd0e8227749f030398f4f852771b281b7d623ff",
+     "bytes": 3807
+    },
+    {
+     "id": "noto/1f640",
+     "emoji": "🙀",
+     "name": "scream cat",
+     "format": "tgs",
+     "file": "noto/1f640.tgs",
+     "sha256": "a29d126f84fe3e9c69b15e7b0764c7291d2d83806f29f14eb7b0e5f3b5cf0a1d",
+     "bytes": 9074
+    },
+    {
+     "id": "noto/1f63f",
+     "emoji": "😿",
+     "name": "crying cat face",
+     "format": "tgs",
+     "file": "noto/1f63f.tgs",
+     "sha256": "6f963b20c6c816eedbafe8857caf89f1566f46e1da9606e4745f9e90c40a83a3",
+     "bytes": 13645
+    },
+    {
+     "id": "noto/1f63e",
+     "emoji": "😾",
+     "name": "pouting cat",
+     "format": "tgs",
+     "file": "noto/1f63e.tgs",
+     "sha256": "3dc57337f3a73f21f0e1eda5d5295029f88cd52103759950c85d0fd893d22c3b",
+     "bytes": 7134
+    },
+    {
+     "id": "noto/1f648",
+     "emoji": "🙈",
+     "name": "see no evil monkey",
+     "format": "tgs",
+     "file": "noto/1f648.tgs",
+     "sha256": "e51913efdb13789a155ead6d6db837ec7fcd052dd6affaa1c3f1994af7ace39f",
+     "bytes": 10668
+    },
+    {
+     "id": "noto/1f649",
+     "emoji": "🙉",
+     "name": "hear no evil monkey",
+     "format": "tgs",
+     "file": "noto/1f649.tgs",
+     "sha256": "73ff9c280c59e2057bfe56f7dd6d96f21681ca4561b4ea6300915a281a760aec",
+     "bytes": 11263
+    },
+    {
+     "id": "noto/1f64a",
+     "emoji": "🙊",
+     "name": "speak no evil monkey",
+     "format": "tgs",
+     "file": "noto/1f64a.tgs",
+     "sha256": "359a27023e27f8305b4331b1687e35c0e9ebaeb9fc44861321dc1fa47866dca4",
+     "bytes": 10062
+    },
+    {
+     "id": "noto/2b50",
+     "emoji": "⭐",
+     "name": "star",
+     "format": "tgs",
+     "file": "noto/2b50.tgs",
+     "sha256": "38dc3d7e009156bce7195ff8d98e34de8f44862234b212e7dfe656e366d0d1bb",
+     "bytes": 2212
+    },
+    {
+     "id": "noto/1f31f",
+     "emoji": "🌟",
+     "name": "glowing star",
+     "format": "tgs",
+     "file": "noto/1f31f.tgs",
+     "sha256": "aced3af051a481d428f3943bb969adabc08a87360210bbde682f330c6c14adda",
+     "bytes": 9170
+    },
+    {
+     "id": "noto/2728",
+     "emoji": "✨",
+     "name": "sparkles",
+     "format": "tgs",
+     "file": "noto/2728.tgs",
+     "sha256": "313ab5a2399bb7cbde4e28adfec846963a32e53c55b18b90be3e7d9f1ee9c8fe",
+     "bytes": 2610
+    },
+    {
+     "id": "noto/26a1",
+     "emoji": "⚡",
+     "name": "electricity",
+     "format": "tgs",
+     "file": "noto/26a1.tgs",
+     "sha256": "18e0f1d56fc066c364491805a9adb9907eabff832b2301d42c73a080e8293568",
+     "bytes": 15866
+    },
+    {
+     "id": "noto/1f4a5",
+     "emoji": "💥",
+     "name": "collision",
+     "format": "tgs",
+     "file": "noto/1f4a5.tgs",
+     "sha256": "bc68302311211eaaf5e801c682e69e22b7e8cbd44153fe81dd0e21f9a5208548",
+     "bytes": 6489
+    },
+    {
+     "id": "noto/1faef",
+     "emoji": "🫯",
+     "name": "fight",
+     "format": "tgs",
+     "file": "noto/1faef.tgs",
+     "sha256": "a26aefaad6779f2573c3031b9e3d5aee8aa3b9c7f59a55ff7926b49dd162feb2",
+     "bytes": 28001
+    },
+    {
+     "id": "noto/1f573_fe0f",
+     "emoji": "🕳️",
+     "name": "hole",
+     "format": "tgs",
+     "file": "noto/1f573_fe0f.tgs",
+     "sha256": "0e108a5e4af7b4af943ea3da6141cfad633eb518d3007e2cad0b6560455fb7d2",
+     "bytes": 3777
+    },
+    {
+     "id": "noto/1f525",
+     "emoji": "🔥",
+     "name": "fire",
+     "format": "tgs",
+     "file": "noto/1f525.tgs",
+     "sha256": "918f7de267e4afa12e22a91e431efac3d13dd1e63a692ac6a4740b36fabf8257",
+     "bytes": 7087
+    },
+    {
+     "id": "noto/1f4af",
+     "emoji": "💯",
+     "name": "100",
+     "format": "tgs",
+     "file": "noto/1f4af.tgs",
+     "sha256": "183755b8977db5a5c7ed2b1dc95d4801d18346b48526585534afffcacf969469",
+     "bytes": 18785
+    },
+    {
+     "id": "noto/1f389",
+     "emoji": "🎉",
+     "name": "party popper",
+     "format": "tgs",
+     "file": "noto/1f389.tgs",
+     "sha256": "ecfd9d7f3d8c9e13419ad42a122eaf537f963a0183810f03bb65294b9dd1e947",
+     "bytes": 12241
+    },
+    {
+     "id": "noto/1f38a",
+     "emoji": "🎊",
+     "name": "confetti ball",
+     "format": "tgs",
+     "file": "noto/1f38a.tgs",
+     "sha256": "009078cc26d200c0e46df09b5d8a9a8e6a8f053906bf27a3842483e00cea5b92",
+     "bytes": 16468
+    },
+    {
+     "id": "noto/2764_fe0f",
+     "emoji": "❤️",
+     "name": "red heart",
+     "format": "tgs",
+     "file": "noto/2764_fe0f.tgs",
+     "sha256": "9debdf6e8f0796fef9ade219fecefadfd11d090ad471f70ad87314646f721df8",
+     "bytes": 1837
+    },
+    {
+     "id": "noto/1f9e1",
+     "emoji": "🧡",
+     "name": "orange heart",
+     "format": "tgs",
+     "file": "noto/1f9e1.tgs",
+     "sha256": "5d3a2b39c374873ec4a5c01608ae918a85e66cda88358b0edf1927607af73972",
+     "bytes": 1804
+    },
+    {
+     "id": "noto/1f49b",
+     "emoji": "💛",
+     "name": "yellow heart",
+     "format": "tgs",
+     "file": "noto/1f49b.tgs",
+     "sha256": "6b04104eafc76a676d29a2cbabf2ccf55a9e7c17470deb20704b679a5246bcc3",
+     "bytes": 1807
+    },
+    {
+     "id": "noto/1f49a",
+     "emoji": "💚",
+     "name": "green heart",
+     "format": "tgs",
+     "file": "noto/1f49a.tgs",
+     "sha256": "f2f85806e429257118efb3c207406d89fcc29df20fd6502e8e83b1cb7aca8789",
+     "bytes": 1820
+    },
+    {
+     "id": "noto/1fa75",
+     "emoji": "🩵",
+     "name": "light blue heart",
+     "format": "tgs",
+     "file": "noto/1fa75.tgs",
+     "sha256": "7d462b512752d4e6f686593f842db96b2b818c4a6dea84e9fcc40fbce780dd00",
+     "bytes": 1830
+    },
+    {
+     "id": "noto/1f499",
+     "emoji": "💙",
+     "name": "blue heart",
+     "format": "tgs",
+     "file": "noto/1f499.tgs",
+     "sha256": "02438d50bc202e289b9e951c4d8fc4e944e14a09f068927a600939251e6bb603",
+     "bytes": 1824
+    },
+    {
+     "id": "noto/1f49c",
+     "emoji": "💜",
+     "name": "purple heart",
+     "format": "tgs",
+     "file": "noto/1f49c.tgs",
+     "sha256": "be3548bc79a29d0dc306cc6426353194b0a0811520d894022593f243f8b94432",
+     "bytes": 1826
+    },
+    {
+     "id": "noto/1f90e",
+     "emoji": "🤎",
+     "name": "brown heart",
+     "format": "tgs",
+     "file": "noto/1f90e.tgs",
+     "sha256": "eface2cac1c36e5472d707d79d8bbd4fa0336e40890d4a9d1f2d2ac974c5263b",
+     "bytes": 1828
+    },
+    {
+     "id": "noto/1f5a4",
+     "emoji": "🖤",
+     "name": "black heart",
+     "format": "tgs",
+     "file": "noto/1f5a4.tgs",
+     "sha256": "ef0806dc479a5882361199da5d9fb0a7fdbcbc52fd389067ff706efe8708b9d9",
+     "bytes": 1795
+    },
+    {
+     "id": "noto/1fa76",
+     "emoji": "🩶",
+     "name": "grey heart",
+     "format": "tgs",
+     "file": "noto/1fa76.tgs",
+     "sha256": "0927ebcdd71acb58a4f55be44874937c879245e9cb2aab02d9acd2749d5aa025",
+     "bytes": 1805
+    },
+    {
+     "id": "noto/1f90d",
+     "emoji": "🤍",
+     "name": "white heart",
+     "format": "tgs",
+     "file": "noto/1f90d.tgs",
+     "sha256": "ed9d26ef9e346bc10212fc7ecd86451039335c7ef3b014fbfeade556c18b2dc0",
+     "bytes": 1790
+    },
+    {
+     "id": "noto/1fa77",
+     "emoji": "🩷",
+     "name": "pink heart",
+     "format": "tgs",
+     "file": "noto/1fa77.tgs",
+     "sha256": "d474351645586f802dd7a71334d0fe8e68f1739c9e4b6c191c5e23031a360815",
+     "bytes": 1824
+    },
+    {
+     "id": "noto/1f498",
+     "emoji": "💘",
+     "name": "cupid",
+     "format": "tgs",
+     "file": "noto/1f498.tgs",
+     "sha256": "43802d654308fb42b56de13a8bf73b041a1c7cfeeea04db2784ffc4356b4e001",
+     "bytes": 13980
+    },
+    {
+     "id": "noto/1f49d",
+     "emoji": "💝",
+     "name": "gift heart",
+     "format": "tgs",
+     "file": "noto/1f49d.tgs",
+     "sha256": "7a970aa84025dc822e23bd98e6fa685ac00019c15aae3a6ecc540a9768211fdb",
+     "bytes": 17357
+    },
+    {
+     "id": "noto/1f496",
+     "emoji": "💖",
+     "name": "sparkling heart",
+     "format": "tgs",
+     "file": "noto/1f496.tgs",
+     "sha256": "97b3acdb1c51f098b429a067d6280d791631f61e2d650721c00cce38d35f1a39",
+     "bytes": 3017
+    },
+    {
+     "id": "noto/1f497",
+     "emoji": "💗",
+     "name": "heart grow",
+     "format": "tgs",
+     "file": "noto/1f497.tgs",
+     "sha256": "8e6e292a39cba501536c9824b19eb64cbea471e3d698eb37678ac4bd0e8ab369",
+     "bytes": 2205
+    },
+    {
+     "id": "noto/1f493",
+     "emoji": "💓",
+     "name": "beating heart",
+     "format": "tgs",
+     "file": "noto/1f493.tgs",
+     "sha256": "f5563b832bcc483aadda1036a8afec7dbd00bfbedf6a371453cff63441fc22a9",
+     "bytes": 3150
+    },
+    {
+     "id": "noto/1f49e",
+     "emoji": "💞",
+     "name": "revolving hearts",
+     "format": "tgs",
+     "file": "noto/1f49e.tgs",
+     "sha256": "84744360136812d42f8f855614d8805bbf6c49a83f1e27c4a12b383c76693b83",
+     "bytes": 5093
+    },
+    {
+     "id": "noto/1f495",
+     "emoji": "💕",
+     "name": "two hearts",
+     "format": "tgs",
+     "file": "noto/1f495.tgs",
+     "sha256": "832c71d8e7e770c1844a7aa9cf8d1c44c466350611996cd5c707b0a0dca73d8e",
+     "bytes": 2580
+    },
+    {
+     "id": "noto/1f48c",
+     "emoji": "💌",
+     "name": "love letter",
+     "format": "tgs",
+     "file": "noto/1f48c.tgs",
+     "sha256": "f1cdce008c0242c9ff21f143b572f56dca33604af3441579627032411e31b310",
+     "bytes": 5917
+    },
+    {
+     "id": "noto/1f49f",
+     "emoji": "💟",
+     "name": "heart box",
+     "format": "tgs",
+     "file": "noto/1f49f.tgs",
+     "sha256": "ead22d182c8c13e50e5543c5a6a6e65479a87f97c47ff82918585b80aaf78fa7",
+     "bytes": 2803
+    },
+    {
+     "id": "noto/2665_fe0f",
+     "emoji": "♥️",
+     "name": "heart",
+     "format": "tgs",
+     "file": "noto/2665_fe0f.tgs",
+     "sha256": "6f28b3cb20adbb9b6f9507b08c17790510b697607fba13c967dd5b888b9e7950",
+     "bytes": 3047
+    },
+    {
+     "id": "noto/2763_fe0f",
+     "emoji": "❣️",
+     "name": "heart exclamation point",
+     "format": "tgs",
+     "file": "noto/2763_fe0f.tgs",
+     "sha256": "82f23a26224f9faba032642560969fc5bd4c5ca34d077477e7b7af1d5a869fb0",
+     "bytes": 3897
+    },
+    {
+     "id": "noto/2764_fe0f_200d_1fa79",
+     "emoji": "❤️‍🩹",
+     "name": "bandaged heart",
+     "format": "tgs",
+     "file": "noto/2764_fe0f_200d_1fa79.tgs",
+     "sha256": "9c7c8a6f12951cb4e13a292cbc40984aacf3762b359d8bbdda710eeac036b35c",
+     "bytes": 11936
+    },
+    {
+     "id": "noto/1f494",
+     "emoji": "💔",
+     "name": "broken heart",
+     "format": "tgs",
+     "file": "noto/1f494.tgs",
+     "sha256": "6c10d1d6b1ea9181c9f1406b5a6b376ae98279a0dbf64e437779534f8fbbdc1b",
+     "bytes": 10736
+    },
+    {
+     "id": "noto/2764_fe0f_200d_1f525",
+     "emoji": "❤️‍🔥",
+     "name": "fire heart",
+     "format": "tgs",
+     "file": "noto/2764_fe0f_200d_1f525.tgs",
+     "sha256": "47159b41a86b4fe0dfb2c5c27406b932b6f992d8df39d17a77e43c806ab45b0a",
+     "bytes": 7881
+    },
+    {
+     "id": "noto/1f48b",
+     "emoji": "💋",
+     "name": "kiss",
+     "format": "tgs",
+     "file": "noto/1f48b.tgs",
+     "sha256": "4bed3ed2dca2bcb6e804d14b5894a8f58287d9d6d37799ea82620dfdf0311969",
+     "bytes": 4122
+    },
+    {
+     "id": "noto/1fac2",
+     "emoji": "🫂",
+     "name": "hugging",
+     "format": "tgs",
+     "file": "noto/1fac2.tgs",
+     "sha256": "44225f3e0429535bfecb36c3446ffba841bc669b35ef44a6417850e5db72f2d6",
+     "bytes": 8003
+    },
+    {
+     "id": "noto/1f5e3_fe0f",
+     "emoji": "🗣️",
+     "name": "speaking head",
+     "format": "tgs",
+     "file": "noto/1f5e3_fe0f.tgs",
+     "sha256": "d2c90352aa4aa0c925757cd1c593933649416142444212c064bc6e8332d3c6f1",
+     "bytes": 3130
+    },
+    {
+     "id": "noto/1f463",
+     "emoji": "👣",
+     "name": "footprints",
+     "format": "tgs",
+     "file": "noto/1f463.tgs",
+     "sha256": "ab86a8c2d63ca6c54141e99e3aaf82357213262d8d034c59a8a88daaf7b9b1b2",
+     "bytes": 2569
+    },
+    {
+     "id": "noto/1fac6",
+     "emoji": "🫆",
+     "name": "fingerprint",
+     "format": "tgs",
+     "file": "noto/1fac6.tgs",
+     "sha256": "8d1ceae463fed3b076e43ea2b33ce28045108f0cfa73965035a2aa06e2c9430c",
+     "bytes": 6099
+    },
+    {
+     "id": "noto/1f9e0",
+     "emoji": "🧠",
+     "name": "brain",
+     "format": "tgs",
+     "file": "noto/1f9e0.tgs",
+     "sha256": "fe59e77c0cb1191c3c148af2ccfef1ed27f383b5974ec9e433aa7d0c1e6bc6c7",
+     "bytes": 24897
+    },
+    {
+     "id": "noto/1fac0",
+     "emoji": "🫀",
+     "name": "anatomical heart",
+     "format": "tgs",
+     "file": "noto/1fac0.tgs",
+     "sha256": "e4665d7a626517b7f09b10f1cedef8f87400c6aed9ad9dad665eb6b9d073dc69",
+     "bytes": 10327
+    },
+    {
+     "id": "noto/1fa78",
+     "emoji": "🩸",
+     "name": "blood",
+     "format": "tgs",
+     "file": "noto/1fa78.tgs",
+     "sha256": "12ba25b774515818d97abee3c9a9288010d0b9b0ecca7bb695b139fa75d59e59",
+     "bytes": 4471
+    },
+    {
+     "id": "noto/1f9a0",
+     "emoji": "🦠",
+     "name": "microbe",
+     "format": "tgs",
+     "file": "noto/1f9a0.tgs",
+     "sha256": "d5987b1bc16b60934dc875034d2a8b5da953a35bac04fc2605fbd6320b78bdb9",
+     "bytes": 8992
+    },
+    {
+     "id": "noto/1f9b4",
+     "emoji": "🦴",
+     "name": "bone",
+     "format": "tgs",
+     "file": "noto/1f9b4.tgs",
+     "sha256": "10ff785d12f1f61aa6ea26e751de9ea7e394c8a426aa83d8fd6236dd382af8d8",
+     "bytes": 12492
+    },
+    {
+     "id": "noto/1f440",
+     "emoji": "👀",
+     "name": "eyes",
+     "format": "tgs",
+     "file": "noto/1f440.tgs",
+     "sha256": "59f592f972ad3c5b2e703350f0c5f863038a555dbd6df1fe991e2e33458c3eb8",
+     "bytes": 2045
+    },
+    {
+     "id": "noto/1f441_fe0f",
+     "emoji": "👁️",
+     "name": "eye",
+     "format": "tgs",
+     "file": "noto/1f441_fe0f.tgs",
+     "sha256": "44a05ad0665eea5406ecac821d516728852d787bfec0c2dd2afa3b613936a4a7",
+     "bytes": 3676
+    },
+    {
+     "id": "noto/1fae6",
+     "emoji": "🫦",
+     "name": "biting lip",
+     "format": "tgs",
+     "file": "noto/1fae6.tgs",
+     "sha256": "8dc3c7a49162b44cd262df8658aa142a14c6aa5a7ae88ed029da5f5c5e7679fe",
+     "bytes": 3253
+    },
+    {
+     "id": "noto/1f443",
+     "emoji": "👃",
+     "name": "nose",
+     "format": "tgs",
+     "file": "noto/1f443.tgs",
+     "sha256": "c377905451c3539f2d0246c28372a3a68267a6b9670aeeea9d201e50dabd71ee",
+     "bytes": 3974
+    },
+    {
+     "id": "noto/1f442",
+     "emoji": "👂",
+     "name": "ear",
+     "format": "tgs",
+     "file": "noto/1f442.tgs",
+     "sha256": "064b9d5a4032863a64d99b3f933deae5a97ea421fffff38e294ddbc92a2c8673",
+     "bytes": 9783
+    },
+    {
+     "id": "noto/1f9bb",
+     "emoji": "🦻",
+     "name": "hearing aid",
+     "format": "tgs",
+     "file": "noto/1f9bb.tgs",
+     "sha256": "10e835332dba40317d6ce56bd224939ad8606952e59d06289f2f33a923153cb4",
+     "bytes": 9511
+    },
+    {
+     "id": "noto/1f9b6",
+     "emoji": "🦶",
+     "name": "foot",
+     "format": "tgs",
+     "file": "noto/1f9b6.tgs",
+     "sha256": "b2e40dbf200ad885f74f8e7ed9abb5e1c8795c9c80f4deed533ddd785ebbfc6e",
+     "bytes": 9336
+    },
+    {
+     "id": "noto/1f9b5",
+     "emoji": "🦵",
+     "name": "leg",
+     "format": "tgs",
+     "file": "noto/1f9b5.tgs",
+     "sha256": "8ffb7d1103f9ac8dd6e89a5e30531870bf8ed19133b841b371157b1cc410116e",
+     "bytes": 10544
+    },
+    {
+     "id": "noto/1f9bf",
+     "emoji": "🦿",
+     "name": "leg mechanical",
+     "format": "tgs",
+     "file": "noto/1f9bf.tgs",
+     "sha256": "ba532f85afa18ae5ee487caa391a93f1168b611d5b2be30bd77b42efc9923c42",
+     "bytes": 6532
+    },
+    {
+     "id": "noto/1f9be",
+     "emoji": "🦾",
+     "name": "arm mechanical",
+     "format": "tgs",
+     "file": "noto/1f9be.tgs",
+     "sha256": "a8ce237782a278090581cbbb78a50b3197038ae741abe5804c4faac9f18dfcb4",
+     "bytes": 6686
+    },
+    {
+     "id": "noto/1f4aa",
+     "emoji": "💪",
+     "name": "muscle",
+     "format": "tgs",
+     "file": "noto/1f4aa.tgs",
+     "sha256": "abee6cc43ad365db700dd6c36ad7a326868168fe40f4805d15f47a5220d59375",
+     "bytes": 21013
+    },
+    {
+     "id": "noto/1f44f",
+     "emoji": "👏",
+     "name": "clap",
+     "format": "tgs",
+     "file": "noto/1f44f.tgs",
+     "sha256": "81dac50e4e838ae079633aefecf256209b75bf3519631bd5696e61d70183055f",
+     "bytes": 37359
+    },
+    {
+     "id": "noto/1f44d",
+     "emoji": "👍",
+     "name": "thumbs up",
+     "format": "tgs",
+     "file": "noto/1f44d.tgs",
+     "sha256": "db26a715427690f5591e7cca46e70af85c5ec5037f127e65bef9809009545112",
+     "bytes": 11732
+    },
+    {
+     "id": "noto/1f44e",
+     "emoji": "👎",
+     "name": "thumbs down",
+     "format": "tgs",
+     "file": "noto/1f44e.tgs",
+     "sha256": "e7fa562e6cec7fe4f0fb37b6eae77d52f2eec709e596ae36eabd6b9a66211ea3",
+     "bytes": 11691
+    },
+    {
+     "id": "noto/1faf6",
+     "emoji": "🫶",
+     "name": "heart hands",
+     "format": "tgs",
+     "file": "noto/1faf6.tgs",
+     "sha256": "1c405789641e5f41e3b86a02682854b27fc61eaf8d627e02d02ae2d514ea987a",
+     "bytes": 5856
+    },
+    {
+     "id": "noto/1f64c",
+     "emoji": "🙌",
+     "name": "raising hands",
+     "format": "tgs",
+     "file": "noto/1f64c.tgs",
+     "sha256": "c1b01b4794eab39fa1ed68da556f3a34f985bef3c36d5ff1685a4f618bff07f2",
+     "bytes": 13459
+    },
+    {
+     "id": "noto/1f450",
+     "emoji": "👐",
+     "name": "open hands",
+     "format": "tgs",
+     "file": "noto/1f450.tgs",
+     "sha256": "371b1db048c639a3c773306ffffa5209814a52d2bd84530611974daab7870e15",
+     "bytes": 16604
+    },
+    {
+     "id": "noto/1f932",
+     "emoji": "🤲",
+     "name": "palms up",
+     "format": "tgs",
+     "file": "noto/1f932.tgs",
+     "sha256": "d3e075f13d172c2454e8a4739407e01f2cb6e81ba863a1b90883ba04a36ddf19",
+     "bytes": 17166
+    },
+    {
+     "id": "noto/1f91c",
+     "emoji": "🤜",
+     "name": "fist rightwards",
+     "format": "tgs",
+     "file": "noto/1f91c.tgs",
+     "sha256": "8ab1efcd28a8b20485eb3e21dbaf445e6404785686dbc0e79e0e593d06800188",
+     "bytes": 5448
+    },
+    {
+     "id": "noto/1f91b",
+     "emoji": "🤛",
+     "name": "fist leftwards",
+     "format": "tgs",
+     "file": "noto/1f91b.tgs",
+     "sha256": "1757e70a021d2106904be4ce77a1a50ba5e25b911cd5bc5cdfeb8cc6b9253445",
+     "bytes": 5455
+    },
+    {
+     "id": "noto/270a",
+     "emoji": "✊",
+     "name": "raised fist",
+     "format": "tgs",
+     "file": "noto/270a.tgs",
+     "sha256": "4920a2cc0948eba0bdf1ef811a4e200678fe1f5e7e6831a9f91e876ade25679b",
+     "bytes": 4664
+    },
+    {
+     "id": "noto/1f44a",
+     "emoji": "👊",
+     "name": "fist",
+     "format": "tgs",
+     "file": "noto/1f44a.tgs",
+     "sha256": "c59d73900a6ad7ea3de3244755887c5eec3152a9525ba933f3f6786744133671",
+     "bytes": 4329
+    },
+    {
+     "id": "noto/1faf3",
+     "emoji": "🫳",
+     "name": "palm down",
+     "format": "tgs",
+     "file": "noto/1faf3.tgs",
+     "sha256": "0cad02a243afddf50abd01dbe28384df1adb820c696cf22f7ba8b1ade15292dd",
+     "bytes": 40707
+    },
+    {
+     "id": "noto/1faf4",
+     "emoji": "🫴",
+     "name": "palm up",
+     "format": "tgs",
+     "file": "noto/1faf4.tgs",
+     "sha256": "9698be5970b1a1d372ff2feca8bb96a9a1f9fdd5026bee13c88813d031b20bc0",
+     "bytes": 13292
+    },
+    {
+     "id": "noto/1faf1",
+     "emoji": "🫱",
+     "name": "rightwards hand",
+     "format": "tgs",
+     "file": "noto/1faf1.tgs",
+     "sha256": "fab9da1ed6a1800672660f7b71c5fe623e0d60566ec738f2d5d9da26104ae5b4",
+     "bytes": 12197
+    },
+    {
+     "id": "noto/1faf2",
+     "emoji": "🫲",
+     "name": "leftwards hand",
+     "format": "tgs",
+     "file": "noto/1faf2.tgs",
+     "sha256": "2bbd7b2d1494b16cbff6dc85a0ce2fac114284a97865d1deccf8812c481a13af",
+     "bytes": 10612
+    },
+    {
+     "id": "noto/1faf8",
+     "emoji": "🫸",
+     "name": "push rightwards",
+     "format": "tgs",
+     "file": "noto/1faf8.tgs",
+     "sha256": "e3a73b89959d596f7dec0ce19ec598e507eab6bf78e35b70b2efc13572352717",
+     "bytes": 6776
+    },
+    {
+     "id": "noto/1faf7",
+     "emoji": "🫷",
+     "name": "push leftwards",
+     "format": "tgs",
+     "file": "noto/1faf7.tgs",
+     "sha256": "12bb0f158c5bf542e40b1812a547392073446b931d39c77b1b18dd5e46d4fa0a",
+     "bytes": 6783
+    },
+    {
+     "id": "noto/1f44b",
+     "emoji": "👋",
+     "name": "wave",
+     "format": "tgs",
+     "file": "noto/1f44b.tgs",
+     "sha256": "eef5622bddd2a8ac48100b15b708bb28f8abfc7d8654a99936567b584cad9b20",
+     "bytes": 11666
+    },
+    {
+     "id": "noto/1f91a",
+     "emoji": "🤚",
+     "name": "back hand",
+     "format": "tgs",
+     "file": "noto/1f91a.tgs",
+     "sha256": "6ec2a4abb6f4ee4492baa448032bd15d9dbe0926e678e44f1edde797d62ef550",
+     "bytes": 8776
+    },
+    {
+     "id": "noto/1f590_fe0f",
+     "emoji": "🖐️",
+     "name": "palm",
+     "format": "tgs",
+     "file": "noto/1f590_fe0f.tgs",
+     "sha256": "b7c62ed95f8f8649f473289de405e575640d7f3972499640a4fd05befc3fd9c5",
+     "bytes": 34863
+    },
+    {
+     "id": "noto/270b",
+     "emoji": "✋",
+     "name": "raised hand",
+     "format": "tgs",
+     "file": "noto/270b.tgs",
+     "sha256": "f86b0e22df2f5d414de8ea2e64899ab2cc8c68f7b28584ae36b59a608a3e9023",
+     "bytes": 3125
+    },
+    {
+     "id": "noto/1f596",
+     "emoji": "🖖",
+     "name": "vulcan",
+     "format": "tgs",
+     "file": "noto/1f596.tgs",
+     "sha256": "3fca9268f2ddb7a7b48d578ed1e49206a1acad65455fcedd4c5c899136f7ffc2",
+     "bytes": 10678
+    },
+    {
+     "id": "noto/1f91f",
+     "emoji": "🤟",
+     "name": "love you gesture",
+     "format": "tgs",
+     "file": "noto/1f91f.tgs",
+     "sha256": "2302da52b2671864b64c03c243460ff6c4da0241a453d397a4b3478e11f76abe",
+     "bytes": 15462
+    },
+    {
+     "id": "noto/1f918",
+     "emoji": "🤘",
+     "name": "metal",
+     "format": "tgs",
+     "file": "noto/1f918.tgs",
+     "sha256": "0d8b9bbb1d9faae834e531f5624e3c73808877cd34df5802442fdfdc36b54bf5",
+     "bytes": 16703
+    },
+    {
+     "id": "noto/270c_fe0f",
+     "emoji": "✌️",
+     "name": "victory",
+     "format": "tgs",
+     "file": "noto/270c_fe0f.tgs",
+     "sha256": "09c4a9ec5642158fffd5a9722a69efdc99a2786dfcf806928c524065c18e1928",
+     "bytes": 15711
+    },
+    {
+     "id": "noto/1f91e",
+     "emoji": "🤞",
+     "name": "crossed fingers",
+     "format": "tgs",
+     "file": "noto/1f91e.tgs",
+     "sha256": "0b3c24117facef0d425de7202ec27de581269d18a3e5b19d69061be12b333a35",
+     "bytes": 25926
+    },
+    {
+     "id": "noto/1faf0",
+     "emoji": "🫰",
+     "name": "hand with index finger and thumb crossed",
+     "format": "tgs",
+     "file": "noto/1faf0.tgs",
+     "sha256": "03a6dfa14d83b0c17be32b9558092387b3ea1b7cf85828d0beb1c5be696e657e",
+     "bytes": 10443
+    },
+    {
+     "id": "noto/1f919",
+     "emoji": "🤙",
+     "name": "call me hand",
+     "format": "tgs",
+     "file": "noto/1f919.tgs",
+     "sha256": "2d6f7eea44eacda0d33db56eb139f83fd86474a072d594828c1a0bb2e2d1c6e1",
+     "bytes": 8782
+    },
+    {
+     "id": "noto/1f90c",
+     "emoji": "🤌",
+     "name": "pinched fingers",
+     "format": "tgs",
+     "file": "noto/1f90c.tgs",
+     "sha256": "c724208145b875141071d35ed93408810df31afc3f04bd915410079e7ac5a3f8",
+     "bytes": 15679
+    },
+    {
+     "id": "noto/1f90f",
+     "emoji": "🤏",
+     "name": "pinch",
+     "format": "tgs",
+     "file": "noto/1f90f.tgs",
+     "sha256": "f16fb0b71bf5ffddbf68540df0b22531fafd25a5d008f6269f12197c1261ac7d",
+     "bytes": 12276
+    },
+    {
+     "id": "noto/1f44c",
+     "emoji": "👌",
+     "name": "ok",
+     "format": "tgs",
+     "file": "noto/1f44c.tgs",
+     "sha256": "0a1d68f229bc53623b6817523543a5d774fa3f2b066bd5775db0baa76d8c090c",
+     "bytes": 12479
+    },
+    {
+     "id": "noto/1faf5",
+     "emoji": "🫵",
+     "name": "pointing",
+     "format": "tgs",
+     "file": "noto/1faf5.tgs",
+     "sha256": "7556130cd3a775d4f2d66d8059b07ab4ba4e4df1d8f980e94dd2f5648c20af32",
+     "bytes": 7281
+    },
+    {
+     "id": "noto/1f449",
+     "emoji": "👉",
+     "name": "point right",
+     "format": "tgs",
+     "file": "noto/1f449.tgs",
+     "sha256": "86962d5490ad77fea02a1beb96baa4f2b52f6bbca9b01ef397bcd00d9d4a24cf",
+     "bytes": 4350
+    },
+    {
+     "id": "noto/1f448",
+     "emoji": "👈",
+     "name": "point left",
+     "format": "tgs",
+     "file": "noto/1f448.tgs",
+     "sha256": "5cbc1d24ecb272769a1f79f60d0aea5e6afb5697ee9dd1838e5cf7a51eb8f599",
+     "bytes": 4352
+    },
+    {
+     "id": "noto/261d_fe0f",
+     "emoji": "☝️",
+     "name": "index finger",
+     "format": "tgs",
+     "file": "noto/261d_fe0f.tgs",
+     "sha256": "890f3c1ff0b53286f4a47e9db3257a059c27755636acba5ba74904f288ef6782",
+     "bytes": 4762
+    },
+    {
+     "id": "noto/1f446",
+     "emoji": "👆",
+     "name": "point up",
+     "format": "tgs",
+     "file": "noto/1f446.tgs",
+     "sha256": "e020ab2fee77cacdf7fc4f058aff5184d46212285dadf41200eee9839c9dfc50",
+     "bytes": 4357
+    },
+    {
+     "id": "noto/1f447",
+     "emoji": "👇",
+     "name": "point down",
+     "format": "tgs",
+     "file": "noto/1f447.tgs",
+     "sha256": "2ba6b7b467d9338bd39e7f7dada72be2ecc55d98a33ef5f798a6d4eaede67bb2",
+     "bytes": 4359
+    },
+    {
+     "id": "noto/1f595",
+     "emoji": "🖕",
+     "name": "middle finger",
+     "format": "tgs",
+     "file": "noto/1f595.tgs",
+     "sha256": "845206adefc4f92ae76bdd8319ce5ea161c370cd4022f151d4f3f40fe187b84a",
+     "bytes": 11418
+    },
+    {
+     "id": "noto/270d_fe0f",
+     "emoji": "✍️",
+     "name": "writing hand",
+     "format": "tgs",
+     "file": "noto/270d_fe0f.tgs",
+     "sha256": "cc890f50b03c0a9e84685aa16442a58f821637c58f9c3088a56e02e8f1f43f83",
+     "bytes": 11316
+    },
+    {
+     "id": "noto/1f933",
+     "emoji": "🤳",
+     "name": "selfie",
+     "format": "tgs",
+     "file": "noto/1f933.tgs",
+     "sha256": "a7fffc488718050d7b5c3a2b7bc043c607dd23c0228911a8abedda157937c2e8",
+     "bytes": 13373
+    },
+    {
+     "id": "noto/1f64f",
+     "emoji": "🙏",
+     "name": "folded hands",
+     "format": "tgs",
+     "file": "noto/1f64f.tgs",
+     "sha256": "7eefd223b21be2ae7e127c321a89e603e19f4e68019b12373cc46d836cca94f2",
+     "bytes": 11257
+    },
+    {
+     "id": "noto/1f485",
+     "emoji": "💅",
+     "name": "nail care",
+     "format": "tgs",
+     "file": "noto/1f485.tgs",
+     "sha256": "9e7a7d0b1c9de224db81b9896ba07ac6e0730bdc7783af2304fa74db7600b9ae",
+     "bytes": 10879
+    },
+    {
+     "id": "noto/1f91d",
+     "emoji": "🤝",
+     "name": "handshake",
+     "format": "tgs",
+     "file": "noto/1f91d.tgs",
+     "sha256": "5a6b88b24bb04d3fdd7cbaf4031e7c608614948d5f2537b1088d6dd1fbda8cc5",
+     "bytes": 10960
+    },
+    {
+     "id": "noto/1fa82",
+     "emoji": "🪂",
+     "name": "parachute",
+     "format": "tgs",
+     "file": "noto/1fa82.tgs",
+     "sha256": "d3deb624d96fdc082506386a8e0ee882bf8e202817cb00862ccd1499f6103489",
+     "bytes": 11563
+    },
+    {
+     "id": "noto/1fac8",
+     "emoji": "🫈",
+     "name": "hairy creature",
+     "format": "tgs",
+     "file": "noto/1fac8.tgs",
+     "sha256": "ccfe2343ece2c0520581a504767f7d3d13f16f21b4c358acce7c8c1445127f42",
+     "bytes": 50945
+    },
+    {
+     "id": "noto/1f483",
+     "emoji": "💃",
+     "name": "dancer woman",
+     "format": "tgs",
+     "file": "noto/1f483.tgs",
+     "sha256": "55e7a6123f02394d289b7e7628501e3ea4a1814e790c470271c59bd5f8d837cc",
+     "bytes": 76124
+    }
+   ]
+  },
+  {
+   "id": "noto-animals",
+   "title": "Animals",
+   "stickers": [
+    {
+     "id": "noto/1f490",
+     "emoji": "💐",
+     "name": "bouquet",
+     "format": "tgs",
+     "file": "noto/1f490.tgs",
+     "sha256": "e2dd285d62b0edf31db6b0784317ea425d1b3ad7ebd6de4cd1872b9c2aaffecc",
+     "bytes": 13762
+    },
+    {
+     "id": "noto/1f339",
+     "emoji": "🌹",
+     "name": "rose",
+     "format": "tgs",
+     "file": "noto/1f339.tgs",
+     "sha256": "8e06f9e5f8ce7a8ea6ef24e91290be5790b1e4ec430288f03f323af07bffae31",
+     "bytes": 10796
+    },
+    {
+     "id": "noto/1f940",
+     "emoji": "🥀",
+     "name": "wilted flower",
+     "format": "tgs",
+     "file": "noto/1f940.tgs",
+     "sha256": "548a1042214b4c57ff3f2ac459f9f5f6c62233b0787a6ce993436ef0f4839b37",
+     "bytes": 7853
+    },
+    {
+     "id": "noto/1f337",
+     "emoji": "🌷",
+     "name": "tulip",
+     "format": "tgs",
+     "file": "noto/1f337.tgs",
+     "sha256": "e2b5ee3125fcc2356f7d9302e30e0f2301889526cd2124fb7108dbada9315264",
+     "bytes": 5797
+    },
+    {
+     "id": "noto/1fab7",
+     "emoji": "🪷",
+     "name": "lotus",
+     "format": "tgs",
+     "file": "noto/1fab7.tgs",
+     "sha256": "3da3c0860281323ad78a162f4f0a6af8cebae5b4881d67e474760f708badd792",
+     "bytes": 29352
+    },
+    {
+     "id": "noto/1f338",
+     "emoji": "🌸",
+     "name": "cherry blossom",
+     "format": "tgs",
+     "file": "noto/1f338.tgs",
+     "sha256": "28d22172050458952c34571185cb19fa94cf956401ebb5eff167d2de864a13d5",
+     "bytes": 4054
+    },
+    {
+     "id": "noto/1fabb",
+     "emoji": "🪻",
+     "name": "hyacinth",
+     "format": "tgs",
+     "file": "noto/1fabb.tgs",
+     "sha256": "6720ad203bb23f666c3bc388364d5b9db072b0735d6dfde615319dc3ddba12b8",
+     "bytes": 10655
+    },
+    {
+     "id": "noto/1f33c",
+     "emoji": "🌼",
+     "name": "blossom",
+     "format": "tgs",
+     "file": "noto/1f33c.tgs",
+     "sha256": "12f4d695135e9ee2dea0325aacc82411b13c3d883df6acae7a8f2b43106c0067",
+     "bytes": 5657
+    },
+    {
+     "id": "noto/1f342",
+     "emoji": "🍂",
+     "name": "fallen leaf",
+     "format": "tgs",
+     "file": "noto/1f342.tgs",
+     "sha256": "097115e8a402934a3dfc29c2390006dd4e6a9d4e6dbcfc8cf26748a21ff98f91",
+     "bytes": 9153
+    },
+    {
+     "id": "noto/1f341",
+     "emoji": "🍁",
+     "name": "maple leaf",
+     "format": "tgs",
+     "file": "noto/1f341.tgs",
+     "sha256": "fe052a67a94a714efd677779b42a6d58cb817cda9b622334bd34e9483d4f47b7",
+     "bytes": 9928
+    },
+    {
+     "id": "noto/1f344",
+     "emoji": "🍄",
+     "name": "mushroom",
+     "format": "tgs",
+     "file": "noto/1f344.tgs",
+     "sha256": "f6712021c1432a2588a5a83059d2fa4f48198895580e1a5eab5dc39d20745fd6",
+     "bytes": 3671
+    },
+    {
+     "id": "noto/1f33f",
+     "emoji": "🌿",
+     "name": "herb",
+     "format": "tgs",
+     "file": "noto/1f33f.tgs",
+     "sha256": "27ec285680d77410767b1679d1b786088761f634954f6d573dd8676cb6e23fdb",
+     "bytes": 8396
+    },
+    {
+     "id": "noto/1f331",
+     "emoji": "🌱",
+     "name": "plant",
+     "format": "tgs",
+     "file": "noto/1f331.tgs",
+     "sha256": "708150e567f84150151c0b9ed2d7f2bf1ec8f84373730d7a7f2c63f3265f77a7",
+     "bytes": 10235
+    },
+    {
+     "id": "noto/1f343",
+     "emoji": "🍃",
+     "name": "leaves",
+     "format": "tgs",
+     "file": "noto/1f343.tgs",
+     "sha256": "596a15734a01d69be41b9945461e3538bcf4433bb13b9d6fdf03cba8d09e2019",
+     "bytes": 14735
+    },
+    {
+     "id": "noto/1f340",
+     "emoji": "🍀",
+     "name": "luck",
+     "format": "tgs",
+     "file": "noto/1f340.tgs",
+     "sha256": "203288065925868f2a22a5c3b157dd039a4781e1f34f7851bc8231d60dbf1a76",
+     "bytes": 15283
+    },
+    {
+     "id": "noto/1f335",
+     "emoji": "🌵",
+     "name": "cactus",
+     "format": "tgs",
+     "file": "noto/1f335.tgs",
+     "sha256": "c34b77bbb0f546a056c2d2929dc18836de443421f5ac78126b76a2edaabd72d9",
+     "bytes": 11544
+    },
+    {
+     "id": "noto/1fabe",
+     "emoji": "🪾",
+     "name": "leafless tree",
+     "format": "tgs",
+     "file": "noto/1fabe.tgs",
+     "sha256": "c6ba50cea8147f297ce039a0326b61cd6573977fac63b0acec19a1e347cd9e1c",
+     "bytes": 9344
+    },
+    {
+     "id": "noto/1f332",
+     "emoji": "🌲",
+     "name": "evergreen tree",
+     "format": "tgs",
+     "file": "noto/1f332.tgs",
+     "sha256": "7a608f53a6bf48527cb33470f392a42200b46eafef63c3d380df200fe2f4db91",
+     "bytes": 19338
+    },
+    {
+     "id": "noto/1faa8",
+     "emoji": "🪨",
+     "name": "rock",
+     "format": "tgs",
+     "file": "noto/1faa8.tgs",
+     "sha256": "60e3cf02d69511d98c3f19aad729a4644fb81d45bcef80aab140ff6eb4a19ac2",
+     "bytes": 10329
+    },
+    {
+     "id": "noto/1f6d8",
+     "emoji": "🛘",
+     "name": "debris",
+     "format": "tgs",
+     "file": "noto/1f6d8.tgs",
+     "sha256": "58e3c783c654385e2d960b2f8bea5a5e01455cab1a6ce1a8510f5d84cb22bc58",
+     "bytes": 7155
+    },
+    {
+     "id": "noto/1f30b",
+     "emoji": "🌋",
+     "name": "volcano",
+     "format": "tgs",
+     "file": "noto/1f30b.tgs",
+     "sha256": "ef0563f97316fdadba3dc1eeabb98c93bfbcf36f90e30908a7e9bd40a8f66da4",
+     "bytes": 23448
+    },
+    {
+     "id": "noto/1f3de_fe0f",
+     "emoji": "🏞️",
+     "name": "national park",
+     "format": "tgs",
+     "file": "noto/1f3de_fe0f.tgs",
+     "sha256": "fff8fe2fc52ead17fceebe30b730b60dc8dd10056805a8d334829d2dbe267d39",
+     "bytes": 17801
+    },
+    {
+     "id": "noto/1f305",
+     "emoji": "🌅",
+     "name": "sunrise",
+     "format": "tgs",
+     "file": "noto/1f305.tgs",
+     "sha256": "718971c239027387ab452d6dde29138c1dd5391c5d86983b25ec57b42c304cc2",
+     "bytes": 6571
+    },
+    {
+     "id": "noto/1f304",
+     "emoji": "🌄",
+     "name": "sunrise over mountains",
+     "format": "tgs",
+     "file": "noto/1f304.tgs",
+     "sha256": "1f497f317628b5769e3f7c606847bbd99fa59137200862aef63335cadce25eee",
+     "bytes": 5743
+    },
+    {
+     "id": "noto/1f30a",
+     "emoji": "🌊",
+     "name": "ocean",
+     "format": "tgs",
+     "file": "noto/1f30a.tgs",
+     "sha256": "a77a9d69c565e34f64b132677c2f101b536085358ee4134fcf6de3158ec3127d",
+     "bytes": 10119
+    },
+    {
+     "id": "noto/1f32c_fe0f",
+     "emoji": "🌬️",
+     "name": "wind face",
+     "format": "tgs",
+     "file": "noto/1f32c_fe0f.tgs",
+     "sha256": "9a479b9e2b4568ed71448b37911d1b3cc790ef43077845a9695e29b36d29342c",
+     "bytes": 22983
+    },
+    {
+     "id": "noto/2744_fe0f",
+     "emoji": "❄️",
+     "name": "snowflake",
+     "format": "tgs",
+     "file": "noto/2744_fe0f.tgs",
+     "sha256": "9a315c393e36e197c2b196a19b2bcb3dfd1883680c55927972a543e569118118",
+     "bytes": 13238
+    },
+    {
+     "id": "noto/1f300",
+     "emoji": "🌀",
+     "name": "cyclone",
+     "format": "tgs",
+     "file": "noto/1f300.tgs",
+     "sha256": "a2491230ba53c202b0aa7bf7075308e5fc080d6b7e0940d92c36e9f1929a17f5",
+     "bytes": 1446
+    },
+    {
+     "id": "noto/1f32a_fe0f",
+     "emoji": "🌪️",
+     "name": "tornado",
+     "format": "tgs",
+     "file": "noto/1f32a_fe0f.tgs",
+     "sha256": "2f979c07cd3fe651d243d7f0756a049a9904b234a8cf6865d0311360b0db5a92",
+     "bytes": 26761
+    },
+    {
+     "id": "noto/1f308",
+     "emoji": "🌈",
+     "name": "rainbow",
+     "format": "tgs",
+     "file": "noto/1f308.tgs",
+     "sha256": "a979b40365ed5e89d3972ba40039206a532dfbf6072143e8a9892949cc93c811",
+     "bytes": 1786
+    },
+    {
+     "id": "noto/1f4a7",
+     "emoji": "💧",
+     "name": "droplet",
+     "format": "tgs",
+     "file": "noto/1f4a7.tgs",
+     "sha256": "4ddc37e18605486d883454cd4aa15f7c0d45656841d3519bc2023cd398abbb6b",
+     "bytes": 7158
+    },
+    {
+     "id": "noto/2601_fe0f",
+     "emoji": "☁️",
+     "name": "cloud",
+     "format": "tgs",
+     "file": "noto/2601_fe0f.tgs",
+     "sha256": "48c37c88537782409d83e1e00ba2b18e3f7851838ef4dfc1a8af78439bb34bdf",
+     "bytes": 3503
+    },
+    {
+     "id": "noto/1f327_fe0f",
+     "emoji": "🌧️",
+     "name": "rain cloud",
+     "format": "tgs",
+     "file": "noto/1f327_fe0f.tgs",
+     "sha256": "d980ab3c1066c3dda9238569bb0eee800634e5cd86dfc703121e0bfe272d598e",
+     "bytes": 4246
+    },
+    {
+     "id": "noto/1f329_fe0f",
+     "emoji": "🌩️",
+     "name": "cloud with lightning",
+     "format": "tgs",
+     "file": "noto/1f329_fe0f.tgs",
+     "sha256": "117db567db299bf35725aa65fe685e37d92ae6fbba06a02db6e38b414fbc6b8b",
+     "bytes": 5514
+    },
+    {
+     "id": "noto/26c5",
+     "emoji": "⛅",
+     "name": "partly sunny",
+     "format": "tgs",
+     "file": "noto/26c5.tgs",
+     "sha256": "cf6ff5df6d8837dc07dc63b3c7638a878976490e5a7528f1574c307499908253",
+     "bytes": 2318
+    },
+    {
+     "id": "noto/1fa90",
+     "emoji": "🪐",
+     "name": "ringed planet",
+     "format": "tgs",
+     "file": "noto/1fa90.tgs",
+     "sha256": "f8b388718f0d41eb844af23cacd68c7d0efb6f29cbaf67a31865f5de26d730c3",
+     "bytes": 6721
+    },
+    {
+     "id": "noto/1f30d",
+     "emoji": "🌍",
+     "name": "globe showing Europe Africa",
+     "format": "tgs",
+     "file": "noto/1f30d.tgs",
+     "sha256": "b3ac79ccbf728a5e87f3c2bb7b56d27bb7fff58210ab109c34f5bf9405b3bde4",
+     "bytes": 27730
+    },
+    {
+     "id": "noto/1f30e",
+     "emoji": "🌎",
+     "name": "globe showing Americas",
+     "format": "tgs",
+     "file": "noto/1f30e.tgs",
+     "sha256": "b10654e5e1b42f519f2fa747b25eb0047b6555b077fba7d05f1f20ea2c15e121",
+     "bytes": 27912
+    },
+    {
+     "id": "noto/1f30f",
+     "emoji": "🌏",
+     "name": "globe showing Asia Australia",
+     "format": "tgs",
+     "file": "noto/1f30f.tgs",
+     "sha256": "2f38bc5e748d23e5c2cb53072705d9b5143e645a024ac411b4e56863823765fe",
+     "bytes": 28443
+    },
+    {
+     "id": "noto/1f30c",
+     "emoji": "🌌",
+     "name": "milky way",
+     "format": "tgs",
+     "file": "noto/1f30c.tgs",
+     "sha256": "79cae9007e701fec29723996ec3af219b0b0125c966e27685393e572840d0990",
+     "bytes": 19214
+    },
+    {
+     "id": "noto/2604_fe0f",
+     "emoji": "☄️",
+     "name": "comet",
+     "format": "tgs",
+     "file": "noto/2604_fe0f.tgs",
+     "sha256": "a1bfa36197b3d3e074b87293f5fe24b366e50460f8b68eb6a5f665af5ecc2525",
+     "bytes": 9488
+    },
+    {
+     "id": "noto/1f981",
+     "emoji": "🦁",
+     "name": "lion face",
+     "format": "tgs",
+     "file": "noto/1f981.tgs",
+     "sha256": "356d0cc06ba52c7a12aff6b7b635191a4306bfc29500e904434f6365f1777359",
+     "bytes": 22677
+    },
+    {
+     "id": "noto/1f43a",
+     "emoji": "🐺",
+     "name": "wolf",
+     "format": "tgs",
+     "file": "noto/1f43a.tgs",
+     "sha256": "c3839f83a79d75897cffddac395a63be0343fbfe15b783c787c0934144d29a8a",
+     "bytes": 13896
+    },
+    {
+     "id": "noto/1f43b",
+     "emoji": "🐻",
+     "name": "bear face",
+     "format": "tgs",
+     "file": "noto/1f43b.tgs",
+     "sha256": "c4040d8783525e37a0a6965d96352ed2dfdae57a3d11bd1a0e8f901624f58e38",
+     "bytes": 2947
+    },
+    {
+     "id": "noto/1f43c",
+     "emoji": "🐼",
+     "name": "panda",
+     "format": "tgs",
+     "file": "noto/1f43c.tgs",
+     "sha256": "77a2b333150f5b61ad5100400c75910cb82af7543979dfe1f88308170214fdb9",
+     "bytes": 4762
+    },
+    {
+     "id": "noto/1f98a",
+     "emoji": "🦊",
+     "name": "fox face",
+     "format": "tgs",
+     "file": "noto/1f98a.tgs",
+     "sha256": "f9c1b4604aea7574fb6fad44d1e3b8017bea8955ae31aabd242b581fc32a552b",
+     "bytes": 8140
+    },
+    {
+     "id": "noto/1f42e",
+     "emoji": "🐮",
+     "name": "cow face",
+     "format": "tgs",
+     "file": "noto/1f42e.tgs",
+     "sha256": "12244c9b70291497428b27902071680ec99aae20048962a317f017034e80a2ec",
+     "bytes": 3728
+    },
+    {
+     "id": "noto/1f984",
+     "emoji": "🦄",
+     "name": "unicorn",
+     "format": "tgs",
+     "file": "noto/1f984.tgs",
+     "sha256": "154e3f0bc339e34fa1741bbe394b234126201161c744bcf4d19f542c0ea7d93f",
+     "bytes": 33732
+    },
+    {
+     "id": "noto/1f98e",
+     "emoji": "🦎",
+     "name": "lizard",
+     "format": "tgs",
+     "file": "noto/1f98e.tgs",
+     "sha256": "a42b07d7fb6fcf4502c48c09f5eb32c56523386a8b5777481cdb2de9fcb9fe2b",
+     "bytes": 15026
+    },
+    {
+     "id": "noto/1f409",
+     "emoji": "🐉",
+     "name": "dragon",
+     "format": "tgs",
+     "file": "noto/1f409.tgs",
+     "sha256": "d50b11fe47b49dc4783ce3ed217ba2c363d79dd12f1c189296c211ebe1692dd7",
+     "bytes": 60195
+    },
+    {
+     "id": "noto/1f996",
+     "emoji": "🦖",
+     "name": "t rex",
+     "format": "tgs",
+     "file": "noto/1f996.tgs",
+     "sha256": "0da443f79ea65f8ffeb291eb3543ee0fb54bdcada80fbb2898440bad339b159d",
+     "bytes": 20005
+    },
+    {
+     "id": "noto/1f995",
+     "emoji": "🦕",
+     "name": "dinosaur",
+     "format": "tgs",
+     "file": "noto/1f995.tgs",
+     "sha256": "2c6a3415c5bbde33ab179a9da21046774ddcc7761e41fc56ee4e610bf8021ad5",
+     "bytes": 39229
+    },
+    {
+     "id": "noto/1f422",
+     "emoji": "🐢",
+     "name": "turtle",
+     "format": "tgs",
+     "file": "noto/1f422.tgs",
+     "sha256": "9fc299d8432e3c4bb0d1e872e2a8b9d3069d5e2ff02dee92bd148f79fe4e0a16",
+     "bytes": 7917
+    },
+    {
+     "id": "noto/1f40a",
+     "emoji": "🐊",
+     "name": "crocodile",
+     "format": "tgs",
+     "file": "noto/1f40a.tgs",
+     "sha256": "1233a37d7cd8e245752d6b0b64b315e3edaed56ec2875216941910b47ef01962",
+     "bytes": 21336
+    },
+    {
+     "id": "noto/1f40d",
+     "emoji": "🐍",
+     "name": "snake",
+     "format": "tgs",
+     "file": "noto/1f40d.tgs",
+     "sha256": "0bd71a49131c7089dd71905c82891ec9d64cbb78b38d9148ebc568fc59f87b97",
+     "bytes": 19194
+    },
+    {
+     "id": "noto/1f438",
+     "emoji": "🐸",
+     "name": "frog",
+     "format": "tgs",
+     "file": "noto/1f438.tgs",
+     "sha256": "85bf5fdf3e3fe405a497f656b7a63d81b092b810fe2e249ded8feb3c687a8018",
+     "bytes": 11719
+    },
+    {
+     "id": "noto/1f407",
+     "emoji": "🐇",
+     "name": "rabbit",
+     "format": "tgs",
+     "file": "noto/1f407.tgs",
+     "sha256": "cd91f5255ff58634ce1ebe7a3c0ec5bede5386ddb31d1714e65cf638c6cdc0b1",
+     "bytes": 10970
+    },
+    {
+     "id": "noto/1f400",
+     "emoji": "🐀",
+     "name": "rat",
+     "format": "tgs",
+     "file": "noto/1f400.tgs",
+     "sha256": "c0b8ed4817a4ca423c8809f3d565ba2ebad40a1a168d7e38cd246655f1e2a159",
+     "bytes": 22194
+    },
+    {
+     "id": "noto/1f429",
+     "emoji": "🐩",
+     "name": "poodle",
+     "format": "tgs",
+     "file": "noto/1f429.tgs",
+     "sha256": "77d1f8d28849f22061e123413adfd05015ae9901a56854812e1259601f41261c",
+     "bytes": 21974
+    },
+    {
+     "id": "noto/1f415",
+     "emoji": "🐕",
+     "name": "dog",
+     "format": "tgs",
+     "file": "noto/1f415.tgs",
+     "sha256": "0cd91e78f24cedbd7a7c6418c561a234f59c58e51c131dc9208acefaccb2b731",
+     "bytes": 12946
+    },
+    {
+     "id": "noto/1f9ae",
+     "emoji": "🦮",
+     "name": "guide dog",
+     "format": "tgs",
+     "file": "noto/1f9ae.tgs",
+     "sha256": "51f8a99bd6ff64004c8d45eede9ced737b7b7c65febc65e40fc2bb65c2c1dc28",
+     "bytes": 15931
+    },
+    {
+     "id": "noto/1f415_200d_1f9ba",
+     "emoji": "🐕‍🦺",
+     "name": "service dog",
+     "format": "tgs",
+     "file": "noto/1f415_200d_1f9ba.tgs",
+     "sha256": "85c9d012a92699a8efed0bad2674e4eb292e8270b70be288415ade6ab6843c3f",
+     "bytes": 15536
+    },
+    {
+     "id": "noto/1f416",
+     "emoji": "🐖",
+     "name": "pig",
+     "format": "tgs",
+     "file": "noto/1f416.tgs",
+     "sha256": "35fafc070fcaf78056c0909466ab42f2a66379e1ad1922d043bba377629ce0d3",
+     "bytes": 17815
+    },
+    {
+     "id": "noto/1f40e",
+     "emoji": "🐎",
+     "name": "racehorse",
+     "format": "tgs",
+     "file": "noto/1f40e.tgs",
+     "sha256": "36874101730de0345ef6ae28d9a7d81f0e87a72c9071a8f25dda82b095824e86",
+     "bytes": 19984
+    },
+    {
+     "id": "noto/1facf",
+     "emoji": "🫏",
+     "name": "donkey",
+     "format": "tgs",
+     "file": "noto/1facf.tgs",
+     "sha256": "375471437da098dae7a26c6584b5a994e93ac6c0c6ea6f5d381d327a618e3cc4",
+     "bytes": 18188
+    },
+    {
+     "id": "noto/1f402",
+     "emoji": "🐂",
+     "name": "ox",
+     "format": "tgs",
+     "file": "noto/1f402.tgs",
+     "sha256": "133d3cffd45f4033efc6608c34f39c93ad27489764bdb1e5e19074276e6b25a6",
+     "bytes": 11122
+    },
+    {
+     "id": "noto/1f410",
+     "emoji": "🐐",
+     "name": "goat",
+     "format": "tgs",
+     "file": "noto/1f410.tgs",
+     "sha256": "2870da4df42fc2bd45ad93b3d57e00c62ee9c4e7758f812fa396c3fc5569c466",
+     "bytes": 41178
+    },
+    {
+     "id": "noto/1f9a5",
+     "emoji": "🦥",
+     "name": "sloth",
+     "format": "tgs",
+     "file": "noto/1f9a5.tgs",
+     "sha256": "7597ffe592f4d103a0b973bc38da80cc0fdfb130359fb3c0f8b3f8e19c7178d5",
+     "bytes": 10973
+    },
+    {
+     "id": "noto/1f998",
+     "emoji": "🦘",
+     "name": "kangaroo",
+     "format": "tgs",
+     "file": "noto/1f998.tgs",
+     "sha256": "b5e8e63feb3797e60792fdb79194fccb9feff4cf67153a0aa902bcfc65419595",
+     "bytes": 32453
+    },
+    {
+     "id": "noto/1f405",
+     "emoji": "🐅",
+     "name": "tiger",
+     "format": "tgs",
+     "file": "noto/1f405.tgs",
+     "sha256": "8005825f17e6463e1d93c29c5f6dbe956a56c6fe62bef9237e589c02a2771508",
+     "bytes": 68924
+    },
+    {
+     "id": "noto/1f412",
+     "emoji": "🐒",
+     "name": "monkey",
+     "format": "tgs",
+     "file": "noto/1f412.tgs",
+     "sha256": "44932d3a27a3694189bfc0b06d74610a07efd575edd4ec56c838f81f2544bd97",
+     "bytes": 27412
+    },
+    {
+     "id": "noto/1f98d",
+     "emoji": "🦍",
+     "name": "gorilla",
+     "format": "tgs",
+     "file": "noto/1f98d.tgs",
+     "sha256": "37c1e95cc03fe68b83b6aa3780b2f55ee07730972a7aa5f01dbcd0ebbf2e421f",
+     "bytes": 30991
+    },
+    {
+     "id": "noto/1f9a7",
+     "emoji": "🦧",
+     "name": "orangutan",
+     "format": "tgs",
+     "file": "noto/1f9a7.tgs",
+     "sha256": "af4e92fb3cb573b78bc04003625747992555bab630532b6d779d2aff28674157",
+     "bytes": 22271
+    },
+    {
+     "id": "noto/1f43f_fe0f",
+     "emoji": "🐿️",
+     "name": "chipmunk",
+     "format": "tgs",
+     "file": "noto/1f43f_fe0f.tgs",
+     "sha256": "7c98dfcffeb040d742f8ff34c7a8c7d510f3013b4fdc05274fec0e365a4becbf",
+     "bytes": 12512
+    },
+    {
+     "id": "noto/1f99d",
+     "emoji": "🦝",
+     "name": "raccoon",
+     "format": "tgs",
+     "file": "noto/1f99d.tgs",
+     "sha256": "10b5095537b7711323806b33529fee87d1ec4af977b0fabe9e70fd6ba23fac5c",
+     "bytes": 39436
+    },
+    {
+     "id": "noto/1f994",
+     "emoji": "🦔",
+     "name": "hedgehog",
+     "format": "tgs",
+     "file": "noto/1f994.tgs",
+     "sha256": "1aa76b68627b48361dfadb11506bde0490611cf34a6b200f8fe11e860547b710",
+     "bytes": 34090
+    },
+    {
+     "id": "noto/1f9a6",
+     "emoji": "🦦",
+     "name": "otter",
+     "format": "tgs",
+     "file": "noto/1f9a6.tgs",
+     "sha256": "2626c1a78810d264083caa9c6b6b9914bbba6c3b6e07ce5bbcbbdd4ef7151a8a",
+     "bytes": 12744
+    },
+    {
+     "id": "noto/1f987",
+     "emoji": "🦇",
+     "name": "bat",
+     "format": "tgs",
+     "file": "noto/1f987.tgs",
+     "sha256": "c116d6f9138b50154986cd5cdd079205290b76e7107cd0be091d14390bef905a",
+     "bytes": 7504
+    },
+    {
+     "id": "noto/1f426",
+     "emoji": "🐦",
+     "name": "bird",
+     "format": "tgs",
+     "file": "noto/1f426.tgs",
+     "sha256": "de3c954e2527f6ac806cf9668092573d06379f14c167005a4a8a0b37ffa6997d",
+     "bytes": 23360
+    },
+    {
+     "id": "noto/1f426_200d_2b1b",
+     "emoji": "🐦‍⬛",
+     "name": "black bird",
+     "format": "tgs",
+     "file": "noto/1f426_200d_2b1b.tgs",
+     "sha256": "1ce52b2d997ee4be2e25c7ed80184c8fac8a613f07a7d0d81e3dd671063b51a0",
+     "bytes": 23294
+    },
+    {
+     "id": "noto/1f413",
+     "emoji": "🐓",
+     "name": "rooster",
+     "format": "tgs",
+     "file": "noto/1f413.tgs",
+     "sha256": "576939cf14bec289d0436b360f05a1fe172bb236d23779b7ac06aa4e4379c934",
+     "bytes": 15795
+    },
+    {
+     "id": "noto/1f423",
+     "emoji": "🐣",
+     "name": "hatching chick",
+     "format": "tgs",
+     "file": "noto/1f423.tgs",
+     "sha256": "35a3a9aa95ad10aa995506e6cf6358a7c45ef6c7add3ae0195e9e6ef749a1571",
+     "bytes": 7112
+    },
+    {
+     "id": "noto/1f424",
+     "emoji": "🐤",
+     "name": "baby chick",
+     "format": "tgs",
+     "file": "noto/1f424.tgs",
+     "sha256": "8018da6648ef4abfe04208f00db3d5d674fee1673bc5638bc517ccc33e919ef0",
+     "bytes": 5095
+    },
+    {
+     "id": "noto/1f425",
+     "emoji": "🐥",
+     "name": "hatched chick",
+     "format": "tgs",
+     "file": "noto/1f425.tgs",
+     "sha256": "2d4d515141ff472a214b4e7c6f6e9aa0cc0fc650958256aa660ced622cc4ecb6",
+     "bytes": 6561
+    },
+    {
+     "id": "noto/1f985",
+     "emoji": "🦅",
+     "name": "eagle",
+     "format": "tgs",
+     "file": "noto/1f985.tgs",
+     "sha256": "e3099c0482a6b183bc1e0e4fb0adc36ce7fa22ec387890fe536e73039dee7b4e",
+     "bytes": 8645
+    },
+    {
+     "id": "noto/1f989",
+     "emoji": "🦉",
+     "name": "owl",
+     "format": "tgs",
+     "file": "noto/1f989.tgs",
+     "sha256": "f71e005b82bdb1d4af0fbcbb3f4b488b240b42726ac2727afa56b4267ac4087a",
+     "bytes": 8104
+    },
+    {
+     "id": "noto/1f54a_fe0f",
+     "emoji": "🕊️",
+     "name": "peace",
+     "format": "tgs",
+     "file": "noto/1f54a_fe0f.tgs",
+     "sha256": "8123cc8cc2a88eb7e91221d65500e103d74202770a1b6814c92880549498df21",
+     "bytes": 20747
+    },
+    {
+     "id": "noto/1fabf",
+     "emoji": "🪿",
+     "name": "goose",
+     "format": "tgs",
+     "file": "noto/1fabf.tgs",
+     "sha256": "dcfcfbc288fa6f5f2ba2175074c31347ef526085005a081cb611aa8d4d185077",
+     "bytes": 42069
+    },
+    {
+     "id": "noto/1f9a9",
+     "emoji": "🦩",
+     "name": "flamingo",
+     "format": "tgs",
+     "file": "noto/1f9a9.tgs",
+     "sha256": "d9348650e4eae57d048c503a4c568f3a5b279838710ab66f8a6435a49a44cce4",
+     "bytes": 9036
+    },
+    {
+     "id": "noto/1f99a",
+     "emoji": "🦚",
+     "name": "peacock",
+     "format": "tgs",
+     "file": "noto/1f99a.tgs",
+     "sha256": "5c15bfad2f52f8ecad073c392587aeb9b5552a01a767aefb192ee80dbd326c9a",
+     "bytes": 23826
+    },
+    {
+     "id": "noto/1f426_200d_1f525",
+     "emoji": "🐦‍🔥",
+     "name": "phoenix",
+     "format": "tgs",
+     "file": "noto/1f426_200d_1f525.tgs",
+     "sha256": "d151017d74ea4b02a2ea1e62f26ead55e0658c4e0872072628e57e496f707d5e",
+     "bytes": 146811
+    },
+    {
+     "id": "noto/1f427",
+     "emoji": "🐧",
+     "name": "penguin",
+     "format": "tgs",
+     "file": "noto/1f427.tgs",
+     "sha256": "8b41692d5047f2b8139a5b43a593ffb4772137cd23c7110e69f94ef77f707e3a",
+     "bytes": 17408
+    },
+    {
+     "id": "noto/1f9ad",
+     "emoji": "🦭",
+     "name": "seal",
+     "format": "tgs",
+     "file": "noto/1f9ad.tgs",
+     "sha256": "8a63010ced5b36effe73922affcb00664c8de1c2f3ef402a495fdab8a6ce6cd9",
+     "bytes": 99226
+    },
+    {
+     "id": "noto/1f988",
+     "emoji": "🦈",
+     "name": "shark",
+     "format": "tgs",
+     "file": "noto/1f988.tgs",
+     "sha256": "86dff349874b7cf9221a51a41e8ff198af5d16a1ee520af91931f26a65338904",
+     "bytes": 23905
+    },
+    {
+     "id": "noto/1facd",
+     "emoji": "🫍",
+     "name": "orca",
+     "format": "tgs",
+     "file": "noto/1facd.tgs",
+     "sha256": "0c4228c331b73e8413489903f75efc1698c2e283ee79b67785f49d609290db2a",
+     "bytes": 25317
+    },
+    {
+     "id": "noto/1f42c",
+     "emoji": "🐬",
+     "name": "dolphin",
+     "format": "tgs",
+     "file": "noto/1f42c.tgs",
+     "sha256": "362cf0e7e6df3c51951aace95dc8d54e645f5df9353118f43dc69efdc0ac3d52",
+     "bytes": 17540
+    },
+    {
+     "id": "noto/1f433",
+     "emoji": "🐳",
+     "name": "whale",
+     "format": "tgs",
+     "file": "noto/1f433.tgs",
+     "sha256": "5aacf30b988267736eb8e30ffb95730e9f7ed2d6d6c725a7556196dd052f875a",
+     "bytes": 15503
+    },
+    {
+     "id": "noto/1f41f",
+     "emoji": "🐟",
+     "name": "fish",
+     "format": "tgs",
+     "file": "noto/1f41f.tgs",
+     "sha256": "79b095d20f5ef48d061d51258bea16f9f809058afa25672c3d7792d8836e9bcc",
+     "bytes": 28568
+    },
+    {
+     "id": "noto/1f421",
+     "emoji": "🐡",
+     "name": "blowfish",
+     "format": "tgs",
+     "file": "noto/1f421.tgs",
+     "sha256": "ef3fd0b92fd52e61230f0b1b3fff67e39b48302f553a7ade5e2ed5a65b257fef",
+     "bytes": 16724
+    },
+    {
+     "id": "noto/1f99e",
+     "emoji": "🦞",
+     "name": "lobster",
+     "format": "tgs",
+     "file": "noto/1f99e.tgs",
+     "sha256": "b3af17721acd5ef9d14ecbc6f6fdfd0ea2af85433dc5acf5b83f4e850c09ac4e",
+     "bytes": 17438
+    },
+    {
+     "id": "noto/1f980",
+     "emoji": "🦀",
+     "name": "crab",
+     "format": "tgs",
+     "file": "noto/1f980.tgs",
+     "sha256": "38d7d42a018758133edab0120cb3fb382ffae2f69b7fa768da8235a2d5c89911",
+     "bytes": 15459
+    },
+    {
+     "id": "noto/1f419",
+     "emoji": "🐙",
+     "name": "octopus",
+     "format": "tgs",
+     "file": "noto/1f419.tgs",
+     "sha256": "9227d7e12572b3581ac52a59b10a29fbb5c17a0347d0bbebc21a1ef0fcd7ee46",
+     "bytes": 41042
+    },
+    {
+     "id": "noto/1fabc",
+     "emoji": "🪼",
+     "name": "jellyfish",
+     "format": "tgs",
+     "file": "noto/1fabc.tgs",
+     "sha256": "dc5157e001cd2d29c5b25527ff6ad17a20416c0085c353c3081ece2ed6cb6896",
+     "bytes": 25573
+    },
+    {
+     "id": "noto/1fae7",
+     "emoji": "🫧",
+     "name": "bubbles",
+     "format": "tgs",
+     "file": "noto/1fae7.tgs",
+     "sha256": "a0f0528c938753d823f69b0ab5ec2b3243856bc2fe87bb2e7bd6dbe64f278326",
+     "bytes": 4815
+    },
+    {
+     "id": "noto/1f982",
+     "emoji": "🦂",
+     "name": "scorpion",
+     "format": "tgs",
+     "file": "noto/1f982.tgs",
+     "sha256": "4376bc8bff4717a08283116160559b4a8f05fa6f9f2025be500d9e79a5106594",
+     "bytes": 16522
+    },
+    {
+     "id": "noto/1f577_fe0f",
+     "emoji": "🕷️",
+     "name": "spider",
+     "format": "tgs",
+     "file": "noto/1f577_fe0f.tgs",
+     "sha256": "2288cfe2167532854db158cbcb9d09e5c2363862a1886ce7697cbf25d76bccc4",
+     "bytes": 12689
+    },
+    {
+     "id": "noto/1f40c",
+     "emoji": "🐌",
+     "name": "snail",
+     "format": "tgs",
+     "file": "noto/1f40c.tgs",
+     "sha256": "1119e204bd7776f601f05192c740e32d40ebca7ab26e7a29e43c1fff10444972",
+     "bytes": 7114
+    },
+    {
+     "id": "noto/1f41c",
+     "emoji": "🐜",
+     "name": "ant",
+     "format": "tgs",
+     "file": "noto/1f41c.tgs",
+     "sha256": "9933ec8941690a4526aeb03fffaee6e6b364d02c81ccf89ef4fd2477b7978f37",
+     "bytes": 12161
+    },
+    {
+     "id": "noto/1f997",
+     "emoji": "🦗",
+     "name": "cricket",
+     "format": "tgs",
+     "file": "noto/1f997.tgs",
+     "sha256": "9705dcfef2a4f4efd2b5685d900adcc2221f471ecdbf4014f70bcae1d04a9d19",
+     "bytes": 15804
+    },
+    {
+     "id": "noto/1f99f",
+     "emoji": "🦟",
+     "name": "mosquito",
+     "format": "tgs",
+     "file": "noto/1f99f.tgs",
+     "sha256": "51f92f22caaf73d7621b65e5f86516e1939777a6ec965f6f7480c1cf5e014cde",
+     "bytes": 15260
+    },
+    {
+     "id": "noto/1fab3",
+     "emoji": "🪳",
+     "name": "cockroach",
+     "format": "tgs",
+     "file": "noto/1fab3.tgs",
+     "sha256": "766873b0657eae360cb7195225d3961ec48580e808327f84307f3fe496b0da8a",
+     "bytes": 12219
+    },
+    {
+     "id": "noto/1fab0",
+     "emoji": "🪰",
+     "name": "fly",
+     "format": "tgs",
+     "file": "noto/1fab0.tgs",
+     "sha256": "778ea4c2df06253419490dc0ce1c56ff6c01d5eaa249b24b2ad77ad709755354",
+     "bytes": 10671
+    },
+    {
+     "id": "noto/1f41d",
+     "emoji": "🐝",
+     "name": "bee",
+     "format": "tgs",
+     "file": "noto/1f41d.tgs",
+     "sha256": "4015c5bf33d248a1d28e30ff77676acb4c25a874888d7065eafb4b3a95bb1d27",
+     "bytes": 46366
+    },
+    {
+     "id": "noto/1f41e",
+     "emoji": "🐞",
+     "name": "lady bug",
+     "format": "tgs",
+     "file": "noto/1f41e.tgs",
+     "sha256": "1167bd649c729a35bfd05abec01a8665e5a5b94b23cb9487dd9268cbf5e06cf4",
+     "bytes": 25495
+    },
+    {
+     "id": "noto/1f98b",
+     "emoji": "🦋",
+     "name": "butterfly",
+     "format": "tgs",
+     "file": "noto/1f98b.tgs",
+     "sha256": "d31a7aed74528e814380be7ae615173d483ee1ab39cf13698cf16a9e3161de15",
+     "bytes": 49679
+    },
+    {
+     "id": "noto/1f41b",
+     "emoji": "🐛",
+     "name": "bug",
+     "format": "tgs",
+     "file": "noto/1f41b.tgs",
+     "sha256": "cadfb986e16d6f3bf80f507fed0c98c90245206b48b8c85d51d5105a6521aac2",
+     "bytes": 20394
+    },
+    {
+     "id": "noto/1fab1",
+     "emoji": "🪱",
+     "name": "worm",
+     "format": "tgs",
+     "file": "noto/1fab1.tgs",
+     "sha256": "0ebe9610c1c5e418a263cdbcfca5830904ced96eacdbd7230f2a1e91f08c5201",
+     "bytes": 56556
+    },
+    {
+     "id": "noto/1f43e",
+     "emoji": "🐾",
+     "name": "paw prints",
+     "format": "tgs",
+     "file": "noto/1f43e.tgs",
+     "sha256": "69ecf9447f84ea779f72e1edf21f7ee61eea93e39bf4f337f5d335d700193c68",
+     "bytes": 2290
+    }
+   ]
+  },
+  {
+   "id": "noto-food",
+   "title": "Food",
+   "stickers": [
+    {
+     "id": "noto/1f353",
+     "emoji": "🍓",
+     "name": "strawberry",
+     "format": "tgs",
+     "file": "noto/1f353.tgs",
+     "sha256": "761c1b93989b470783a3228bd3d8fd658660e26acd726c9550350510e38a015c",
+     "bytes": 13280
+    },
+    {
+     "id": "noto/1f352",
+     "emoji": "🍒",
+     "name": "cherries",
+     "format": "tgs",
+     "file": "noto/1f352.tgs",
+     "sha256": "04bd0b2c4aa44543b293f49a3b1f9c15d49059ae804f1fe2f7d3b9e4e326f5cb",
+     "bytes": 4610
+    },
+    {
+     "id": "noto/1f34e",
+     "emoji": "🍎",
+     "name": "red apple",
+     "format": "tgs",
+     "file": "noto/1f34e.tgs",
+     "sha256": "e160f4412f4b28dd661d45edbd7cf778edb2bec16c99b53ced9b31a771c83948",
+     "bytes": 4629
+    },
+    {
+     "id": "noto/1f345",
+     "emoji": "🍅",
+     "name": "tomato",
+     "format": "tgs",
+     "file": "noto/1f345.tgs",
+     "sha256": "8dd29404ec24deb2dc4fc787906575b2e9609680ea8d2c4035e64ee93d2f7f9a",
+     "bytes": 17701
+    },
+    {
+     "id": "noto/1f349",
+     "emoji": "🍉",
+     "name": "watermelon",
+     "format": "tgs",
+     "file": "noto/1f349.tgs",
+     "sha256": "03194b5dd51932d3e6ed4f55ae313a99880d5b17dec5c256c45a96bda17432d3",
+     "bytes": 9319
+    },
+    {
+     "id": "noto/1f34a",
+     "emoji": "🍊",
+     "name": "tangerine",
+     "format": "tgs",
+     "file": "noto/1f34a.tgs",
+     "sha256": "338a07eff8076d0d690304aff14216ba6db199cf45e31372deab0e286beb7831",
+     "bytes": 4520
+    },
+    {
+     "id": "noto/1f955",
+     "emoji": "🥕",
+     "name": "carrot",
+     "format": "tgs",
+     "file": "noto/1f955.tgs",
+     "sha256": "2c2bfb1b733bbcfdedfc05b01a61efbc005bb50dda5054be85f6ae97b6222ce3",
+     "bytes": 6836
+    },
+    {
+     "id": "noto/1f96d",
+     "emoji": "🥭",
+     "name": "mango",
+     "format": "tgs",
+     "file": "noto/1f96d.tgs",
+     "sha256": "7c46d8507d957575eef769c0949e4c84b41b61b7cd7b07c9202d1e91878ffd45",
+     "bytes": 5367
+    },
+    {
+     "id": "noto/1f34d",
+     "emoji": "🍍",
+     "name": "pineapple",
+     "format": "tgs",
+     "file": "noto/1f34d.tgs",
+     "sha256": "833652e5b66446623395eef877a419513612e1000695c5e45cf3ca266857dcd6",
+     "bytes": 14737
+    },
+    {
+     "id": "noto/1f33d",
+     "emoji": "🌽",
+     "name": "ear of corn",
+     "format": "tgs",
+     "file": "noto/1f33d.tgs",
+     "sha256": "ead91d5e98407a580a5754a696cd864b3b0cfc895a1684dfb529588c3eda80ce",
+     "bytes": 19854
+    },
+    {
+     "id": "noto/1f34b",
+     "emoji": "🍋",
+     "name": "lemon",
+     "format": "tgs",
+     "file": "noto/1f34b.tgs",
+     "sha256": "a9d270dfe1aae4f6e2f8f47924dbdda66f094783a38e90ac1b2f9e33031b85da",
+     "bytes": 5505
+    },
+    {
+     "id": "noto/1f348",
+     "emoji": "🍈",
+     "name": "melon",
+     "format": "tgs",
+     "file": "noto/1f348.tgs",
+     "sha256": "2e624289f10104b3c31098cae21589e0bc10e516ef8f00f35f1f67d9b51b157e",
+     "bytes": 9936
+    },
+    {
+     "id": "noto/1f350",
+     "emoji": "🍐",
+     "name": "pear",
+     "format": "tgs",
+     "file": "noto/1f350.tgs",
+     "sha256": "dcdcc31c93187fad6208273e1b67540bd4721503a325ff3be726caf0bd2caf23",
+     "bytes": 5658
+    },
+    {
+     "id": "noto/1fadb",
+     "emoji": "🫛",
+     "name": "pea pod",
+     "format": "tgs",
+     "file": "noto/1fadb.tgs",
+     "sha256": "6728618e3c58936a3b1c2bf3821772cd2ae20c91202eff5865c73ce8a0d51169",
+     "bytes": 6411
+    },
+    {
+     "id": "noto/1f96c",
+     "emoji": "🥬",
+     "name": "leafy green",
+     "format": "tgs",
+     "file": "noto/1f96c.tgs",
+     "sha256": "29bd5e0d536bfa6038510dcd5648f0bcd2b39d2cde252a6ce4681ea2f2459ca9",
+     "bytes": 8272
+    },
+    {
+     "id": "noto/1fad1",
+     "emoji": "🫑",
+     "name": "bell pepper",
+     "format": "tgs",
+     "file": "noto/1fad1.tgs",
+     "sha256": "afadda9e747efbb563e04b231a87889a38bcdae3b3cea3485e0c40a2f1b929c9",
+     "bytes": 8418
+    },
+    {
+     "id": "noto/1f95d",
+     "emoji": "🥝",
+     "name": "kiwi fruit",
+     "format": "tgs",
+     "file": "noto/1f95d.tgs",
+     "sha256": "1c48badc9cda1fcf48b7b5bde7531c461474c48445398159bebf0da6c9050a68",
+     "bytes": 17042
+    },
+    {
+     "id": "noto/1f951",
+     "emoji": "🥑",
+     "name": "avocado",
+     "format": "tgs",
+     "file": "noto/1f951.tgs",
+     "sha256": "d5af3d48026d6aff2511b8504634727f22b86cbf16f3700f38f954b327981937",
+     "bytes": 2383
+    },
+    {
+     "id": "noto/1f966",
+     "emoji": "🥦",
+     "name": "broccoli",
+     "format": "tgs",
+     "file": "noto/1f966.tgs",
+     "sha256": "cbf1892a1716499a7ea6fd035e37c136d73b2c4d01e6216a546cb7d8b05fed15",
+     "bytes": 13858
+    },
+    {
+     "id": "noto/1f952",
+     "emoji": "🥒",
+     "name": "cucumber",
+     "format": "tgs",
+     "file": "noto/1f952.tgs",
+     "sha256": "5e3890484069090c8ada43b93b8fa7762d93d1157cf5955551fc7855b70c081d",
+     "bytes": 6073
+    },
+    {
+     "id": "noto/1fad0",
+     "emoji": "🫐",
+     "name": "blueberries",
+     "format": "tgs",
+     "file": "noto/1fad0.tgs",
+     "sha256": "5cfe6093b1e9cb2f3c225f51e5384ab1701866eb2140aae1b22078a2fe076740",
+     "bytes": 3229
+    },
+    {
+     "id": "noto/1f347",
+     "emoji": "🍇",
+     "name": "grapes",
+     "format": "tgs",
+     "file": "noto/1f347.tgs",
+     "sha256": "39150c1c0d82c3b1b0e98f31ca52eb7767be6647a0c4750b05a45ce2f2c544f1",
+     "bytes": 13480
+    },
+    {
+     "id": "noto/1fadc",
+     "emoji": "🫜",
+     "name": "root vegetable",
+     "format": "tgs",
+     "file": "noto/1fadc.tgs",
+     "sha256": "28ea0744786fcb678a5c367db875ec2c0ed7d7c3cfe6b4fe49361124209b4ad3",
+     "bytes": 4986
+    },
+    {
+     "id": "noto/1f954",
+     "emoji": "🥔",
+     "name": "potato",
+     "format": "tgs",
+     "file": "noto/1f954.tgs",
+     "sha256": "c98fa9d32b1f96ecdd8763a0f92a5a74b2b9bd0feb9b2d10c003263367523d3e",
+     "bytes": 6387
+    },
+    {
+     "id": "noto/1f9c5",
+     "emoji": "🧅",
+     "name": "onion",
+     "format": "tgs",
+     "file": "noto/1f9c5.tgs",
+     "sha256": "4050187b0357fbeb1b7549aceb8089467caefbf48b1c4580360286c507a6b59d",
+     "bytes": 12928
+    },
+    {
+     "id": "noto/1fada",
+     "emoji": "🫚",
+     "name": "ginger",
+     "format": "tgs",
+     "file": "noto/1fada.tgs",
+     "sha256": "3a2fda7c880b3d6138a5647845c486d541766d235da761a4cc457cecdc5790e9",
+     "bytes": 10712
+    },
+    {
+     "id": "noto/1f9c4",
+     "emoji": "🧄",
+     "name": "garlic",
+     "format": "tgs",
+     "file": "noto/1f9c4.tgs",
+     "sha256": "178cab1740c3e135db532d22ac2a386c40426f04329c1dc3c35669788d4212b8",
+     "bytes": 9596
+    },
+    {
+     "id": "noto/1fad8",
+     "emoji": "🫘",
+     "name": "beans",
+     "format": "tgs",
+     "file": "noto/1fad8.tgs",
+     "sha256": "4ed615f6bcc9dde7d94bd3fd0cdc88607b3ee0fe28dbc5a86e3d8b0153d2a09c",
+     "bytes": 2750
+    },
+    {
+     "id": "noto/1f35e",
+     "emoji": "🍞",
+     "name": "bread",
+     "format": "tgs",
+     "file": "noto/1f35e.tgs",
+     "sha256": "a1681b0d78ec5f47d67bc19b94083f536b0954070ab831262b07a405cec2e21e",
+     "bytes": 5565
+    },
+    {
+     "id": "noto/1f95e",
+     "emoji": "🥞",
+     "name": "pancakes",
+     "format": "tgs",
+     "file": "noto/1f95e.tgs",
+     "sha256": "eaf754213d507276237d8318769b8bfe740e8903e806be9e4b337065d4d6f22f",
+     "bytes": 39344
+    },
+    {
+     "id": "noto/1f373",
+     "emoji": "🍳",
+     "name": "cooking",
+     "format": "tgs",
+     "file": "noto/1f373.tgs",
+     "sha256": "e888088d0cf4d680da869099b8fa867497c824b6d66a6fc0181e92e7232da54a",
+     "bytes": 5726
+    },
+    {
+     "id": "noto/1f9c0",
+     "emoji": "🧀",
+     "name": "cheese wedge",
+     "format": "tgs",
+     "file": "noto/1f9c0.tgs",
+     "sha256": "cf6556dda2bfdaa57df058a4a6fd33790ffebbaa77bf8ebba165d64700b66280",
+     "bytes": 14097
+    },
+    {
+     "id": "noto/1f953",
+     "emoji": "🥓",
+     "name": "bacon",
+     "format": "tgs",
+     "file": "noto/1f953.tgs",
+     "sha256": "14db11ce08a9b098de00418bd585d90389cab4e76ad207fcc6fa5243e62d8462",
+     "bytes": 49599
+    },
+    {
+     "id": "noto/1f357",
+     "emoji": "🍗",
+     "name": "poultry leg",
+     "format": "tgs",
+     "file": "noto/1f357.tgs",
+     "sha256": "ff67814a7477009e6927100a9c8a9c45d4fb5084eea526dda219ba15ab8fb816",
+     "bytes": 12290
+    },
+    {
+     "id": "noto/1f354",
+     "emoji": "🍔",
+     "name": "hamburger",
+     "format": "tgs",
+     "file": "noto/1f354.tgs",
+     "sha256": "c92bc73e1404e30f10a3029045623fc3f566afca7fc1f7813454e49746e583a6",
+     "bytes": 28687
+    },
+    {
+     "id": "noto/1f32d",
+     "emoji": "🌭",
+     "name": "hot dog",
+     "format": "tgs",
+     "file": "noto/1f32d.tgs",
+     "sha256": "8ce652bfbbf7b678a8767a06eebdd6fb31ab66af4d813edc572dd4865dd3b0da",
+     "bytes": 10851
+    },
+    {
+     "id": "noto/1f968",
+     "emoji": "🥨",
+     "name": "pretzel",
+     "format": "tgs",
+     "file": "noto/1f968.tgs",
+     "sha256": "7e7c46b9d28ec74a14d6454110a99372672d514cf8973b20125b1311df06c27a",
+     "bytes": 30589
+    },
+    {
+     "id": "noto/1f355",
+     "emoji": "🍕",
+     "name": "pizza",
+     "format": "tgs",
+     "file": "noto/1f355.tgs",
+     "sha256": "d344d55007e8ada964079f8e11e96539f6e1519a2627920d5f9cfc232845ff68",
+     "bytes": 23180
+    },
+    {
+     "id": "noto/1f32e",
+     "emoji": "🌮",
+     "name": "taco",
+     "format": "tgs",
+     "file": "noto/1f32e.tgs",
+     "sha256": "478a20701d55fac85375b55a13f8e88d645d7fec9cc4a8737427965f12eac2e3",
+     "bytes": 36038
+    },
+    {
+     "id": "noto/1f32f",
+     "emoji": "🌯",
+     "name": "burrito",
+     "format": "tgs",
+     "file": "noto/1f32f.tgs",
+     "sha256": "489472a4b3f1a870906ae4874dfeeb8015d794121034aeefbd84f8b49e5eaa1a",
+     "bytes": 31444
+    },
+    {
+     "id": "noto/1f35d",
+     "emoji": "🍝",
+     "name": "spaghetti",
+     "format": "tgs",
+     "file": "noto/1f35d.tgs",
+     "sha256": "2eecca5873e21401dea6c02e28a27c06eb77c2ac8d22fd5cb47c9cffdbc830e1",
+     "bytes": 24330
+    },
+    {
+     "id": "noto/1f957",
+     "emoji": "🥗",
+     "name": "green salad",
+     "format": "tgs",
+     "file": "noto/1f957.tgs",
+     "sha256": "49f0d421ec4342bb6e91ab944059e135edfe6092ac5976bda99a1738d7e43071",
+     "bytes": 20096
+    },
+    {
+     "id": "noto/1f35c",
+     "emoji": "🍜",
+     "name": "steaming bowl",
+     "format": "tgs",
+     "file": "noto/1f35c.tgs",
+     "sha256": "94d50a79f2d9500d80c047612fbce4d93210ede89f051cb0fd3bb21e410be70b",
+     "bytes": 14249
+    },
+    {
+     "id": "noto/1f362",
+     "emoji": "🍢",
+     "name": "oden",
+     "format": "tgs",
+     "file": "noto/1f362.tgs",
+     "sha256": "a3a75359521f69c6ea67908313f3e8f2aba72fbbc9418d28b83d9140dc795d4b",
+     "bytes": 15687
+    },
+    {
+     "id": "noto/1f361",
+     "emoji": "🍡",
+     "name": "dango",
+     "format": "tgs",
+     "file": "noto/1f361.tgs",
+     "sha256": "e3042cd35f556fa8876f9e1d58fa91238742c615626c121e1cc4f74c6e232534",
+     "bytes": 5226
+    },
+    {
+     "id": "noto/1f368",
+     "emoji": "🍨",
+     "name": "ice cream",
+     "format": "tgs",
+     "file": "noto/1f368.tgs",
+     "sha256": "3efcd6ca97339b8b2510e0e20fea019a4afcf1078dbc084b4b861a7a6691fe6d",
+     "bytes": 16708
+    },
+    {
+     "id": "noto/1f366",
+     "emoji": "🍦",
+     "name": "soft ice cream",
+     "format": "tgs",
+     "file": "noto/1f366.tgs",
+     "sha256": "af2d8fbb30169b62a45cc296b70c3f1ee57775552463a1e61c635517e19f728c",
+     "bytes": 92456
+    },
+    {
+     "id": "noto/1f967",
+     "emoji": "🥧",
+     "name": "pie",
+     "format": "tgs",
+     "file": "noto/1f967.tgs",
+     "sha256": "859b3b84ffb692e9b7a18e96f1396035b4e4f700720bd364787eb00f14a9467d",
+     "bytes": 11689
+    },
+    {
+     "id": "noto/1f369",
+     "emoji": "🍩",
+     "name": "doughnut",
+     "format": "tgs",
+     "file": "noto/1f369.tgs",
+     "sha256": "ce0929029ca5bd8b5afc75aca9157f327df76c0856b1cd4380d434beb1f52aa6",
+     "bytes": 21071
+    },
+    {
+     "id": "noto/1f36a",
+     "emoji": "🍪",
+     "name": "cookie",
+     "format": "tgs",
+     "file": "noto/1f36a.tgs",
+     "sha256": "16c10a3d4d2a8d0f38f5a2e6bd354b529d0f33233e89c633e6d7cdea857dd2ab",
+     "bytes": 27245
+    },
+    {
+     "id": "noto/1f9c2",
+     "emoji": "🧂",
+     "name": "salt",
+     "format": "tgs",
+     "file": "noto/1f9c2.tgs",
+     "sha256": "54ddd7322fd8e3b05c727c34cdf96d33e5c95eedb58b420170ca1367c2fa91b7",
+     "bytes": 7892
+    },
+    {
+     "id": "noto/1f37f",
+     "emoji": "🍿",
+     "name": "popcorn",
+     "format": "tgs",
+     "file": "noto/1f37f.tgs",
+     "sha256": "e8fd4441151381083d51fd7f8f5ff5b470cf28a100f046bbc70e0a6565d0f41c",
+     "bytes": 19082
+    },
+    {
+     "id": "noto/1f9cb",
+     "emoji": "🧋",
+     "name": "bubble tea",
+     "format": "tgs",
+     "file": "noto/1f9cb.tgs",
+     "sha256": "e8d1b0d80c652af8e8a302b065e743708fbcf68dadf48effb240027dd54424e2",
+     "bytes": 13878
+    },
+    {
+     "id": "noto/1f9c3",
+     "emoji": "🧃",
+     "name": "beverage box",
+     "format": "tgs",
+     "file": "noto/1f9c3.tgs",
+     "sha256": "6ceb29fc4f45211498ef4ad28b849c1578840ce1556d9f3154b74c49025131c6",
+     "bytes": 9578
+    },
+    {
+     "id": "noto/1f37c",
+     "emoji": "🍼",
+     "name": "baby bottle",
+     "format": "tgs",
+     "file": "noto/1f37c.tgs",
+     "sha256": "bbb921997b89761bddc96b411569b473da11907cdaaf9203209cf84a4de3d4e1",
+     "bytes": 8283
+    },
+    {
+     "id": "noto/1f375",
+     "emoji": "🍵",
+     "name": "teacup without handle",
+     "format": "tgs",
+     "file": "noto/1f375.tgs",
+     "sha256": "b03ddbd11209feedf21fa9393c09982283bba7c02cec1b07bee531a57b4549cd",
+     "bytes": 8625
+    },
+    {
+     "id": "noto/2615",
+     "emoji": "☕",
+     "name": "hot beverage",
+     "format": "tgs",
+     "file": "noto/2615.tgs",
+     "sha256": "196f00e6eea23a949184f5a2943a8449d87bb8017cef9a029afff04976937aa7",
+     "bytes": 8784
+    },
+    {
+     "id": "noto/1fad6",
+     "emoji": "🫖",
+     "name": "teapot",
+     "format": "tgs",
+     "file": "noto/1fad6.tgs",
+     "sha256": "4eccded1552bff9be3f464f825bb68f15385722799d7186a709afec95cb96ea7",
+     "bytes": 6175
+    },
+    {
+     "id": "noto/1f9c9",
+     "emoji": "🧉",
+     "name": "mate",
+     "format": "tgs",
+     "file": "noto/1f9c9.tgs",
+     "sha256": "22defd19c5b5646adf490ed7393240a0429951d8ee6e2de52f63ac4bc5c14471",
+     "bytes": 4489
+    },
+    {
+     "id": "noto/1f37b",
+     "emoji": "🍻",
+     "name": "clinking beer mugs",
+     "format": "tgs",
+     "file": "noto/1f37b.tgs",
+     "sha256": "f2300c2208705b3297b3902b6d0c533c44da2b91420885ed8060d72f48f2b057",
+     "bytes": 15733
+    },
+    {
+     "id": "noto/1f942",
+     "emoji": "🥂",
+     "name": "clinking glasses",
+     "format": "tgs",
+     "file": "noto/1f942.tgs",
+     "sha256": "212710bbefb2590ebe008d114eed323f34c94ac70875bd312c9c9b870e4658e8",
+     "bytes": 11759
+    },
+    {
+     "id": "noto/1f37e",
+     "emoji": "🍾",
+     "name": "bottle with popping cork",
+     "format": "tgs",
+     "file": "noto/1f37e.tgs",
+     "sha256": "454f5cf43f585d883087a49cdeeb1eb9e3b2b89de79a0112058d7f8fb58ec861",
+     "bytes": 6378
+    },
+    {
+     "id": "noto/1f377",
+     "emoji": "🍷",
+     "name": "wine glass",
+     "format": "tgs",
+     "file": "noto/1f377.tgs",
+     "sha256": "1d0c4de441e110fe73bfeb51b255039cf811650e1815fe90471de5af15e6d362",
+     "bytes": 12221
+    },
+    {
+     "id": "noto/1fad7",
+     "emoji": "🫗",
+     "name": "pour",
+     "format": "tgs",
+     "file": "noto/1fad7.tgs",
+     "sha256": "ae04dfb46d32a512cd29875922739855ef6c5ef471dd1b22fcdaacfb971afb76",
+     "bytes": 10181
+    },
+    {
+     "id": "noto/1f379",
+     "emoji": "🍹",
+     "name": "tropical drink",
+     "format": "tgs",
+     "file": "noto/1f379.tgs",
+     "sha256": "37ffd6db96c6fe1ada55cb9b94c933567ea47e1e261b4d4b0455ba0388bf46da",
+     "bytes": 12726
+    },
+    {
+     "id": "noto/1f962",
+     "emoji": "🥢",
+     "name": "chopsticks",
+     "format": "tgs",
+     "file": "noto/1f962.tgs",
+     "sha256": "8eaa963b449ecf993c944f6ff26de1bf3db71c4d3c1384264775bbe536847a70",
+     "bytes": 1528
+    },
+    {
+     "id": "noto/1f37d_fe0f",
+     "emoji": "🍽️",
+     "name": "fork and knife with plate",
+     "format": "tgs",
+     "file": "noto/1f37d_fe0f.tgs",
+     "sha256": "f5dcf20d4df77abfcbf2eaaffcd098c96cf38f945833faa8170fdb9c03f56ac4",
+     "bytes": 8951
+    }
+   ]
+  },
+  {
+   "id": "noto-activities",
+   "title": "Activities",
+   "stickers": [
+    {
+     "id": "noto/1f388",
+     "emoji": "🎈",
+     "name": "balloon",
+     "format": "tgs",
+     "file": "noto/1f388.tgs",
+     "sha256": "9b62f16a22858ca760d02bb9ed2cb8e9aab59acfa29f2543fc69a94f5f619284",
+     "bytes": 3467
+    },
+    {
+     "id": "noto/1f382",
+     "emoji": "🎂",
+     "name": "birthday cake",
+     "format": "tgs",
+     "file": "noto/1f382.tgs",
+     "sha256": "3e817d06d400444ae06f30246fee4d0ce6931c0685957a0b1854d244ba9e8017",
+     "bytes": 12486
+    },
+    {
+     "id": "noto/1f381",
+     "emoji": "🎁",
+     "name": "wrapped gift",
+     "format": "tgs",
+     "file": "noto/1f381.tgs",
+     "sha256": "536731d41e4333639c0bb40e4ce54400dbf45cbcf0c7bac5b63e9f15ec319ccf",
+     "bytes": 8013
+    },
+    {
+     "id": "noto/1f386",
+     "emoji": "🎆",
+     "name": "fireworks",
+     "format": "tgs",
+     "file": "noto/1f386.tgs",
+     "sha256": "9ebbdf6c8c0eea9b61967aa51701bad592b91a31d3ba8ee76d4b9e65e530b724",
+     "bytes": 19565
+    },
+    {
+     "id": "noto/1fa94",
+     "emoji": "🪔",
+     "name": "diya lamp",
+     "format": "tgs",
+     "file": "noto/1fa94.tgs",
+     "sha256": "29b39dfb5cf5fff2c723af2547b62012521af6740174cdb4f894b41565594762",
+     "bytes": 7304
+    },
+    {
+     "id": "noto/1fa85",
+     "emoji": "🪅",
+     "name": "piñata",
+     "format": "tgs",
+     "file": "noto/1fa85.tgs",
+     "sha256": "101218ee7098ecd408eeaf1c83c62b30b5872de6a94424b8edede7ce59bfec37",
+     "bytes": 42562
+    },
+    {
+     "id": "noto/1faa9",
+     "emoji": "🪩",
+     "name": "mirror ball",
+     "format": "tgs",
+     "file": "noto/1faa9.tgs",
+     "sha256": "4ba60dd7cf1bb4b446bc96c8a61cb40ff4991f498db0b4f7bda7d19394937ece",
+     "bytes": 15429
+    },
+    {
+     "id": "noto/1f947",
+     "emoji": "🥇",
+     "name": "gold medal",
+     "format": "tgs",
+     "file": "noto/1f947.tgs",
+     "sha256": "10711d879c8930b7f5062e454033143a013a53fd85e853d5936325f5e92778fa",
+     "bytes": 4407
+    },
+    {
+     "id": "noto/1f948",
+     "emoji": "🥈",
+     "name": "silver medal",
+     "format": "tgs",
+     "file": "noto/1f948.tgs",
+     "sha256": "013de7b5d15c10cc1a339f0381b2c9d998fc0ad9be99c609250d5f02e8feb431",
+     "bytes": 4698
+    },
+    {
+     "id": "noto/1f949",
+     "emoji": "🥉",
+     "name": "bronze medal",
+     "format": "tgs",
+     "file": "noto/1f949.tgs",
+     "sha256": "a19e0b167fa1c8ebeba9799709cc090dca9e3171f620c29972feecbb744c4b1f",
+     "bytes": 4922
+    },
+    {
+     "id": "noto/1f3c6",
+     "emoji": "🏆",
+     "name": "trophy",
+     "format": "tgs",
+     "file": "noto/1f3c6.tgs",
+     "sha256": "849aa3d66384a8f5e8973f89a330f5aa6091638839cdfdcdafc56861c8291e3c",
+     "bytes": 7456
+    },
+    {
+     "id": "noto/26bd",
+     "emoji": "⚽",
+     "name": "soccer ball",
+     "format": "tgs",
+     "file": "noto/26bd.tgs",
+     "sha256": "d7d9dca75a9e594a11795dcf7cd49dc448377f685d85449856f290a764858063",
+     "bytes": 6367
+    },
+    {
+     "id": "noto/26be",
+     "emoji": "⚾",
+     "name": "baseball",
+     "format": "tgs",
+     "file": "noto/26be.tgs",
+     "sha256": "c447f7bd9a24f4417371920cf1095b615dc7ddb933324841a07bea4c2fe92a81",
+     "bytes": 20947
+    },
+    {
+     "id": "noto/1f94e",
+     "emoji": "🥎",
+     "name": "softball",
+     "format": "tgs",
+     "file": "noto/1f94e.tgs",
+     "sha256": "efcfc3e0a2546134ac273cfddb5bef94b0e9c21dbfb05cf3c9f27bcc1d0eb819",
+     "bytes": 20988
+    },
+    {
+     "id": "noto/1f3c0",
+     "emoji": "🏀",
+     "name": "basketball",
+     "format": "tgs",
+     "file": "noto/1f3c0.tgs",
+     "sha256": "5b95475e624dede01178a1909002e684ea19851a7e6d6ff9615eb937a358254c",
+     "bytes": 4764
+    },
+    {
+     "id": "noto/1f3c9",
+     "emoji": "🏉",
+     "name": "rugby football",
+     "format": "tgs",
+     "file": "noto/1f3c9.tgs",
+     "sha256": "86e3f888ee2be9031192e11cf4a9cbb935d551a447b70cd449c707ee95bbaee7",
+     "bytes": 21994
+    },
+    {
+     "id": "noto/1f3be",
+     "emoji": "🎾",
+     "name": "tennis",
+     "format": "tgs",
+     "file": "noto/1f3be.tgs",
+     "sha256": "340c05a801b1c1e77ced2e419e5dff8d67c792c36a8eb9d62af28c3b779dcb5a",
+     "bytes": 15118
+    },
+    {
+     "id": "noto/1f3f8",
+     "emoji": "🏸",
+     "name": "badminton",
+     "format": "tgs",
+     "file": "noto/1f3f8.tgs",
+     "sha256": "fbaccae7248e0847a3f703511873576d2caeb105f280b03f3a470a4c27e4f15b",
+     "bytes": 16118
+    },
+    {
+     "id": "noto/1f94d",
+     "emoji": "🥍",
+     "name": "lacrosse",
+     "format": "tgs",
+     "file": "noto/1f94d.tgs",
+     "sha256": "4d3cecc80daeb45406f8262ac1f53ca566768a5d11d041cb8c16b62aba2a0e92",
+     "bytes": 31540
+    },
+    {
+     "id": "noto/1f3cf",
+     "emoji": "🏏",
+     "name": "cricket game",
+     "format": "tgs",
+     "file": "noto/1f3cf.tgs",
+     "sha256": "8319473a99136273af2d9f02476e6c9b217c084944ad341503cb02ea32b94a36",
+     "bytes": 7020
+    },
+    {
+     "id": "noto/1f3d1",
+     "emoji": "🏑",
+     "name": "field hockey",
+     "format": "tgs",
+     "file": "noto/1f3d1.tgs",
+     "sha256": "be4887fdfb98bc620e0bee44aa04fddabcf1a23b810038c07bf07d055f0009f9",
+     "bytes": 5023
+    },
+    {
+     "id": "noto/1f3d2",
+     "emoji": "🏒",
+     "name": "ice hockey",
+     "format": "tgs",
+     "file": "noto/1f3d2.tgs",
+     "sha256": "e40abb7a6ebf257824680b10a86ca6ee1b551c9b37d6a3c95912dce207a42c41",
+     "bytes": 4455
+    },
+    {
+     "id": "noto/1f3bf",
+     "emoji": "🎿",
+     "name": "skis",
+     "format": "tgs",
+     "file": "noto/1f3bf.tgs",
+     "sha256": "d3a229d75dc2f14da8ef47f2f667950d55843381b9ad9997af30ca959ca18a90",
+     "bytes": 15660
+    },
+    {
+     "id": "noto/26f8_fe0f",
+     "emoji": "⛸️",
+     "name": "ice skate",
+     "format": "tgs",
+     "file": "noto/26f8_fe0f.tgs",
+     "sha256": "7760e6ba3dfe45624931b245fb880aa73abaf88ec613b0e4cfc4f376864233ec",
+     "bytes": 24661
+    },
+    {
+     "id": "noto/1f6fc",
+     "emoji": "🛼",
+     "name": "roller skates",
+     "format": "tgs",
+     "file": "noto/1f6fc.tgs",
+     "sha256": "a49aebbfac8a7aaecfd10e35484865008a073aab3e1f1bc81bae0a97a71ee003",
+     "bytes": 26522
+    },
+    {
+     "id": "noto/1fa70",
+     "emoji": "🩰",
+     "name": "ballet shoes",
+     "format": "tgs",
+     "file": "noto/1fa70.tgs",
+     "sha256": "bf19009b285474d50953be2453fc6c2be8a25196ea265e57014a3a1289b6ffaf",
+     "bytes": 18944
+    },
+    {
+     "id": "noto/1f6f9",
+     "emoji": "🛹",
+     "name": "skateboard",
+     "format": "tgs",
+     "file": "noto/1f6f9.tgs",
+     "sha256": "0fc008ef93415466528af8b70cd143aa615a3ac85089fa349c30400267bfc3ea",
+     "bytes": 11651
+    },
+    {
+     "id": "noto/26f3",
+     "emoji": "⛳",
+     "name": "flag in hole",
+     "format": "tgs",
+     "file": "noto/26f3.tgs",
+     "sha256": "a3b64ebb7e95c0658efb30029d339f6fbba445158d16283554a24814872be7bc",
+     "bytes": 5059
+    },
+    {
+     "id": "noto/1f3af",
+     "emoji": "🎯",
+     "name": "direct hit",
+     "format": "tgs",
+     "file": "noto/1f3af.tgs",
+     "sha256": "8a355481caab5270a248df8f86315206639b3329541b17bb06a42c2425527979",
+     "bytes": 4964
+    },
+    {
+     "id": "noto/1f94f",
+     "emoji": "🥏",
+     "name": "flying disc",
+     "format": "tgs",
+     "file": "noto/1f94f.tgs",
+     "sha256": "9a40957db1a7cdc3aad3c756ca53f5b2ac7d2706660485294aea7f734c862abc",
+     "bytes": 8971
+    },
+    {
+     "id": "noto/1fa83",
+     "emoji": "🪃",
+     "name": "boomerang",
+     "format": "tgs",
+     "file": "noto/1fa83.tgs",
+     "sha256": "ffa336941d488ad147080b25c7842c02aacf71f19e354ae3039d39c914aaacd4",
+     "bytes": 17917
+    },
+    {
+     "id": "noto/1fa81",
+     "emoji": "🪁",
+     "name": "kite",
+     "format": "tgs",
+     "file": "noto/1fa81.tgs",
+     "sha256": "4e4d50029977572d1acdce7e52d48f818bee25303538e8dae465e2f9af37ba85",
+     "bytes": 9410
+    },
+    {
+     "id": "noto/1f3a3",
+     "emoji": "🎣",
+     "name": "fishing pole",
+     "format": "tgs",
+     "file": "noto/1f3a3.tgs",
+     "sha256": "9bf5a48141335d84d5440205b33d59099f4fa75b5dd18c87362e404ce85f22d2",
+     "bytes": 11416
+    },
+    {
+     "id": "noto/1f94b",
+     "emoji": "🥋",
+     "name": "martial arts uniform",
+     "format": "tgs",
+     "file": "noto/1f94b.tgs",
+     "sha256": "7f74011a9411adca2258471cac85101cc2ef1123cd0e26e2eaf73415e77be60f",
+     "bytes": 32407
+    },
+    {
+     "id": "noto/1f3b1",
+     "emoji": "🎱",
+     "name": "8 ball",
+     "format": "tgs",
+     "file": "noto/1f3b1.tgs",
+     "sha256": "6d95c30ebec689b02fd24f6e38dc3f04bfbfe8a41c94e06d4d930942bb04c7d5",
+     "bytes": 3271
+    },
+    {
+     "id": "noto/1f3d3",
+     "emoji": "🏓",
+     "name": "ping pong",
+     "format": "tgs",
+     "file": "noto/1f3d3.tgs",
+     "sha256": "31347b169d29861f083c19e3d132c1c040a20dee0485b747c1d96212d045bc63",
+     "bytes": 6001
+    },
+    {
+     "id": "noto/1f3b3",
+     "emoji": "🎳",
+     "name": "bowling",
+     "format": "tgs",
+     "file": "noto/1f3b3.tgs",
+     "sha256": "23f6cc0b3619038a52d44a1f5a1ad7cbb6923a34b2b91794c3807aaf91184486",
+     "bytes": 5618
+    },
+    {
+     "id": "noto/265f_fe0f",
+     "emoji": "♟️",
+     "name": "chess pawn",
+     "format": "tgs",
+     "file": "noto/265f_fe0f.tgs",
+     "sha256": "6d5cbe3f6b9b028b5c90a23c882634144a7c7eaa9919dded6493d34e279c6160",
+     "bytes": 32084
+    },
+    {
+     "id": "noto/1f3b2",
+     "emoji": "🎲",
+     "name": "die",
+     "format": "tgs",
+     "file": "noto/1f3b2.tgs",
+     "sha256": "11c93bc5c78c1af670139551441bf21570a04c64c62875e31490b3666a90ed7a",
+     "bytes": 31004
+    },
+    {
+     "id": "noto/1f3b0",
+     "emoji": "🎰",
+     "name": "slot machine",
+     "format": "tgs",
+     "file": "noto/1f3b0.tgs",
+     "sha256": "e951eb9f61021220181be2c77b7eb01ade26dd6f218dfdb5bf13c0db4f21c29a",
+     "bytes": 12879
+    },
+    {
+     "id": "noto/1fa84",
+     "emoji": "🪄",
+     "name": "wand",
+     "format": "tgs",
+     "file": "noto/1fa84.tgs",
+     "sha256": "4d427759d7a9a2d02077dc38fe58552485d8e8950964360983ce23e173131e6f",
+     "bytes": 8987
+    },
+    {
+     "id": "noto/1f4f7",
+     "emoji": "📷",
+     "name": "camera",
+     "format": "tgs",
+     "file": "noto/1f4f7.tgs",
+     "sha256": "8de621cda01d76012e6a69104d5a18b97c62914ec1a1f5b5a71723a2c2754593",
+     "bytes": 3491
+    },
+    {
+     "id": "noto/1f4f8",
+     "emoji": "📸",
+     "name": "camera flash",
+     "format": "tgs",
+     "file": "noto/1f4f8.tgs",
+     "sha256": "479f37b56376bccff7654c94a251513b174d2d6c8d3cbf505c82c73f911d3abb",
+     "bytes": 4285
+    },
+    {
+     "id": "noto/1fadf",
+     "emoji": "🫟",
+     "name": "splatter",
+     "format": "tgs",
+     "file": "noto/1fadf.tgs",
+     "sha256": "a1a81d1f384ce35ea91069adf7f4c0d5ef94dd083be7ddbed659d7cef75b20b6",
+     "bytes": 8708
+    },
+    {
+     "id": "noto/1f3b7",
+     "emoji": "🎷",
+     "name": "saxophone",
+     "format": "tgs",
+     "file": "noto/1f3b7.tgs",
+     "sha256": "cfc071a6f70cba8605ef529d5874223ae2bd99fe1a5a88d59006faab44edfbc8",
+     "bytes": 10644
+    },
+    {
+     "id": "noto/1f3ba",
+     "emoji": "🎺",
+     "name": "trumpet",
+     "format": "tgs",
+     "file": "noto/1f3ba.tgs",
+     "sha256": "30930cc674bd15e384abae4351432ac9fc5cb4498d69ccf7605ad9997d7dc10d",
+     "bytes": 4815
+    },
+    {
+     "id": "noto/1fa8a",
+     "emoji": "🪊",
+     "name": "trombone",
+     "format": "tgs",
+     "file": "noto/1fa8a.tgs",
+     "sha256": "ec693e1dfc715b51c9d0796dbf64590c7d634f7efc5ffde277ac870a6de90f8c",
+     "bytes": 4972
+    },
+    {
+     "id": "noto/1f3b8",
+     "emoji": "🎸",
+     "name": "guitar",
+     "format": "tgs",
+     "file": "noto/1f3b8.tgs",
+     "sha256": "280528e9ee1e1dc843e80ed7935a62937ae468287a89cb2914b33daaf40c11ba",
+     "bytes": 5483
+    },
+    {
+     "id": "noto/1fa95",
+     "emoji": "🪕",
+     "name": "banjo",
+     "format": "tgs",
+     "file": "noto/1fa95.tgs",
+     "sha256": "76ccad2d57ca70a952ec6a23f3df43eb0f84f1eb8a9252b2c0a93f09f12697ea",
+     "bytes": 4409
+    },
+    {
+     "id": "noto/1f3bb",
+     "emoji": "🎻",
+     "name": "violin",
+     "format": "tgs",
+     "file": "noto/1f3bb.tgs",
+     "sha256": "bb02f846da8a3c58703761600f95c5daf418dbf2e55ac2a6854c3f24fc729006",
+     "bytes": 9115
+    },
+    {
+     "id": "noto/1fa89",
+     "emoji": "🪉",
+     "name": "harp",
+     "format": "tgs",
+     "file": "noto/1fa89.tgs",
+     "sha256": "56f7636aa537286990d3bc3668b77b82d6c2e25d25aefe350b0b29e687b4f8e9",
+     "bytes": 3377
+    },
+    {
+     "id": "noto/1f941",
+     "emoji": "🥁",
+     "name": "drum",
+     "format": "tgs",
+     "file": "noto/1f941.tgs",
+     "sha256": "985f1159cc6e34b77a3d231fd74250f85f185d6573dcb9fb184a8ec811f4179b",
+     "bytes": 5623
+    },
+    {
+     "id": "noto/1fa87",
+     "emoji": "🪇",
+     "name": "maracas",
+     "format": "tgs",
+     "file": "noto/1fa87.tgs",
+     "sha256": "5dc0b827d7c41fa7b200d105eb0e8a69d1b1955909126d7a8c7159fdd21c2459",
+     "bytes": 7631
+    },
+    {
+     "id": "noto/1f4fa",
+     "emoji": "📺",
+     "name": "television",
+     "format": "tgs",
+     "file": "noto/1f4fa.tgs",
+     "sha256": "d52a0f6133495a34717d32431ea381d7a42d2ad117e2daa522dde4a736c3bc14",
+     "bytes": 11050
+    },
+    {
+     "id": "noto/1f39e_fe0f",
+     "emoji": "🎞️",
+     "name": "film",
+     "format": "tgs",
+     "file": "noto/1f39e_fe0f.tgs",
+     "sha256": "4383e20e29bad75a82bf55f5f9ba3b30957e76e91950faa94acdc7040b3a9114",
+     "bytes": 5390
+    },
+    {
+     "id": "noto/1f3ac",
+     "emoji": "🎬",
+     "name": "clapper",
+     "format": "tgs",
+     "file": "noto/1f3ac.tgs",
+     "sha256": "dabd5e5cfca0b36b928e90b6100df2311592eff94a5f249e12c2961bad223524",
+     "bytes": 2881
+    },
+    {
+     "id": "noto/1f3ad",
+     "emoji": "🎭",
+     "name": "performing arts",
+     "format": "tgs",
+     "file": "noto/1f3ad.tgs",
+     "sha256": "6a5231771f693fcb87e1c98aa98c9b30ef06e9475d0c32ba400abc4b4d28d300",
+     "bytes": 12829
+    },
+    {
+     "id": "noto/1f39f_fe0f",
+     "emoji": "🎟️",
+     "name": "admission tickets",
+     "format": "tgs",
+     "file": "noto/1f39f_fe0f.tgs",
+     "sha256": "9b78da436d0864559838cd72964a42f6fc640708b2a6fe87c54047cfd221273c",
+     "bytes": 19557
+    }
+   ]
+  },
+  {
+   "id": "noto-travel",
+   "title": "Travel",
+   "stickers": [
+    {
+     "id": "noto/1f6d1",
+     "emoji": "🛑",
+     "name": "stop sign",
+     "format": "tgs",
+     "file": "noto/1f6d1.tgs",
+     "sha256": "359f4c167a844beb7ad645b3674f76b7b4a750ecf1c3488d327a41982597a468",
+     "bytes": 1176
+    },
+    {
+     "id": "noto/1f6a7",
+     "emoji": "🚧",
+     "name": "construction",
+     "format": "tgs",
+     "file": "noto/1f6a7.tgs",
+     "sha256": "5407efcbf69f91453bcaf305336ce297c28ab89f257210a163f1a0d76928abc7",
+     "bytes": 3102
+    },
+    {
+     "id": "noto/1f6a8",
+     "emoji": "🚨",
+     "name": "police car light",
+     "format": "tgs",
+     "file": "noto/1f6a8.tgs",
+     "sha256": "577315aaf7e60edadcfeb6c2a7c276e8f3292e8d543a3066a0ebb99cbd0a5793",
+     "bytes": 6425
+    },
+    {
+     "id": "noto/26fd",
+     "emoji": "⛽",
+     "name": "fuel pump",
+     "format": "tgs",
+     "file": "noto/26fd.tgs",
+     "sha256": "585da02c229928cd462415e8ef3b5b67f669ce0062d72208a765655b607e4a95",
+     "bytes": 7760
+    },
+    {
+     "id": "noto/1f6df",
+     "emoji": "🛟",
+     "name": "ring buoy",
+     "format": "tgs",
+     "file": "noto/1f6df.tgs",
+     "sha256": "95d68d583d19f089829cf24e2864e1975456f64ebcc7499b753ab11727804a93",
+     "bytes": 12729
+    },
+    {
+     "id": "noto/2693",
+     "emoji": "⚓",
+     "name": "anchor",
+     "format": "tgs",
+     "file": "noto/2693.tgs",
+     "sha256": "7998430faa84de6d09217ee80a74874760f1b8ce904ce3f1c508a187131cd613",
+     "bytes": 1966
+    },
+    {
+     "id": "noto/1f6a6",
+     "emoji": "🚦",
+     "name": "vertical traffic light",
+     "format": "tgs",
+     "file": "noto/1f6a6.tgs",
+     "sha256": "d4cbd8beca24da1132c5f6d39d78f8bb1f7cf507084de3c0be93f03a8bdb5a40",
+     "bytes": 2240
+    },
+    {
+     "id": "noto/1f6b2",
+     "emoji": "🚲",
+     "name": "bicycle",
+     "format": "tgs",
+     "file": "noto/1f6b2.tgs",
+     "sha256": "ee7807f41d74c10c6e6f57dc2b76291b06b43b02ce49fce46b1229d48f0944a8",
+     "bytes": 6661
+    },
+    {
+     "id": "noto/1f3cd_fe0f",
+     "emoji": "🏍️",
+     "name": "motorcycle",
+     "format": "tgs",
+     "file": "noto/1f3cd_fe0f.tgs",
+     "sha256": "ecd9645b821ba7f41cb4a53bdc790e959ea76ac2f5d592ff83f003d77a549cb4",
+     "bytes": 5395
+    },
+    {
+     "id": "noto/1f697",
+     "emoji": "🚗",
+     "name": "automobile",
+     "format": "tgs",
+     "file": "noto/1f697.tgs",
+     "sha256": "b4f445e82096736bdb9740f3c2307d478cbd3744bc02ace63975e1a782314cc8",
+     "bytes": 3342
+    },
+    {
+     "id": "noto/1f69a",
+     "emoji": "🚚",
+     "name": "delivery truck",
+     "format": "tgs",
+     "file": "noto/1f69a.tgs",
+     "sha256": "54b69b7cbf7532348ecb679829e15c6b6efd249d6e7aeb17c0b2292900e9c3f7",
+     "bytes": 3888
+    },
+    {
+     "id": "noto/1f69c",
+     "emoji": "🚜",
+     "name": "tractor",
+     "format": "tgs",
+     "file": "noto/1f69c.tgs",
+     "sha256": "d385a7bd0bc486999d23d4eeb78d8bf8bd3864f48e3247618fad99ccf5edc814",
+     "bytes": 12311
+    },
+    {
+     "id": "noto/1f3ce_fe0f",
+     "emoji": "🏎️",
+     "name": "racing car",
+     "format": "tgs",
+     "file": "noto/1f3ce_fe0f.tgs",
+     "sha256": "85df73ed361fa80da12c3454f761a273d13d0b692b130980d34a78c31bd1468e",
+     "bytes": 9101
+    },
+    {
+     "id": "noto/1f695",
+     "emoji": "🚕",
+     "name": "taxi",
+     "format": "tgs",
+     "file": "noto/1f695.tgs",
+     "sha256": "2b54758b9e9f1174eecd8f6e68fad30754e95292f45d4d058a328c04a1c3d1e3",
+     "bytes": 3356
+    },
+    {
+     "id": "noto/1f68c",
+     "emoji": "🚌",
+     "name": "bus",
+     "format": "tgs",
+     "file": "noto/1f68c.tgs",
+     "sha256": "7acab797793d95f5f53d6a0c46e7877c9ff8a12a8782c378b6032b4b06ba1542",
+     "bytes": 4159
+    },
+    {
+     "id": "noto/1f682",
+     "emoji": "🚂",
+     "name": "locomotive",
+     "format": "tgs",
+     "file": "noto/1f682.tgs",
+     "sha256": "963d7d5f2eb19776e0b33bd4f2446d540e01f48c2b8cd3f8224bb5ae38162d7a",
+     "bytes": 12641
+    },
+    {
+     "id": "noto/26f5",
+     "emoji": "⛵",
+     "name": "sailboat",
+     "format": "tgs",
+     "file": "noto/26f5.tgs",
+     "sha256": "873fd20823309373b53deeb43e238a4fe42f1cd7e48022b940c4af41ab99bc72",
+     "bytes": 7946
+    },
+    {
+     "id": "noto/1f6f6",
+     "emoji": "🛶",
+     "name": "canoe",
+     "format": "tgs",
+     "file": "noto/1f6f6.tgs",
+     "sha256": "fa47706618f174a8ab8c108923543928d11fd5a7ed1131393d35edcf155c71f4",
+     "bytes": 6909
+    },
+    {
+     "id": "noto/1f6f8",
+     "emoji": "🛸",
+     "name": "flying saucer",
+     "format": "tgs",
+     "file": "noto/1f6f8.tgs",
+     "sha256": "de3972f613a5c4715c37175216e98325e1ec853f4951f4145582dcd2e9b88053",
+     "bytes": 21755
+    },
+    {
+     "id": "noto/1f680",
+     "emoji": "🚀",
+     "name": "rocket",
+     "format": "tgs",
+     "file": "noto/1f680.tgs",
+     "sha256": "5d00b7b04d8004f0fef7f4bb287dd627104c5f974e1f77c83637dd213d6fd789",
+     "bytes": 9365
+    },
+    {
+     "id": "noto/2708_fe0f",
+     "emoji": "✈️",
+     "name": "airplane",
+     "format": "tgs",
+     "file": "noto/2708_fe0f.tgs",
+     "sha256": "513be769f60230f4660ad250f19a5db9cf85ae199bb3d7281b096653d0804d15",
+     "bytes": 6591
+    },
+    {
+     "id": "noto/1f6eb",
+     "emoji": "🛫",
+     "name": "airplane departure",
+     "format": "tgs",
+     "file": "noto/1f6eb.tgs",
+     "sha256": "dc970e8696182000e79cd3181f44f48cb6c5cc8e635cf1829ac4342bc3e26d41",
+     "bytes": 4594
+    },
+    {
+     "id": "noto/1f6ec",
+     "emoji": "🛬",
+     "name": "airplane arrival",
+     "format": "tgs",
+     "file": "noto/1f6ec.tgs",
+     "sha256": "643635fe5398d78335be3fb70cd1935fe520c02403538cfb33863b5383b66bb8",
+     "bytes": 4939
+    },
+    {
+     "id": "noto/1f3a2",
+     "emoji": "🎢",
+     "name": "roller coaster",
+     "format": "tgs",
+     "file": "noto/1f3a2.tgs",
+     "sha256": "9f2457739dd7bc52e5fb4c779d2f20a275b7f804e5d26d8b1d207446e112cb84",
+     "bytes": 7230
+    },
+    {
+     "id": "noto/1f3a1",
+     "emoji": "🎡",
+     "name": "ferris wheel",
+     "format": "tgs",
+     "file": "noto/1f3a1.tgs",
+     "sha256": "b7c338f6ffdff36fb010e91899cbc33c6b3c660b71144142009fa3bcc9937397",
+     "bytes": 5844
+    },
+    {
+     "id": "noto/1f3a0",
+     "emoji": "🎠",
+     "name": "carousel horse",
+     "format": "tgs",
+     "file": "noto/1f3a0.tgs",
+     "sha256": "ba7e0c5408a00bfdc31b9476d99e21ce5f7cf0fc7563fc9a129f2a4b438ff71e",
+     "bytes": 5763
+    },
+    {
+     "id": "noto/1f5ff",
+     "emoji": "🗿",
+     "name": "moai",
+     "format": "tgs",
+     "file": "noto/1f5ff.tgs",
+     "sha256": "6f97df4cc092adc49e43021c03043a0d82e7627eda7fa71e33a5d262561869b7",
+     "bytes": 13254
+    },
+    {
+     "id": "noto/1f3da_fe0f",
+     "emoji": "🏚️",
+     "name": "derelict house",
+     "format": "tgs",
+     "file": "noto/1f3da_fe0f.tgs",
+     "sha256": "ad44c8857fd49aee30dca340e88dd60c191a28618cba029c57820c09fbd6f1ec",
+     "bytes": 19979
+    },
+    {
+     "id": "noto/1f3e0",
+     "emoji": "🏠",
+     "name": "house",
+     "format": "tgs",
+     "file": "noto/1f3e0.tgs",
+     "sha256": "2275c845494761ae6028e499ffd37e92b50f66480d3fa29cbc42980137cf47a6",
+     "bytes": 9062
+    },
+    {
+     "id": "noto/1f3d5_fe0f",
+     "emoji": "🏕️",
+     "name": "camping",
+     "format": "tgs",
+     "file": "noto/1f3d5_fe0f.tgs",
+     "sha256": "9d89d05fc3ecfe39ca5b3d492604e778f8068d867600561ecaf287ce7545a22f",
+     "bytes": 18754
+    },
+    {
+     "id": "noto/1f307",
+     "emoji": "🌇",
+     "name": "sunset",
+     "format": "tgs",
+     "file": "noto/1f307.tgs",
+     "sha256": "3136d6427e136ddb351b201d251ba3e51501ee056049cfad9b0c98ddf6018fef",
+     "bytes": 4985
+    }
+   ]
+  },
+  {
+   "id": "noto-objects",
+   "title": "Objects",
+   "stickers": [
+    {
+     "id": "noto/1f4df",
+     "emoji": "📟",
+     "name": "pager",
+     "format": "tgs",
+     "file": "noto/1f4df.tgs",
+     "sha256": "350d8708ffe187504e54dca828e7f14deedb70c1ee62ecf751858ce2d5eb65de",
+     "bytes": 2808
+    },
+    {
+     "id": "noto/1f50c",
+     "emoji": "🔌",
+     "name": "electric plug",
+     "format": "tgs",
+     "file": "noto/1f50c.tgs",
+     "sha256": "ef98f226a84dd6391a18c61836a24287490fb57ca3361854a93bbeab6392f01f",
+     "bytes": 2512
+    },
+    {
+     "id": "noto/1f50b",
+     "emoji": "🔋",
+     "name": "battery full",
+     "format": "tgs",
+     "file": "noto/1f50b.tgs",
+     "sha256": "435b81b1e4fe3877080e0fddb0915d2163e4ea187dd1c90fe65ce541e2cfbac1",
+     "bytes": 14085
+    },
+    {
+     "id": "noto/1faab",
+     "emoji": "🪫",
+     "name": "battery low",
+     "format": "tgs",
+     "file": "noto/1faab.tgs",
+     "sha256": "82ee7b49e4d511cb38958df755776b38f91c66128f332bacfba68f92f6e2fef0",
+     "bytes": 44229
+    },
+    {
+     "id": "noto/1f4bf",
+     "emoji": "💿",
+     "name": "optical disk",
+     "format": "tgs",
+     "file": "noto/1f4bf.tgs",
+     "sha256": "09b4aeeb2e954b9e98a1198be38ff4d351b6ec0f647287d70a05d669649f9dca",
+     "bytes": 4097
+    },
+    {
+     "id": "noto/1f4bb",
+     "emoji": "💻",
+     "name": "laptop computer",
+     "format": "tgs",
+     "file": "noto/1f4bb.tgs",
+     "sha256": "a5d26ce3e0944d4df34121a5f913e4133399be7afa053702731115566ec48594",
+     "bytes": 8122
+    },
+    {
+     "id": "noto/1f5a8_fe0f",
+     "emoji": "🖨️",
+     "name": "printer",
+     "format": "tgs",
+     "file": "noto/1f5a8_fe0f.tgs",
+     "sha256": "87d9f48c6b198501aa4b7f95b2c9292a7b5a464d5f764f14165a84ea767c573b",
+     "bytes": 6261
+    },
+    {
+     "id": "noto/1fa8e",
+     "emoji": "🪎",
+     "name": "treasure",
+     "format": "tgs",
+     "file": "noto/1fa8e.tgs",
+     "sha256": "1d50b43031c8000ed6ee604d972402f83ba1fe56908248d0fc235507bec4970e",
+     "bytes": 19613
+    },
+    {
+     "id": "noto/1fa99",
+     "emoji": "🪙",
+     "name": "coin",
+     "format": "tgs",
+     "file": "noto/1fa99.tgs",
+     "sha256": "3d88d3512fc55bb41df09e9a954817b1f58b96e5b80b0733ed47e562981109de",
+     "bytes": 29684
+    },
+    {
+     "id": "noto/1f48e",
+     "emoji": "💎",
+     "name": "gem stone",
+     "format": "tgs",
+     "file": "noto/1f48e.tgs",
+     "sha256": "8349a9dc2030a81691bc32c291fe1b9962692ede083252aee3d43ec73a3129d3",
+     "bytes": 4960
+    },
+    {
+     "id": "noto/1f4b8",
+     "emoji": "💸",
+     "name": "money with wings",
+     "format": "tgs",
+     "file": "noto/1f4b8.tgs",
+     "sha256": "68a4ba4319164b686466c8ce405247f5c715c0f66e75bcba2a785beaa6e03b6e",
+     "bytes": 15096
+    },
+    {
+     "id": "noto/2696_fe0f",
+     "emoji": "⚖️",
+     "name": "balance scale",
+     "format": "tgs",
+     "file": "noto/2696_fe0f.tgs",
+     "sha256": "b0fb8328137391862cd0cee226c88cd15836c593350976e52cb4a50dae4aeb17",
+     "bytes": 3373
+    },
+    {
+     "id": "noto/1f6d2",
+     "emoji": "🛒",
+     "name": "shopping cart",
+     "format": "tgs",
+     "file": "noto/1f6d2.tgs",
+     "sha256": "fbff0fa82fd2a3d0b58b74fc9d4eda520c489a0e9d3820d785c06cf20473ab98",
+     "bytes": 4044
+    },
+    {
+     "id": "noto/1f4a1",
+     "emoji": "💡",
+     "name": "light bulb",
+     "format": "tgs",
+     "file": "noto/1f4a1.tgs",
+     "sha256": "eb2459779592b472061eb402d2abf44dd503d6fc7ffa18e271eec002251aba1b",
+     "bytes": 3549
+    },
+    {
+     "id": "noto/1f9f9",
+     "emoji": "🧹",
+     "name": "broom",
+     "format": "tgs",
+     "file": "noto/1f9f9.tgs",
+     "sha256": "3da956e280a20febb78fcda322658bc401e8f04dd430a0f567b32a97c975af34",
+     "bytes": 14820
+    },
+    {
+     "id": "noto/1f9e6",
+     "emoji": "🧦",
+     "name": "socks",
+     "format": "tgs",
+     "file": "noto/1f9e6.tgs",
+     "sha256": "5b6d667ff97733a70bd312fb77c6f27e1f3e4066569ef832f0ccf4125621fce5",
+     "bytes": 10037
+    },
+    {
+     "id": "noto/1f393",
+     "emoji": "🎓",
+     "name": "graduation cap",
+     "format": "tgs",
+     "file": "noto/1f393.tgs",
+     "sha256": "7b7903eb8b35d157bd49440c62f47b482d395738d3988b0b1c1555a46ba08b3f",
+     "bytes": 40912
+    },
+    {
+     "id": "noto/1f451",
+     "emoji": "👑",
+     "name": "crown",
+     "format": "tgs",
+     "file": "noto/1f451.tgs",
+     "sha256": "fd045b1e537bdeeb1c454ace800a80b525e235c1d0d4368efaab4dd6d1cd5929",
+     "bytes": 26937
+    },
+    {
+     "id": "noto/1f48d",
+     "emoji": "💍",
+     "name": "ring",
+     "format": "tgs",
+     "file": "noto/1f48d.tgs",
+     "sha256": "f9d8e658ae125c34746a8a100a59187aef8a47be63fd6bb86bf941e37513f766",
+     "bytes": 12226
+    },
+    {
+     "id": "noto/1faad",
+     "emoji": "🪭",
+     "name": "fan",
+     "format": "tgs",
+     "file": "noto/1faad.tgs",
+     "sha256": "025adef3c2cc82bbc1366f8076fa55d11c06df1b57fd2d72e6c3fe94d76fc4b9",
+     "bytes": 11406
+    },
+    {
+     "id": "noto/2602_fe0f",
+     "emoji": "☂️",
+     "name": "umbrella",
+     "format": "tgs",
+     "file": "noto/2602_fe0f.tgs",
+     "sha256": "ddcc0b37884af1b072fcb0eb75d2c9b021c0da1236c74b781f3e7732f9a4cf3c",
+     "bytes": 5943
+    },
+    {
+     "id": "noto/1f460",
+     "emoji": "👠",
+     "name": "high heeled shoe",
+     "format": "tgs",
+     "file": "noto/1f460.tgs",
+     "sha256": "4f1ceb41b8f0c4ae8243cc235992da9cfa19d87ca5bb9a387fc13fa8bc6dcdcc",
+     "bytes": 3692
+    },
+    {
+     "id": "noto/1f45f",
+     "emoji": "👟",
+     "name": "running shoe",
+     "format": "tgs",
+     "file": "noto/1f45f.tgs",
+     "sha256": "61060ca01061e34e53d5d5a1f6bebd1644e034a64857d7481a4244e505b31136",
+     "bytes": 31250
+    },
+    {
+     "id": "noto/1f321_fe0f",
+     "emoji": "🌡️",
+     "name": "thermometer",
+     "format": "tgs",
+     "file": "noto/1f321_fe0f.tgs",
+     "sha256": "1c190af23ae953ba6a47ef843884ae5c92309971a859b345220dd0aca3f13b07",
+     "bytes": 2982
+    },
+    {
+     "id": "noto/1fa7a",
+     "emoji": "🩺",
+     "name": "stethoscope",
+     "format": "tgs",
+     "file": "noto/1fa7a.tgs",
+     "sha256": "bb47c2b2cecfa9ddde7143f3df733c1cb77f54c889092824c35fcdaf5caacd7e",
+     "bytes": 7265
+    },
+    {
+     "id": "noto/1f6e0_fe0f",
+     "emoji": "🛠️",
+     "name": "hammer and wrench",
+     "format": "tgs",
+     "file": "noto/1f6e0_fe0f.tgs",
+     "sha256": "2e1049f3fa73c4fd8066e0823954f55a567d6ddf242083d5bf0d8280c0bcef8f",
+     "bytes": 5098
+    },
+    {
+     "id": "noto/1fa8f",
+     "emoji": "🪏",
+     "name": "shovel",
+     "format": "tgs",
+     "file": "noto/1fa8f.tgs",
+     "sha256": "4b145dedbcc6c2bf81cdb3a17058482184d4446bf8d80972e446944135bea5ea",
+     "bytes": 7957
+    },
+    {
+     "id": "noto/2699_fe0f",
+     "emoji": "⚙️",
+     "name": "gear",
+     "format": "tgs",
+     "file": "noto/2699_fe0f.tgs",
+     "sha256": "325dbfed85208fa019d0e71233cbefcb93f323fabc480bc4acb1c14f9af05a94",
+     "bytes": 1935
+    },
+    {
+     "id": "noto/26d3_fe0f_200d_1f4a5",
+     "emoji": "⛓️‍💥",
+     "name": "broken chain",
+     "format": "tgs",
+     "file": "noto/26d3_fe0f_200d_1f4a5.tgs",
+     "sha256": "61a0a361c61f798763685d4fc1e8a4f2e77e98ab759d5ad9a76f3ef122a91e2e",
+     "bytes": 3392
+    },
+    {
+     "id": "noto/26d3_fe0f",
+     "emoji": "⛓️",
+     "name": "chains",
+     "format": "tgs",
+     "file": "noto/26d3_fe0f.tgs",
+     "sha256": "39ba929d011fc6692a268c8e496043e4dff7c41da8cd3b340d2c21e7eb893a71",
+     "bytes": 3133
+    },
+    {
+     "id": "noto/1f587_fe0f",
+     "emoji": "🖇️",
+     "name": "linked paperclips",
+     "format": "tgs",
+     "file": "noto/1f587_fe0f.tgs",
+     "sha256": "5558b847a5db7072c124c493a387d817005c4ef42f179dc510679318144d9afd",
+     "bytes": 7708
+    },
+    {
+     "id": "noto/2702_fe0f",
+     "emoji": "✂️",
+     "name": "scissors",
+     "format": "tgs",
+     "file": "noto/2702_fe0f.tgs",
+     "sha256": "e25afe37775e22bc88d9b82e8fad76341581e3bbd9873f4d54066987d3b206b2",
+     "bytes": 7807
+    },
+    {
+     "id": "noto/270f_fe0f",
+     "emoji": "✏️",
+     "name": "pencil",
+     "format": "tgs",
+     "file": "noto/270f_fe0f.tgs",
+     "sha256": "b1559ede27a428fbf23d2964bc72bc80fe6f835d4c69eb49998ea67959e4e990",
+     "bytes": 4927
+    },
+    {
+     "id": "noto/1f4da",
+     "emoji": "📚",
+     "name": "books",
+     "format": "tgs",
+     "file": "noto/1f4da.tgs",
+     "sha256": "a11340085f5e59415592296caa82ad6f340e9661c6a98f4aff47c811797128cd",
+     "bytes": 11249
+    },
+    {
+     "id": "noto/1f4ca",
+     "emoji": "📊",
+     "name": "bar chart",
+     "format": "tgs",
+     "file": "noto/1f4ca.tgs",
+     "sha256": "1974ab84ccb6bc63092a044a0b983f29d300f9957a17e3bc2c7a11d07906b524",
+     "bytes": 1415
+    },
+    {
+     "id": "noto/1f4c8",
+     "emoji": "📈",
+     "name": "chart increasing",
+     "format": "tgs",
+     "file": "noto/1f4c8.tgs",
+     "sha256": "f4f9f2197abf3e957addf6c0902e2bd65b839ede658d0fd877b80c4c9d77c3b7",
+     "bytes": 1257
+    },
+    {
+     "id": "noto/1f4c9",
+     "emoji": "📉",
+     "name": "chart decreasing",
+     "format": "tgs",
+     "file": "noto/1f4c9.tgs",
+     "sha256": "bcfbbf31c5dad02c452f81e081d896b41d4768587bac638ccf9947facad31e00",
+     "bytes": 1256
+    },
+    {
+     "id": "noto/1f5d1_fe0f",
+     "emoji": "🗑️",
+     "name": "wastebasket",
+     "format": "tgs",
+     "file": "noto/1f5d1_fe0f.tgs",
+     "sha256": "16afa79a018e7cffc7a836e556b263a795024d5ab085f1e43f482102c0219940",
+     "bytes": 4705
+    },
+    {
+     "id": "noto/1f4e6",
+     "emoji": "📦",
+     "name": "package",
+     "format": "tgs",
+     "file": "noto/1f4e6.tgs",
+     "sha256": "7da69d1acf12f60c49c2e5a6e7bd6df6f511711b5ed8b7b0b0c7c0e9d3394c30",
+     "bytes": 2515
+    },
+    {
+     "id": "noto/1f5f3_fe0f",
+     "emoji": "🗳️",
+     "name": "ballot box",
+     "format": "tgs",
+     "file": "noto/1f5f3_fe0f.tgs",
+     "sha256": "86232e69bade09560e90cbcf1c8c22bd21593c4f1e92ebfc2ae4420a11507ebd",
+     "bytes": 3454
+    },
+    {
+     "id": "noto/23f0",
+     "emoji": "⏰",
+     "name": "alarm clock",
+     "format": "tgs",
+     "file": "noto/23f0.tgs",
+     "sha256": "d74a4097d8cfe28481eabef920efd94751542eb6572f440189a63e3f2e53026f",
+     "bytes": 3593
+    },
+    {
+     "id": "noto/231b",
+     "emoji": "⌛",
+     "name": "hourglass done",
+     "format": "tgs",
+     "file": "noto/231b.tgs",
+     "sha256": "202929819b0166bb2a45208eff888fb3637d33cbec3e08238fc6cf20f636c4b4",
+     "bytes": 19488
+    },
+    {
+     "id": "noto/23f3",
+     "emoji": "⏳",
+     "name": "hourglass not done",
+     "format": "tgs",
+     "file": "noto/23f3.tgs",
+     "sha256": "dac1adc7062eade196b7faef6ae8a07be98d4376ff3ed94b6fbc9307d546c4f8",
+     "bytes": 4732
+    },
+    {
+     "id": "noto/1f6ce_fe0f",
+     "emoji": "🛎️",
+     "name": "bellhop bell",
+     "format": "tgs",
+     "file": "noto/1f6ce_fe0f.tgs",
+     "sha256": "cf8f83821bfba45035e2c5c73a1e2cbf19b5967beddd44228cd847c446c9d4a4",
+     "bytes": 3571
+    },
+    {
+     "id": "noto/1f514",
+     "emoji": "🔔",
+     "name": "bell",
+     "format": "tgs",
+     "file": "noto/1f514.tgs",
+     "sha256": "f7f95045c78ceccb5a1670987ae35faad7bbd34979296b99ea167eb3d0d1da35",
+     "bytes": 5197
+    },
+    {
+     "id": "noto/1f4e3",
+     "emoji": "📣",
+     "name": "megaphone",
+     "format": "tgs",
+     "file": "noto/1f4e3.tgs",
+     "sha256": "3238405668c8ffe88e71849b3effd5785b653e988bd1d7bc9dceae5a491252ac",
+     "bytes": 6797
+    },
+    {
+     "id": "noto/1f50e",
+     "emoji": "🔎",
+     "name": "magnifying glass tilted right",
+     "format": "tgs",
+     "file": "noto/1f50e.tgs",
+     "sha256": "442684000c9e0040796063cc32d41d2e148fa623f97da5b701dbc61314535493",
+     "bytes": 3442
+    },
+    {
+     "id": "noto/1f52e",
+     "emoji": "🔮",
+     "name": "crystal ball",
+     "format": "tgs",
+     "file": "noto/1f52e.tgs",
+     "sha256": "a6ea31daa0652691787f591c147c288327d9d6aec438211423de0cf35848ebc5",
+     "bytes": 6434
+    },
+    {
+     "id": "noto/1f4a3",
+     "emoji": "💣",
+     "name": "bomb",
+     "format": "tgs",
+     "file": "noto/1f4a3.tgs",
+     "sha256": "43afada4504a182512fe88c33ac9421ff99751b4732950776f119b6464d2077c",
+     "bytes": 20050
+    },
+    {
+     "id": "noto/1faa4",
+     "emoji": "🪤",
+     "name": "mouse trap",
+     "format": "tgs",
+     "file": "noto/1faa4.tgs",
+     "sha256": "ef5953a232b50dbd3ee049ead77d2ec3cda487e934e79fb92d1eb9c6899ea6a2",
+     "bytes": 10117
+    },
+    {
+     "id": "noto/1f512",
+     "emoji": "🔒",
+     "name": "locked",
+     "format": "tgs",
+     "file": "noto/1f512.tgs",
+     "sha256": "84c15291e01344d5959c22455e4d7093b727cc64d832999b1a9a02cea8c7efb1",
+     "bytes": 8393
+    }
+   ]
+  },
+  {
+   "id": "noto-symbols",
+   "title": "Symbols",
+   "stickers": [
+    {
+     "id": "noto/2660_fe0f",
+     "emoji": "♠️",
+     "name": "spade",
+     "format": "tgs",
+     "file": "noto/2660_fe0f.tgs",
+     "sha256": "945a9d50074dd383579de99f741f08b60ada74bf0a3735639bd3f237a066808c",
+     "bytes": 3121
+    },
+    {
+     "id": "noto/2648",
+     "emoji": "♈",
+     "name": "Aries",
+     "format": "tgs",
+     "file": "noto/2648.tgs",
+     "sha256": "15aba46857e912bc31132b4936549ac9a61ef3ae7bab6d4aa9e81297b13eb474",
+     "bytes": 8423
+    },
+    {
+     "id": "noto/2649",
+     "emoji": "♉",
+     "name": "Taurus",
+     "format": "tgs",
+     "file": "noto/2649.tgs",
+     "sha256": "ad7a57c52fe26878155b8e09a116b5c13ac672b6a7432a2a713c6d32c208d4f2",
+     "bytes": 8782
+    },
+    {
+     "id": "noto/264a",
+     "emoji": "♊",
+     "name": "Gemini",
+     "format": "tgs",
+     "file": "noto/264a.tgs",
+     "sha256": "12ac476c9f5b60e6d6382f9c5c8987f5b02ccc264c55b043a732be91c2448790",
+     "bytes": 9665
+    },
+    {
+     "id": "noto/264b",
+     "emoji": "♋",
+     "name": "Cancer",
+     "format": "tgs",
+     "file": "noto/264b.tgs",
+     "sha256": "6d531a4ae2a3ff9e356dacb5b1a3dba7ef5494d9c2c393f26641eeaa07f6a9f8",
+     "bytes": 9068
+    },
+    {
+     "id": "noto/264c",
+     "emoji": "♌",
+     "name": "Leo",
+     "format": "tgs",
+     "file": "noto/264c.tgs",
+     "sha256": "cc2fabf8bd3708ac07f2feecdee0af9d67f9c80eeb5941676f34fd31af9c3add",
+     "bytes": 9932
+    },
+    {
+     "id": "noto/264d",
+     "emoji": "♍",
+     "name": "Virgo",
+     "format": "tgs",
+     "file": "noto/264d.tgs",
+     "sha256": "59dd676b7f08394f0c0d9bd52297a792cdb167091685985b3dafa7e2e66489f8",
+     "bytes": 9659
+    },
+    {
+     "id": "noto/264e",
+     "emoji": "♎",
+     "name": "Libra",
+     "format": "tgs",
+     "file": "noto/264e.tgs",
+     "sha256": "125bf33736961d07cbd1866fed4f1c343d6de309885e11e178c2f7148575bb2b",
+     "bytes": 8687
+    },
+    {
+     "id": "noto/264f",
+     "emoji": "♏",
+     "name": "Scorpio",
+     "format": "tgs",
+     "file": "noto/264f.tgs",
+     "sha256": "fec87e4043d99ce7af88f581d800a9605baae72f4d41b63b9e2eb39b02a8b15c",
+     "bytes": 9927
+    },
+    {
+     "id": "noto/2650",
+     "emoji": "♐",
+     "name": "Sagittarius",
+     "format": "tgs",
+     "file": "noto/2650.tgs",
+     "sha256": "4df79f7f5f8705826fe648bca561acf6465d906d880d419e38aaacbd05cc9c58",
+     "bytes": 9395
+    },
+    {
+     "id": "noto/2651",
+     "emoji": "♑",
+     "name": "Capricorn",
+     "format": "tgs",
+     "file": "noto/2651.tgs",
+     "sha256": "e046c10005c47682d873dc85423d6d671e5422e3a37f5d3fa4c8eba028c5aefc",
+     "bytes": 10063
+    },
+    {
+     "id": "noto/2652",
+     "emoji": "♒",
+     "name": "Aquarius",
+     "format": "tgs",
+     "file": "noto/2652.tgs",
+     "sha256": "74024ea16725c7970882ba516d4559f71fbe18c1cc404aa9e88d97d61c69137b",
+     "bytes": 10012
+    },
+    {
+     "id": "noto/2653",
+     "emoji": "♓",
+     "name": "Pisces",
+     "format": "tgs",
+     "file": "noto/2653.tgs",
+     "sha256": "2426dbd2eeca21e2f70dc86b869f27e2131bf4f27b705a48a269775a9ca9dec5",
+     "bytes": 9339
+    },
+    {
+     "id": "noto/26ce",
+     "emoji": "⛎",
+     "name": "Ophiuchus",
+     "format": "tgs",
+     "file": "noto/26ce.tgs",
+     "sha256": "963c42229b0bcd0cbabc95814cfdb26631d4e817a4b96c3cc2d00d5efaa041d4",
+     "bytes": 9616
+    },
+    {
+     "id": "noto/1f5ef_fe0f",
+     "emoji": "🗯️",
+     "name": "anger bubble",
+     "format": "tgs",
+     "file": "noto/1f5ef_fe0f.tgs",
+     "sha256": "2bf3b1c82cec69f4a04eadd61a12d40b36bdb0821ac5b83cac3ce2ba2680c8c9",
+     "bytes": 6059
+    },
+    {
+     "id": "noto/1f4ac",
+     "emoji": "💬",
+     "name": "speech bubble",
+     "format": "tgs",
+     "file": "noto/1f4ac.tgs",
+     "sha256": "24c6197f161a75299442527dc69c648e23a406fda3a7e84db7818ee65fbaf3e4",
+     "bytes": 1871
+    },
+    {
+     "id": "noto/2757",
+     "emoji": "❗",
+     "name": "exclamation",
+     "format": "tgs",
+     "file": "noto/2757.tgs",
+     "sha256": "ed2dd262535650413d6062b0a8f4ac662eb4588bdcf2b696e376c4dc59c0528e",
+     "bytes": 3200
+    },
+    {
+     "id": "noto/2753",
+     "emoji": "❓",
+     "name": "question",
+     "format": "tgs",
+     "file": "noto/2753.tgs",
+     "sha256": "556c66c2d10fb80ea03e2851a7c3ce64d82e93d87b4c604c2a795c90a20a70af",
+     "bytes": 8767
+    },
+    {
+     "id": "noto/2049_fe0f",
+     "emoji": "⁉️",
+     "name": "exclamation question mark",
+     "format": "tgs",
+     "file": "noto/2049_fe0f.tgs",
+     "sha256": "4d0b571c5d41d8d09d155fb5e966554ca3404fafcbdf3a13acb2ccca027056dc",
+     "bytes": 10797
+    },
+    {
+     "id": "noto/203c_fe0f",
+     "emoji": "‼️",
+     "name": "exclamation double",
+     "format": "tgs",
+     "file": "noto/203c_fe0f.tgs",
+     "sha256": "6c83492765360d95285643a5f1a1d0b6bfa0345762511752fd94b34e5875c1c4",
+     "bytes": 3149
+    },
+    {
+     "id": "noto/274c",
+     "emoji": "❌",
+     "name": "cross mark",
+     "format": "tgs",
+     "file": "noto/274c.tgs",
+     "sha256": "41720249df00256ea51b1f2565718eaecd6f0b153eb915d6de8c4509e99bd9fd",
+     "bytes": 1602
+    },
+    {
+     "id": "noto/1f198",
+     "emoji": "🆘",
+     "name": "sos",
+     "format": "tgs",
+     "file": "noto/1f198.tgs",
+     "sha256": "f96d73011ce9f10ec9e65bbcc59456869a36a429ec0b0d473a9393cd9cc84ce7",
+     "bytes": 3444
+    },
+    {
+     "id": "noto/2668_fe0f",
+     "emoji": "♨️",
+     "name": "hot springs",
+     "format": "tgs",
+     "file": "noto/2668_fe0f.tgs",
+     "sha256": "3d2b5e798d58579e74c5c9d554639322359f772afbfdcc7b1b0441add38d31b5",
+     "bytes": 7897
+    },
+    {
+     "id": "noto/1f4f4",
+     "emoji": "📴",
+     "name": "phone off",
+     "format": "tgs",
+     "file": "noto/1f4f4.tgs",
+     "sha256": "3da15f24987fb89c9c20073b72d11c83ce2dcc455f325bc44392ef46c29d27d3",
+     "bytes": 3330
+    },
+    {
+     "id": "noto/2622_fe0f",
+     "emoji": "☢️",
+     "name": "radioactive",
+     "format": "tgs",
+     "file": "noto/2622_fe0f.tgs",
+     "sha256": "a409c1a1ed16b15c5912d346d0b03a468b6159895f8ec440c3ea8579a8c85543",
+     "bytes": 3800
+    },
+    {
+     "id": "noto/2623_fe0f",
+     "emoji": "☣️",
+     "name": "biohazard",
+     "format": "tgs",
+     "file": "noto/2623_fe0f.tgs",
+     "sha256": "16d79d0e1b49724fd1ac57cbdc7e99ebb1047ba98e0ebdac824e55fb55e8590a",
+     "bytes": 5178
+    },
+    {
+     "id": "noto/26a0_fe0f",
+     "emoji": "⚠️",
+     "name": "warning",
+     "format": "tgs",
+     "file": "noto/26a0_fe0f.tgs",
+     "sha256": "26fb9089ddb730b8bbbc3245b3b74aeecff237b509d2b6f684b2135e672d3e71",
+     "bytes": 2971
+    },
+    {
+     "id": "noto/2705",
+     "emoji": "✅",
+     "name": "check mark",
+     "format": "tgs",
+     "file": "noto/2705.tgs",
+     "sha256": "f6483d3d40e80bc3a8ec5d2375754b0ee724812ea44a5515bb0927bf37604744",
+     "bytes": 2736
+    },
+    {
+     "id": "noto/1f195",
+     "emoji": "🆕",
+     "name": "new",
+     "format": "tgs",
+     "file": "noto/1f195.tgs",
+     "sha256": "f0bb3c8a9a21cd860dd6e4833878b156013535371c18d28738f390540bb8c47c",
+     "bytes": 3055
+    },
+    {
+     "id": "noto/1f193",
+     "emoji": "🆓",
+     "name": "free",
+     "format": "tgs",
+     "file": "noto/1f193.tgs",
+     "sha256": "3ffe3f7dca78c979bea37432494ba2f367a4cca2ae0fca3277fc22d7d604d12c",
+     "bytes": 2929
+    },
+    {
+     "id": "noto/1f199",
+     "emoji": "🆙",
+     "name": "up!",
+     "format": "tgs",
+     "file": "noto/1f199.tgs",
+     "sha256": "d6ff3fc0dd9840da33db34195e32eaae11ac3147af970f901f1eb6402ad10273",
+     "bytes": 3165
+    },
+    {
+     "id": "noto/1f197",
+     "emoji": "🆗",
+     "name": "ok button",
+     "format": "tgs",
+     "file": "noto/1f197.tgs",
+     "sha256": "6f9d746d5702bcefe225766278233006ab8ffcb1c2625d0fa0b4e66ff2c7fc2f",
+     "bytes": 2965
+    },
+    {
+     "id": "noto/1f192",
+     "emoji": "🆒",
+     "name": "cool",
+     "format": "tgs",
+     "file": "noto/1f192.tgs",
+     "sha256": "2838a5d8a4d9aabd098a4b31e54ebb54aaf253629415cd86b1f3020e045e75f8",
+     "bytes": 3203
+    },
+    {
+     "id": "noto/1f6ae",
+     "emoji": "🚮",
+     "name": "litter",
+     "format": "tgs",
+     "file": "noto/1f6ae.tgs",
+     "sha256": "750895aa3b503c23ab0cc35bc72ff5ddff1b691ca08f16229af0820bf1aef59f",
+     "bytes": 3779
+    },
+    {
+     "id": "noto/262e_fe0f",
+     "emoji": "☮️",
+     "name": "peace symbol",
+     "format": "tgs",
+     "file": "noto/262e_fe0f.tgs",
+     "sha256": "2e8da18d7616cc184fde04dba9a260d5276f1fe57b78d90fcb039c19f7fdf706",
+     "bytes": 2768
+    },
+    {
+     "id": "noto/262f_fe0f",
+     "emoji": "☯️",
+     "name": "yin yang",
+     "format": "tgs",
+     "file": "noto/262f_fe0f.tgs",
+     "sha256": "62a8d640be266ef09e10fb342d82d302a26d842d443a84f16b579ab0d3a27b41",
+     "bytes": 2912
+    },
+    {
+     "id": "noto/267e_fe0f",
+     "emoji": "♾️",
+     "name": "infinity",
+     "format": "tgs",
+     "file": "noto/267e_fe0f.tgs",
+     "sha256": "a447b35a81f233cc134c91c3c38faaea3b23f528278386e55ac83421011b39b5",
+     "bytes": 2743
+    },
+    {
+     "id": "noto/1f3b6",
+     "emoji": "🎶",
+     "name": "musical notes",
+     "format": "tgs",
+     "file": "noto/1f3b6.tgs",
+     "sha256": "23aa82d6073e3fcda2a1097fe976856390f1e929a3c4393804da0009356c7e53",
+     "bytes": 2596
+    },
+    {
+     "id": "noto/2795",
+     "emoji": "➕",
+     "name": "plus sign",
+     "format": "tgs",
+     "file": "noto/2795.tgs",
+     "sha256": "6082e1d87d1129cba765ff3fd3f8cdc076147734a84f2e64d3ddd89bdf8bcd57",
+     "bytes": 6554
+    },
+    {
+     "id": "noto/2122_fe0f",
+     "emoji": "™️",
+     "name": "trade mark",
+     "format": "tgs",
+     "file": "noto/2122_fe0f.tgs",
+     "sha256": "4d8d0c1a7391ac505fc1e2ad2653d7a301868b27653340509439b0a21258fa14",
+     "bytes": 6286
+    },
+    {
+     "id": "noto/1f3c1",
+     "emoji": "🏁",
+     "name": "chequered flag",
+     "format": "tgs",
+     "file": "noto/1f3c1.tgs",
+     "sha256": "94160726f10590527cc192646448cdf9780bd8253fbe392aaec67270da3bfaf2",
+     "bytes": 40984
+    },
+    {
+     "id": "noto/1f6a9",
+     "emoji": "🚩",
+     "name": "triangular flag",
+     "format": "tgs",
+     "file": "noto/1f6a9.tgs",
+     "sha256": "0fdf7407fa99f0e23155e235629e98896af80564a77ce5f73f85ef2bccffcc4c",
+     "bytes": 22214
+    },
+    {
+     "id": "noto/1f3f4",
+     "emoji": "🏴",
+     "name": "black flag",
+     "format": "tgs",
+     "file": "noto/1f3f4.tgs",
+     "sha256": "d448c50c232a4c62d830dd7910386667d4a05e7a46d9f30863584ebe979be98d",
+     "bytes": 29344
+    },
+    {
+     "id": "noto/1f3f3_fe0f",
+     "emoji": "🏳️",
+     "name": "white flag",
+     "format": "tgs",
+     "file": "noto/1f3f3_fe0f.tgs",
+     "sha256": "5dbd68ae1fce2509cc541325184cd56117c3a0cedd65820779a03829dee285f8",
+     "bytes": 34898
+    }
+   ]
+  }
+ ]
+}

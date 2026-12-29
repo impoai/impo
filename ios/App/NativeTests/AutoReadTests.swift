@@ -37,6 +37,15 @@ import XCTest
         XCTAssertEqual(AutoRead.notice(on: false), "Replies won't be read aloud")
     }
 
+    func testChatHeaderSpeechCueFollowsPlaybackAndReduceMotion() {
+        for reduceMotion in [false, true] {
+            XCTAssertEqual(ChatHeaderSpeechCue(phase: .idle, reduceMotion: reduceMotion), .hidden)
+            XCTAssertEqual(ChatHeaderSpeechCue(phase: .loading, reduceMotion: reduceMotion), .hidden)
+        }
+        XCTAssertEqual(ChatHeaderSpeechCue(phase: .playing, reduceMotion: false), .animated)
+        XCTAssertEqual(ChatHeaderSpeechCue(phase: .playing, reduceMotion: true), .still)
+    }
+
 
     func testOnlyAnOwnReplyEndingCompletedWithTextIsReadable() {
         func readable(own: Bool = true, id: String? = "reply", status: String? = "completed", failed: Bool = false,
@@ -75,14 +84,101 @@ import XCTest
     func testOwnSendThatEndsCompletedWithTextIsReadable() async throws {
         let fixture = AutoReadFixture(self)
         XCTAssertTrue(fixture.model.send("Read me the answer"))
-        try await wait { AutoReadProtocol.state(fixture.host).streams == 1 }
+        try await wait { AutoReadProtocol.state(fixture.host).streams == 1 && fixture.model.mainChatSync.ready }
         XCTAssertNil(fixture.model.replyEnded)
+        AutoReadProtocol.holdSync(fixture.host)
         AutoReadProtocol.finish(fixture.host, status: "completed", text: "Here is the answer.")
         try await wait { fixture.model.replyEnded != nil }
         XCTAssertEqual(fixture.model.replyEnded?.autoRead, "reply")
         XCTAssertEqual(AutoRead.message(for: fixture.model.replyEnded, enabled: true, screen: front), "reply")
         try await wait { !fixture.model.isThinking }
         XCTAssertEqual(fixture.model.messages.last?.id, "reply", "The read reply is the one on screen")
+        AutoReadProtocol.releaseSync(fixture.host)
+        await fixture.model.restoreConversation()
+        XCTAssertEqual(fixture.model.messages.last?.text, "Here is the answer.")
+    }
+
+    func testTheThinkingRowStaysUntilAReplyStreamedWithoutTextIsListed() async throws {
+        let fixture = AutoReadFixture(self)
+        XCTAssertTrue(fixture.model.send("Cards only"))
+        try await wait { AutoReadProtocol.state(fixture.host).streams == 1 && fixture.model.mainChatSync.ready }
+        XCTAssertTrue(thinking(fixture.model))
+        let replyRow = ChatRowIdentity.rowIDs(fixture.model.visibleChatMessages).last
+        AutoReadProtocol.holdSync(fixture.host)
+        AutoReadProtocol.finish(fixture.host, status: "completed", text: "")
+        try await wait { fixture.model.replyEnded != nil }
+        XCTAssertFalse(fixture.model.isThinking, "The run is over")
+        XCTAssertFalse(fixture.model.messages.contains { $0.id == "reply" }, "The reply has nothing to show yet")
+        XCTAssertTrue(thinking(fixture.model), "Thinking stays in the reply's row")
+        XCTAssertEqual(ChatRowIdentity.rowIDs(fixture.model.visibleChatMessages).last, replyRow)
+        AutoReadProtocol.finished(fixture.host, text: "Here are the cards.")
+        AutoReadProtocol.releaseSync(fixture.host)
+        try await wait { fixture.model.messages.last?.id == "reply" }
+        XCTAssertEqual(fixture.model.messages.last?.text, "Here are the cards.")
+        XCTAssertFalse(thinking(fixture.model), "The reply shows in the same row in the same update")
+        XCTAssertEqual(ChatRowIdentity.rowIDs(fixture.model.visibleChatMessages).last, replyRow)
+    }
+
+    func testTheThinkingRowStaysBetweenTheFinishOfAReplyWithoutTextAndTheEndOfItsStream() async throws {
+        let fixture = AutoReadFixture(self)
+        XCTAssertTrue(fixture.model.send("Debug trace"))
+        try await wait { AutoReadProtocol.state(fixture.host).streams == 1 && fixture.model.mainChatSync.ready }
+        AutoReadProtocol.holdSync(fixture.host)
+        AutoReadProtocol.finish(fixture.host, status: "completed", text: "", closes: false)
+        try await wait { !fixture.model.isThinking }
+        XCTAssertNil(fixture.model.replyEnded, "The stream has sent finish but not its end")
+        XCTAssertFalse(fixture.model.messages.contains { $0.id == "reply" })
+        XCTAssertTrue(thinking(fixture.model), "The run is over, but its reply has nothing to show yet")
+        AutoReadProtocol.sendDone(fixture.host)
+        try await wait { fixture.model.replyEnded != nil }
+        XCTAssertTrue(thinking(fixture.model))
+        AutoReadProtocol.finished(fixture.host, text: "Here it is.")
+        AutoReadProtocol.releaseSync(fixture.host)
+        try await wait { fixture.model.messages.last?.id == "reply" }
+        XCTAssertFalse(thinking(fixture.model))
+    }
+
+    func testASecondSendWhileAReplyStreamsKeepsThatReplyBetweenTheTwoQuestions() async throws {
+        let fixture = AutoReadFixture(self)
+        await fixture.model.restoreConversation()
+        XCTAssertTrue(fixture.model.mainChatSync.ready, "Each send then replaces the chat from the device's synced history")
+        AutoReadProtocol.holdSync(fixture.host)
+        XCTAssertTrue(fixture.model.send("First question"))
+        try await wait { AutoReadProtocol.state(fixture.host).streams == 1 }
+        let first = try XCTUnwrap(fixture.model.messages.last).id
+        AutoReadProtocol.stream(fixture.host, run: "run", [#"{"type":"start","messageId":"reply"}"#, #"{"type":"text-start","id":"t"}"#,
+                                                          #"{"type":"text-delta","id":"t","delta":"First words"}"#], closes: false)
+        try await wait { fixture.model.messages.last?.id == "reply" }
+        XCTAssertTrue(fixture.model.send("Second question"))
+        try await wait { AutoReadProtocol.state(fixture.host).streams == 2 }
+        let second = try XCTUnwrap(fixture.model.messages.last).id
+        XCTAssertEqual(fixture.model.messages.suffix(3).map(\.id), [first, "reply", second], "The first reply stays on screen")
+        XCTAssertEqual(fixture.model.messages.first { $0.id == "reply" }?.text, "First words")
+        AutoReadProtocol.stream(fixture.host, run: "run2", [#"{"type":"start","messageId":"reply2"}"#, #"{"type":"text-start","id":"t"}"#,
+                                                           #"{"type":"text-delta","id":"t","delta":"Second answer"}"#, #"{"type":"text-end","id":"t"}"#,
+                                                           #"{"type":"finish"}"#, "[DONE]"], closes: true)
+        try await wait { fixture.model.messages.last?.id == "reply2" }
+        XCTAssertEqual(fixture.model.messages.suffix(4).map(\.id), [first, "reply", second, "reply2"])
+        XCTAssertEqual(fixture.model.messages.first { $0.id == "reply" }?.text, "First words")
+    }
+
+    func testAReplyThatStreamsBeforeHistoryHasTheQuestionShowsBelowIt() async throws {
+        let fixture = AutoReadFixture(self)
+        await fixture.model.restoreConversation()
+        AutoReadProtocol.holdSync(fixture.host)
+        XCTAssertTrue(fixture.model.send("Question"))
+        try await wait { AutoReadProtocol.state(fixture.host).streams == 1 }
+        let question = try XCTUnwrap(fixture.model.messages.last)
+        XCTAssertEqual(question.role, "user")
+        AutoReadProtocol.finish(fixture.host, status: "completed", text: "Answer")
+        try await wait { fixture.model.replyEnded != nil }
+        XCTAssertEqual(fixture.model.messages.suffix(2).map(\.id), [question.id, "reply"], "The reply of this send's run shows below it")
+        let rows = Array(ChatRowIdentity.rowIDs(fixture.model.messages).suffix(2))
+        XCTAssertEqual(rows, [question.id, "reply:" + question.id], "The reply is in the row that showed Thinking")
+        AutoReadProtocol.releaseSync(fixture.host)
+        try await wait { fixture.model.messages.contains { $0.id == "user" } }
+        XCTAssertEqual(fixture.model.messages.suffix(2).map(\.id), ["user", "reply"])
+        XCTAssertEqual(Array(ChatRowIdentity.rowIDs(fixture.model.messages).suffix(2)), rows, "Synced history fills the same two rows")
     }
 
     func testOwnVoiceSendIsReadableToo() async throws {
@@ -132,7 +228,7 @@ import XCTest
 
     func testAFamilyMembersReplyIsFollowedButNotRead() async throws {
         let fixture = AutoReadFixture(self)
-        AutoReadProtocol.running(fixture.host)
+        AutoReadProtocol.running(fixture.host, owner: family)
         fixture.model.switchContext(to: family)
         try await wait { AutoReadProtocol.state(fixture.host).streams == 1 }
         XCTAssertEqual(AutoReadProtocol.state(fixture.host).owners.last, family)
@@ -149,7 +245,13 @@ import XCTest
         fixture.model.suspendStream()
         await fixture.model.restoreConversation()
         let reopened = fixture.reopen()
-        await reopened.restoreConversation()
+        let reads = AutoReadProtocol.state(fixture.host).reads
+        AutoReadProtocol.holdSync(fixture.host)
+        let restore = Task { await reopened.restoreConversation() }
+        try await wait { AutoReadProtocol.state(fixture.host).reads > reads }
+        XCTAssertEqual(reopened.messages.last?.text, "An old answer.", "The SQLite answer is visible while sync is held")
+        AutoReadProtocol.releaseSync(fixture.host)
+        await restore.value
         fixture.model.switchContext(to: family)
         fixture.model.switchContext(to: nil)
         try await wait { !fixture.model.isLoadingHistory && !fixture.model.isThinking }
@@ -295,6 +397,8 @@ import XCTest
         return try! JSONDecoder().decode(InstantAPIError.self, from: Data(json.utf8))
     }
 
+    private func thinking(_ model: AppModel) -> Bool { model.visibleChatMessages.contains(where: \.replyOpen) }
+
     private func wait(timeout: Int = 5, _ condition: () -> Bool) async throws {
         for _ in 0..<(timeout * 100) {
             if condition() { return }
@@ -321,13 +425,13 @@ import XCTest
         config.protocolClasses = [AutoReadProtocol.self]
         session = URLSession(configuration: config)
         AutoReadProtocol.prepare(host)
-        model = AppModel(defaults: defaults, session: session)
+        model = AppModel(defaults: defaults, session: session, appliesLaunchServerOverrides: false)
         models = [model]
         test.addTeardownBlock { [self] in await close() }
     }
     /// The same account opened again, as after a relaunch: it shows the stored conversation first.
     func reopen() -> AppModel {
-        let reopened = AppModel(defaults: defaults, session: session)
+        let reopened = AppModel(defaults: defaults, session: session, appliesLaunchServerOverrides: false)
         models.append(reopened)
         return reopened
     }
@@ -347,27 +451,45 @@ private final class AutoReadProtocol: URLProtocol, @unchecked Sendable {
         /// The conversation has the user's message and the reply; `active` while the run is running.
         var started = false, active = false
         var status = "running", text = ""
+        var owner: String?
         var owners: [String?] = []
+        var syncHeld = false
+        var pendingSync: [AutoReadProtocol] = []
         var subscriptions: [AutoReadProtocol] = []
+        var unclosed: [AutoReadProtocol] = []
     }
     private final class Storage: @unchecked Sendable { let lock = NSLock(); var hosts: [String: State] = [:] }
     private static let storage = Storage()
     private let lock = NSLock()
     private var stopped = false
+    private var answered = false
     static func prepare(_ host: String) { storage.lock.withLock { storage.hosts[host] = State() } }
     static func state(_ host: String) -> State { storage.lock.withLock { storage.hosts[host] ?? State() } }
     static func remove(_ host: String) { _ = storage.lock.withLock { storage.hosts.removeValue(forKey: host) } }
     /// A run started elsewhere (another device or Family member) is running when the chat opens.
-    static func running(_ host: String) { storage.lock.withLock { storage.hosts[host]?.started = true; storage.hosts[host]?.active = true } }
+    static func running(_ host: String, owner: String? = nil) {
+        storage.lock.withLock { storage.hosts[host]?.started = true; storage.hosts[host]?.active = true; storage.hosts[host]?.owner = owner }
+    }
+    static func holdSync(_ host: String) { storage.lock.withLock { storage.hosts[host]?.syncHeld = true } }
+    static func releaseSync(_ host: String) {
+        let state = storage.lock.withLock {
+            let state = storage.hosts[host] ?? State()
+            storage.hosts[host]?.syncHeld = false
+            storage.hosts[host]?.pendingSync = []
+            return state
+        }
+        for request in state.pendingSync { request.sync(state) }
+    }
     /// A finished exchange in history only.
     static func finished(_ host: String, text: String) {
         storage.lock.withLock { storage.hosts[host]?.started = true; storage.hosts[host]?.status = "completed"; storage.hosts[host]?.text = text }
     }
     /// Ends the run: the held streams answer, and later history reads show the final reply.
-    static func finish(_ host: String, status: String, text: String) {
+    static func finish(_ host: String, status: String, text: String, closes: Bool = true) {
         let requests = storage.lock.withLock {
             let value = storage.hosts[host]?.subscriptions ?? []
             storage.hosts[host]?.subscriptions = []
+            if !closes { storage.hosts[host]?.unclosed += value }
             storage.hosts[host]?.active = false; storage.hosts[host]?.status = status; storage.hosts[host]?.text = text
             return value
         }
@@ -379,8 +501,22 @@ private final class AutoReadProtocol: URLProtocol, @unchecked Sendable {
         if status == "failed" { chunks.append(#"{"type":"error","errorText":"The reply failed"}"#) }
         if status == "cancelled" { chunks.append(#"{"type":"abort"}"#) }
         chunks += [#"{"type":"data-instant-submission","data":{"schemaVersion":1,"submissionId":"run","status":""# + status + #""}}"#,
-                   #"{"type":"finish"}"#, "[DONE]"]
-        for request in requests { request.respond(Data(chunks.map { "data: \($0)\n\n" }.joined().utf8), type: "text/event-stream") }
+                   #"{"type":"finish"}"#] + (closes ? ["[DONE]"] : [])
+        for request in requests { request.respond(Data(chunks.map { "data: \($0)\n\n" }.joined().utf8), type: "text/event-stream", ends: closes) }
+    }
+    static func stream(_ host: String, run: String, _ chunks: [String], closes: Bool) {
+        let requests = storage.lock.withLock {
+            (storage.hosts[host]?.subscriptions ?? []).filter { $0.request.url?.path == "/api/v1/submissions/\(run)/stream" }
+        }
+        for request in requests { request.respond(Data(chunks.map { "data: \($0)\n\n" }.joined().utf8), type: "text/event-stream", ends: closes) }
+    }
+    static func sendDone(_ host: String) {
+        let requests = storage.lock.withLock {
+            let value = storage.hosts[host]?.unclosed ?? []
+            storage.hosts[host]?.unclosed = []
+            return value
+        }
+        for request in requests { request.respond(Data("data: [DONE]\n\n".utf8), type: "text/event-stream") }
     }
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasPrefix("autoread-") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -388,25 +524,25 @@ private final class AutoReadProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let host = request.url!.host!, path = request.url!.path
         let owner = request.value(forHTTPHeaderField: "Impo-Owner")
-        if path == "/api/v1/conversation" {
+        if path == "/api/v1/sync" {
             let state = Self.storage.lock.withLock {
-                Self.storage.hosts[host]?.reads += 1; Self.storage.hosts[host]?.owners.append(owner)
+                Self.storage.hosts[host]?.reads += 1
+                if Self.storage.hosts[host]?.syncHeld == true { Self.storage.hosts[host]?.pendingSync.append(self) }
                 return Self.storage.hosts[host] ?? State()
             }
-            let messages: [[String: Any]] = !state.started ? [] : [
-                ["id": "user", "role": "user", "sequence": 1, "text": "Question", "status": "completed", "createdAt": "2026-11-19T00:00:00Z"],
-                ["id": "reply", "role": "assistant", "sequence": 2, "text": state.active ? "" : state.text,
-                 "status": state.active ? "running" : state.status, "createdAt": "2026-11-19T00:00:01Z"],
-            ]
-            json(["conversationId": "conversation", "messages": messages, "hasMore": false, "nextAfterSequence": messages.count,
-                  "activeSubmissions": state.active ? [["submissionId": "run", "messageId": "reply", "status": "running"]] : []])
-        } else if path == "/api/v1/submissions/run/stream" {
-            Self.storage.lock.withLock { Self.storage.hosts[host]?.streams += 1; Self.storage.hosts[host]?.subscriptions.append(self) }
-        } else if path == "/api/v1/conversation/messages" || path == "/api/v1/conversation/voice-messages" {
+            if !state.syncHeld { sync(state) }
+        } else if path == "/api/v1/submissions/run/stream" || path == "/api/v1/submissions/run2/stream" {
             Self.storage.lock.withLock {
+                Self.storage.hosts[host]?.streams += 1; Self.storage.hosts[host]?.owners.append(owner)
+                Self.storage.hosts[host]?.subscriptions.append(self)
+            }
+        } else if path == "/api/v1/conversation/messages" || path == "/api/v1/conversation/voice-messages" {
+            let posts = Self.storage.lock.withLock {
                 Self.storage.hosts[host]?.posts += 1; Self.storage.hosts[host]?.started = true; Self.storage.hosts[host]?.active = true
                 Self.storage.hosts[host]?.status = "running"
+                return Self.storage.hosts[host]?.posts ?? 1
             }
+            if posts > 1 { json(["messageId": "user\(posts)", "submissionId": "run\(posts)"]); return }
             json(path.hasSuffix("voice-messages") ? ["messageId": "user", "submissionId": "run", "text": "Question"]
                  : ["messageId": "user", "submissionId": "run"])
         } else if path == "/api/v1/devices/register" { json(["deviceId": "device"]) }
@@ -414,13 +550,30 @@ private final class AutoReadProtocol: URLProtocol, @unchecked Sendable {
         else if path == "/api/v1/connectors" { json(["connectors": []]) }
         else { client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL)) }
     }
+    private func sync(_ state: State) {
+        func history(_ owner: String?) -> [String: Any] {
+            let started = state.started && state.owner == owner
+            let messages: [[String: Any]] = !started ? [] : [
+                ["id": "user", "role": "user", "sequence": 1, "text": "Question", "status": "completed", "createdAt": "2026-11-19T00:00:00Z"],
+                ["id": "reply", "role": "assistant", "sequence": 2, "text": state.active ? "" : state.text,
+                 "status": state.active ? "streaming" : state.status, "createdAt": "2026-11-19T00:00:01Z"],
+            ]
+            return ["conversationId": owner == nil ? "conversation" : "group-conversation", "messages": messages,
+                    "activeSubmissions": started && state.active ? [["submissionId": "run", "messageId": "reply", "status": "running"]] : []]
+        }
+        json(MainChatSyncFixture.page(request, personal: history(nil), group: history(MainChatSyncFixture.group)))
+    }
     private func json(_ value: [String: Any]) { respond(try! JSONSerialization.data(withJSONObject: value), type: "application/json") }
-    func respond(_ data: Data, type: String) {
+    func respond(_ data: Data, type: String, ends: Bool = true) {
         lock.withLock {
             guard !stopped else { return }
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
-                headerFields: ["Content-Type": type, "x-vercel-ai-ui-message-stream": "v1"])!, cacheStoragePolicy: .notAllowed)
+            if !answered {
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                    headerFields: ["Content-Type": type, "x-vercel-ai-ui-message-stream": "v1"])!, cacheStoragePolicy: .notAllowed)
+                answered = true
+            }
             client?.urlProtocol(self, didLoad: data)
+            guard ends else { return }
             client?.urlProtocolDidFinishLoading(self)
             stopped = true
         }

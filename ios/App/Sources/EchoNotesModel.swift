@@ -9,9 +9,10 @@ final class EchoNotesModel {
     var error: String?
     var moreError: String?
     var detailError: String?
+    private(set) var retrying = false
+    private(set) var retryError: String?
     var loading = false
     var loadingDetail = false
-    var retryingTranscription = false
     var savedSpeakerNames: [EchoSpeakerName] = []
     var speakerNamesError: String?
     var speakerSaveError: String?
@@ -38,7 +39,7 @@ final class EchoNotesModel {
         notes = []; selected = nil; selectedSession = nil; error = nil; moreError = nil; detailError = nil; cursor = nil
         loading = false; loadingDetail = false; hasMore = false
         savedSpeakerNames = []; speakerNamesError = nil; speakerSaveError = nil
-        namesRequest = UUID(); loadingSpeakerNames = false; savingSpeaker = false; retryingTranscription = false
+        namesRequest = UUID(); loadingSpeakerNames = false; savingSpeaker = false
     }
     func refresh(more: Bool = false) async {
         guard let client, !Task.isCancelled, !more || (!loading && hasMore) else { return }
@@ -57,8 +58,8 @@ final class EchoNotesModel {
             hasMore = cursor != nil; error = nil
         } catch {
             if token == contextID, request == refreshRequest, !Task.isCancelled {
-                if more { moreError = "Couldn't load earlier notes. Try again." }
-                else { self.error = "Couldn't load your Rewind notes. Try again." }
+                if more { moreError = String(localized: "Couldn't load earlier notes. Try again.") }
+                else { self.error = String(localized: "Couldn't load your Rewind notes. Try again.") }
             }
         }
     }
@@ -71,7 +72,7 @@ final class EchoNotesModel {
         guard let client, !savingSpeaker else { return }
         let token = contextID, request = UUID(); detailRequest = request
         if selectedSession?.id != id { selectedSession = nil; selected = nil }
-        detailError = nil; loadingDetail = selectedSession == nil
+        detailError = nil; retryError = nil; loadingDetail = selectedSession == nil || (selectedSession?.noteId != nil && selected == nil)
         defer { if token == contextID, request == detailRequest { loadingDetail = false } }
         do {
             RewindEnergyMonitor.shared.count("sessionReads")
@@ -86,11 +87,26 @@ final class EchoNotesModel {
             RewindEnergyMonitor.shared.count("noteReads")
             let note = try await client.echoNote(id)
             guard token == contextID, request == detailRequest, !Task.isCancelled else { return }
-            guard note.status == "ready", note.document != nil else { detailError = "This note is no longer available."; return }
+            guard note.status == "ready", note.document != nil else { detailError = String(localized: "This note is no longer available."); return }
             selected = note
         } catch {
-            if token == contextID, request == detailRequest, !Task.isCancelled { detailError = "This Rewind couldn't be loaded. Try again." }
+            if token == contextID, request == detailRequest, !Task.isCancelled { detailError = String(localized: "This Rewind couldn't be loaded. Try again.") }
         }
+    }
+    func retry(_ id: String) async {
+        guard let client, !retrying else { return }
+        let token = contextID
+        retrying = true; retryError = nil
+        defer { retrying = false }
+        do {
+            _ = try await client.retryEchoSession(id: id)
+        } catch let error as InstantAPIError where error.code == "nothing_to_retry" {
+        } catch {
+            if token == contextID { retryError = String(localized: "Couldn't start again. Please try later.") }
+            return
+        }
+        guard token == contextID else { return }
+        await open(id)
     }
     func findSpeakerNames(_ query: String) async {
         guard let client else { return }
@@ -103,7 +119,7 @@ final class EchoNotesModel {
             guard token == contextID, request == namesRequest, !Task.isCancelled else { return }
             savedSpeakerNames = names
         } catch {
-            if token == contextID, request == namesRequest, !Task.isCancelled { speakerNamesError = "Couldn't load saved names. Try again." }
+            if token == contextID, request == namesRequest, !Task.isCancelled { speakerNamesError = String(localized: "Couldn't load saved names. Try again.") }
         }
     }
     func nameSpeaker(sessionId: String, speaker: String, name: String?, reject: Bool = false, labels: EchoSpeakerLabels) async -> Bool {
@@ -128,20 +144,18 @@ final class EchoNotesModel {
             return true
         } catch {
             guard token == contextID, request == detailRequest, !Task.isCancelled else { return false }
-            if committed { speakerSaveError = "Name saved. Refresh the Rewind to load the updated note." }
+            if committed { speakerSaveError = String(localized: "Name saved. Refresh the Rewind to load the updated note.") }
             else if let apiError = error as? InstantAPIError, apiError.statusCode == 400 { speakerSaveError = apiError.message }
-            else { speakerSaveError = "Couldn't update this speaker. Refresh the Rewind and try again." }
+            else { speakerSaveError = String(localized: "Couldn't update this speaker. Refresh the Rewind and try again.") }
             return false
         }
     }
-    func retryTranscription() async {
-        guard !retryingTranscription, let client, let session = selectedSession, let ids = session.failedBatchIds, !ids.isEmpty else { return }
-        let token = contextID; retryingTranscription = true
-        defer { retryingTranscription = false }
-        do {
-            for id in ids { try await client.retryListeningBatch(id) }
-            if token == contextID { await open(session.id) }
-        } catch { if token == contextID { detailError = "Couldn't retry transcription. Please try again." } }
+    func audioLoader(_ id: String) -> RewindAudioPlayer.Loader {
+        let client = client
+        return {
+            guard let client else { throw CancellationError() }
+            return try await client.rewindAudio(sessionID: id)
+        }
     }
     func recording(_ id: String) async throws -> ListeningSegment {
         guard let client else { throw CancellationError() }

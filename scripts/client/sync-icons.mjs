@@ -100,13 +100,20 @@ outputs.set('ios/App/ListeningWidget/IconLicenses.txt', license);
 
 const failures = [];
 // Brand artwork stays in its original colors and is shared byte-for-byte.
-const rewind = await readFile(resolve(root, 'ios/Brand/Assets.xcassets/RewindMark.imageset/RewindMark.png'));
-for (const relative of ['android/app/src/main/res/drawable-nodpi/rewind_mark.png', 'web/public/assets/rewind-mark.png']) {
-  const path = resolve(root, relative);
-  if (check) {
-    const actual = await readFile(path).catch(() => null);
-    if (!actual?.equals(rewind)) failures.push(relative);
-  } else { await mkdir(dirname(path), { recursive: true }); await writeFile(path, rewind); }
+const homeArt = 'ios/App/Resources/Assets.xcassets/ImpoHomeAvatar.imageset';
+for (const [source, name] of [
+  ['ios/Brand/Assets.xcassets/RewindMark.imageset/RewindMark.png', 'rewind-mark'],
+  [`${homeArt}/ImpoHomeLight.png`, 'impo-home-light'],
+  [`${homeArt}/ImpoHomeDark.png`, 'impo-home-dark'],
+]) {
+  const artwork = await readFile(resolve(root, source));
+  for (const relative of [`android/app/src/main/res/drawable-nodpi/${name.replaceAll('-', '_')}.png`, `web/public/assets/${name}.png`]) {
+    const path = resolve(root, relative);
+    if (check) {
+      const actual = await readFile(path).catch(() => null);
+      if (!actual?.equals(artwork)) failures.push(relative);
+    } else { await mkdir(dirname(path), { recursive: true }); await writeFile(path, artwork); }
+  }
 }
 for (const [relative, content] of outputs) {
   const path = resolve(root, relative);
@@ -154,10 +161,17 @@ if (check) {
   for (const entry of androidNavigation.matchAll(/MainTab\("[^"]+",\s*"([^"]+)",\s*ImpoIcons\.(\w+)/g)) {
     if (androidNames.get(entry[2]) !== androidNavigationIcons.get(entry[1])) failures.push(`Android ${entry[1]} must use the Web navigation icon`);
   }
-  await walk('ios/App/Sources', (path, source) => {
+  for (const directory of ['ios/App/Sources', 'ios/App/Mac']) await walk(directory, (path, source) => {
     if (!path.endsWith('.swift')) return;
     const withoutAppleBrand = source.replaceAll('Image(systemName: "apple.logo")', '');
-    if (/\b(?:Image|UIImage)\(systemName:|systemImage:/.test(withoutAppleBrand)) failures.push(`${path}: platform glyph`);
+    const withoutSharedMenuIcons = withoutAppleBrand.replace(
+      /\b(MarkdownMessageActions\.ExtraAction\(id:\s*"[^"]+",\s*title:\s*[^,\n]+,\s*)systemImage:\s*"([^"]+)"/g,
+      (_, action, name) => {
+        if (!knownAliases.has(name)) failures.push(`${path}: unknown Markdown menu icon ${name}`);
+        return action;
+      },
+    );
+    if (/\b(?:Image|UIImage)\(systemName:|systemImage:/.test(withoutSharedMenuIcons)) failures.push(`${path}: platform glyph`);
     for (const match of source.matchAll(/ImpoIcon\("([^"]+)"/g)) if (!knownAliases.has(match[1])) failures.push(`${path}: unknown icon ${match[1]}`);
   });
   await walk('android/app/src/main/java/ai/impo/ui', (path, source) => {

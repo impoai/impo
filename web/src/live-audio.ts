@@ -1,4 +1,6 @@
+import { t } from "./i18n/runtime";
 import { stopReading } from "./read-aloud";
+import { toBase64 } from "./base64";
 
 // Microphone in, voice out, for Live Mode: 16 kHz PCM16 frames of 40 ms go to
 // the gateway continuously (silence too, or the brain never hears a turn end),
@@ -25,13 +27,6 @@ const worklet = `class Capture extends AudioWorkletProcessor {
 }
 registerProcessor('capture', Capture);`;
 
-function toBase64(buffer: ArrayBuffer): string {
-  let binary = "";
-  const bytes = new Uint8Array(buffer);
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  return btoa(binary);
-}
-
 export class LiveAudio {
   private capture: AudioContext | null = null;
   private playback: AudioContext | null = null;
@@ -39,15 +34,17 @@ export class LiveAudio {
   private analyser: AnalyserNode | null = null;
   private sources: AudioBufferSourceNode[] = [];
   private playHead = 0;
+  private stopped = false;
   private silence = toBase64(new Int16Array(FRAME_SAMPLES).buffer);
   /** Microphone level 0..1, read by the animation loop. */
   micLevel = 0;
   muted = false;
 
-  constructor(private readonly onFrame: (base64: string) => void) {}
+  constructor(private readonly onFrame: (base64: string) => void, private readonly onMicrophone: (error?: unknown) => void = () => {}) {}
 
   /** Call from a click handler: browsers let audio start only after a gesture. */
   async start() {
+    if (this.stopped) return;
     // A Call or Live opens the microphone, which must never hear a reply (contracts/message-actions.md).
     stopReading();
     this.playback = new AudioContext({ sampleRate: PLAYBACK_RATE });
@@ -60,18 +57,53 @@ export class LiveAudio {
 
   /** Open the microphone; callable again after the person fixes a permission or device. */
   async listen() {
-    if (this.stream) return;
+    if (this.stream || this.stopped) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === "undefined")
-      throw new DOMException("Live audio is unavailable here", "NotSupportedError");
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-    this.capture = new AudioContext({ sampleRate: CAPTURE_RATE });
-    await this.capture.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: "text/javascript" })));
-    const node = new AudioWorkletNode(this.capture, "capture");
-    this.capture.createMediaStreamSource(this.stream).connect(node);
+      throw new DOMException(t("liveAudio.liveAudioUnavailableHere"), "NotSupportedError");
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    if (this.stopped) return stream.getTracks().forEach((track) => track.stop());
+    this.stream = stream;
+    for (const track of stream.getAudioTracks()) track.onended = () => void this.reopen(stream);
+    const capture = this.capture = new AudioContext({ sampleRate: CAPTURE_RATE });
+    capture.onstatechange = () => {
+      if (this.capture === capture && (capture.state as string) !== "running" && capture.state !== "closed") void capture.resume().catch(() => undefined);
+    };
+    try {
+      await capture.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: "text/javascript" })));
+    } catch (error) {
+      if (this.capture === capture) this.close();
+      throw error;
+    }
+    if (this.stopped) return;
+    const node = new AudioWorkletNode(capture, "capture");
+    capture.createMediaStreamSource(stream).connect(node);
     node.port.onmessage = (event: MessageEvent<{ pcm: ArrayBuffer; peak: number }>) => {
       this.micLevel = this.muted ? 0 : event.data.peak;
       this.onFrame(this.muted ? this.silence : toBase64(event.data.pcm));
     };
+  }
+
+  private async reopen(ended: MediaStream) {
+    if (this.stopped || this.stream !== ended) return;
+    this.close();
+    try {
+      await this.listen();
+      if (!this.stopped) this.onMicrophone();
+    } catch (error) {
+      this.close();
+      if (!this.stopped) this.onMicrophone(error);
+    }
+  }
+
+  private close() {
+    for (const track of this.stream?.getTracks() ?? []) {
+      track.onended = null;
+      track.stop();
+    }
+    void this.capture?.close();
+    this.capture = null;
+    this.stream = null;
+    this.micLevel = 0;
   }
 
   play(base64: string) {
@@ -110,12 +142,15 @@ export class LiveAudio {
     return peak / 128;
   }
 
+  hangUp() {
+    this.stopped = true;
+    this.close();
+  }
+
   stop() {
+    this.hangUp();
     this.interrupt();
-    this.stream?.getTracks().forEach((track) => track.stop());
-    void this.capture?.close();
     void this.playback?.close();
-    this.capture = this.playback = this.analyser = null;
-    this.stream = null;
+    this.playback = this.analyser = null;
   }
 }

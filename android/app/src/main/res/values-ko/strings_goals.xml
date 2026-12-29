@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="goals_title">목표</string>
+    <string name="goals_empty">아직 목표가 없어요. 채팅에서 하고 싶거나 지켜보고 싶다고 말한 일이 여기에 표시돼요.</string>
+    <string name="goals_done">‘%1$s’ 완료로 표시</string>
+    <string name="goals_remove">목표 삭제</string>
+    <string name="goals_remove_question">이 목표를 삭제할까요?</string>
+    <string name="goals_remove_detail">%1$s이(가) ‘%2$s’을(를) 더 이상 지켜보지 않고 새 소식도 올리지 않아요.</string>
+</resources>

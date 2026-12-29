@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { Phone } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { Button, VStack } from "./ui";
@@ -23,14 +24,14 @@ export function ConversationCallButton({
   return (
     <VStack className="auto-read" gap={0}>
       <Button
-        label={`Call ${target.name}`}
+        label={t("conversationCallButton.callName", { name: target.name })}
         icon={<Phone />}
         isIconOnly
         variant="ghost"
         onClick={async () => {
           if (await desktopRewindBusy()) {
             setNotice(
-              `Rewind is using the microphone. Stop Rewind to call ${target.name}.`,
+              t("conversationCallButton.rewindUsingMicrophoneStopRewind", { name: target.name }),
             );
             return;
           }

@@ -8,7 +8,8 @@ import kotlinx.serialization.json.*
 object PhotoRecapPresentation {
     data class Tile(val id: String?, val more: Int = 0)
     data class Year(val year: Int, val group: LifeGroup, val ids: List<String>)
-    data class Line(val label: String, val value: String)
+    enum class Field { Place, When, Shows, Food, Trip }
+    data class Line(val field: Field, val value: String)
     data class Reading(val id: String, val lines: List<Line>)
 
     fun columns(fontScale: Float): Int = when {
@@ -54,12 +55,12 @@ object PhotoRecapPresentation {
             (value as? JsonObject)?.string("label") ?: (value as? JsonPrimitive)?.contentOrNull
         }.orEmpty().filter { it.isNotBlank() }.distinct().take(6)
         return Reading(id, buildList {
-            if (place.isNotEmpty()) add(Line("PLACE", place.joinToString(" · ")))
-            photo.string("date")?.let { add(Line("WHEN", it)) }
-            if (sees.isNotEmpty()) add(Line("SEES", sees.joinToString(", ")))
+            if (place.isNotEmpty()) add(Line(Field.Place, place.joinToString(" · ")))
+            photo.string("date")?.let { add(Line(Field.When, it)) }
+            if (sees.isNotEmpty()) add(Line(Field.Shows, sees.joinToString(" · ")))
             val dishes = food?.strings("dishes").orEmpty().ifEmpty { food?.strings("cuisines").orEmpty() }
-            if (dishes.isNotEmpty()) add(Line("FOOD", dishes.distinct().take(4).joinToString(", ")))
-            trips(groups).firstOrNull { id in it.sampleAssetIDs }?.let { add(Line("TRIP", it.title)) }
+            if (dishes.isNotEmpty()) add(Line(Field.Food, dishes.distinct().take(4).joinToString(" · ")))
+            trips(groups).firstOrNull { id in it.sampleAssetIDs }?.let { add(Line(Field.Trip, it.title)) }
         })
     }
 

@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import ai.impo.R
+import ai.impo.appString
 import ai.impo.client.EchoNoteSource
 import ai.impo.client.EchoSession
 import java.time.Duration
@@ -13,9 +15,11 @@ internal fun recordingDuration(start: String, end: String?): String? = runCatchi
     val hours = seconds / 3600
     val minutes = seconds / 60 % 60
     when {
-        hours > 0 -> "${hours}h" + if (minutes > 0) " ${minutes}m" else ""
-        minutes > 0 -> "${minutes}m" + if (seconds % 60 > 0) " ${seconds % 60}s" else ""
-        else -> "${seconds}s"
+        hours > 0 && minutes > 0 -> appString(R.string.rewind_duration_hours_minutes, hours, minutes)
+        hours > 0 -> appString(R.string.rewind_duration_hours, hours)
+        minutes > 0 && seconds % 60 > 0 -> appString(R.string.echo_duration_minutes_seconds, minutes, seconds % 60)
+        minutes > 0 -> appString(R.string.rewind_duration_minutes, minutes)
+        else -> appString(R.string.echo_duration_seconds, seconds)
     }
 }.getOrNull()
 

@@ -1,3 +1,6 @@
+import { debugFetch, desktopNetworkMeter } from "./network-debug";
+import { isMeteredResponse } from "../../contracts/network-meter";
+import { desktopLanguageHeader } from './language';
 /**
  * The main process's own `GET /events` stream (contracts/sync.md), for device tools only: the
  * runner fetches its pending invocations once on each connection and after each
@@ -95,8 +98,8 @@ export class ChangeStream {
   }
   private async connect(signal: AbortSignal, connected: () => void) {
     const fetcher = this.options.fetcher ?? fetch;
-    const response = await fetcher(`${this.options.origin}/api/v1/events`, {
-      headers: { Authorization: `Bearer ${this.options.token()}`, Accept: 'text/event-stream' },
+    const response = await debugFetch(fetcher, `${this.options.origin}/api/v1/events`, {
+      headers: { ...desktopLanguageHeader(), Authorization: `Bearer ${this.options.token()}`, Accept: 'text/event-stream' },
       redirect: 'error', credentials: 'omit', cache: 'no-store', signal,
     });
     if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream') || !response.body) {
@@ -108,6 +111,8 @@ export class ChangeStream {
     try {
       while (!signal.aborted) {
         const chunk = await reader.read();
+        if (chunk.value && desktopNetworkMeter.enabled && !isMeteredResponse(response))
+          desktopNetworkMeter.streamBytes("/events", chunk.value.byteLength);
         for (const event of parser.push(decoder.decode(chunk.value, { stream: !chunk.done }))) {
           const notice = parseNotice(event);
           if (!notice) continue;

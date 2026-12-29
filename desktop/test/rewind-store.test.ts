@@ -1,55 +1,74 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, writeFileSync, existsSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { RewindStore, writeRewindManifest } from '../src/rewind-store';
+import { RewindStore, partBytesLimit, writeRewindSession } from '../src/rewind-store';
 import { RewindAccount } from '../src/rewind';
 const owner = { account: 'synthetic-A', origin: 'https://fixture.invalid' };
 const start = 1793923200000;
-function fixture(t: any, persist = writeRewindManifest) {
+function fixture(t: any, persist = writeRewindSession) {
   const directory = mkdtempSync(join(tmpdir(), 'rewind-store-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const store = new RewindStore(directory, persist), session = store.create(owner, start, start + 3600000, 'UTC');
-  const path = join(store.path(owner, session.id), `part-1-${start}-${start + 30000}.m4a`);
-  writeFileSync(path, 'synthetic audio');
-  return { store, session, path };
+  const folder = store.path(owner, session.id);
+  const part = (sequence: number, bytes: number | string = 'synthetic audio') => {
+    const name = `part-${sequence}-${start + sequence * 30000}-${start + 30000 + sequence * 30000}.m4a`;
+    writeFileSync(join(folder, name), typeof bytes === 'number' ? Buffer.alloc(bytes, 7) : bytes); return name;
+  };
+  return { store, session, folder, part };
 }
-test('receipt persistence followed by a crash recovers cleanup without changing identity', t => {
-  let fail = true;
-  const f = fixture(t, (path, m) => { writeRewindManifest(path, m); if (m.parts[0]?.receipt && fail) { fail = false; throw new Error('Crash after receipt commit'); } });
-  const sealed = f.store.seal(owner, f.session.id), part = sealed.parts[0];
-  assert.throws(() => f.store.acknowledge(sealed, part, { status: 'accepted', batchId: part.batchId, streamId: sealed.streamId, sequence: part.sequence }));
-  assert.ok(existsSync(f.path));
-  const restarted = new RewindStore(f.store.root), recovered = restarted.read(owner, sealed.id);
-  assert.equal(recovered.parts[0].batchId, part.batchId); assert.ok(recovered.parts[0].receipt);
-  restarted.cleanup(recovered); assert.equal(existsSync(f.path), false);
-  const finished = restarted.close(owner, sealed.id, start + 60000);
-  assert.deepEqual(finished.batchIds, [part.batchId], 'the final manifest includes already deleted accepted audio');
+test('finished parts are listed in sequence order and unfinished helper output is not a part', t => {
+  const f = fixture(t);
+  f.part(10); f.part(2); mkdirSync(join(f.folder, 'pending')); writeFileSync(join(f.folder, 'pending', 'unfinished.m4a'), 'x'); writeFileSync(join(f.folder, 'notes.txt'), 'x');
+  assert.deepEqual(f.store.parts(f.session).map(part => part.sequence), [2, 10]);
+  assert.equal(f.store.audio(f.session, f.store.parts(f.session)[0]).toString(), 'synthetic audio');
 });
-test('a failed manifest write preserves audio and publishes no part identity', t => {
-  const f = fixture(t, (path, m) => { if (m.parts.length) throw new Error('Disk full'); writeRewindManifest(path, m); });
-  assert.throws(() => f.store.seal(owner, f.session.id), /Disk full/);
-  assert.ok(existsSync(f.path)); assert.deepEqual(f.store.read(owner, f.session.id).parts, []);
+test('an empty or oversized part is never read for upload', t => {
+  const f = fixture(t);
+  f.part(1, ''); f.part(2, partBytesLimit + 1); f.part(3, partBytesLimit);
+  const [empty, oversized, largest] = f.store.parts(f.session);
+  assert.throws(() => f.store.audio(f.session, empty));
+  assert.throws(() => f.store.audio(f.session, oversized));
+  assert.equal(f.store.audio(f.session, largest).length, partBytesLimit);
 });
-test('changed bytes cannot reuse an old upload identity or receipt', t => {
-  const f = fixture(t), sealed = f.store.seal(owner, f.session.id), part = sealed.parts[0];
-  writeFileSync(f.path, 'changed audio');
-  assert.throws(() => f.store.audio(sealed, part));
-  assert.throws(() => f.store.acknowledge(sealed, part, { status: 'accepted', batchId: part.batchId, streamId: sealed.streamId, sequence: part.sequence }));
-  assert.equal(readFileSync(f.path, 'utf8'), 'changed audio');
+test('the end is written once, inside the session, and survives later progress writes', t => {
+  const f = fixture(t);
+  assert.equal(f.store.heard(f.session, start + 60000).heardUntil, start + 60000);
+  const ended = f.store.end(f.session, start + 90000, 'duration');
+  assert.deepEqual(ended.ended, { at: start + 90000, reason: 'duration' });
+  assert.deepEqual(f.store.end(f.session, start + 120000, 'manual').ended, ended.ended, 'a session is never ended twice');
+  assert.deepEqual(f.store.heard(f.session, start + 30000).ended, ended.ended);
+  assert.equal(f.store.read(owner, f.session.id).heardUntil, start + 60000);
+  assert.equal(f.store.end(f.store.create(owner, start, start + 3600000, 'UTC'), start + 7200000, 'manual').ended!.at, start + 3600000);
 });
-test('corrupt owner metadata is retained instead of being adopted by the current account', t => {
-  const f = fixture(t), file = join(f.store.path(owner, f.session.id), 'session.json');
-  const data = JSON.parse(readFileSync(file, 'utf8')); data.owner.account = 'B'; writeFileSync(file, JSON.stringify(data));
+test('dropping the audio keeps only the session record, and removing the session leaves nothing', t => {
+  const f = fixture(t);
+  const name = f.part(1); mkdirSync(join(f.folder, 'pending')); writeFileSync(join(f.folder, 'pending', 'unfinished.m4a'), 'x');
+  f.store.removePart(f.session, f.store.parts(f.session)[0]);
+  assert.equal(existsSync(join(f.folder, name)), false);
+  f.part(2);
+  f.store.dropAudio(f.session);
+  assert.deepEqual(readdirSync(f.folder), ['session.json']);
+  assert.deepEqual(f.store.ids(owner), [f.session.id]);
+  f.store.remove(owner, f.session.id);
+  assert.equal(existsSync(f.folder), false);
+  assert.deepEqual(f.store.ids(owner), []);
+  f.store.dropAudio(f.session);
+});
+test('a failed write publishes no session record', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'rewind-store-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const store = new RewindStore(directory, () => { throw new Error('Disk full'); });
+  assert.throws(() => store.create(owner, start, start + 3600000, 'UTC'), /Disk full/);
+  const [id] = store.ids(owner);
+  assert.throws(() => store.read(owner, id));
+});
+test('a record of another account is not read as this account\'s', t => {
+  const f = fixture(t), file = join(f.folder, 'session.json');
+  writeFileSync(file, JSON.stringify({ ...f.session, owner: { ...owner, account: 'B' } }));
   assert.throws(() => f.store.read(owner, f.session.id));
-  assert.equal(f.store.list(owner).unreadable, 1); assert.ok(existsSync(f.path));
-});
-test('unknown output prevents final-manifest declaration and recursive cleanup', t => {
-  const f = fixture(t), unknown = join(f.store.path(owner, f.session.id), 'unrecognized-audio'); writeFileSync(unknown, 'retain');
-  const closed = f.store.close(owner, f.session.id, start + 60000);
-  assert.equal(closed.batchIds, undefined); assert.equal(f.store.hasUnknown(closed), true);
-  f.store.prune({ ...closed, endAccepted: true }); assert.ok(existsSync(unknown)); assert.ok(existsSync(f.path));
+  assert.deepEqual(f.store.ids({ ...owner, account: 'B' }), []);
 });
 test('token renewal keeps its owner and revoked contexts cannot make a request', async () => {
   const headers: string[] = [];

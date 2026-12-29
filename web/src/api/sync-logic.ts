@@ -190,29 +190,35 @@ export function mergeRefetch(a: Refetch | undefined, b: Refetch): Refetch {
 /** Notices within `delay` ms of the first one are handled as one refetch. */
 export class NoticeBatch {
   private pending?: Refetch;
+  private named = new Set<string>();
   private timer?: unknown;
   constructor(
-    private flush: (refetch: Refetch) => void,
+    private flush: (refetch: Refetch, named: ReadonlySet<string>) => void,
     private delay = 250,
     private setTimer: (fn: () => void, ms: number) => unknown = (fn, ms) =>
       setTimeout(fn, ms),
     private clearTimer: (timer: unknown) => void = (timer) =>
       clearTimeout(timer as ReturnType<typeof setTimeout>),
   ) {}
+  get waiting() { return this.pending !== undefined; }
   add(refetch: Refetch) {
     this.pending = mergeRefetch(this.pending, refetch);
+    if (refetch !== "all") for (const resource of refetch) this.named.add(resource);
     if (this.timer !== undefined) return;
     this.timer = this.setTimer(() => {
       this.timer = undefined;
       const pending = this.pending;
+      const named = this.named;
       this.pending = undefined;
-      if (pending) this.flush(pending);
+      this.named = new Set();
+      if (pending) this.flush(pending, named);
     }, this.delay);
   }
   close() {
     if (this.timer !== undefined) this.clearTimer(this.timer);
     this.timer = undefined;
     this.pending = undefined;
+    this.named.clear();
   }
 }
 
@@ -222,7 +228,7 @@ export const backoffDelay = (attempt: number) =>
 
 /** The react-query key prefixes each resource's routes are cached under in this client. */
 const QUERY_KEYS: Record<string, readonly (readonly unknown[])[]> = {
-  profile: [["/profile"], ["personal-profile"]],
+  profile: [["/profile"], ["personal-profile"], ["/usage"]],
   profileResearch: [["/profile/research"]],
   // contracts/photo-life.md: the person's photo evidence sources and the profile written from them.
   photoLife: [["/photo-life"]],
@@ -242,17 +248,31 @@ const QUERY_KEYS: Record<string, readonly (readonly unknown[])[]> = {
   deviceRecoveries: [["/device-recoveries"]],
   browser: [["/browser"]],
   // contracts/family.md, Sync: the Family, its members and the contexts list change together.
-  family: [["family"]],
+  family: [["family"], ["/usage"]],
   familyInvites: [["family-invites"]],
   // contracts/family-everyday.md: members' latest points and trails, and the Family's shared photos.
   familyLocations: [["family-locations"]],
   familyLibrary: [["family-library"]],
+  drive: [["drive"]],
 };
 /** Every resource this client caches; "all" means these, plus every open conversation. */
 export const CACHED_RESOURCES = Object.keys(QUERY_KEYS);
 
 export function queryKeysFor(resource: string): readonly (readonly unknown[])[] {
   return QUERY_KEYS[resource] ?? [];
+}
+
+export function membershipQueryKeys(
+  refetch: Refetch,
+  named: ReadonlySet<string>,
+  inGroup: boolean,
+): QueryKey[] {
+  const personalCatchUp = refetch === "all" && !inGroup;
+  const keys: QueryKey[] = [];
+  if (personalCatchUp || named.has("family")) keys.push(["family", "contexts"]);
+  if (personalCatchUp || named.has("familyInvites")) keys.push(["family-invites"]);
+  if (refetch === "all" || named.has("notificationSettings")) keys.push(["/notifications/settings"]);
+  return keys;
 }
 
 /** A notice must not reuse an older first read, even before this query has cached data. */

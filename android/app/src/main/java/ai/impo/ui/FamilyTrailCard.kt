@@ -1,5 +1,13 @@
 package ai.impo.ui
 
+import ai.impo.appString
+import ai.impo.displayName
+import ai.impo.text
+import ai.impo.span
+import ai.impo.summary
+import ai.impo.label
+import androidx.compose.ui.res.stringResource
+import ai.impo.R
 import ai.impo.client.FamilyGeo
 import ai.impo.client.FamilyReplyPiece
 import ai.impo.client.FamilyTrail
@@ -35,13 +43,18 @@ import androidx.compose.ui.window.DialogProperties
  * on its line is drawn as a route or as the photos, in reading order; [text] draws each piece of text between them.
  * Copy, share and read aloud keep each label (the message's readable text), so nothing changes there.
  */
-@Composable internal fun FamilyReplyText(markdown: String, text: @Composable (String) -> Unit) {
+@Composable internal fun FamilyReplyText(markdown: String, menu: Pair<String, ResponseMessageActions>? = null, messageId: String? = null, text: @Composable (String) -> Unit) {
     val pieces = remember(markdown) { familyReplyPieces(markdown) }
     pieces.forEachIndexed { index, piece ->
         when (piece) {
             is FamilyReplyPiece.Text -> text(piece.markdown)
+            is FamilyReplyPiece.Map -> key("map-$index", messageId, piece.places) {
+                ReplyMapCard(piece.places, if (messageId != null) menu?.second?.replyMap else null)
+            }
             is FamilyReplyPiece.Trail -> key("trail-$index") { FamilyTrailCard(piece.label, piece.link) }
             is FamilyReplyPiece.Photos -> key("photos-$index") { FamilyPhotosCard(piece.label, piece.link) }
+            is FamilyReplyPiece.Sticker -> key("sticker-$index") { StickerReply(piece.label, piece.id, Modifier.testTag("reply.sticker.${piece.id}"), menu) }
+            is FamilyReplyPiece.Game -> key("game-$index") { ai.impo.minigames.MiniGameLinkCard(piece.label, piece.id, piece.version, menu) }
         }
     }
 }
@@ -81,14 +94,14 @@ internal sealed interface PlacesLoad<out T> {
         Text(label, style = MaterialTheme.typography.titleMedium, color = Ink)
         when (load) {
             PlacesLoad.Loading -> Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(14.dp)).background(Sage), contentAlignment = Alignment.Center) {
-                ImpoLoadingIndicator(Modifier.size(28.dp), "Loading the route")
+                ImpoLoadingIndicator(Modifier.size(28.dp), stringResource(R.string.group_trail_loading_the_route))
             }
-            PlacesLoad.Failed -> PlacesNote("Couldn't load this route.")
+            PlacesLoad.Failed -> PlacesNote(stringResource(R.string.group_trail_couldnt_load_this_route))
             is PlacesLoad.Loaded -> {
                 val trail = load.value
                 when {
-                    !trail.sharing -> PlacesNote("${trail.person.displayName} doesn't share their location.")
-                    trail.points.isEmpty() -> PlacesNote("No places were reported in this time.")
+                    !trail.sharing -> PlacesNote(stringResource(R.string.group_trail_1_s_doesnt_share_their, trail.person.displayName))
+                    trail.points.isEmpty() -> PlacesNote(stringResource(R.string.group_trail_no_places_were_reported_in))
                     else -> {
                         // The small map does not move (the reply scrolls); tapping it opens it large.
                         TrailStaticMap(trail, Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(14.dp)).testTag("reply.trail.open")) { expanded = true }
@@ -107,7 +120,7 @@ internal sealed interface PlacesLoad<out T> {
     val points = trail.points.map { it.latitude to it.longitude }
     val bounds = remember(trail) { FamilyGeo.fit(points) } ?: return
     val forest = Forest
-    FamilyStaticMap(bounds, modifier, onTap = onTap, tapLabel = "Open the route on a map") { project ->
+    FamilyStaticMap(bounds, modifier, onTap = onTap, tapLabel = stringResource(R.string.group_trail_open_the_route_on_a)) { project ->
         val screen = points.map { (latitude, longitude) -> project(latitude, longitude) }
         Canvas(Modifier.fillMaxSize()) {
             if (screen.size > 1) drawPath(Path().apply { moveTo(screen[0].x, screen[0].y); screen.drop(1).forEach { lineTo(it.x, it.y) } },
@@ -123,7 +136,7 @@ internal sealed interface PlacesLoad<out T> {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize().testTag("reply.trail.sheet"), color = Paper) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                PlacesHeader("Route", null, back = close)
+                PlacesHeader(stringResource(R.string.group_trail_route), null, back = close)
                 val mapState = remember { FamilyMapState() }
                 val points = trail.points.map { it.latitude to it.longitude }
                 LaunchedEffect(mapState) { FamilyGeo.fit(points)?.let { mapState.show(it, animate = false) } }
@@ -137,7 +150,7 @@ internal sealed interface PlacesLoad<out T> {
                     FamilyTrailStops.stops(trail).forEach { stop ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(FamilyTrailStops.span(stop.start, stop.end), style = MaterialTheme.typography.labelMedium, color = Muted, modifier = Modifier.widthIn(min = 120.dp))
-                            Text(stop.place, style = MaterialTheme.typography.bodySmall, color = Ink)
+                            Text(stop.place ?: appString(R.string.family_location_text_unknown_place), style = MaterialTheme.typography.bodySmall, color = Ink)
                         }
                     }
                 }

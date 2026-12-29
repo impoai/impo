@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="message_delete_confirm">삭제하면 아무도 이 메시지를 볼 수 없어요.</string>
+    <string name="message_delete_failed">삭제하지 못했어요. 연결 상태를 확인한 후 다시 시도하세요.</string>
+</resources>

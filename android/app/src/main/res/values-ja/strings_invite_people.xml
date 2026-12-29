@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invite_not_on_impo_yet">まだImpoを使っていません</string>
+    <string name="invite_not_on_impo_yet_contact">%1$s · まだImpoを使っていません</string>
+    <string name="invite_people_invited">招待済み</string>
+    <string name="invite_short_text">Impoをダウンロードまたは開く\n%1$s\n「%2$s」の参加コードは %3$s</string>
+    <string name="invite_which_number">どれを使いますか？</string>
+    <string name="invite_no_one_found">見つかりません。招待するには電話番号かメールアドレスをすべて入力してください。</string>
+    <string name="invite_group_full">このグループは満員です。</string>
+    <string name="invite_search">名前、電話番号、メールで検索</string>
+    <string name="invite_typed">%1$sを招待</string>
+    <string name="invite_typed_detail">この電話番号またはメールアドレスを直接招待</string>
+    <string name="invite_people_you_know">知り合い</string>
+    <string name="invite_show_all">すべて表示（%1$d）</string>
+    <string name="invite_choose_from_contacts">連絡先から選ぶ</string>
+    <string name="invite_contacts_stay">連絡先リストはこの端末に残ります。送信されるのは、招待した人の連絡先だけです。</string>
+    <string name="invite_contacts_denied">Impoは連絡先を読み取れません。</string>
+    <string name="invite_choose_once">今回だけ選ぶ</string>
+    <string name="invite_no_contacts">電話番号やメールアドレスのある連絡先はありません。</string>
+    <string name="invite_unusable_number">この番号は招待できません</string>
+    <string name="invite_none_chosen">まだ誰も選んでいません</string>
+    <string name="invite_chosen">%1$d人を選択中</string>
+    <string name="invite_join_after_accept">相手が承諾すると参加します。</string>
+    <string name="invite_inviting">招待中…</string>
+    <string name="invite_send">招待</string>
+    <string name="invite_send_count">%1$d人を招待</string>
+    <string name="invite_couldnt_send">招待を送れませんでした。接続を確認して、もう一度お試しください。</string>
+    <string name="invite_contacts_explain">Impoはこの端末の名前、電話番号、メールアドレスを読み取り、ここで相手を探せるようにします。</string>
+    <string name="invite_contacts_sent_only">Impoに送られるのは、選んで招待した人の電話番号またはメールアドレスだけです。招待を届けるために使います。</string>
+    <string name="invite_contacts_never">Impoがあなたの代わりにメッセージを送ったり、連絡先を変更したりすることはありません。</string>
+    <string name="invite_results_title">招待を送りました</string>
+    <string name="invite_results_not_sent">未送信</string>
+    <string name="invite_results_next">次回：%1$s</string>
+    <string name="invite_result_invited">Impo で招待が届きます</string>
+    <string name="invite_result_text_sent">メッセージを送りました。参加を待っています。</string>
+    <string name="invite_result_withdrawn">招待を取り消しました</string>
+    <string name="invite_undo">取り消す</string>
+    <string name="invite_known_more">ほか %1$d 件</string>
+    <string name="invite_known_groups">%1$s で一緒</string>
+    <string name="invite_known_footer">相手には Impo で招待が届き、承諾すると参加します。</string>
+    <string name="invite_choose_people">メンバーを選ぶ</string>
+    <string name="invite_expires">有効期限：%1$s</string>
+    <string name="invite_more_people">さらに招待</string>
+    <plurals name="invite_places_left">
+        <item quantity="one">あと%1$d人招待できます</item>
+        <item quantity="other">あと%1$d人招待できます</item>
+    </plurals>
+    <string name="group_invite_copy">招待をコピー</string>
+    <string name="group_invite_copied">招待をコピーしました。</string>
+    <string name="group_invite_reset_warning">現在の招待コードと招待リンクは使えなくなります。</string>
+    <string name="group_invite_choose_recipient">メッセージで宛先を選んでください。</string>
+    <string name="group_invite_share_detail">リンクをコピーするか、ほかのアプリで送信します。</string>
+    <string name="group_invite_code_title">招待コード</string>
+</resources>

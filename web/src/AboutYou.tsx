@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { t as tr, interfaceLanguage } from "./i18n/runtime";
+import { useSavedFeedback } from "./use-saved-feedback";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { TabList, Tab } from "@astryxdesign/core/TabList";
@@ -27,23 +29,29 @@ export function MemorySettings() {
     <VStack gap={6}>
       <TabList
         role="tablist"
-        aria-label="Memory"
+        aria-label={tr("settings.memory")}
         value={tab}
         onChange={setTab}
         hasDivider
       >
         <Tab
           value="overview"
-          label="Overview"
+          label={tr("aboutYou.overview")}
           panelId="memory-overview-panel"
+          className="memory-tab"
         />
-        <Tab value="memories" label="Memories" panelId="memory-facts-panel" />
+        <Tab
+          value="memories"
+          label={tr("aboutYou.memories")}
+          panelId="memory-facts-panel"
+          className="memory-tab"
+        />
       </TabList>
       <VStack
         className="memory-panel"
         role="tabpanel"
         id="memory-overview-panel"
-        aria-label="Overview"
+        aria-label={tr("aboutYou.overview")}
         hidden={tab !== "overview"}
         gap={0}
       >
@@ -53,7 +61,7 @@ export function MemorySettings() {
         className="memory-panel"
         role="tabpanel"
         id="memory-facts-panel"
-        aria-label="Memories"
+        aria-label={tr("aboutYou.memories")}
         hidden={tab !== "memories"}
         gap={0}
       >
@@ -67,7 +75,7 @@ export function MemorySettings() {
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const day = (value: string) =>
-  new Date(value).toLocaleDateString(undefined, {
+  new Date(value).toLocaleDateString(interfaceLanguage(), {
     month: "short",
     day: "numeric",
   });
@@ -110,7 +118,7 @@ function Overview({ agent }: { agent: string }) {
   const closed = commitments.filter((c) => c.status !== "open");
   const tellMore = (
     <Button
-      label={`Tell ${agent} more about you…`}
+      label={tr("aboutYou.tellAgentMoreAboutYou", { agent })}
       icon={<Brain />}
       variant="secondary"
       width="100%"
@@ -123,8 +131,8 @@ function Overview({ agent }: { agent: string }) {
       <VStack gap={5}>
         {tellMore}
         <Empty
-          title="Nothing here yet."
-          body={`As you talk with ${agent} and record Rewinds, what you are working on, what you promised people and who they are appear here.`}
+          title={tr("aboutYou.nothingHereYet")}
+          body={tr("aboutYou.asYouTalkWithAgent", { agent })}
         />
       </VStack>
     );
@@ -134,11 +142,11 @@ function Overview({ agent }: { agent: string }) {
       {!!error && <ErrorNotice error={error} />}
       <VStack gap={2} as="section" aria-labelledby="about-commitments">
         <Eyebrow>
-          <span id="about-commitments">Open commitments</span>
+          <span id="about-commitments">{tr("aboutYou.openCommitments")}</span>
         </Eyebrow>
         {!open.length && (
           <p className="muted">
-            Nothing open. {capital(agent)} reminds you when something is due.
+            {tr("aboutYou.nothingOpen")} {capital(agent)} {tr("aboutYou.remindsYouWhenSomethingDue")}
           </p>
         )}
         {open.map((c) => (
@@ -146,28 +154,28 @@ function Overview({ agent }: { agent: string }) {
             <VStack gap={1}>
               <strong>
                 {c.direction === "mine"
-                  ? `You owe ${c.counterpart ?? "someone"}`
-                  : `${c.counterpart ?? "Someone"} owes you`}
+                  ? tr("aboutYou.youOweValue", { value: c.counterpart ?? tr("common.someone").toLocaleLowerCase(interfaceLanguage()) })
+                  : tr("aboutYou.valueOwesYou", { value: c.counterpart ?? tr("common.someone") })}
               </strong>
               <span>{c.what}</span>
             </VStack>
             <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
               <small className="muted">
                 {!c.dueAt
-                  ? "No due date"
+                  ? tr("aboutYou.noDueDate")
                   : Date.parse(c.dueAt) < Date.now()
-                    ? `Overdue since ${day(c.dueAt)}`
-                    : `Due ${day(c.dueAt)}`}
+                    ? tr("aboutYou.overdueSinceValue", { value: day(c.dueAt) })
+                    : tr("aboutYou.dueValue", { value: day(c.dueAt) })}
               </small>
               <HStack gap={2}>
                 <Button
-                  label="Done"
+                  label={tr("aboutYou.done")}
                   icon={<Check />}
                   variant="secondary"
                   clickAction={() => close(c.id, "done")}
                 />
                 <Button
-                  label="Won't happen"
+                  label={tr("aboutYou.wonTHappen")}
                   variant="ghost"
                   clickAction={() => close(c.id, "dropped")}
                 />
@@ -184,13 +192,13 @@ function Overview({ agent }: { agent: string }) {
             gap={3}
           >
             <span>
-              <s>{c.what}</s> · {c.status === "done" ? "Done" : "Won't happen"}
-              {c.closedAt ? ` ${day(c.closedAt)}` : ""}
+              <s>{c.what}</s> · {c.status === "done" ? tr("aboutYou.done") : tr("aboutYou.wonTHappen")}
+              {c.closedAt ? tr("aboutYou.value", { value: day(c.closedAt) }) : ""}
             </span>
             <Confirm
-              title="Remove this commitment?"
-              description={`${capital(agent)} will no longer see it.`}
-              label="Remove"
+              title={tr("aboutYou.removeThisCommitment")}
+              description={tr("aboutYou.valueWillNoLongerSee", { value: capital(agent) })}
+              label={tr("familySettings.remove")}
               icon={<Trash2 />}
               action={forget(`commitments/${c.id}`)}
             />
@@ -199,22 +207,22 @@ function Overview({ agent }: { agent: string }) {
       </VStack>
       <VStack gap={2} as="section" aria-labelledby="about-threads">
         <Eyebrow>
-          <span id="about-threads">Working on</span>
+          <span id="about-threads">{tr("aboutYou.working")}</span>
         </Eyebrow>
-        {!threads.length && <p className="muted">Nothing yet.</p>}
+        {!threads.length && <p className="muted">{tr("aboutYou.nothingYet")}</p>}
         {threads.map((t) => (
           <VStack key={t.id} className="memory-row" gap={2}>
             <strong>{t.title}</strong>
             {t.summary && <span>{t.summary}</span>}
             <HStack hAlign="between" vAlign="center" gap={3}>
               <small className="muted">
-                {t.status === "paused" ? "Paused · " : ""}Last mentioned{" "}
+                {t.status === "paused" ? tr("aboutYou.paused") : ""}{tr("aboutYou.lastMentioned")}{" "}
                 {day(t.lastActivityAt)}
               </small>
               <Confirm
-                title="Remove this?"
-                description={`${capital(agent)} will stop treating “${t.title}” as something you are working on.`}
-                label="Remove"
+                title={tr("aboutYou.removeThis")}
+                description={tr("aboutYou.valueWillStopTreatingTitle", { value: capital(agent), title: t.title })}
+                label={tr("familySettings.remove")}
                 icon={<Trash2 />}
                 action={forget(`threads/${t.id}`)}
               />
@@ -224,9 +232,9 @@ function Overview({ agent }: { agent: string }) {
       </VStack>
       <VStack gap={2} as="section" aria-labelledby="about-people">
         <Eyebrow>
-          <span id="about-people">People</span>
+          <span id="about-people">{tr("aboutYou.people")}</span>
         </Eyebrow>
-        {!people.length && <p className="muted">Nobody yet.</p>}
+        {!people.length && <p className="muted">{tr("aboutYou.nobodyYet")}</p>}
         {people.map((p) => (
           <HStack
             key={p.id}
@@ -240,9 +248,9 @@ function Overview({ agent }: { agent: string }) {
               {p.relation && <small className="muted">{p.relation}</small>}
             </VStack>
             <Confirm
-              title={`Remove ${p.name}?`}
-              description={`${capital(agent)} will forget who ${p.name} is to you.`}
-              label="Remove"
+              title={tr("aboutYou.removeName", { name: p.name })}
+              description={tr("aboutYou.valueWillForgetWhoName", { value: capital(agent), name: p.name })}
+              label={tr("familySettings.remove")}
               icon={<Trash2 />}
               action={forget(`people/${p.id}`)}
             />
@@ -262,37 +270,46 @@ export function CityForm({
 }) {
   const { api } = useSession();
   const cache = useQueryClient();
-  const [city, setCity] = useState(profile.location?.city ?? "");
-  const [country, setCountry] = useState(profile.location?.country ?? "");
+  const { city: storedCity = "", country: storedCountry = "", capturedAt } = profile.location ?? {};
+  const [city, setCity] = useState(storedCity);
+  const [country, setCountry] = useState(storedCountry);
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useSavedFeedback();
+  useEffect(() => {
+    setCity(storedCity);
+    setCountry(storedCountry);
+  }, [storedCity, storedCountry, capturedAt]);
   async function save(location: Profile["location"] | null) {
+    if (pending) return;
+    setPending(true);
     setError(undefined);
     setSaved(false);
     try {
       await saveProfile(api, cache, { location });
-      setSaved(true);
+      if (!api.controller.signal.aborted) setSaved(true);
     } catch (e) {
       setError(e);
+    } finally {
+      setPending(false);
     }
   }
   return (
     <VStack gap={3} as="section">
-      <Eyebrow>City</Eyebrow>
+      <Eyebrow>{tr("aboutYou.city")}</Eyebrow>
       <p className="muted settings-help">
-        {capital(agent)} uses it for local context, such as weather and time.
-        Kept until you change it.
+        {capital(agent)} {tr("aboutYou.usesLocalContextSuchAs")}
       </p>
       <HStack className="form-row" gap={3} wrap="wrap">
-        <TextInput label="City" value={city} onChange={setCity} />
-        <TextInput label="Country" value={country} onChange={setCountry} />
+        <TextInput label={tr("aboutYou.city")} value={city} isDisabled={pending} onChange={(value) => { setCity(value); setSaved(false); }} />
+        <TextInput label={tr("aboutYou.country")} value={country} isDisabled={pending} onChange={(value) => { setCountry(value); setSaved(false); }} />
       </HStack>
       {!!error && <ErrorNotice error={error} />}
       <HStack gap={2} wrap="wrap">
         <Button
-          label="Save"
+          label={tr("settings.save")}
           variant="primary"
-          isDisabled={!city.trim()}
+          isDisabled={pending || !city.trim()}
           clickAction={() =>
             save({
               city: city.trim(),
@@ -304,19 +321,16 @@ export function CityForm({
         />
         {profile.location && (
           <Button
-            label="Remove city"
+            label={tr("aboutYou.removeCity")}
             variant="ghost"
-            clickAction={async () => {
-              await save(null);
-              setCity("");
-              setCountry("");
-            }}
+            isDisabled={pending}
+            clickAction={() => save(null)}
           />
         )}
       </HStack>
       {saved && (
-        <p role="status" className="muted settings-help">
-          Saved
+        <p key={saved} role="status" className="muted settings-help saved-feedback">
+          {tr("settings.saved")}
         </p>
       )}
     </VStack>

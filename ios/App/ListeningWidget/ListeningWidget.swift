@@ -5,6 +5,7 @@ import WidgetKit
 
 @main
 struct ListeningWidgetBundle: WidgetBundle {
+    init() { ExtensionCrashReporting.start(surface: "ios_listening") }
     var body: some Widget { ListeningActivityWidget() }
 }
 
@@ -19,7 +20,7 @@ struct ListeningActivityWidget: Widget {
             HStack(spacing: 16) {
                 FeatureMark(feature: .rewind, size: 34)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(title(context)).font(.title3.weight(.medium))
+                    Text(title(context)).font(.title3.weight(.medium)).lineLimit(2).minimumScaleFactor(0.8)
                     if context.isStale {
                         Text("Open Impo to check").font(.caption)
                     } else if !context.state.isRecording {
@@ -29,7 +30,7 @@ struct ListeningActivityWidget: Widget {
                             .monospacedDigit().font(.system(size: 14, weight: .medium))
                             .frame(width: 85, alignment: .leading)
                     }
-                }.foregroundStyle(EchoWaveform.paper).layoutPriority(1)
+                }.foregroundStyle(EchoWaveform.paper).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                 waveform(context).frame(maxWidth: .infinity).frame(height: 64)
                 stopButton(context)
             }.padding(18).foregroundStyle(EchoWaveform.paper)
@@ -39,11 +40,11 @@ struct ListeningActivityWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label { Text(title(context)) } icon: { FeatureMark(feature: .rewind, size: 24) }
+                    Label { Text(title(context)).lineLimit(2).minimumScaleFactor(0.8) } icon: { FeatureMark(feature: .rewind, size: 24) }
                         .font(.headline).foregroundStyle(EchoWaveform.paper)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    waveform(context).frame(width: 95, height: 32)
+                    waveform(context).frame(maxWidth: 95).frame(height: 32)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     if !context.isStale && context.state.isRecording { timer(context).font(.title3) }
@@ -51,6 +52,7 @@ struct ListeningActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     HStack {
                         Link(context.isStale ? "Check Rewind" : "Open Rewind", destination: URL(string: "ai.impo://listening")!)
+                            .lineLimit(2).minimumScaleFactor(0.8)
                         Spacer()
                         stopButton(context)
                     }.padding(.top, 6)
@@ -69,7 +71,7 @@ struct ListeningActivityWidget: Widget {
         }
     }
 
-    private func title(_ context: ActivityViewContext<ListeningActivityAttributes>) -> String {
+    private func title(_ context: ActivityViewContext<ListeningActivityAttributes>) -> LocalizedStringKey {
         context.isStale ? "Check Rewind" : !context.state.isRecording ? "Rewind paused" : context.attributes.isPreview ? "Rewind preview" : "Rewind"
     }
     private func symbol(_ context: ActivityViewContext<ListeningActivityAttributes>) -> String {

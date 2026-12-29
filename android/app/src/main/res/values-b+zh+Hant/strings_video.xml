@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_too_large">這部影片壓縮後為 %1$s MB，上限是 200 MB。請剪短影片，或分段傳送。</string>
+    <string name="video_would_be_too_large">這部影片壓縮後預計約 %1$s MB，上限是 200 MB。請剪短影片，或分段傳送。</string>
+    <string name="video_remove_to_send">移除這部影片後，可以繼續傳送文字。</string>
+    <string name="video_cant_send">無法傳送這部影片</string>
+    <string name="video_reading">正在讀取影片…</string>
+    <string name="video_preparing_progress">正在壓縮影片… %1$s</string>
+    <string name="video_uploading_progress">正在上傳影片… %1$s</string>
+    <string name="video_couldnt_use">無法使用這部影片，請重新選擇。</string>
+    <string name="video_preparing">正在準備影片</string>
+    <string name="video_tile">影片，%1$s</string>
+    <string name="video_play">播放第 %1$d 部影片（共 %2$d 部），%3$s</string>
+    <string name="video_save_failed">無法將這部影片存入「照片」。</string>
+    <string name="video_save_denied">請在「設定」中允許應諾加入「照片」後再儲存影片。</string>
+    <string name="video_download_failed">無法下載這部影片。請檢查網路連線後再試一次。</string>
+    <string name="video_play_failed">無法播放這部影片。</string>
+    <string name="video_check_connection">請檢查網路連線後再試一次。</string>
+    <string name="video_loading">正在載入影片…</string>
+    <string name="camera_take_photo">拍照</string>
+    <string name="camera_record_video">錄影</string>
+    <string name="group_list_kind_video">[影片]</string>
+    <string name="group_info_chat_files">圖片和檔案</string>
+</resources>

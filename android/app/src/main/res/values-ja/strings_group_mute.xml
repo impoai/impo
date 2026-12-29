@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_mute_mute">通知をミュート</string>
+    <string name="group_mute_unmute">ミュートを解除</string>
+    <string name="group_mute_detail">このグループのメッセージは通知されません。あなたへのメンションと、あなたの質問への返信は通知されます。</string>
+    <string name="group_mute_failed">このグループの通知設定を変更できませんでした。もう一度お試しください。</string>
+    <string name="group_mute_muted">通知オフ</string>
+    <string name="group_row_mentioned">[メンションあり]</string>
+    <string name="group_row_draft">[下書き]</string>
+    <string name="chat_mention_jump">メンションあり</string>
+    <string name="chat_mention_jump_label">あなたをメンションしたメッセージへ移動</string>
+    <string name="chat_mention_person">%1$sをメンション</string>
+</resources>

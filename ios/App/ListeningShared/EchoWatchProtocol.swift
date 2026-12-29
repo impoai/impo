@@ -33,6 +33,10 @@ struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
             self.startedAt = startedAt; self.endedAt = endedAt
         }
     }
+    struct Recovery: Codable, Sendable, Equatable {
+        var registered = false
+        let deletesAudio: Bool
+    }
     let id: String
     let startedAt: Date
     let plannedEndAt: Date
@@ -40,13 +44,12 @@ struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
     /// The verified account at capture start; unknown historical ownership is retained, never guessed later.
     var owner: String?
     var endedAt: Date?
+    var endReason: String?
     /// The microphone is done: no more parts will be added.
     var complete = false
-    /// The server has the session.
-    var registered = false
-    /// The server has the end: everything about this recording lives on the server now.
-    var closed = false
     var parts: [Part] = []
+    var openPart: Part?
+    var recovery: Recovery?
 
     var duration: TimeInterval { parts.reduce(0) { $0 + $1.endedAt.timeIntervalSince($1.startedAt) } }
     var pendingParts: Int { parts.filter { !$0.uploaded }.count }
@@ -55,7 +58,7 @@ struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
     init(id: String = UUID().uuidString.lowercased(), startedAt: Date, plannedEndAt: Date, timeZone: String, owner: String?) {
         self.id = id; self.startedAt = startedAt; self.plannedEndAt = plannedEndAt; self.timeZone = timeZone; self.owner = owner
     }
-    private enum CodingKeys: String, CodingKey { case id, startedAt, plannedEndAt, timeZone, owner, endedAt, complete, registered, closed, parts }
+    private enum CodingKeys: String, CodingKey { case id, startedAt, plannedEndAt, timeZone, owner, endedAt, endReason, complete, parts, openPart, recovery }
     /// A file from an earlier build lacks the fields added since; each takes its default.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -65,10 +68,11 @@ struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
         timeZone = try c.decode(String.self, forKey: .timeZone)
         owner = try c.decodeIfPresent(String.self, forKey: .owner)
         endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
+        endReason = try c.decodeIfPresent(String.self, forKey: .endReason)
         complete = try c.decodeIfPresent(Bool.self, forKey: .complete) ?? false
-        registered = try c.decodeIfPresent(Bool.self, forKey: .registered) ?? false
-        closed = try c.decodeIfPresent(Bool.self, forKey: .closed) ?? false
         parts = try c.decodeIfPresent([Part].self, forKey: .parts) ?? []
+        openPart = try c.decodeIfPresent(Part.self, forKey: .openPart)
+        recovery = try c.decodeIfPresent(Recovery.self, forKey: .recovery)
     }
 }
 
@@ -97,10 +101,9 @@ struct WatchRecordingStore: Sendable {
                 guard recording.owner == nil || recording.owner == owner else { throw CocoaError(.fileWriteNoPermission) }
                 merged.owner = owner
             }
-            merged.registered = current.registered || recording.registered
-            merged.closed = current.closed || recording.closed
             merged.complete = current.complete || recording.complete
             merged.endedAt = [current.endedAt, recording.endedAt].compactMap { $0 }.max()
+            merged.endReason = recording.endReason ?? current.endReason
             var parts = Dictionary(uniqueKeysWithValues: current.parts.map { ($0.sequence, $0) })
             for var part in recording.parts {
                 if let existing = parts[part.sequence] {
@@ -113,6 +116,19 @@ struct WatchRecordingStore: Sendable {
         }
         try JSONEncoder().encode(merged).write(to: metadata(recording.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
+    func splitUnsent(_ id: String, deletesAudio: Bool) throws -> WatchRecording? {
+        let closed = try recording(id)
+        let unsent = closed.parts.filter { !$0.uploaded && FileManager.default.fileExists(atPath: audio(id, part: $0.sequence).path) }
+        guard closed.recovery == nil, let first = unsent.map(\.startedAt).min(), let last = unsent.map(\.endedAt).max(), last > first else { return nil }
+        var rest = WatchRecording(startedAt: first, plannedEndAt: last, timeZone: closed.timeZone, owner: closed.owner)
+        rest.endedAt = last; rest.endReason = closed.endReason; rest.complete = true
+        rest.parts = unsent.map { .init(sequence: $0.sequence, startedAt: $0.startedAt, endedAt: $0.endedAt) }
+        rest.recovery = .init(deletesAudio: deletesAudio)
+        try save(rest)
+        for part in unsent { try FileManager.default.moveItem(at: audio(id, part: part.sequence), to: audio(rest.id, part: part.sequence)) }
+        try remove(id)
+        return rest
+    }
     func recordings() throws -> [WatchRecording] {
         try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }.map { try JSONDecoder().decode(WatchRecording.self, from: Data(contentsOf: $0)) }
@@ -122,6 +138,11 @@ struct WatchRecordingStore: Sendable {
     func removeAudio(_ id: String, part sequence: Int) throws {
         let url = audio(id, part: sequence)
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
+    func removeAudio(_ id: String) throws {
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix(id + "-") }
+        for url in files { try FileManager.default.removeItem(at: url) }
     }
     func remove(_ id: String) throws {
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)

@@ -4,7 +4,11 @@ package ai.impo.client
  * One space a share can go to (contracts/share-to-impo.md, Choosing the space): Personal ([ownerId] null) or a Family,
  * who it is for ([detail], as the switch's menu says it), and whether it is the open one.
  */
-data class ShareSpace(val ownerId: String?, val name: String, val detail: String, val active: Boolean) {
+data class ShareSpace(val ownerId: String?, val name: String, val people: Int?, val active: Boolean,
+    /** The group's newest item, the newer of the context list's and the read state's; the group list orders by it. */
+    val lastActivityAt: java.time.Instant? = null,
+    /** The group list's Boosted badge ([SwitchFamily.boosted]); pickers show none. */
+    val boosted: Boolean? = null) {
     /** What a share carries once this space is chosen. */
     val key: String get() = ShareSpaces.key(ownerId)
 }
@@ -33,9 +37,9 @@ object ShareSpaces {
      * not shown to this account) lists no Family.
      */
     fun list(menu: SwitchMenu, familyShown: Boolean = true): List<ShareSpace> {
-        val personal = if (menu.personal) listOf(ShareSpace(null, FamilyText.personal, OwnerSwitchText.onlyYou, menu.personalSelected)) else emptyList()
+        val personal = if (menu.personal) listOf(ShareSpace(null, "", null, menu.personalSelected)) else emptyList()
         val families = if (familyShown) menu.families.distinctBy { key(it.ownerId) } else emptyList()
-        return personal + families.map { ShareSpace(it.ownerId, it.name, it.detail, it.selected) }
+        return personal + families.map { ShareSpace(it.ownerId, it.name, it.people, it.selected, it.lastActivityAt, it.boosted) }
     }
 
     /**
@@ -63,11 +67,4 @@ object ShareSpaces {
         if (spaces.size == 1 && spaces[0].key != key(activeOwnerId)) return ShareStep.Wait
         return ShareStep.Take
     }
-}
-
-/** The share list's copy (contracts/share-to-impo.md, Choosing the space), as on iOS. */
-object ShareSpaceText {
-    const val title = "Share to"
-    const val detail = "Choose where it goes. Nothing is sent until you send."
-    const val cancel = "Cancel"
 }

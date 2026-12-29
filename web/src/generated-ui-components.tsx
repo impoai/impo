@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import {
   memo,
   useEffect,
@@ -95,13 +96,13 @@ function Field({
   };
   let message =
     object(node.checks)?.result === false
-      ? scalarText(object(node.checks)?.message) || "Invalid input format."
+      ? scalarText(object(node.checks)?.message) || t("generatedUiComponents.invalidInputFormat")
       : "";
   if (draft && typeof node.validationRegexp === "string") {
     try {
       const match = new RegExp(node.validationRegexp).exec(draft);
       if (!match || match.index !== 0 || match[0].length !== draft.length)
-        message = "Invalid input format.";
+        message = t("generatedUiComponents.invalidInputFormat");
     } catch {
       /* Match the SDK: invalid patterns do not block editing. */
     }
@@ -164,12 +165,12 @@ function Choice({
     change(value);
   };
   const multiple = node.variant === "multipleSelection",
-    label = scalarText(node.label) || "Choose an option";
+    label = scalarText(node.label) || t("generatedUiComponents.chooseOption");
   return (
     <VStack gap={2} style={{ width: "100%" }}>
       {node.filterable === true && (
         <TextInput
-          label={`Filter ${label}`}
+          label={t("generatedUiComponents.filterLabel", { label })}
           value={query}
           onChange={setQuery}
           isDisabled={disabled}
@@ -245,7 +246,7 @@ function Choice({
           ))}
         </RadioList>
       )}
-      {!options.length && <small role="status">No matching options.</small>}
+      {!options.length && <small role="status">{t("generatedUiComponents.noMatchingOptions")}</small>}
     </VStack>
   );
 }
@@ -266,7 +267,7 @@ function DateField({
     change(next);
   };
   const common = {
-    label: scalarText(node.label) || "Date and time",
+    label: scalarText(node.label) || t("generatedUiComponents.dateTime"),
     isDisabled: disabled,
     width: "100%",
   };
@@ -292,7 +293,7 @@ function DateField({
     return (
       <TimeInput
         {...common}
-        label={scalarText(node.label) || "Time"}
+        label={scalarText(node.label) || t("tasks.time")}
         value={value}
         onChange={update}
         min={
@@ -310,7 +311,7 @@ function DateField({
   return (
     <DateInput
       {...common}
-      label={scalarText(node.label) || "Date"}
+      label={scalarText(node.label) || t("generatedUiComponents.date")}
       value={(value || undefined) as ComponentProps<typeof DateInput>["value"]}
       onChange={(next) => update(next ?? "")}
       min={
@@ -334,7 +335,7 @@ export function GeneratedControl({
   label,
   disabled = false,
   theme = "light",
-  title = "Interactive content",
+  title = t("generatedUiComponents.interactiveContent"),
   change = () => {},
   action = () => {},
   measuring = false,
@@ -446,7 +447,7 @@ export function GeneratedControl({
       return (
         <Button
           variant={node.variant === "borderless" ? "ghost" : "primary"}
-          label={label ?? "Continue"}
+          label={label ?? t("settings.continue")}
           isDisabled={disabled || object(node.checks)?.result === false}
           onClick={action}
           style={{ width: "100%", height: "100%" }}

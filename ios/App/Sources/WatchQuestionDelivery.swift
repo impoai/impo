@@ -62,7 +62,7 @@ import UIKit
 @MainActor private final class WatchQuestionBackgroundTask {
     private var identifier = UIBackgroundTaskIdentifier.invalid
     init() {
-        identifier = UIApplication.shared.beginBackgroundTask(withName: "Send Watch question") { [weak self] in
+        identifier = UIApplication.shared.beginBackgroundTask(withName: String(localized: "Send Watch question")) { [weak self] in
             Task { @MainActor in self?.end() }
         }
     }

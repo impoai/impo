@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="composer_over_limit">
+        <item quantity="one">This message is %1$s character too long. Shorten it to send it.</item>
+        <item quantity="other">This message is %1$s characters too long. Shorten it to send it.</item>
+    </plurals>
+    <string name="composer_text_too_large">This text is too long for a message, so it wasn\'t added. Send it as a file instead.</string>
+    <string name="live_reconnecting">Reconnecting…</string>
+    <string name="live_service_channel">Calls</string>
+    <string name="live_service_channel_description">Shown while a call uses the microphone.</string>
+    <string name="live_service_title">Talking with %1$s</string>
+    <string name="live_service_text">The microphone is on. Tap to return.</string>
+    <string name="group_picture_not_saved">Your Circle is ready, but its picture wasn\'t saved. Add it again in Circle settings.</string>
+    <string name="rewind_stop_while_waiting">Some audio hasn\'t reached Impo yet. It stays on this device and syncs when you\'re back online.</string>
+    <plurals name="rewind_unsaved_seconds">
+        <item quantity="one">%1$d second of audio didn\'t reach Impo and wasn\'t saved.</item>
+        <item quantity="other">%1$d seconds of audio didn\'t reach Impo and weren\'t saved.</item>
+    </plurals>
+    <plurals name="rewind_unsaved_minutes">
+        <item quantity="one">About %1$d minute of audio didn\'t reach Impo and wasn\'t saved.</item>
+        <item quantity="other">About %1$d minutes of audio didn\'t reach Impo and weren\'t saved.</item>
+    </plurals>
+    <string name="schedule_missed">Missed · %1$s</string>
+    <string name="schedule_run_missed">Missed: Impo was paused while you were away</string>
+    <string name="rewind_retry_failed">Couldn\'t start again. Please try later.</string>
+    <string name="share_files_left_out_title">Some files are not in this link</string>
+    <plurals name="share_files_left_out">
+        <item quantity="one">%1$d file is not in this link. It is too large, there are too many files, or it couldn\'t be copied.</item>
+        <item quantity="other">%1$d files are not in this link. They are too large, there are too many files, or they couldn\'t be copied.</item>
+    </plurals>
+    <plurals name="browser_ends_soon">
+        <item quantity="one">This browser session ends in less than %1$d minute. Finish what you are doing.</item>
+        <item quantity="other">This browser session ends in less than %1$d minutes. Finish what you are doing.</item>
+    </plurals>
+    <string name="gadgets_incomplete">Some gadgets couldn\'t be loaded, so this list may not be complete.</string>
+    <string name="oauth_sign_up_needs_more_details">Sign-up needs more details. Continue with your phone number.</string>
+    <string name="schedule_reminder_missed">Missed: no device could get the reminder</string>
+    <plurals name="connector_tools_skipped">
+        <item quantity="one">%1$d tool can\'t be used: %2$s</item>
+        <item quantity="other">%1$d tools can\'t be used: %2$s</item>
+    </plurals>
+    <string name="attachment_photo_not_loaded">Couldn\'t load that photo. Try choosing it again.</string>
+    <plurals name="attachment_photos_not_loaded">
+        <item quantity="one">Couldn\'t load %1$d photos. Try choosing them again.</item>
+        <item quantity="other">Couldn\'t load %1$d photos. Try choosing them again.</item>
+    </plurals>
+    <string name="live_microphone_taken">Another device is using the microphone.</string>
+    <string name="live_microphone_stopped">The microphone stopped.</string>
+    <string name="live_not_listening">Not listening</string>
+    <string name="goals_not_saved">Couldn\'t save this. Check your connection and try again.</string>
+    <string name="goals_not_removed">Couldn\'t remove this. Check your connection and try again.</string>
+</resources>

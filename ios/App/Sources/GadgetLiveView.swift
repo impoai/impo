@@ -9,7 +9,7 @@ struct GadgetLiveView: View {
     @Environment(\.dismiss) private var dismiss
     let gadget: Gadget
     /// Where the ended Live returns to: the gadget page, or Main Chat for the composer's Live tile.
-    var backTitle = "Back to gadget"
+    var backTitle = String(localized: "Back to gadget")
     @State private var model = LiveSessionModel()
     @State private var draft = ""
     @FocusState private var typing: Bool
@@ -20,7 +20,7 @@ struct GadgetLiveView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TopBar(title: "\(gadget.name) · Live", onBack: { dismiss() }, backLabel: "Leave Live") {
+            TopBar(title: String(localized: "\(gadget.name) · Live"), onBack: { dismiss() }, backLabel: String(localized: "Leave Live")) {
                 if state.phase != .ended {
                     Button("End") { model.end() }.font(AppFont.ui.weight(.medium)).frame(minHeight: 44).padding(.horizontal, AppSpace.s3)
                         .instantGlass(cornerRadius: 22).accessibilityIdentifier("gadget.live.end")
@@ -31,15 +31,15 @@ struct GadgetLiveView: View {
                     stage
                     lanes
                     if state.phase != .ended { composer }
-                    if let micError = model.micError { Text(micError).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted) }
+                    LiveMicrophoneNotice(model: model)
                     if let error = model.error { StatusLine(text: error, tone: .attention).accessibilityIdentifier("gadget.live.error") }
                     if state.phase == .ended {
                         Button(backTitle) { dismiss() }.buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("gadget.live.back")
                     }
                     transcript
                     actions
-                    if let latency = state.latencyMs {
-                        Text("Voice latency after you stop talking: \(latency) ms").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
+                    if app.debugMode, let latency = state.latencyMs {
+                        Text("Voice latency after you stop talking: \(String(describing: latency)) ms").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                     }
                 }.padding(.horizontal, AppLayout.pageInset).padding(.bottom, AppSpace.s6)
             }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
@@ -72,6 +72,7 @@ struct GadgetLiveView: View {
     private func orbPhase(speaking: Bool) -> OrbPhase {
         switch state.phase {
         case .ended: return .ended
+        case _ where model.reconnecting: return .connecting
         case .connecting: return .connecting
         default: return speaking ? .speaking : !acting.isEmpty ? .acting : state.phase == .thinking ? .thinking : .listening
         }
@@ -80,23 +81,23 @@ struct GadgetLiveView: View {
     private func phaseLabel(_ phase: OrbPhase) -> String {
         switch phase {
         case .ended: return GadgetLiveState.endedLabel(state.endedReason)
-        case .connecting: return "Connecting…"
-        case .speaking: return "Speaking"
-        case .thinking: return "Thinking"
-        case .acting: return "Using \(acting.first?.name ?? "the gadget")"
-        case .listening: return model.muted ? "Muted" : "Listening"
+        case .connecting: return model.reconnecting ? String(localized: "Reconnecting…") : String(localized: "Connecting…")
+        case .speaking: return String(localized: "Speaking")
+        case .thinking: return String(localized: "Thinking")
+        case .acting: return String(localized: "Using \(acting.first?.name ?? String(localized: "the gadget"))")
+        case .listening: return model.listeningLabel
         }
     }
 
     private var lanes: some View {
         HStack(alignment: .top, spacing: AppSpace.s3) {
-            lane("Gadget", tint: InstantStyle.attention) {
+            lane(String(localized: "Gadget"), tint: InstantStyle.attention) {
                 let readings = state.readings.keys.sorted().map { "\($0) \(GadgetLiveState.describe(state.readings[$0]!))" }
                 Text(readings.isEmpty ? (state.name.isEmpty ? gadget.name : state.name) : readings.joined(separator: " · "))
-                if !acting.isEmpty { Text("Running \(acting.map(\.name).joined(separator: ", "))").foregroundStyle(InstantStyle.muted) }
+                if !acting.isEmpty { Text("Running \(acting.map(\.name).formatted(.list(type: .and)))").foregroundStyle(InstantStyle.muted) }
             }
-            lane("Agent", tint: InstantStyle.forest) {
-                Text(working.last.map { "Working: \($0.task ?? "")" } ?? "Idle")
+            lane(String(localized: "Agent"), tint: InstantStyle.forest) {
+                Text(working.last.map { String(localized: "Working: \($0.task ?? "")") } ?? String(localized: "Idle"))
                 if let partial = working.last?.text, !partial.isEmpty { Text(partial).foregroundStyle(InstantStyle.muted).lineLimit(3) }
             }
         }
@@ -109,20 +110,24 @@ struct GadgetLiveView: View {
         }.frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading).padding(AppSpace.s3).paperSurface(cornerRadius: AppRadii.lg, shadow: false)
     }
 
-    private var composer: some View {
+    private var tooLong: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count > LiveSessionModel.maxText }
+
+    @ViewBuilder private var composer: some View {
+        if tooLong {
+            StatusLine(text: String(localized: "Use 2,000 characters or fewer."), tone: .attention).accessibilityIdentifier("gadget.live.tooLong")
+        }
         HStack(spacing: AppSpace.s2) {
             TextField("Type to the gadget", text: $draft).font(AppFont.body).focused($typing)
                 .submitLabel(.send).onSubmit(sendDraft)
                 .padding(.horizontal, AppSpace.s3).frame(minHeight: 44).fieldSurface(focused: typing)
                 .disabled(state.phase == .connecting).accessibilityIdentifier("gadget.live.text")
-            CircleButton(symbol: model.muted ? "mic.slash" : "mic", label: model.muted ? "Unmute" : "Mute", selected: model.muted) { model.muted.toggle() }
+            CircleButton(symbol: model.muted ? "mic.slash" : "mic", label: model.muted ? String(localized: "Unmute") : String(localized: "Mute"), selected: model.muted) { model.muted.toggle() }
                 .accessibilityIdentifier("gadget.live.mute")
         }
     }
 
     private func sendDraft() {
-        model.send(text: draft)
-        draft = ""
+        if model.send(text: draft) { draft = "" }
     }
 
     @ViewBuilder private var transcript: some View {
@@ -142,7 +147,7 @@ struct GadgetLiveView: View {
     @ViewBuilder private var actions: some View {
         if !state.tools.isEmpty {
             VStack(alignment: .leading, spacing: AppSpace.s1) {
-                SectionEyebrow(text: "Actions")
+                SectionEyebrow(text: String(localized: "Actions"))
                 ForEach(state.tools.reversed().prefix(8)) { tool in
                     Text(actionLabel(tool)).font(AppFont.meta)
                         .foregroundStyle(tool.state == "failed" ? InstantStyle.destructive : InstantStyle.muted)
@@ -153,14 +158,18 @@ struct GadgetLiveView: View {
 
     private func actionLabel(_ tool: GadgetLiveTool) -> String {
         let mark = tool.state == "running" ? "⏳" : tool.state == "done" ? "✓" : "✕"
-        let what = tool.lane == "agent" ? "Agent" : tool.name
+        let what = tool.lane == "agent" ? String(localized: "Agent") : tool.name
         let args = tool.lane == "gadget" ? tool.args.map { " \(GadgetLiveState.describe(.object($0)))" } ?? "" : ""
-        let time = tool.ms.map { $0 < 1000 ? " · \($0) ms" : String(format: " · %.1f s", Double($0) / 1000) } ?? ""
+        let time = (app.debugMode ? tool.ms : nil).map { milliseconds in
+            if milliseconds < 1000 { return String(localized: " · \(milliseconds) ms") }
+            let seconds = (Double(milliseconds) / 1000).formatted(.number.precision(.fractionLength(1)))
+            return String(localized: " · \(seconds) s")
+        } ?? ""
         return "\(mark) \(what)\(args)\(time)"
     }
 
     private func speaker(_ who: String) -> String {
-        switch who { case "you": "You"; case "live": "Live"; case "gadget": "Gadget"; case "agent": "Agent"; default: who }
+        switch who { case "you": String(localized: "You"); case "live": String(localized: "Live"); case "gadget": String(localized: "Gadget"); case "agent": String(localized: "Agent"); default: who }
     }
 
     private func speakerTint(_ who: String) -> Color {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { endedLabel, initialLiveState, liveReducer, runningTools } from "../src/live-session.ts";
+import { endedLabel, initialLiveState, liveReducer, liveSocketURL, reconnectDelay, runningTools } from "../src/live-session.ts";
 
 const fold = (messages: Record<string, unknown>[]) => messages.reduce(liveReducer, initialLiveState);
 
@@ -65,8 +65,30 @@ test("readings, events, the microphone and the end", () => {
   assert.equal(state.phase, "ended", "nothing reopens an ended Live");
   assert.equal(state.endedReason, "voice");
   assert.equal(liveReducer(state, { type: "mic", yours: false, free: false }).mic, "taken");
+  assert.equal(liveReducer(state, { type: "live", on: false, reason: "app" }).endedReason, "voice", "the first end stays");
   assert.equal(endedLabel("voice"), "Ended by voice");
   assert.equal(endedLabel("gadget_offline"), "The gadget went offline");
+  assert.equal(endedLabel("connection_lost"), "Ended: the connection was lost");
   assert.equal(endedLabel("something_new"), "Ended: something new");
   assert.equal(endedLabel(null), "Ended");
+});
+
+test("a lost connection waits for the next snapshot", () => {
+  const lost = fold([
+    { type: "snapshot", name: "Impo", phase: "listening", transcript: [], tools: [], mic: true },
+    { type: "heard", text: "What is" },
+    { type: "reconnecting" },
+  ]);
+  assert.equal(lost.phase, "connecting");
+  assert.equal(lost.reconnecting, true);
+  const back = liveReducer(lost, { type: "snapshot", name: "Impo", phase: "thinking", transcript: [{ at: 1, who: "you", text: "What is new?" }], tools: [], mic: true });
+  assert.equal(back.reconnecting, false);
+  assert.equal(back.phase, "thinking");
+  assert.equal(back.heard, "");
+  assert.equal(back.transcript.length, 1);
+});
+
+test("a socket names its page, and the pauses between tries grow to a limit", () => {
+  assert.equal(liveSocketURL({ url: "wss://gadgets.impo.ai/live", ticket: "a b" }, "c1"), "wss://gadgets.impo.ai/live?ticket=a%20b&client=c1");
+  assert.deepEqual([0, 1, 2, 3, 4, 9].map(reconnectDelay), [500, 1000, 2000, 4000, 5000, 5000]);
 });

@@ -3,7 +3,7 @@ import SwiftUI
 struct ListeningDebugView: View {
     @Environment(ListeningModel.self) private var listening
     @Environment(\.dismiss) private var dismiss
-    @State private var logs = "Loading…"
+    @State private var logs = String(localized: "Loading…")
     @State private var filter = ""
     @State private var exportURL: URL?
     @State private var error: String?
@@ -29,10 +29,10 @@ struct ListeningDebugView: View {
                         Spacer()
                         Button("Prepare export") { Task {
                             do { exportURL = try await ListeningDiagnostics.shared.export(); error = nil }
-                            catch { self.error = "Couldn't export logs. Please try again." }
+                            catch { self.error = String(localized: "Couldn't export logs. Please try again.") }
                         } }.accessibilityIdentifier("listening.debug-export")
                     }
-                    if let exportURL { ShareLink("Share logs",item:exportURL).accessibilityIdentifier("listening.debug-share") }
+                    if let exportURL { ShareLink(String(localized: "Share logs"),item:exportURL).accessibilityIdentifier("listening.debug-share") }
                     if let error { Text(error).font(AppFont.bodySmall) }
                     TextField("Filter by energy.sample, event or batch ID",text:$filter).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .padding(12).paperSurface(cornerRadius:12)
@@ -54,6 +54,6 @@ struct ListeningDebugView: View {
         RewindEnergyMonitor.shared.sample(reason: "debug_refresh")
         energySummary = RewindEnergyMonitor.shared.summary
         do { logs = try await ListeningDiagnostics.shared.read(); error = nil }
-        catch { self.error = "Couldn't read diagnostic logs." }
+        catch { self.error = String(localized: "Couldn't read diagnostic logs.") }
     }
 }

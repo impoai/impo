@@ -95,13 +95,16 @@ test("empty or malformed details keep the title and existing waiting fallbacks",
     );
   }
   assert.equal(replyActivity({ text: "", parts: [] }), "Thinking…");
-  assert.equal(replyActivity({ text: "Hello", parts: [] }), "Writing…");
+  assert.equal(replyActivity({ text: "Hello", parts: [] }), "Thinking…");
+  assert.equal(replyActivity({ text: "", status: "waiting_device" }), "Waiting for your phone to read the requested data…");
+  assert.equal(replyActivity({ text: "" }, "Reconnecting"), "Reconnecting");
+  assert.equal(replyActivity({ text: "", parts: [step("command", "Run command", "npm test")] }, "Reconnecting"), "Running npm test");
   assert.equal(
     replyActivity({
       text: "",
       parts: [{ type: "data-instant-device-request" }],
     }),
-    "Waiting for your connected phone…",
+    "Waiting for your phone to read the requested data…",
   );
 });
 

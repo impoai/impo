@@ -1,0 +1,3 @@
+"NSAppleEventsUsageDescription" = "コンピュータ操作を許可すると、Impoがこのコンピュータを操作できます。";
+"NSMicrophoneUsageDescription" = "「長押しして話す」を長押ししている間、Impoは音声入力のためにマイクを使います。";
+"NSCameraUsageDescription" = "メッセージ用に写真を撮るときや、プレイ中のゲームにカメラの使用を許可したとき、Impoはカメラを使います。";

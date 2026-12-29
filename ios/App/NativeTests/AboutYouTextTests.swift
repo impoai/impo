@@ -27,13 +27,11 @@ final class AboutYouTextTests: XCTestCase {
         XCTAssertFalse(AboutYouText.threadMeta(.init(id: "t", title: "A", lastActivityAt: "2026-10-24T00:00:00Z")).hasPrefix("Paused"))
     }
 
-    @MainActor func testTheAgentIsImpoAndAvatarsPutImpoFirst() {
+    @MainActor func testTheAgentIsAlwaysImpo() {
         let model = AppModel(defaults: UserDefaults(suiteName: "AboutYouTextTests.\(UUID().uuidString)")!)
-        XCTAssertEqual(model.agentReference, "impo")
-        XCTAssertEqual(model.agentTitle, "impo")
+        XCTAssertEqual(model.agentReference, String(localized: "Impo"))
+        XCTAssertEqual(model.agentTitle, String(localized: "Impo"))
         XCTAssertEqual(AboutYouText.capital(model.agentReference), "Impo")
         XCTAssertEqual(AboutYouText.empty("Momo"), "As you talk with Momo and record Rewinds, what you are working on, what you promised people and who they are appear here.")
-        // Display order only: the stored indexes stay fox 0 … otter 5, with Impo at 3.
-        XCTAssertEqual(AssistantLook.choices.map(\.rawValue), [3, 0, 1, 2, 4, 5])
     }
 }

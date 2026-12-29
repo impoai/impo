@@ -3,15 +3,14 @@ import XCTest
 @testable import InstantClient
 
 final class EchoNotesTests: XCTestCase {
-    func testInitialAndExistingOnlySessionCommandsPreserveTheirWireContract() async throws {
+    func testSessionStartCarriesNoPartManifest() async throws {
         ExistingSessionCommandProtocol.reset()
         let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExistingSessionCommandProtocol.self]
         let session = URLSession(configuration: configuration); defer { session.invalidateAndCancel() }
         let client = InstantClient(baseURL: URL(string: "https://session-command.invalid")!, bearerToken: "synthetic", session: session)
         let start = Date(timeIntervalSince1970: 1793966400), end = Date(timeIntervalSince1970: 1793970000)
         let initial = try await client.startEchoSession(id: "original-session", startedAt: start, plannedEndAt: end, timeZone: "UTC")
-        let updated = try await client.startEchoSession(id: initial.id, startedAt: start, plannedEndAt: end, timeZone: "UTC", batchIds: ["original-batch"], existingOnly: true)
-        XCTAssertEqual(initial.id, updated.id)
+        XCTAssertEqual(initial.id, "original-session")
     }
 
     func testSessionCompletenessFieldsAreOptionalAndIndependent() throws {
@@ -24,10 +23,9 @@ final class EchoNotesTests: XCTestCase {
         let unknown = try decode(["missingBatchCount": NSNull(), "chaptersIncomplete": NSNull()])
         XCTAssertNil(unknown.missingBatchCount); XCTAssertNil(unknown.chaptersIncomplete)
         let current = try decode(["missingBatchCount": 1, "transcriptionIncomplete": true, "chaptersIncomplete": true,
-                                  "speakers": ["status": "fallback", "fallbackReason": "empty_second_pass"]])
+                                  "speakers": ["status": "fallback"]])
         XCTAssertEqual(current.missingBatchCount, 1); XCTAssertEqual(current.transcriptionIncomplete, true)
-        XCTAssertEqual(current.chaptersIncomplete, true); XCTAssertEqual(current.speakers?.fallbackReason, "empty_second_pass")
-        XCTAssertNil(current.failedBatchIds, "Missing uploads are not server retry targets")
+        XCTAssertEqual(current.chaptersIncomplete, true); XCTAssertEqual(current.speakers?.status, "fallback")
     }
 
     func testSectionTableDecodesAndFlattensIntoPlainText() throws {
@@ -82,14 +80,9 @@ private final class ExistingSessionCommandProtocol: URLProtocol, @unchecked Send
         XCTAssertEqual(body["startedAt"] as? String, "2026-11-06T12:00:00.000Z")
         XCTAssertEqual(body["plannedEndAt"] as? String, "2026-11-06T13:00:00.000Z")
         let index = Self.requests.lock.withLock { let index = Self.requests.count; Self.requests.count += 1; return index }
-        if index == 0 {
-            XCTAssertNil(body["batchIds"])
-            XCTAssertNil(body["existingOnly"], "Initial registration remains compatible with old servers")
-        } else {
-            XCTAssertEqual(index, 1, "No creating fallback or extra endpoint is used")
-            XCTAssertEqual(body["batchIds"] as? [String], ["original-batch"])
-            XCTAssertEqual(body["existingOnly"] as? Bool, true)
-        }
+        XCTAssertEqual(index, 0, "A session is registered once")
+        XCTAssertNil(body["batchIds"])
+        XCTAssertNil(body["existingOnly"])
         let session: [String: Any] = ["id": "original-session", "startedAt": "2026-11-06T12:00:00Z", "status": "ended", "recordingCount": 0, "timeZone": "UTC"]
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: ["session": session])); client?.urlProtocolDidFinishLoading(self)

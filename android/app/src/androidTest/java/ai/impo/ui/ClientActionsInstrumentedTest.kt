@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import ai.impo.client.ClientAction
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,6 +20,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ClientActionsInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     @Test fun onlyTapsLaunchTypedIntentsAndRecompositionDoesNotRepeatThem() {
         val opened = mutableListOf<Intent>()
         val context = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {

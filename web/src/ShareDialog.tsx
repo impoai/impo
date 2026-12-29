@@ -1,10 +1,15 @@
+import { t } from "./i18n/runtime";
 import { usePageWork } from "./page-activity";
-import { useState, type ReactNode } from "react";
-import { Globe, Link } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router";
+import { Globe, Link, MessageCircle } from "lucide-react";
 import { Button, Dialog, DialogBody, DialogHeader, HStack, VStack } from "./ui";
 import { Markdown } from "./content";
 import { useSession } from "./session";
 import { replyLinksAsLabels } from "./reply-parts";
+import { SpaceMarkView, SpacePicture, useSpaceChoices, useSwitchSpace } from "./FamilyContext";
+import { sameOwner } from "./family";
+import { spaceRowLabel } from "./SpaceRowLines";
 
 /** contracts/shares.md: one public link, as the share routes and `GET /shares` return it. */
 export interface Share {
@@ -13,6 +18,7 @@ export interface Share {
   kind: "reply" | "rewind" | "post";
   title: string;
   createdAt: string;
+  omittedFiles?: number;
 }
 
 const brand = (path: string) => (
@@ -64,7 +70,13 @@ export function ShareDialog({
   onClose(): void;
 }) {
   const { api } = useSession();
+  const navigate = useNavigate();
+  const switchSpace = useSwitchSpace();
+  const choices = useSpaceChoices();
+  const currentChoices = useRef(choices);
+  currentChoices.current = choices;
   const pageWork = usePageWork();
+  const [choosingSpace, setChoosingSpace] = useState(false);
   const [share, setShare] = useState<Share>();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -81,7 +93,7 @@ export function ShareDialog({
       setShare(current);
       if (currentPage()) await use(current);
     } catch {
-      setNotice("Couldn't make the link. Try again.");
+      setNotice(t("shareDialog.couldnTMakeLinkTry"));
     } finally {
       setBusy(false);
     }
@@ -93,9 +105,9 @@ export function ShareDialog({
       // `204 No Content`: nothing to parse.
       await api.response(`/shares/${share!.id}`, { method: "DELETE" });
       setShare(undefined);
-      setNotice("The link no longer works.");
+      setNotice(t("shareDialog.linkNoLongerWorks"));
     } catch {
-      setNotice("Couldn't stop sharing. Try again.");
+      setNotice(t("shareDialog.couldnTStopSharingTry"));
     } finally {
       setBusy(false);
     }
@@ -124,6 +136,35 @@ export function ShareDialog({
         `https://www.reddit.com/submit?url=${encodeURIComponent(s.url)}&title=${encodeURIComponent(s.title)}`,
     },
   ];
+  if (choosingSpace) return (
+    <Dialog isOpen purpose="form" onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogHeader title={t("shareDialog.shareTo")} onOpenChange={(open) => { if (!open) onClose(); }} />
+      <DialogBody gap={3}>
+        <p className="muted">{t("shareDialog.chooseSpace")}</p>
+        {choices.map((choice) => {
+          return <Button key={choice.owner ?? "personal"} variant="row" width="100%" label={choice.title}
+            aria-label={spaceRowLabel({ ...choice, boosted: undefined })} aria-current={choice.open || undefined}
+            aria-description={choice.inviteRequired ? t("groupWork.inviteRequired") : undefined} isDisabled={choice.inviteRequired || busy}
+            onClick={() => void withLink((link) => {
+              const target = currentChoices.current.find((row) => sameOwner(row.owner, choice.owner));
+              if (!target || target.inviteRequired) return;
+              onClose();
+              switchSpace(choice.owner, () => navigate("/", { state: { draft: link.url } }));
+            })}>
+            <HStack as="span" gap={3} vAlign="center" className="row-inner">
+              <SpacePicture look={choice.look} />
+              <VStack as="span" className="space-row-lines grow" gap={0}>
+                <span className="space-row-text">{choice.title}</span>
+                {choice.inviteRequired && <small className="muted space-row-text">{t("groupWork.inviteRequired")}</small>}
+              </VStack>
+              <SpaceMarkView mark={choice.mark} />
+            </HStack>
+          </Button>;
+        })}
+        {notice && <small role="status">{notice}</small>}
+      </DialogBody>
+    </Dialog>
+  );
   return (
     <Dialog
       isOpen
@@ -132,7 +173,7 @@ export function ShareDialog({
       width="calc(var(--spacing-10) * 16)"
     >
       <DialogHeader
-        title={share?.title ?? `Share ${source.noun}`}
+        title={share?.title ?? t("shareDialog.title", { kind: source.noun })}
         onOpenChange={(open) => !open && onClose()}
       />
       <DialogBody gap={5}>
@@ -142,13 +183,20 @@ export function ShareDialog({
         <VStack gap={1}>
           <HStack gap={2} vAlign="center">
             <Globe className="share-globe" strokeWidth={1.75} />
-            <strong>Share a public link to this {source.noun}</strong>
+            <strong>{t("shareDialog.publicLink", { kind: source.noun })}</strong>
           </HStack>
-          <small className="muted">Anyone with the link can see it.</small>
+          <small className="muted">{t("shareDialog.anyoneWithLinkCanSee")}</small>
+          {!!share?.omittedFiles && (
+            <small className="status attention" role="status">
+              {t("shareDialog.omittedFiles", { count: share.omittedFiles })}
+            </small>
+          )}
         </VStack>
         <HStack gap={6} hAlign="center" wrap="wrap" className="share-targets">
+          {!!choices.length && <ShareTarget label={t("shareDialog.shareToImpo")} icon={<MessageCircle />}
+            disabled={busy} onClick={() => setChoosingSpace(true)} />}
           <ShareTarget
-            label={copied ? "Copied" : "Copy link"}
+            label={copied ? t("shareDialog.copied") : t("groupInvite.copyLink")}
             icon={<Link />}
             disabled={busy}
             onClick={() =>
@@ -176,7 +224,7 @@ export function ShareDialog({
             </small>
             {share && (
               <Button
-                label="Stop sharing"
+                label={t("shareDialog.stopSharing")}
                 variant="ghost"
                 size="sm"
                 isDisabled={busy}

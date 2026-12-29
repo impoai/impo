@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forward_action">Forward</string>
+    <string name="forward_to">Forward to</string>
+    <string name="forward_my_impo">My Impo</string>
+    <string name="forward_selected_count">%1$d selected</string>
+    <string name="forward_message_count">%1$d messages</string>
+    <string name="forward_delete_title">Delete %1$d messages?</string>
+    <string name="forward_delete_one_title">Delete this message?</string>
+    <string name="forward_delete_body">After deletion, no one will be able to see these messages.</string>
+    <string name="forward_failed">Couldn\'t forward. Try again.</string>
+    <string name="forward_files_dropped">Only the first 8 files were added.</string>
+    <string name="forward_limit">You can forward up to 30 messages at a time.</string>
+    <string name="forward_forwarding">Forwarding…</string>
+    <string name="forward_opening">Opening…</string>
+    <string name="forward_sent_to">Sent to %1$s</string>
+    <string name="forward_continue_my_impo">Continue in My Impo</string>
+    <string name="group_picture_title">Circle picture</string>
+    <string name="group_picture_faces">Use members\' photos</string>
+    <string name="group_picture_change">Change Circle picture</string>
+    <string name="group_picture_invalid">Couldn’t use this picture. Choose another image.</string>
+    <string name="group_picture_files">Browse files</string>
+</resources>

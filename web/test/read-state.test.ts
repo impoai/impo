@@ -13,11 +13,12 @@ import {
   forwardSessions,
   forwardToday,
   mainChatMark,
+  mainChatOpeningCursor,
   markOfCode,
   openingAnchor,
   readSession,
   readStateFromAnswer,
-  readThrough,
+  pendingCount,
   sessionCursor,
   sessionMark,
   sessionOfTask,
@@ -27,7 +28,8 @@ import {
   taskMarkCode,
   titleWithUnread,
   todayReadTarget,
-  undoSessionRead,
+  withPendingInventory,
+  withPendingReadState,
   unreadAfterSessionRead,
   unreadAnchor,
   type ReadState,
@@ -90,15 +92,14 @@ test("a session counts only finished agent messages after the cursor", () => {
   assert.equal(sessionUnread([message(1, "user"), message(2)], 2), false);
 });
 
-test("the read position is the highest finished message that was on screen", () => {
-  const messages = [
-    message(1, "user"),
-    message(2),
-    message(3, "assistant", "streaming"),
-  ];
-  assert.equal(readThrough(messages, [1, 2, 3]), 2);
-  assert.equal(readThrough(messages, [1]), 1);
-  assert.equal(readThrough(messages, [9]), 0);
+test("a pending read counts from the device's own position", () => {
+  assert.equal(pendingCount(3, 4, 9, undefined), 4, "nothing pending: the server's count");
+  assert.equal(pendingCount(3, 4, 9, 2), 4, "a pending read behind the server's cursor changes nothing");
+  assert.equal(pendingCount(3, 4, 9, 9), 0, "read up to the newest unread item: no mark");
+  assert.equal(pendingCount(3, 4, 9, 12), 0);
+  assert.equal(pendingCount(3, 4, 9, 7), 2, "at most the items after the pending read");
+  assert.equal(pendingCount(3, 4, 30, 7), 4, "never more than the server counted");
+  assert.equal(pendingCount(3, 4, undefined, 7), 4, "an older server without newestUnreadSeq keeps its count");
 });
 
 test("Main Chat opens at the first unread agent message, loading at most three older pages", () => {
@@ -499,28 +500,27 @@ test("the session write's answer replaces the cursor it names: higher from anoth
   assert.equal(capped.cursors.main, 6);
 });
 
-test("a failed session write is undone only while the cache still holds it", () => {
-  const before = state({ sessions: [row("s1", 7, 1)] });
-  const write = { sessionId: "s1", seq: 12, coversNewest: true };
-  const held = readSession(before, write);
-  const undone = undoSessionRead(held, write, before);
-  assert.deepEqual(undone.sessions, before.sessions);
-  assert.equal(undone.cursors.s1, undefined);
-  const newer = readSession(held, {
-    sessionId: "s1",
-    seq: 14,
-    coversNewest: true,
+test("a read the server has not answered keeps its sessions read across a refresh", () => {
+  const answer = state({
+    mainChat: { conversationId: "MAIN", lastReadSequence: 5, hasUnread: true },
+    sessions: [
+      { ...row("MAIN", 5, 3, null), newestUnreadSeq: 9 },
+      { ...row("s1", 7, 4), newestUnreadSeq: 20 },
+      { ...row("s2", 2, 1), newestUnreadSeq: 3 },
+    ],
   });
-  assert.equal(undoSessionRead(newer, write, before), newer);
-  const mainBefore = state({
-    mainChat: { conversationId: "main", lastReadSequence: 5, hasUnread: true },
-  });
-  const mainWrite = { sessionId: "main", seq: 9, coversNewest: true };
-  assert.deepEqual(
-    undoSessionRead(readSession(mainBefore, mainWrite), mainWrite, mainBefore)
-      .mainChat,
-    mainBefore.mainChat,
-  );
+  const merged = withPendingReadState(answer, { main: 9, s1: 12 });
+  assert.deepEqual(merged.sessions.map((session) => [session.sessionId, session.lastReadSeq, session.unreadCount]),
+    [["s1", 12, 4], ["s2", 2, 1]]);
+  assert.deepEqual(merged.mainChat, { conversationId: "MAIN", lastReadSequence: 9, hasUnread: false });
+  assert.equal(merged.cursors.main, 9);
+  assert.equal(withPendingReadState(answer, {}), answer, "nothing pending: the answer as it is");
+  const inventory = [
+    { conversationId: "MAIN", lastReadSequence: 5, unreadCount: 3, newestUnreadSequence: 9 },
+    { conversationId: null, lastReadSequence: 0, unreadCount: 0 },
+  ];
+  assert.deepEqual(withPendingInventory(inventory, { main: 9 })[0], { conversationId: "MAIN", lastReadSequence: 9, unreadCount: 0, newestUnreadSequence: 9 });
+  assert.equal(withPendingInventory(inventory, { main: 9 })[1], inventory[1]);
 });
 
 test("the session write's answer sets the app badge and keeps the lists", () => {
@@ -538,6 +538,26 @@ test("the session write's answer sets the app badge and keeps the lists", () => 
     mainChats: {},
     appBadge: 0,
   });
+});
+
+test("a Circle opens from its cursor, independent of the capped unread count", () => {
+  const space = {
+    ownerId: "smiths", conversationId: "chat", kind: "family" as const, membershipId: "member",
+    name: "Smiths", role: null, lastReadSequence: 80, unreadCount: 100, newestUnreadSequence: 500,
+  };
+  assert.equal(mainChatOpeningCursor(space, undefined, undefined), 80);
+  assert.equal(mainChatOpeningCursor(space, undefined, 90), 90);
+  assert.equal(mainChatOpeningCursor(space, undefined, 500), NOTHING_UNREAD);
+  const tail = [message(451), message(500)];
+  const gap = { afterSequence: 0, beforeSequence: 451 };
+  assert.deepEqual(openingAnchor(tail, 80, true, 3, false, [gap]), { kind: "seek", after: 80, gap });
+  assert.deepEqual(openingAnchor(tail, 80, true, 3, false, []), { kind: "seek", after: 80 });
+  const rows = [message(81, "user"), message(82), ...tail];
+  const gaps = [{ afterSequence: 0, beforeSequence: 81 }, { afterSequence: 82, beforeSequence: 451 }];
+  assert.deepEqual(openingAnchor(rows, 80, true, 3, false, gaps), { kind: "message", id: "m82", index: 1 });
+  assert.deepEqual(openingAnchor(rows, NOTHING_UNREAD, true, 3, false, gaps), { kind: "bottom" });
+  const middle = { afterSequence: 81, beforeSequence: 451 };
+  assert.deepEqual(openingAnchor([rows[0], ...tail], 80, true, 3, false, [middle]), { kind: "seek", after: 81, gap: middle });
 });
 
 test("a history that may be behind the server waits before it opens at the bottom", () => {

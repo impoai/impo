@@ -27,7 +27,7 @@ export class PresenceTracker {
   private visible = false;
   private lastInput = Number.NEGATIVE_INFINITY;
   private system: boolean | undefined;
-  private viewing: string | null = null;
+  private viewing: string | null | undefined = null;
   private reported: Presence | undefined;
   private timer: unknown;
   private readonly now: () => number;
@@ -45,7 +45,7 @@ export class PresenceTracker {
 
   get presence(): Presence {
     const active = this.active();
-    return { active, viewing: active ? this.viewing : null };
+    return { active, viewing: active ? this.viewing ?? null : null };
   }
 
   setVisible(visible: boolean) {
@@ -65,7 +65,7 @@ export class PresenceTracker {
     this.update();
   }
 
-  setViewing(sessionId: string | null) {
+  setViewing(sessionId: string | null | undefined) {
     if (this.viewing === sessionId) return;
     this.viewing = sessionId;
     this.update();
@@ -111,6 +111,7 @@ export class PresenceTracker {
           Math.max(1, this.lastInput + this.idleMs - this.now()),
         );
     } else this.disarm();
+    if (this.viewing === undefined && (next.active || !this.reported?.active)) return;
     if (this.reported && samePresence(this.reported, next)) return;
     this.reported = next;
     this.options.report(next);
@@ -177,7 +178,7 @@ export class LatestSender<T> {
 }
 
 export class ViewingSessions {
-  private shown = new Map<symbol, string>();
+  private shown = new Map<symbol, string | undefined>();
   private queued = false;
   private tracker: Pick<PresenceTracker, "setViewing"> | undefined;
   constructor(
@@ -187,7 +188,7 @@ export class ViewingSessions {
 
   attach(tracker: Pick<PresenceTracker, "setViewing">) {
     this.tracker = tracker;
-    tracker.setViewing(this.current());
+    tracker.setViewing(this.target());
   }
 
   detach() {
@@ -195,12 +196,16 @@ export class ViewingSessions {
   }
 
   current(): string | null {
-    let last: string | null = null;
+    return this.target() ?? null;
+  }
+
+  target(): string | null | undefined {
+    let last: string | null | undefined = null;
     for (const sessionId of this.shown.values()) last = sessionId;
     return last;
   }
 
-  show(sessionId: string): () => void {
+  show(sessionId: string | undefined): () => void {
     const token = Symbol(sessionId);
     this.shown.set(token, sessionId);
     this.settle();
@@ -214,7 +219,7 @@ export class ViewingSessions {
     this.queued = true;
     this.schedule(() => {
       this.queued = false;
-      this.tracker?.setViewing(this.current());
+      this.tracker?.setViewing(this.target());
     });
   }
 }

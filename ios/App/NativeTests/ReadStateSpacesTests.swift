@@ -3,9 +3,6 @@ import InstantClient
 import XCTest
 @testable import Instant
 
-/// contracts/read-state.md, Spaces and App badge, as `ReadStateModel` keeps them: the list and the badge belong to the
-/// signed-in account; a number is unread chat and a dot is Today; a Today read never moves the badge; a switch keeps
-/// the last lists and shows the new space's marks from them until its read answers; one read runs at a time.
 @MainActor final class ReadStateSpacesTests: XCTestCase {
     private let account = "http://127.0.0.1:39252|instant-dev-alice"
     private let family = "f1000000-0000-4000-8000-000000000001"
@@ -45,27 +42,27 @@ import XCTest
         let model = model { badges.append($0) }
         SpacesServer.personalChat = 2; SpacesServer.personalToday = true; SpacesServer.smithsChat = 3
         await model.refresh()
-        XCTAssertEqual(model.spaces, [SpaceReadState(ownerId: "u1", chatUnread: 2, todayNew: true), SpaceReadState(ownerId: family, chatUnread: 3)])
+        XCTAssertEqual(model.spaces, [SpaceReadState(ownerId: "u1", chatUnread: 2, todayNew: false), SpaceReadState(ownerId: family, chatUnread: 3)])
         XCTAssertEqual(model.appBadge, 5)
         XCTAssertEqual(badges, [5], "the icon badge is every space's unread chat; Today never counts in it")
         XCTAssertEqual(model.mainChatCount, 2, "Main Chat's entry shows its session's count")
-        XCTAssertTrue(model.todayUnread, "Today's entry shows a dot")
+        XCTAssertTrue(model.todayUnread)
+        XCTAssertFalse(model.marks.otherSpacesNew)
     }
 
-    func testATodayReadClearsTheDotAndNeverMovesTheBadge() async throws {
+    func testATodayReadKeepsItsCursorSeparateFromChatMarks() async throws {
         var badges: [Int] = []
         let model = model { badges.append($0) }
         SpacesServer.personalChat = 2; SpacesServer.personalToday = true; SpacesServer.smithsChat = 3
         SpacesServer.todayAfterRead = true
         await model.refresh()
         model.readToday(try brief("b1", at: "2026-11-19T08:00:00.000Z"))
-        XCTAssertEqual(model.spaces.first?.todayNew, false, "the open entry's dot clears at once")
+        XCTAssertEqual(model.spaces.first?.todayNew, false)
         XCTAssertFalse(model.todayUnread)
         XCTAssertEqual(model.appBadge, 5)
-        // A post arrived after the one read: the answer's dot is the stable value.
         try await until { model.todayUnread }
         XCTAssertTrue(model.todayUnread)
-        XCTAssertEqual(model.spaces.first?.todayNew, true)
+        XCTAssertEqual(model.spaces.first?.todayNew, false)
         XCTAssertEqual(model.appBadge, 5)
         XCTAssertEqual(badges, [5], "a Today read never moves the badge")
         XCTAssertEqual(SpacesServer.todayReads, ["b1"])
@@ -80,10 +77,11 @@ import XCTest
         // This answer was read before the write landed: no position, Today still new.
         await model.refresh()
         XCTAssertEqual(model.state?.today.lastReadBriefId, "b1", "the known Today is kept")
-        XCTAssertEqual(model.spaces.map(\.todayNew), [false, true], "and so is its entry's dot; the Family's is the answer's")
+        XCTAssertEqual(model.spaces.map(\.todayNew), [false, false])
+        XCTAssertFalse(model.marks.otherSpacesNew)
     }
 
-    func testAFailedTodayWritePutsTheDotBack() async throws {
+    func testAFailedTodayWriteKeepsChatClear() async throws {
         let model = model()
         SpacesServer.personalToday = true
         await model.refresh()
@@ -92,7 +90,7 @@ import XCTest
         XCTAssertFalse(model.todayUnread)
         try await until { model.todayUnread }
         XCTAssertTrue(model.todayUnread)
-        XCTAssertEqual(model.spaces.first?.todayNew, true)
+        XCTAssertEqual(model.spaces.first?.todayNew, false)
     }
 
     func testASwitchShowsTheNewSpacesMarksFromTheLastListsUntilItAnswers() async throws {
@@ -104,7 +102,8 @@ import XCTest
         XCTAssertNil(model.state, "the open space's own state is the new space's, read again")
         XCTAssertEqual(model.spaces, kept, "the last list stays until the new space's read answers")
         XCTAssertEqual(model.mainChatCount, 3, "the switch never blanks Main Chat's count: the Family's listed session")
-        XCTAssertTrue(model.todayUnread, "nor Today's dot: the Family's todayNew")
+        XCTAssertTrue(model.todayUnread)
+        XCTAssertEqual(model.spaces.map(\.todayNew), [false, false])
         XCTAssertEqual(model.appBadge, 5)
         SpacesServer.smithsChat = 0
         await model.refresh()

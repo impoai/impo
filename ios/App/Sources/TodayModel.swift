@@ -8,6 +8,7 @@ final class TodayModel {
     var error: String?
     var isLoading = false
     private(set) var loaded = false
+    private(set) var filterDate: String?
     var hasMore = false
     /// Stored, not computed over the ignored client, so the screen updates when it changes (docs/ios-rendering.md rule 9).
     private(set) var isLive = false
@@ -15,17 +16,62 @@ final class TodayModel {
     @ObservationIgnored private var client: InstantClient?
     @ObservationIgnored private var scope: String?
     private var revision = UUID()
+    @ObservationIgnored private var feedRevision = UUID()
+    @ObservationIgnored private var unfiltered: (feed: KeptFeed, loaded: Bool)?
     /// Briefs deleted and cards hidden on this device, so a list read before the change cannot bring them back.
     @ObservationIgnored private var removed = TodayRemovals()
     /// Settings reads and saves overlap (launch, foreground, the settings screen); a read started before a save is stale.
     @ObservationIgnored private var settingsOrder = ResponseOrder()
     var contextID: UUID { revision }
 
+    struct KeptFeed: Codable {
+        let briefs: [TodayBrief]
+        let cursor: String?
+    }
+
     func configure(scope: String?, client: InstantClient?) {
-        isLive = client != nil
+        if isLive != (client != nil) { isLive = client != nil }
         guard scope != self.scope else { self.client = client; return }
         self.scope = scope; self.client = client; revision = UUID()
-        briefs = []; settings = nil; error = nil; cursor = nil; hasMore = false; isLoading = false; loaded = false; removed = TodayRemovals()
+        filterDate = nil; unfiltered = nil; feedRevision = UUID()
+        let kept = ConversationStore.kept(KeptFeed.self, named: "moments", scope: scope)
+        briefs = kept?.briefs ?? []; cursor = kept?.cursor; hasMore = cursor != nil; loaded = kept != nil
+        settings = nil; error = nil; isLoading = false; removed = TodayRemovals()
+    }
+
+    private func keepFeed() {
+        if let unfiltered {
+            let current = Dictionary(briefs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let refreshed = TodayRules.merge(unfiltered.feed.briefs.map { current[$0.id] ?? $0 }, known: [], removed: removed)
+            let feed = KeptFeed(briefs: refreshed, cursor: unfiltered.feed.cursor)
+            self.unfiltered = (feed, unfiltered.loaded)
+            if unfiltered.loaded { ConversationStore.keep(feed, named: "moments", scope: scope) }
+        } else if loaded {
+            ConversationStore.keep(KeptFeed(briefs: briefs, cursor: cursor), named: "moments", scope: scope)
+        }
+    }
+
+    func filter(_ date: String?) async {
+        guard date != filterDate else { return }
+        if let date {
+            if unfiltered == nil { unfiltered = (KeptFeed(briefs: briefs, cursor: cursor), loaded) }
+            briefs = unfiltered?.feed.briefs.filter { $0.localDate == date } ?? []
+            cursor = nil
+            loaded = false
+        } else {
+            briefs = TodayRules.merge(unfiltered?.feed.briefs ?? [], known: [], removed: removed)
+            cursor = unfiltered?.feed.cursor
+            loaded = unfiltered?.loaded ?? false
+            unfiltered = nil
+        }
+        filterDate = date
+        feedRevision = UUID()
+        let token = feedRevision
+        hasMore = cursor != nil
+        isLoading = false
+        error = nil
+        await refresh(preserveHistory: date == nil)
+        if token == feedRevision, !isLive, !loaded, briefs.isEmpty { error = TodayError.offline.errorDescription }
     }
     /// Reads whether suggestions reach Today and what appears there. The user's name and city live on the profile.
     func loadSettings() async {
@@ -39,44 +85,66 @@ final class TodayModel {
         } catch {
             guard token == revision else { return }
             if isCancellation(error) { ListeningDiagnostics.shared.record("today.context_cancelled"); return }
-            self.error = "Couldn't sync your Moments preferences. Try again when you're connected."
+            self.error = String(localized: "Couldn't sync your Moments preferences. Try again when you're connected.")
             recordFailure("today.context_failed", error)
         }
     }
     func loadNotificationBrief(_ id: String) async {
         guard let client else { return }
-        let captured = revision
+        let captured = feedRevision
         do {
             let fresh = try await client.todayBrief(id)
-            guard captured == revision, !Task.isCancelled, let brief = TodayRules.merge(fresh, known: nil, removed: removed) else { return }
-            if !briefs.contains(where: { $0.id == id }) { briefs.insert(brief, at: 0) }
-        } catch { if captured == revision, !isCancellation(error) { self.error = "This post is unavailable. It may have been removed." } }
+            guard captured == feedRevision, !Task.isCancelled, let brief = TodayRules.merge(fresh, known: nil, removed: removed) else { return }
+            guard filterDate == nil || brief.localDate == filterDate else { return }
+            if !briefs.contains(where: { $0.id == id }) { briefs.insert(brief, at: 0); keepFeed() }
+        } catch { if captured == feedRevision, !isCancellation(error) { self.error = String(localized: "This post is unavailable. It may have been removed.") } }
     }
     func refresh(more: Bool = false, preserveHistory: Bool = false) async {
-        guard let client, !Task.isCancelled, !isLoading, !more || hasMore else { return }
-        let token = revision; isLoading = true
-        defer { if token == revision { isLoading = false } }
-        do {
-            let page = try await client.todayBriefs(cursor: more ? cursor : nil)
-            guard token == revision, !Task.isCancelled else { return }
-            // The answer may have been read before this device's tick, delete or hide landed.
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--today-preview") {
+            briefs = TodayRules.merge(TodayPreview.briefs.filter { filterDate == nil || $0.localDate == filterDate },
+                                      known: briefs, removed: removed)
             loaded = true
+            return
+        }
+        #endif
+        guard let client, !Task.isCancelled, !isLoading, !more || hasMore else { return }
+        let token = feedRevision; isLoading = true
+        defer { if token == feedRevision { isLoading = false } }
+        do {
+            let page = try await client.todayBriefs(cursor: more ? cursor : nil, date: filterDate)
+            guard token == feedRevision, !Task.isCancelled else { return }
+            // The answer may have been read before this device's tick, delete or hide landed.
+            let wasLoaded = loaded
+            if !loaded { loaded = true }
             let fresh = TodayRules.merge(page.briefs, known: briefs, removed: removed)
+            let merged: [TodayBrief]
+            let nextCursor: String?
             if more {
-                let known = Set(briefs.map(\.id)); briefs += fresh.filter { !known.contains($0.id) }
+                let known = Set(briefs.map(\.id))
+                merged = briefs + fresh.filter { !known.contains($0.id) }
+                nextCursor = page.nextCursor
             } else if preserveHistory, page.nextCursor != nil, let last = page.briefs.last, briefs.count > page.briefs.count {
                 let known = Set(page.briefs.map(\.id))
-                briefs = fresh + briefs.filter { !known.contains($0.id) && ($0.scheduledAt < last.scheduledAt || ($0.scheduledAt == last.scheduledAt && $0.id < last.id)) }
-                error = nil; return
-            } else { briefs = fresh }
-            cursor = page.nextCursor; hasMore = cursor != nil; error = nil
+                merged = fresh + briefs.filter { !known.contains($0.id) && ($0.scheduledAt < last.scheduledAt || ($0.scheduledAt == last.scheduledAt && $0.id < last.id)) }
+                nextCursor = cursor
+            } else {
+                merged = fresh
+                nextCursor = page.nextCursor
+            }
+            let changed = briefs != merged || cursor != nextCursor
+            if briefs != merged { briefs = merged }
+            if cursor != nextCursor { cursor = nextCursor }
+            if hasMore != (cursor != nil) { hasMore = cursor != nil }
+            if error != nil { error = nil }
+            if !wasLoaded || changed { keepFeed() }
             ListeningDiagnostics.shared.record("today.loaded", ["briefs": String(page.briefs.count), "phase": more ? "older" : "latest"])
         } catch {
-            guard token == revision else { return }
+            guard token == feedRevision else { return }
             // SwiftUI cancels view tasks when changing tabs or leaving the foreground.
             // URLSession reports this as -999; it is not a failed server request.
             if isCancellation(error) { ListeningDiagnostics.shared.record("today.load_cancelled"); return }
-            self.error = "Couldn't load Moments. Pull down to try again."
+            self.error = String(localized: "Couldn't load Moments. Pull down to try again.")
             recordFailure("today.load_failed", error)
         }
     }
@@ -119,6 +187,7 @@ final class TodayModel {
             let saved = try await client.starTodayCard(briefID: brief.id, cardID: id, starred: wanted)
             guard token == revision else { return }
             setStarred(saved, card: id, brief: brief.id)
+            keepFeed()
         } catch {
             guard token == revision else { return }
             setStarred(!wanted, card: id, brief: brief.id)
@@ -149,6 +218,7 @@ final class TodayModel {
                 }
                 briefs[index].content = content
             }
+            keepFeed()
         } catch {
             guard token == revision, !Task.isCancelled else { throw CancellationError() }
             if let fresh = try? await client.todayBrief(brief.id), token == revision,
@@ -166,10 +236,12 @@ final class TodayModel {
         removed.removeCard(id, of: brief.id)
         if let index = briefs.firstIndex(where: { $0.id == brief.id }),
            let local = TodayRules.merge(briefs[index], known: nil, removed: removed) { briefs[index] = local }
+        keepFeed()
         let fresh = try await client.todayBrief(brief.id)
         guard token == revision else { throw CancellationError() }
         if let index = briefs.firstIndex(where: { $0.id == brief.id }),
            let updated = TodayRules.merge(fresh, known: briefs[index], removed: removed) { briefs[index] = updated }
+        keepFeed()
     }
     func resetSuggestions() async throws {
         guard let client else { throw TodayError.offline }
@@ -191,6 +263,7 @@ final class TodayModel {
         guard token == revision else { throw CancellationError() }
         removed.briefs.insert(brief.id)
         briefs.removeAll { $0.id == brief.id }
+        keepFeed()
     }
     /// Fetch the entire selected day, including editions not yet paged into the feed.
     func captureDay(_ date: String) async throws -> [TodayBrief] {
@@ -212,9 +285,9 @@ enum TodayError: LocalizedError {
     case offline, exportFailed, empty
     var errorDescription: String? {
         switch self {
-        case .offline: "Connect to your Impo account to use Moments."
-        case .exportFailed: "Couldn't create the full-page capture. Please try again."
-        case .empty: "There aren't any posts in Moments for this day yet."
+        case .offline: String(localized: "Connect to your Impo account to use Moments.")
+        case .exportFailed: String(localized: "Couldn't create the full-page capture. Please try again.")
+        case .empty: String(localized: "There aren't any posts in Moments for this day yet.")
         }
     }
 }

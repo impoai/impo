@@ -47,6 +47,7 @@ test('usage text distinguishes historical and unconfirmed input from confirmed a
   const { rewindUsageText } = await import('../../contracts/rewind-usage');
   assert.match(rewindUsageText(), /unavailable/);
   const text = rewindUsageText({ version: 1, coverage: 'partial', confirmedMilliseconds: 90_000, realtimeMilliseconds: 60_000, speakerMilliseconds: 30_000, confirmedRequests: 3, unconfirmedMilliseconds: 20_000, unconfirmedRequests: 1, unmeasuredRequests: 1, rejectedRequests: 2, models: ['synthetic'] });
-  assert.match(text, /1.50 min confirmed/); assert.match(text, /1.00 first pass \+ 0.50 speaker pass/);
+  assert.match(text, /1.50 min confirmed/); assert.match(text, /1.00 transcription \+ 0.50 earlier speaker pass; 3 requests/);
+  assert.match(rewindUsageText({ version: 1, coverage: 'complete', confirmedMilliseconds: 60_000, realtimeMilliseconds: 60_000, speakerMilliseconds: 0, confirmedRequests: 2, unconfirmedMilliseconds: 0, unconfirmedRequests: 0, unmeasuredRequests: 0, rejectedRequests: 0, models: [] }), /^Transcription audio: 1\.00 min confirmed \(2 requests, including retries\)$/);
   assert.match(text, /Partial history/); assert.match(text, /0.33 min unconfirmed/); assert.match(text, /unknown audio length/);
 });

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="goals_title">Metas</string>
+    <string name="goals_empty">Aún no hay metas. Lo que quieran hacer o seguir aparecerá aquí cuando surja en el chat.</string>
+    <string name="goals_done">Marcar “%1$s” como lista</string>
+    <string name="goals_remove">Quitar meta</string>
+    <string name="goals_remove_question">¿Quitar esta meta?</string>
+    <string name="goals_remove_detail">%1$s dejará de seguir “%2$s” y no publicará más novedades al respecto.</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="goals_title">目標</string>
+    <string name="goals_empty">還沒有目標。聊天中提到想做或想關注的事，會出現在這裡。</string>
+    <string name="goals_done">將「%1$s」標為完成</string>
+    <string name="goals_remove">移除目標</string>
+    <string name="goals_remove_question">移除這個目標？</string>
+    <string name="goals_remove_detail">%1$s 將不再關注「%2$s」，也不再發布它的進展。</string>
+</resources>

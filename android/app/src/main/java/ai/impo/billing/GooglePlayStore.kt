@@ -1,5 +1,7 @@
 package ai.impo.billing
 
+import ai.impo.appString
+import ai.impo.R
 import android.app.Activity
 import android.content.Context
 import com.android.billingclient.api.*
@@ -25,7 +27,7 @@ internal class GooglePlayStore(context: Context, private val received: (List<Pla
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
         .enableAutoServiceReconnection().build()
 
-    private fun failure() = IllegalStateException("Google Play is unavailable. Check that you are signed in to the Play Store, then try again.")
+    private fun failure() = IllegalStateException(appString(R.string.google_play_store_google_play_is_unavailable_check))
     private suspend fun connect() = connection.withLock {
         check(!closed)
         if (billing.isReady) return@withLock
@@ -48,12 +50,12 @@ internal class GooglePlayStore(context: Context, private val received: (List<Pla
                 if (!continuation.isActive) return@queryProductDetailsAsync
                 val found = queried.productDetailsList.firstOrNull { it.productId == PRO_PRODUCT }
                 if (response.responseCode == BillingClient.BillingResponseCode.OK && found != null) continuation.resume(found)
-                else continuation.resumeWithException(IllegalStateException("Impo Pro isn't available from Google Play on this device yet. Please try again later."))
+                else continuation.resumeWithException(IllegalStateException(appString(R.string.google_play_store_impo_pro_isnt_available_from)))
             }
         } }
         val offer = details.subscriptionOfferDetails?.firstOrNull { it.basePlanId == PRO_BASE_PLAN && it.offerId == null }
         val phase = offer?.pricingPhases?.pricingPhaseList?.singleOrNull()?.takeIf { it.billingPeriod == "P1M" && it.recurrenceMode == ProductDetails.RecurrenceMode.INFINITE_RECURRING }
-            ?: throw IllegalStateException("The monthly plan isn't available from Google Play yet.")
+            ?: throw IllegalStateException(appString(R.string.google_play_store_the_monthly_plan_isnt_available))
         product = details; offerToken = offer.offerToken
         return ProOffer(phase.formattedPrice)
     }

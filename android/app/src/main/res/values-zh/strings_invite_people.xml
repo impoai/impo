@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invite_not_on_impo_yet">还没用应诺</string>
+    <string name="invite_not_on_impo_yet_contact">%1$s · 还没用应诺</string>
+    <string name="invite_people_invited">已邀请</string>
+    <string name="invite_short_text">下载或打开应诺\n%1$s\n加入「%2$s」的入群码是 %3$s</string>
+    <string name="invite_which_number">应诺该用哪一个？</string>
+    <string name="invite_no_one_found">没有找到。输入完整的电话号码或邮箱即可邀请。</string>
+    <string name="invite_group_full">这个群已满。</string>
+    <string name="invite_search">搜索姓名、电话或邮箱</string>
+    <string name="invite_typed">邀请 %1$s</string>
+    <string name="invite_typed_detail">直接邀请这个号码或邮箱</string>
+    <string name="invite_people_you_know">认识的人</string>
+    <string name="invite_show_all">显示全部（%1$d）</string>
+    <string name="invite_choose_from_contacts">从通讯录选择</string>
+    <string name="invite_contacts_stay">你的通讯录留在这台设备上。只会发送你邀请的人的联系方式。</string>
+    <string name="invite_contacts_denied">应诺无法读取你的通讯录。</string>
+    <string name="invite_choose_once">仅这次选择</string>
+    <string name="invite_no_contacts">没有带电话号码或邮箱的联系人。</string>
+    <string name="invite_unusable_number">无法邀请这个号码</string>
+    <string name="invite_none_chosen">还没有选择</string>
+    <string name="invite_chosen">已选 %1$d 人</string>
+    <string name="invite_join_after_accept">对方接受后才会加入。</string>
+    <string name="invite_inviting">正在邀请…</string>
+    <string name="invite_send">邀请</string>
+    <string name="invite_send_count">邀请 %1$d 人</string>
+    <string name="invite_couldnt_send">邀请没有发出。请检查网络后重试。</string>
+    <string name="invite_contacts_explain">应诺会读取这部手机上的姓名、电话号码和邮箱，方便你在这里找到要邀请的人。</string>
+    <string name="invite_contacts_sent_only">只有你选中并邀请的人的电话号码或邮箱会发给应诺，用来发出邀请。</string>
+    <string name="invite_contacts_never">应诺不会替你发消息，也不会更改你的通讯录。</string>
+    <string name="invite_results_title">邀请已发出</string>
+    <string name="invite_results_not_sent">未发送</string>
+    <string name="invite_results_next">下次：%1$s</string>
+    <string name="invite_result_invited">会在应诺里收到邀请</string>
+    <string name="invite_result_text_sent">短信已发送，等待对方加入。</string>
+    <string name="invite_result_withdrawn">已撤回邀请</string>
+    <string name="invite_undo">撤回</string>
+    <string name="invite_known_more">另外 %1$d 个</string>
+    <string name="invite_known_groups">和你同在 %1$s</string>
+    <string name="invite_known_footer">对方会在应诺里收到邀请，接受后才会加入。</string>
+    <string name="invite_choose_people">选择成员</string>
+    <string name="invite_expires">有效期至 %1$s</string>
+    <string name="invite_more_people">邀请更多人</string>
+    <plurals name="invite_places_left">
+        <item quantity="one">还能邀请 %1$d 人</item>
+        <item quantity="other">还能邀请 %1$d 人</item>
+    </plurals>
+    <string name="group_invite_copy">复制邀请</string>
+    <string name="group_invite_copied">已复制邀请。</string>
+    <string name="group_invite_reset_warning">当前的入群码和邀请链接会失效。</string>
+    <string name="group_invite_choose_recipient">在短信里选收件人。</string>
+    <string name="group_invite_share_detail">复制链接，或用其他应用发送。</string>
+    <string name="group_invite_code_title">入群码</string>
+</resources>

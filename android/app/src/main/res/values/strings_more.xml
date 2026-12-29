@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="more_group_info">Group info</string>
+    <string name="more_group_agent_settings">Group agent settings</string>
+    <string name="more_agent_picture">Agent picture</string>
+    <string name="more_network">Network</string>
+    <string name="more_reset">Reset</string>
+    <string name="more_since_reset">Since reset</string>
+    <string name="more_requests">Requests</string>
+    <string name="more_per_minute">Per minute</string>
+    <string name="more_received">Received</string>
+    <string name="more_sent">Sent</string>
+    <string name="more_cancelled">Cancelled</string>
+</resources>

@@ -70,7 +70,7 @@ public enum ShareSpaceRules {
 
 /// The share list's copy (contracts/share-to-impo.md, Choosing the space).
 public enum ShareSpaceText {
-    public static let title = "Share to"
-    public static let detail = "Choose where it goes. Nothing is sent until you send."
-    public static let cancel = "Cancel"
+    public static let title = String(localized: "Share to", bundle: .module)
+    public static let detail = String(localized: "Choose where it goes. Nothing is sent until you send.", bundle: .module)
+    public static let cancel = String(localized: "Cancel", bundle: .module)
 }

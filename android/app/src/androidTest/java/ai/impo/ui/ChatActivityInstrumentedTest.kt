@@ -9,12 +9,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import ai.impo.client.ConversationMessage
 import ai.impo.client.ConversationState
 import org.junit.Assert.assertEquals
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class) class ChatActivityInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private fun message(id: String, text: String, status: String = "completed") =
         ConversationMessage(id, "assistant", 1, text, status, "2026-10-09T00:00:00Z")
 

@@ -1,53 +1,23 @@
+import { t } from "./i18n/runtime";
+import { useInterfaceLanguage } from "./i18n/react";
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "react-router";
 import { ShieldCheck } from "lucide-react";
 import { Button, Confirm, ErrorNotice, Eyebrow, HStack, VStack } from "./ui";
 import { savePersonalProfile, usePersonalAPI, usePersonalProfile, useSession } from "./session";
 import { ImpoMark } from "./ImpoMark";
-
-/**
- * The AI data disclosure (contracts/client-protocol.md, AI data consent; the App Store's Guidelines
- * 5.1.1(i) and 5.1.2(i), shared by every client). The copy is the contract's `aiDisclosure`, word for word.
- */
-export const aiDisclosure = {
-  title: "Allow AI processing?",
-  intro:
-    "Impo is an AI agent. To answer you and to write your Moments posts, Rewind notes and memories, Impo sends your data to the AI services below. Nothing is sent until you allow it.",
-  sent: [
-    "Your messages, voice messages, photos and files",
-    "Rewind recordings, their transcripts and places",
-    "Your location, when a question depends on where you are",
-    "Data you ask about from your connections, such as calendar events, Health records, reminders, contacts and email",
-    "For Moments, about every four hours during the day: new email, events and other changes in the online apps you connect, such as Gmail and Google Calendar",
-    "Your profile: name, languages, city, time zone, links and memories",
-    "If you turn on Photo Recap: a text summary of what your photos show (counts, dates, cities, kinds of place, labels), never the photos",
-    "In a group: your shared location and trail, and copies of the photos you share there, when someone in the group asks the group's agent",
-  ],
-  recipients: [
-    ["Rebyte", "runs Impo's agent and passes each request to the model that answers it."],
-    ["DeepSeek", "answers and writes your Moments posts and memories in Balanced mode."],
-    ["Anthropic (Claude)", "does the same in Power mode."],
-    [
-      "Google (Gemini)",
-      "turns voice and Rewinds into text, talks with you in Calls and Gadget Live, writes Rewind notes, makes images on Impo Pro, reads replies aloud and indexes memories for search.",
-    ],
-    ["ByteDance (Seedream)", "makes images on the Free plan, through Rebyte."],
-    ["ByteDance (Doubao)", "turns voice into text when it is your voice input service (the default for Chinese)."],
-    ["Other models", "only when an Impo Pro owner picks one in Power mode: OpenAI (GPT), Google (Gemini), xAI (Grok), Zhipu (GLM), Alibaba (Qwen) or Moonshot (Kimi), through Rebyte."],
-  ] as const,
-  closing:
-    "Impo shares your data with them only to provide these features. You can withdraw in Settings > Privacy & AI data at any time; Impo then stops sending data.",
-  privacyURL: "https://impo.ai/privacy/#ai",
-};
+import { aiDisclosure, disclosureRecipients } from "./ai-disclosure";
 
 export function AIDisclosureText() {
+  const { language } = useInterfaceLanguage();
   return (
     <VStack gap={4} className="ai-disclosure">
       <ShieldCheck size={24} strokeWidth={1.5} aria-hidden />
       <h2>{aiDisclosure.title}</h2>
       <p>{aiDisclosure.intro}</p>
       <VStack gap={2}>
-        <h3>What is sent</h3>
+        <h3>{t("aIConsent.whatSent")}</h3>
         <ul>
           {aiDisclosure.sent.map((item) => (
             <li key={item}>{item}</li>
@@ -55,18 +25,18 @@ export function AIDisclosureText() {
         </ul>
       </VStack>
       <VStack gap={2}>
-        <h3>Who receives it</h3>
+        <h3>{t("aIConsent.whoReceives")}</h3>
         <ul>
-          {aiDisclosure.recipients.map(([name, role]) => (
+          {disclosureRecipients(language).map(([name, role]) => (
             <li key={name}>
-              <b>{name}</b> {role}
+              <b>{t(name)}</b> {t(role)}
             </li>
           ))}
         </ul>
       </VStack>
       <p className="muted">{aiDisclosure.closing}</p>
       <a href={aiDisclosure.privacyURL} target="_blank" rel="noreferrer">
-        Read the privacy policy
+        {t("aIConsent.readPrivacyPolicy")}
       </a>
     </VStack>
   );
@@ -83,11 +53,13 @@ function useSetAIConsent() {
  * In place of the app while the account has not agreed: the disclosure with Allow and Not now,
  * then what is off and why. A new account sees it before onboarding.
  */
-export function AIConsentGate({ deleteAccount }: { deleteAccount: (close: () => void) => ReactNode }) {
+export function AIConsentGate({ settings }: { settings: (close: () => void) => ReactNode }) {
   const { signOut } = useSession();
   const setConsent = useSetAIConsent();
   const [reviewing, setReviewing] = useState(true);
-  const [deleting, setDeleting] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [showSettings, setShowSettings] = useState(location.pathname === "/settings");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   async function allow() {
@@ -101,22 +73,25 @@ export function AIConsentGate({ deleteAccount }: { deleteAccount: (close: () => 
       setBusy(false);
     }
   }
-  if (deleting) return <VStack className="onboarding">{deleteAccount(() => setDeleting(false))}</VStack>;
+  if (showSettings) return settings(() => {
+    setShowSettings(false);
+    setReviewing(false);
+  });
   if (reviewing)
     return (
       <VStack className="onboarding">
         <VStack className="welcome" gap={6}>
           <AIDisclosureText />
-          {!!error && <ErrorNotice error={error} />}
+          {!!error && <ErrorNotice error={t("aIConsent.couldNotSaveChoice")} />}
           <Button
-            label="Allow"
+            label={t("desktop.main.allow")}
             variant="primary"
             width="100%"
             className="welcome-action"
             isLoading={busy}
             onClick={() => void allow()}
           />
-          <Button label="Not now" variant="ghost" width="100%" isDisabled={busy} onClick={() => setReviewing(false)} />
+          <Button label={t("aIConsent.notNow")} variant="ghost" width="100%" isDisabled={busy} onClick={() => setReviewing(false)} />
         </VStack>
       </VStack>
     );
@@ -127,16 +102,19 @@ export function AIConsentGate({ deleteAccount }: { deleteAccount: (close: () => 
           <ImpoMark />
         </span>
         <VStack gap={2}>
-          <h1>AI is off</h1>
+          <h1>{t("aIConsent.aiOff")}</h1>
           <p className="lede">
-            Impo's chat, Rewind, Moments and memories need AI services to work, so they stay off until you allow AI
-            processing. Your account and data are kept. You can also sign out or delete your account.
+            {t("aIConsent.impoSChatRewindMoments")}
           </p>
         </VStack>
-        <Button label="Review" variant="primary" width="100%" className="welcome-action" onClick={() => setReviewing(true)} />
+        <Button label={t("aIConsent.review")} variant="primary" width="100%" className="welcome-action" onClick={() => setReviewing(true)} />
+        <Button label={t("app.settings")} variant="secondary" width="100%" onClick={() => setShowSettings(true)} />
         <HStack gap={2} hAlign="center">
-          <Button label="Sign out" variant="secondary" onClick={() => void signOut()} />
-          <Button label="Delete account" variant="ghost" onClick={() => setDeleting(true)} />
+          <Button label={t("settings.signOut")} variant="secondary" onClick={() => void signOut()} />
+          <Button label={t("settings.deleteAccount")} variant="ghost" onClick={() => {
+            navigate({ pathname: location.pathname, hash: "#delete-account" }, { replace: true });
+            setShowSettings(true);
+          }} />
         </HStack>
       </VStack>
     </VStack>
@@ -163,19 +141,20 @@ export function AIDataSharingSetting() {
   }
   return (
     <VStack gap={4}>
-      <Eyebrow>AI data sharing</Eyebrow>
+      <Eyebrow>{t("aIConsent.aiDataSharing")}</Eyebrow>
       <p>
         {allowed
-          ? "Allowed. Impo sends your data to the AI services below to provide its features."
-          : "Not allowed. Impo sends nothing to AI services, and its AI features are off."}
+          ? t("aIConsent.allowedImpoSendsYourData")
+          : t("aIConsent.notAllowedImpoSendsNothing")}
       </p>
       <AIDisclosureText />
-      {!!error && <ErrorNotice error={error} />}
+      {!!error && <ErrorNotice error={t("aIConsent.couldNotSaveChoice")} />}
       {allowed ? (
         <Confirm
-          title="Withdraw AI processing?"
-          description="Impo stops sending your data to AI services. Chat, Rewind, Moments and memories turn off, and an active Rewind stops. Your account and data are kept."
-          label="Withdraw"
+          native={false}
+          title={t("aIConsent.withdrawAiProcessing")}
+          description={t("aIConsent.impoStopsSendingYourData")}
+          label={t("aIConsent.withdraw")}
           triggerVariant="secondary"
           action={async () => {
             // Nothing more may go to an AI service, so a Mac Rewind stops first.
@@ -184,7 +163,7 @@ export function AIDataSharingSetting() {
           }}
         />
       ) : (
-        <Button label="Allow" variant="primary" isLoading={busy} onClick={() => void allow()} />
+        <Button label={t("desktop.main.allow")} variant="primary" isLoading={busy} onClick={() => void allow()} />
       )}
     </VStack>
   );

@@ -1,4 +1,7 @@
-import { ApiError, type ImpoClient } from "./api/client";
+import { debugFetch } from "./network-debug";
+import { interfaceLanguage, t } from "./i18n/runtime";
+import { acceptLanguage } from "./i18n/runtime";
+import { ApiError, apiErrorMessage, type ImpoClient } from "./api/client";
 import type { Family, FamilyPerson } from "./family";
 
 // Joining a Family with an invite code (contracts/family-everyday.md, Invite codes and Invite links). The code is
@@ -76,66 +79,49 @@ export function copiedInvite(text: string): string | undefined {
 export const pastedCode = (text: string) => copiedInvite(text) ?? codeIn(text) ?? normalizedCode(text);
 
 export const joinText = {
-  title: "Join a group",
-  intro: "Got an invite? Paste the code from it, or type it.",
-  oneFamily:
-    "Each person can be in one group. The code shows who invited you; next you sign in, with your phone number or any other way.",
-  notACode: "What you copied isn't an invite code. Copy the code from your invite, then choose Paste.",
-  codeShape: "An invite code has 8 letters and numbers, like ABCD-EF23.",
-  shared: (family: string) => `Shared with everyone in ${family}:`,
-  sharedDetail: "one chat, Moments and gadgets. Each message shows who sent it. Rewind stays only yours.",
-  signIn: "Next, sign in.",
-  signInDetail:
-    "Your phone number is enough; Apple, Google or email work too. If you already use Impo, sign in the way you always do.",
-  added: "Added:",
-  addedDetail: (family: string) => `${family}, with its own chat, Moments and gadgets. Switch to it at the top of the app.`,
-  yours: "Still just yours:",
-  yoursDetail:
-    "your recordings, the photos on your phone and your chats with your agent. Nothing is moved, shared or deleted.",
-  seen: (family: string) => `Seen by everyone in ${family}:`,
-  seenDetail: "what is said, recorded and set up there.",
-  consentTitle: "Impo uses AI",
+  get title() { return t("app.joinGroup"); },
+  get intro() { return t("familyJoin.gotInvitePasteCodeFrom"); },
+  get codePreview() { return t("familyJoin.codeShowsWhoInvitedYou"); },
+  get notACode() { return t("familyJoin.whatYouCopiedIsnT"); },
+  get codeShape() { return t("familyJoin.inviteCodeHas8Letters"); },
+  get consentTitle() { return t("familyJoin.impoUsesAi"); },
   consentSummary: (family: string) =>
-    `When you allow AI, what you write, record and set up in ${family}, your shared location and the photos you share there are sent to AI services, so the group's agent can answer and help.`,
-  consentRecipients:
-    "They go to the services that run Impo's agent: Rebyte, with DeepSeek, Anthropic (Claude) and Google (Gemini).",
-  consentWithdraw:
-    "This applies to your Impo account. You can withdraw in Settings at any time; Impo then stops sending data.",
+    t("familyJoin.whenYouAllowAiWhat", { family }),
+  get consentRecipients() { return t("familyJoin.theyGoServicesThatRun"); },
+  get consentWithdraw() { return t("familyJoin.thisAppliesYourImpoAccount"); },
   allowed: (family: string) =>
-    `You allowed AI processing. In ${family}, the group's agent uses only what's shared in the group.`,
-  alreadyThis: (family: string) => `This code is for ${family}, so there's nothing more to do.`,
-  alreadyOther: (from: string, other: string, mine: string) =>
-    `${from} invited you to ${other}. Each person can be in one group, so to join it you would first leave ${mine} in Group settings. Leaving doesn't move or delete your own photos, recordings or chats.`,
+    t("familyJoin.youAllowedAiProcessingFamily", { family }),
 };
 
 const messages: Record<string, string> = {
-  invalid_code: "That isn't an invite code. It has 8 letters and numbers, like ABCD-EF23.",
-  code_not_found: "That code doesn't match an invite. Check it against your invite.",
-  code_expired: "This code has expired. Ask the person who invited you for a new one.",
-  code_used: "This code was already used. Ask the person who invited you for a new one.",
-  already_in_this_family: "You're already in this group.",
-  already_in_family: "You're already in a group. Leave it before you join another.",
-  rate_limited: "Too many tries. Wait a few minutes, then try again.",
-  ai_consent_required: "Allow AI processing to join the group.",
+  get invalid_code() { return t("familyJoin.thatIsnTInviteCode"); },
+  get code_not_found() { return t("familyJoin.thatCodeDoesnTMatch"); },
+  get code_expired() { return t("familyJoin.thisCodeHasExpiredAsk"); },
+  get already_in_this_family() { return t("familyJoin.youReAlreadyThisGroup"); },
+  get already_in_family() { return t("familyJoin.youReAlreadyGroupLeave"); },
+  get rate_limited() { return t("familyJoin.tooManyTriesWaitFew"); },
+  get ai_consent_required() { return t("familyJoin.allowAiProcessingJoinGroup"); },
 };
-export function joinMessage(error: unknown): string {
+export function joinMessage(error: unknown, invite?: CodeInvite): string {
+  if (error instanceof ApiError && error.code === "member_limit")
+    return invite ? t("familyJoin.nameFullAskName2Make", { name: invite.family.name, name2: invite.from.name }) : t("familyJoin.thisGroupFullAskOwner");
   if (error instanceof ApiError && messages[error.code]) return messages[error.code]!;
-  if (error instanceof ApiError && !error.status) return "Couldn't check the code. Check your connection and try again.";
+  if (error instanceof ApiError && !error.status) return t("familyJoin.couldnTCheckCodeCheck");
   return error instanceof Error ? error.message : String(error);
 }
 
 /** "Mei, Lin and David" from a list of names. */
 export function names(list: string[]): string {
-  if (list.length <= 1) return list[0] ?? "";
-  return `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+  return new Intl.ListFormat(interfaceLanguage()).format(list);
 }
 /** "Mei and David are in The Lins." */
 export const inLine = (list: string[], family: string) =>
-  list.length ? `${names(list)} ${list.length === 1 ? "is" : "are"} in ${family}.` : "";
+  list.length ? t("familyJoin.peopleIn", { count: list.length, names: names(list), group: family }) : "";
 
-/** Redeems a code as the signed-in account. A retry after a lost answer returns the same Family. */
-export const redeemCode = (api: ImpoClient, code: string) =>
-  api.mutate<{ family: Family }>("/family/codes/redeem", { code }).then((answer) => answer.family);
+export async function redeemCode(api: ImpoClient, code: string, signal?: AbortSignal): Promise<Family> {
+  const { family } = await api.mutate<{ family: Family }>("/family/codes/redeem", { code }, "POST", signal);
+  return family;
+}
 
 /** Checks a code before anyone signs in: no account and no token are sent. */
 export async function checkCode(
@@ -145,21 +131,21 @@ export async function checkCode(
 ): Promise<CodeInvite> {
   let response: Response;
   try {
-    response = await fetcher(`${base}/family/codes/check`, {
+    response = await debugFetch(`${base}/family/codes/check`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...acceptLanguage(), "Content-Type": "application/json" },
       body: JSON.stringify({ code }),
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
-    });
+    }, fetcher);
   } catch {
-    throw new ApiError("Couldn't check the code. Check your connection and try again.");
+    throw new ApiError(t("familyJoin.couldnTCheckCodeCheck"));
   }
   const body = await response.json().catch(() => null);
   if (!response.ok)
     throw new ApiError(
-      body?.error?.message || `Request failed (${response.status}).`,
+      apiErrorMessage(response.status, body?.error?.message),
       response.status,
       body?.error?.code ?? "http_error",
       body?.error?.retryable ?? response.status >= 500,

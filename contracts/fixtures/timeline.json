@@ -1,0 +1,489 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "R1 Group plain send: the receipt comes before the sync, with a device page that lacks the row in between",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}]}
+      ],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": false, "local": "Hello"},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": false, "local": "Hello", "serverMessageId": "m2", "sequence": 2},
+        {"id": "stalePage", "after": ["tap"], "event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}]},
+        {"id": "sync", "after": ["tap"], "event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "m2", "role": "user", "text": "Hello", "status": "completed", "sequence": 2, "clientMessageId": "c1"}]},
+        {"id": "delivered", "after": ["receipt", "sync"], "event": "delivered", "clientId": "c1"}
+      ],
+      "expect": [
+        {"key": "m1", "text": "Earlier"},
+        {"key": "c1", "text": "Hello", "phase": "sent"}
+      ]
+    },
+    {
+      "name": "R2 empty Group: the first message stays from the tap, so the empty state never returns",
+      "setup": [],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": false, "local": "First"},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": false, "local": "First", "serverMessageId": "m1", "sequence": 1},
+        {"id": "emptyPage", "after": ["tap"], "event": "rows", "rows": []},
+        {"id": "sync", "after": ["tap"], "event": "rows", "rows": [{"id": "m1", "role": "user", "text": "First", "status": "completed", "sequence": 1, "clientMessageId": "c1"}]}
+      ],
+      "expect": [
+        {"key": "c1", "text": "First", "phase": "sent"}
+      ]
+    },
+    {
+      "name": "R4 Group plain send: the sync follows the receipt at once and the saved input is dropped",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}]}
+      ],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": false, "local": "Hello"},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": false, "local": "Hello", "serverMessageId": "m2", "sequence": 2},
+        {"id": "sync", "after": ["receipt"], "event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "m2", "role": "user", "text": "Hello", "status": "completed", "sequence": 2, "clientMessageId": "c1"}]},
+        {"id": "delivered", "after": ["sync"], "event": "delivered", "clientId": "c1"},
+        {"id": "latePage", "after": ["delivered"], "event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}]}
+      ],
+      "expect": [
+        {"key": "m1", "text": "Earlier"},
+        {"key": "c1", "text": "Hello", "phase": "sent"}
+      ]
+    },
+    {
+      "name": "an ask (Personal, or Summon in a Group): the reply slot comes with the receipt and is one row from Thinking to the end",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]}
+      ],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Question"},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Question", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1"]},
+        {"id": "streamA", "after": ["run"], "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "Fir", "status": "streaming", "submissionId": "s1"}]},
+        {"id": "streamB", "after": ["streamA"], "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "First words", "status": "streaming", "submissionId": "s1"}]},
+        {"id": "record", "after": ["tap"], "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Question", "status": "completed", "sequence": 3, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "", "status": "streaming", "sequence": 4, "submissionId": "s1"}]},
+        {"id": "final", "after": ["streamB"], "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "First words.", "status": "completed", "sequence": 4}]},
+        {"id": "ended", "after": ["final"], "event": "runs", "active": []},
+        {"id": "settle", "after": ["ended"], "event": "settle"}
+      ],
+      "expect": [
+        {"key": "u0", "text": "Earlier"},
+        {"key": "a0", "text": "Earlier answer"},
+        {"key": "c1", "text": "Question", "phase": "sent"},
+        {"key": "reply:c1", "text": "First words."}
+      ]
+    },
+    {
+      "name": "a stream that starts again and older copies never shorten a reply",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]},
+        {"event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Question", "serverMessageId": "u1", "submissionId": "s1"},
+        {"event": "runs", "active": ["s1"]},
+        {"event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "First words", "status": "streaming", "submissionId": "s1"}]}
+      ],
+      "events": [
+        {"id": "replay", "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "Fi", "status": "streaming", "submissionId": "s1"}]},
+        {"id": "stalePage", "event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]},
+        {"id": "unfinished", "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Question", "status": "completed", "sequence": 3, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "", "status": "running", "sequence": 4}]},
+        {"id": "emptyDone", "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Question", "status": "completed", "sequence": 3, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "", "status": "completed", "sequence": 4}]},
+        {"id": "stopped", "after": ["replay", "stalePage", "unfinished", "emptyDone"], "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "First words and more", "status": "cancelled", "sequence": 4}]},
+        {"id": "ended", "after": ["stopped"], "event": "runs", "active": []},
+        {"id": "settle", "after": ["ended"], "event": "settle"}
+      ],
+      "expect": [
+        {"key": "u0", "text": "Earlier"},
+        {"key": "a0", "text": "Earlier answer"},
+        {"key": "c1", "text": "Question", "phase": "sent"},
+        {"key": "reply:c1", "text": "First words and more"}
+      ]
+    },
+    {
+      "name": "a send during a reply keeps the first reply in its row",
+      "setup": [
+        {"event": "runs", "active": ["s1"]},
+        {"event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "First question", "serverMessageId": "q1", "submissionId": "s1"},
+        {"event": "rows", "rows": [{"id": "q1", "role": "user", "text": "First question", "status": "completed", "sequence": 1, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "First ans", "status": "streaming", "submissionId": "s1"}]}
+      ],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c2", "phase": "sending", "wantsReply": true, "local": "Second question"},
+        {"id": "stalePage", "after": ["tap"], "event": "rows", "rows": [{"id": "q1", "role": "user", "text": "First question", "status": "completed", "sequence": 1, "clientMessageId": "c1"}]},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c2", "phase": "sent", "wantsReply": true, "local": "Second question", "serverMessageId": "q2", "submissionId": "s2"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1", "s2"]},
+        {"id": "sync", "after": ["receipt"], "event": "rows", "rows": [{"id": "q1", "role": "user", "text": "First question", "status": "completed", "sequence": 1, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "First ans", "status": "cancelled", "sequence": 2}, {"id": "q2", "role": "user", "text": "Second question", "status": "completed", "sequence": 3, "clientMessageId": "c2"}, {"id": "a2", "role": "assistant", "text": "", "status": "streaming", "sequence": 4, "submissionId": "s2"}]},
+        {"id": "stream", "after": ["run"], "event": "rows", "rows": [{"id": "a2", "role": "assistant", "text": "Second ans", "status": "streaming", "submissionId": "s2"}]},
+        {"id": "final", "after": ["sync", "stream"], "event": "rows", "rows": [{"id": "a2", "role": "assistant", "text": "Second answer.", "status": "completed", "sequence": 4}]},
+        {"id": "ended", "after": ["final"], "event": "runs", "active": []},
+        {"id": "settle", "after": ["ended"], "event": "settle"}
+      ],
+      "expect": [
+        {"key": "c1", "text": "First question", "phase": "sent"},
+        {"key": "reply:c1", "text": "First ans"},
+        {"key": "c2", "text": "Second question", "phase": "sent"},
+        {"key": "reply:c2", "text": "Second answer."}
+      ]
+    },
+    {
+      "name": "the stream ends before the body arrives: Thinking stays in the reply row",
+      "setup": [],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Ask", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1"]},
+        {"id": "finished", "after": ["run"], "event": "runs", "active": []},
+        {"id": "emptyCopy", "after": ["tap"], "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Ask", "status": "completed", "sequence": 1, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "", "status": "completed", "sequence": 2}]}
+      ],
+      "expect": [
+        {"key": "c1", "text": "Ask", "phase": "sent"},
+        {"key": "reply:c1", "text": "", "open": true}
+      ]
+    },
+    {
+      "name": "the body arrives after the stream ended: the same row shows it",
+      "setup": [],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Ask", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1"]},
+        {"id": "finished", "after": ["run"], "event": "runs", "active": []},
+        {"id": "body", "after": ["receipt"], "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Ask", "status": "completed", "sequence": 1, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "Answer", "status": "completed", "sequence": 2}]},
+        {"id": "settle", "after": ["finished", "body"], "event": "settle"}
+      ],
+      "expect": [
+        {"key": "c1", "text": "Ask", "phase": "sent"},
+        {"key": "reply:c1", "text": "Answer"}
+      ]
+    },
+    {
+      "name": "the run ends with no words and a read from before its end comes back: Thinking stays, and the reply that the next read brings takes the same row",
+      "setup": [],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Ask", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1"]},
+        {"id": "named", "after": ["run"], "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "", "status": "streaming", "submissionId": "s1"}]},
+        {"id": "finished", "after": ["named"], "event": "runs", "active": []},
+        {"id": "early", "after": ["receipt"], "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Ask", "status": "completed", "sequence": 1, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "", "status": "streaming", "sequence": 2}]},
+        {"id": "body", "after": ["finished", "early"], "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "Card", "status": "completed", "sequence": 2}]},
+        {"id": "settle", "after": ["body"], "event": "settle"}
+      ],
+      "expect": [
+        {"key": "c1", "text": "Ask", "phase": "sent"},
+        {"key": "reply:c1", "text": "Card"}
+      ]
+    },
+    {
+      "name": "the receipt is shown before its run is followed, then a stream names the reply: the reply goes under its question and no second row comes",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}]}
+      ],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": false, "local": "Ask", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1"]},
+        {"id": "named", "after": ["run"], "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "", "status": "streaming", "submissionId": "s1"}]},
+        {"id": "asked", "after": ["run"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Ask", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "words", "after": ["named"], "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "Hel", "status": "streaming", "submissionId": "s1"}]},
+        {"id": "record", "after": ["receipt"], "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Ask", "status": "completed", "sequence": 2, "clientMessageId": "c1"}]}
+      ],
+      "expect": [
+        {"key": "m1", "text": "Earlier"},
+        {"key": "c1", "text": "Ask", "phase": "sent"},
+        {"key": "reply:c1", "text": "Hel", "open": true}
+      ]
+    },
+    {
+      "name": "the reply's copy comes before the receipt: it shows under its own id and the receipt adds no second row",
+      "setup": [],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "body", "after": ["tap"], "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Ask", "status": "completed", "sequence": 1, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "Answer", "status": "completed", "sequence": 2}]},
+        {"id": "receipt", "after": ["body"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Ask", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1"]},
+        {"id": "finished", "after": ["run"], "event": "runs", "active": []},
+        {"id": "settle", "after": ["finished"], "event": "settle"}
+      ],
+      "expect": [
+        {"key": "c1", "text": "Ask", "phase": "sent"},
+        {"key": "a1", "text": "Answer"}
+      ]
+    },
+    {
+      "name": "a reply that never comes: settle ends Thinking, and a late reply still shows under its question",
+      "setup": [],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Ask", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1"]},
+        {"id": "record", "after": ["tap"], "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Ask", "status": "completed", "sequence": 1, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "", "status": "streaming", "sequence": 2, "submissionId": "s1"}]},
+        {"id": "finished", "after": ["run"], "event": "runs", "active": []},
+        {"id": "settle", "after": ["finished", "record"], "event": "settle"},
+        {"id": "late", "after": ["settle"], "event": "rows", "rows": [{"id": "a1", "role": "assistant", "text": "Late answer", "status": "completed", "sequence": 2}]}
+      ],
+      "expect": [
+        {"key": "c1", "text": "Ask", "phase": "sent"},
+        {"key": "a1", "text": "Late answer"}
+      ]
+    },
+    {
+      "name": "someone else's earlier message goes above my message that the server has not placed",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}]}
+      ],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": false, "local": "Mine"},
+        {"id": "theirs", "after": ["tap"], "event": "rows", "rows": [{"id": "m2", "role": "user", "text": "Theirs", "status": "completed", "sequence": 2}]},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": false, "local": "Mine", "serverMessageId": "m3", "sequence": 3},
+        {"id": "sync", "after": ["theirs"], "event": "rows", "rows": [{"id": "m2", "role": "user", "text": "Theirs", "status": "completed", "sequence": 2}, {"id": "m3", "role": "user", "text": "Mine", "status": "completed", "sequence": 3, "clientMessageId": "c1"}]}
+      ],
+      "expect": [
+        {"key": "m1", "text": "Earlier"},
+        {"key": "m2", "text": "Theirs"},
+        {"key": "c1", "text": "Mine", "phase": "sent"}
+      ]
+    },
+    {
+      "name": "another member asks Impo: the reply row is open while its run goes",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}]}
+      ],
+      "events": [
+        {"id": "run", "event": "runs", "active": ["s9"]},
+        {"id": "page", "event": "rows", "rows": [{"id": "q9", "role": "user", "text": "Their ask", "status": "completed", "sequence": 2}, {"id": "a9", "role": "assistant", "text": "", "status": "streaming", "sequence": 3, "submissionId": "s9"}]},
+        {"id": "final", "after": ["page"], "event": "rows", "rows": [{"id": "a9", "role": "assistant", "text": "Reply", "status": "completed", "sequence": 3}]},
+        {"id": "ended", "after": ["run", "final"], "event": "runs", "active": []},
+        {"id": "settle", "after": ["ended"], "event": "settle"}
+      ],
+      "expect": [
+        {"key": "m1", "text": "Earlier"},
+        {"key": "q9", "text": "Their ask"},
+        {"key": "a9", "text": "Reply"}
+      ]
+    },
+    {
+      "name": "an ask the server rejects never had a reply slot, so no row leaves",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]}
+      ],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "failed", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "failed", "wantsReply": true, "local": "Ask"},
+        {"id": "stalePage", "after": ["tap"], "event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]}
+      ],
+      "expect": [
+        {"key": "u0", "text": "Earlier"},
+        {"key": "a0", "text": "Earlier answer"},
+        {"key": "c1", "text": "Ask", "phase": "failed"}
+      ]
+    },
+    {
+      "name": "an ask rejected once, then Retry: the same row, and the reply slot comes with the receipt",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]}
+      ],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "failed", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "failed", "wantsReply": true, "local": "Ask"},
+        {"id": "retry", "after": ["failed"], "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "receipt", "after": ["retry"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Ask", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1"]},
+        {"id": "record", "after": ["retry"], "event": "rows", "rows": [{"id": "u1", "role": "user", "text": "Ask", "status": "completed", "sequence": 3, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "", "status": "streaming", "sequence": 4, "submissionId": "s1"}]}
+      ],
+      "expect": [
+        {"key": "u0", "text": "Earlier"},
+        {"key": "a0", "text": "Earlier answer"},
+        {"key": "c1", "text": "Ask", "phase": "sent"},
+        {"key": "reply:c1", "text": "", "open": true}
+      ]
+    },
+    {
+      "name": "an ask rejected once, then Delete: the message leaves and nothing else",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]}
+      ],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": true, "local": "Ask"},
+        {"id": "failed", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "failed", "wantsReply": true, "local": "Ask"},
+        {"id": "discard", "after": ["failed"], "event": "discard", "clientId": "c1"}
+      ],
+      "expect": [
+        {"key": "u0", "text": "Earlier"},
+        {"key": "a0", "text": "Earlier answer"}
+      ]
+    },
+    {
+      "name": "a voice message follows the same rule: its reply slot comes with the receipt",
+      "setup": [],
+      "events": [
+        {"id": "tap", "event": "send", "clientId": "c1", "phase": "sending", "wantsReply": false, "local": ""},
+        {"id": "receipt", "after": ["tap"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Transcribed words", "serverMessageId": "u1", "submissionId": "s1"},
+        {"id": "run", "after": ["receipt"], "event": "runs", "active": ["s1"]}
+      ],
+      "expect": [
+        {"key": "c1", "text": "Transcribed words", "phase": "sent"},
+        {"key": "reply:c1", "text": "", "open": true}
+      ]
+    },
+    {
+      "name": "a deleted message leaves and a late copy does not bring it back",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "m2", "role": "user", "text": "Gone soon", "status": "completed", "sequence": 2}]}
+      ],
+      "events": [
+        {"id": "remove", "event": "remove", "ids": ["m2"]},
+        {"id": "late", "event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "m2", "role": "user", "text": "Gone soon", "status": "completed", "sequence": 2}]}
+      ],
+      "expect": [
+        {"key": "m1", "text": "Earlier"}
+      ]
+    },
+    {
+      "name": "restart: the device record comes first and the reply that is there becomes the slot",
+      "setup": [],
+      "events": [
+        {"id": "run", "event": "runs", "active": ["s1"]},
+        {"id": "record", "after": ["run"], "event": "rows", "rows": [{"id": "q1", "role": "user", "text": "Ask", "status": "completed", "sequence": 5, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "Half", "status": "streaming", "sequence": 6, "submissionId": "s1"}]},
+        {"id": "saved", "after": ["record"], "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Ask", "serverMessageId": "q1", "submissionId": "s1"}
+      ],
+      "expect": [
+        {"key": "c1", "text": "Ask", "phase": "sent"},
+        {"key": "a1", "text": "Half", "open": true}
+      ]
+    },
+    {
+      "name": "restart: the saved send comes first and the record fills its slot",
+      "setup": [],
+      "events": [
+        {"id": "saved", "event": "send", "clientId": "c1", "phase": "sent", "wantsReply": true, "local": "Ask", "serverMessageId": "q1", "submissionId": "s1"},
+        {"id": "run", "event": "runs", "active": ["s1"]},
+        {"id": "record", "after": ["saved"], "event": "rows", "rows": [{"id": "q1", "role": "user", "text": "Ask", "status": "completed", "sequence": 5, "clientMessageId": "c1"}, {"id": "a1", "role": "assistant", "text": "Half", "status": "streaming", "sequence": 6, "submissionId": "s1"}]}
+      ],
+      "expect": [
+        {"key": "c1", "text": "Ask", "phase": "sent"},
+        {"key": "reply:c1", "text": "Half", "open": true}
+      ]
+    },
+    {
+      "name": "an older page goes above, a newer row goes above my unplaced message, and nothing moves",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "m5", "role": "user", "text": "Five", "status": "completed", "sequence": 5}]},
+        {"event": "send", "clientId": "c1", "phase": "sending", "wantsReply": false, "local": "Mine"}
+      ],
+      "events": [
+        {"id": "older", "event": "rows", "rows": [{"id": "m3", "role": "user", "text": "Three", "status": "completed", "sequence": 3}, {"id": "m4", "role": "user", "text": "Four", "status": "completed", "sequence": 4}]},
+        {"id": "newer", "event": "rows", "rows": [{"id": "m6", "role": "user", "text": "Six", "status": "completed", "sequence": 6}]}
+      ],
+      "expect": [
+        {"key": "m3", "text": "Three"},
+        {"key": "m4", "text": "Four"},
+        {"key": "m5", "text": "Five"},
+        {"key": "m6", "text": "Six"},
+        {"key": "c1", "text": "Mine", "phase": "sending"}
+      ]
+    },
+    {
+      "name": "a stream names a reply before any read shows its question: the question still goes above it",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}]},
+        {"event": "runs", "active": ["s9"]}
+      ],
+      "events": [
+        {"id": "stream", "event": "rows", "rows": [{"id": "a9", "role": "assistant", "text": "Hel", "status": "streaming", "submissionId": "s9"}]},
+        {"id": "page", "event": "rows", "rows": [{"id": "q9", "role": "user", "text": "Their ask", "status": "completed", "sequence": 2}, {"id": "a9", "role": "assistant", "text": "", "status": "streaming", "sequence": 3, "submissionId": "s9"}]}
+      ],
+      "expect": [
+        {"key": "m1", "text": "Earlier"},
+        {"key": "q9", "text": "Their ask"},
+        {"key": "a9", "text": "Hel", "open": true}
+      ]
+    },
+    {
+      "name": "a read from before the ask comes after the stream named the reply: its row goes above the reply",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "m1", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}]},
+        {"event": "runs", "active": ["s9"]}
+      ],
+      "events": [
+        {"id": "stream", "event": "rows", "rows": [{"id": "a9", "role": "assistant", "text": "Hel", "status": "streaming", "submissionId": "s9"}]},
+        {"id": "stale", "event": "rows", "rows": [{"id": "x2", "role": "user", "text": "Before the ask", "status": "completed", "sequence": 2}]},
+        {"id": "page", "after": ["stale"], "event": "rows", "rows": [{"id": "x2", "role": "user", "text": "Before the ask", "status": "completed", "sequence": 2}, {"id": "q9", "role": "user", "text": "Their ask", "status": "completed", "sequence": 3}, {"id": "a9", "role": "assistant", "text": "", "status": "streaming", "sequence": 4, "submissionId": "s9"}]}
+      ],
+      "expect": [
+        {"key": "m1", "text": "Earlier"},
+        {"key": "x2", "text": "Before the ask"},
+        {"key": "q9", "text": "Their ask"},
+        {"key": "a9", "text": "Hel", "open": true}
+      ]
+    },
+    {
+      "name": "a quiet gadget run draws no row: the reply to a gadget event has no row while it has nothing to show",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]}
+      ],
+      "events": [
+        {"id": "run", "event": "runs", "active": ["s1"]},
+        {"id": "read", "event": "rows", "rows": [{"id": "e1", "role": "user", "text": "Door opened", "status": "completed", "sequence": 3, "quiet": true}, {"id": "q1", "role": "assistant", "text": "", "status": "accepted", "sequence": 4, "submissionId": "s1"}]},
+        {"id": "stream", "after": ["read"], "event": "rows", "rows": [{"id": "q1", "role": "assistant", "text": "", "status": "streaming", "sequence": 4, "submissionId": "s1"}]}
+      ],
+      "expect": [
+        {"key": "u0", "text": "Earlier"},
+        {"key": "a0", "text": "Earlier answer"},
+        {"key": "e1", "text": "Door opened"}
+      ]
+    },
+    {
+      "name": "a quiet gadget run that ends empty: no row came, so settle has nothing to remove",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]}
+      ],
+      "events": [
+        {"id": "run", "event": "runs", "active": ["s1"]},
+        {"id": "read", "event": "rows", "rows": [{"id": "e1", "role": "user", "text": "Door opened", "status": "completed", "sequence": 3, "quiet": true}, {"id": "q1", "role": "assistant", "text": "", "status": "accepted", "sequence": 4, "submissionId": "s1"}]},
+        {"id": "stream", "after": ["read"], "event": "rows", "rows": [{"id": "q1", "role": "assistant", "text": "", "status": "streaming", "sequence": 4, "submissionId": "s1"}]},
+        {"id": "done", "after": ["stream"], "event": "rows", "rows": [{"id": "q1", "role": "assistant", "text": "", "status": "completed", "sequence": 4}]},
+        {"id": "ended", "after": ["run", "stream"], "event": "runs", "active": []},
+        {"id": "settle", "after": ["ended", "done"], "event": "settle"}
+      ],
+      "expect": [
+        {"key": "u0", "text": "Earlier"},
+        {"key": "a0", "text": "Earlier answer"},
+        {"key": "e1", "text": "Door opened"}
+      ]
+    },
+    {
+      "name": "a gadget event that gets an answer: the reply row comes with its first words and stays",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]}
+      ],
+      "events": [
+        {"id": "run", "event": "runs", "active": ["s1"]},
+        {"id": "read", "event": "rows", "rows": [{"id": "e1", "role": "user", "text": "Door opened", "status": "completed", "sequence": 3, "quiet": true}, {"id": "q1", "role": "assistant", "text": "", "status": "accepted", "sequence": 4, "submissionId": "s1"}]},
+        {"id": "streamA", "after": ["read"], "event": "rows", "rows": [{"id": "q1", "role": "assistant", "text": "Wel", "status": "streaming", "sequence": 4, "submissionId": "s1"}]},
+        {"id": "streamB", "after": ["streamA"], "event": "rows", "rows": [{"id": "q1", "role": "assistant", "text": "Welcome home", "status": "streaming", "sequence": 4, "submissionId": "s1"}]},
+        {"id": "final", "after": ["streamB"], "event": "rows", "rows": [{"id": "q1", "role": "assistant", "text": "Welcome home.", "status": "completed", "sequence": 4}]},
+        {"id": "ended", "after": ["run", "final"], "event": "runs", "active": []},
+        {"id": "settle", "after": ["ended"], "event": "settle"}
+      ],
+      "expect": [
+        {"key": "u0", "text": "Earlier"},
+        {"key": "a0", "text": "Earlier answer"},
+        {"key": "e1", "text": "Door opened"},
+        {"key": "q1", "text": "Welcome home."}
+      ]
+    },
+    {
+      "name": "words said to a gadget expect an answer: the same events without quiet show Thinking from the first sign",
+      "setup": [
+        {"event": "rows", "rows": [{"id": "u0", "role": "user", "text": "Earlier", "status": "completed", "sequence": 1}, {"id": "a0", "role": "assistant", "text": "Earlier answer", "status": "completed", "sequence": 2}]},
+        {"event": "runs", "active": ["s1"]}
+      ],
+      "events": [
+        {"id": "read", "event": "rows", "rows": [{"id": "v1", "role": "user", "text": "Turn on the light", "status": "completed", "sequence": 3}, {"id": "q1", "role": "assistant", "text": "", "status": "accepted", "sequence": 4, "submissionId": "s1"}]},
+        {"id": "stream", "after": ["read"], "event": "rows", "rows": [{"id": "q1", "role": "assistant", "text": "", "status": "streaming", "sequence": 4, "submissionId": "s1"}]}
+      ],
+      "expect": [
+        {"key": "u0", "text": "Earlier"},
+        {"key": "a0", "text": "Earlier answer"},
+        {"key": "v1", "text": "Turn on the light"},
+        {"key": "q1", "text": "", "open": true}
+      ]
+    }
+  ]
+}

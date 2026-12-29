@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { lazy, Suspense, useContext, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Maximize2 } from "lucide-react";
@@ -43,10 +44,10 @@ function TrailMap({ trail, interactive }: { trail: FamilyTrail; interactive: boo
   );
   const fit = useMemo(() => fitBounds(route), [route]);
   const [failed, setFailed] = useState(false);
-  if (failed) return <Note>The map couldn't load on this device.</Note>;
+  if (failed) return <Note>{t("familyReplyCards.mapCouldnTLoadThis")}</Note>;
   return (
     <Suspense fallback={<Skeleton className="family-card-skeleton" />}>
-      <FamilyMap label={`Route of ${trail.person.name}`} pins={pins} route={route} fit={fit} fitKey="trail"
+      <FamilyMap label={t("familyReplyCards.routeName", { name: trail.person.name })} pins={pins} route={route} fit={fit} fitKey="trail"
         interactive={interactive} onFailure={() => setFailed(true)} />
     </Suspense>
   );
@@ -56,13 +57,13 @@ function TrailMap({ trail, interactive }: { trail: FamilyTrail; interactive: boo
 function TrailSheet({ label, trail, onClose }: { label: string; trail: FamilyTrail; onClose: () => void }) {
   const stops = trailStops(trail);
   return (
-    <Dialog isOpen onOpenChange={(open) => !open && onClose()} width={720} maxHeight="90dvh" aria-label="Route">
-      <DialogHeader title="Route" subtitle={label} onOpenChange={(open) => !open && onClose()} />
+    <Dialog isOpen onOpenChange={(open) => !open && onClose()} width={720} maxHeight="90dvh" aria-label={t("familyReplyCards.route")}>
+      <DialogHeader title={t("familyReplyCards.route")} subtitle={label} onOpenChange={(open) => !open && onClose()} />
       <VStack gap={4} padding={4} data-testid="family-trail-sheet">
         <VStack className="family-sheet-map">
           <TrailMap trail={trail} interactive />
         </VStack>
-        <VStack gap={2} className="family-sheet-stops" aria-label="Places in order">
+        <VStack gap={2} className="family-sheet-stops" aria-label={t("familyReplyCards.placesOrder")}>
           {stops.map((stop) => (
             <HStack key={stop.start} gap={3} vAlign="start">
               <small className="family-stop-time">{span(stop.start, stop.end)}</small>
@@ -85,7 +86,7 @@ function TrailCard({ label, link }: { label: string; link: TrailLink }) {
   });
   const [open, setOpen] = useState(false);
   const trail = read.data;
-  const note = !api || read.isError ? "Couldn't load this route." : trail ? trailNote(trail) : undefined;
+  const note = !api || read.isError ? t("familyReplyCards.couldnTLoadThisRoute") : trail ? trailNote(trail) : undefined;
   return (
     <VStack className="family-card" data-testid="family-trail-card">
       <FamilyPlacesStyles />
@@ -100,7 +101,7 @@ function TrailCard({ label, link }: { label: string; link: TrailLink }) {
           <VStack className="family-card-map" onClick={() => setOpen(true)}>
             <TrailMap trail={trail} interactive={false} />
             <HStack className="family-card-open">
-              <Button label="Open the route on a map" icon={<Maximize2 />} isIconOnly variant="secondary" size="sm" onClick={() => setOpen(true)} />
+              <Button label={t("familyReplyCards.openRouteMap")} icon={<Maximize2 />} isIconOnly variant="secondary" size="sm" onClick={() => setOpen(true)} />
             </HStack>
           </VStack>
           <small>{trailSummary(trail)}</small>
@@ -125,11 +126,11 @@ function PhotosCard({ label, link }: { label: string; link: PhotosLink }) {
       <FamilyPlacesStyles />
       <p className="family-card-title">{label}</p>
       {!api || (read.isError && !photos) ? (
-        <Note>Couldn't load these photos.</Note>
+        <Note>{t("familyReplyCards.couldnTLoadThesePhotos")}</Note>
       ) : !photos ? (
         <Skeleton className="family-card-photos-skeleton" />
       ) : !photos.length ? (
-        <Note>These photos are no longer shared.</Note>
+        <Note>{t("familyReplyCards.thesePhotosAreNoLonger")}</Note>
       ) : (
         <>
           <HStack className="family-photo-row">

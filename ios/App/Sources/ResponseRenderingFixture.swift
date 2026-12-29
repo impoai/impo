@@ -1,5 +1,6 @@
 #if DEBUG
 import SwiftUI
+import InstantClient
 
 /// Isolated UI acceptance surface, excluded from release builds.
 struct ResponseRenderingFixture: View {
@@ -128,8 +129,13 @@ struct ResponseRenderingFixture: View {
 
                                 - [Use my watch](ai.impo://reply)
                                 - [Enter sleep details](ai.impo://reply)
-                                """, showsActions: true, identifier: "reply-layout-preview",
-                                    onReplyLink: { replySent = $0 }, reply: {}) { EmptyView() }
+                                """, showsActions: true,
+                                    usage: MessageUsage(model: "claude-sonnet-4-5", inputTokens: 12_400, cachedInputTokens: 10_100, outputTokens: 850, reasoningTokens: 120, credits: 3, costUsd: 0.03),
+                                    trace: MessageTrace(turnId: "turn_01JEXAMPLE7Q4M2V9K3D8R6T5Y", submissionId: "sub_fixture"),
+                                    identifier: "reply-layout-preview",
+                                    onReplyLink: { replySent = $0; return true }, reply: {}) { EmptyView() }
+                                ConversationAssistantMessage(id: "reply-trace-unsent", text: "This reply never reached Rebyte.", showsActions: true,
+                                    trace: MessageTrace(turnId: nil, submissionId: "sub_fixture_unsent"), identifier: "reply-trace-unsent", reply: {}) { EmptyView() }
                                 Text("Sent: \(replySent)").font(AppFont.meta)
                             }
                             if mode == 3 {

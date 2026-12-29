@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invite_not_on_impo_yet">Not on Impo yet</string>
+    <string name="invite_not_on_impo_yet_contact">%1$s · Not on Impo yet</string>
+    <string name="invite_people_invited">Invited</string>
+    <string name="invite_short_text">Download or open Impo\n%1$s\nJoin “%2$s” with code %3$s</string>
+    <string name="invite_which_number">Which one should Impo use?</string>
+    <string name="invite_no_one_found">No one found. Type a full phone number or email to invite.</string>
+    <string name="invite_group_full">This group is full.</string>
+    <string name="invite_search">Search name, phone or email</string>
+    <string name="invite_typed">Invite %1$s</string>
+    <string name="invite_typed_detail">Invite this phone number or email directly</string>
+    <string name="invite_people_you_know">People you know</string>
+    <string name="invite_show_all">Show all (%1$d)</string>
+    <string name="invite_choose_from_contacts">Choose from contacts</string>
+    <string name="invite_contacts_stay">Your contact list stays on this device. Only the people you invite are sent.</string>
+    <string name="invite_contacts_denied">Impo can\'t read your contacts.</string>
+    <string name="invite_choose_once">Choose just this once</string>
+    <string name="invite_no_contacts">No contacts with a phone number or email.</string>
+    <string name="invite_unusable_number">Can\'t invite this number</string>
+    <string name="invite_none_chosen">No one chosen yet</string>
+    <string name="invite_chosen">%1$d chosen</string>
+    <string name="invite_join_after_accept">They join after they accept.</string>
+    <string name="invite_inviting">Inviting…</string>
+    <string name="invite_send">Invite</string>
+    <string name="invite_send_count">Invite %1$d</string>
+    <string name="invite_couldnt_send">Couldn\'t send the invites. Check your connection and try again.</string>
+    <string name="invite_contacts_explain">Impo reads names, phone numbers and emails on this phone so you can find people here.</string>
+    <string name="invite_contacts_sent_only">Only the phone number or email of people you pick and invite is sent to Impo, to send the invite.</string>
+    <string name="invite_contacts_never">Impo never sends messages for you and never changes your contacts.</string>
+    <string name="invite_results_title">Invites sent</string>
+    <string name="invite_results_not_sent">Not sent</string>
+    <string name="invite_results_next">Next: %1$s</string>
+    <string name="invite_result_invited">Gets an invite in Impo</string>
+    <string name="invite_result_text_sent">Text sent. Waiting for them to join.</string>
+    <string name="invite_result_withdrawn">Invite withdrawn</string>
+    <string name="invite_undo">Undo</string>
+    <string name="invite_known_more">%1$d more</string>
+    <string name="invite_known_groups">In %1$s with you</string>
+    <string name="invite_known_footer">They get an invite in Impo and join when they accept.</string>
+    <string name="invite_choose_people">Choose people</string>
+    <string name="invite_expires">Expires %1$s</string>
+    <string name="invite_more_people">Invite more people</string>
+    <plurals name="invite_places_left">
+        <item quantity="one">%1$d place left</item>
+        <item quantity="other">%1$d places left</item>
+    </plurals>
+    <string name="group_invite_copy">Copy invite</string>
+    <string name="group_invite_copied">Invite copied.</string>
+    <string name="group_invite_reset_warning">The current code and invite link will stop working.</string>
+    <string name="group_invite_choose_recipient">Choose a recipient in Messages.</string>
+    <string name="group_invite_share_detail">Copy the link or send it in another app.</string>
+    <string name="group_invite_code_title">Invite code</string>
+</resources>

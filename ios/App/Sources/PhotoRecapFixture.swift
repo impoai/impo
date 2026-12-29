@@ -82,7 +82,7 @@ struct PhotoRecapFixture: View {
             ZStack {
                 InstantBackground()
                 VStack(spacing: 0) {
-                    BackHeader(title: "Main Chat", onBack: { chat = false }).frame(height: AppLayout.headerHeight)
+                    BackHeader(title: String(localized: "Chat"), onBack: { chat = false }).frame(height: AppLayout.headerHeight)
                     ScrollView {
                         VStack(alignment: .leading, spacing: AppSpace.s5) {
                             ConversationUserMessage(text: life?.asked?.question ?? "Where did I eat in March?")

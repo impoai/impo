@@ -16,3 +16,33 @@ operator.ts and mac-permissions.ts contain portions derived from UI-TARS-desktop
 https://github.com/bytedance/UI-TARS-desktop
 Copyright 2025 Bytedance, Inc. and its affiliates. Apache License 2.0.
 Original attribution comments are retained. See licenses/UI-TARS-LICENSE.
+
+The bundled Web renderer includes uqr, copyright Project Nayuki and Anthony Fu,
+under the MIT License. See web/licenses/uqr.txt in the bundled resources.
+
+voice-input: Copyright (c) 2026 nomoat.
+
+The bundled Web renderer includes code from voice-input:
+https://github.com/nomoat/voice-input
+Source revision: 98c19a224bea827e2c5162c9904ed58a111fb64e
+Public license of that repository: MIT + NO CLAUDE License
+(LicenseRef-MITNC-1.0). See web/licenses/voice-input.txt in the bundled
+resources.
+
+Separate permission for the Impo Mac app: on 2026-12-29 the owner of voice-input
+confirmed that they hold the necessary rights and agreed that this revision is
+distributed with Impo under the GNU General Public License, version 3 only. In
+this app, nomoat's own original code in that revision is therefore provided
+under GPL-3.0-only (see LICENSE).
+
+The permission covers only that original code in that revision. It does not
+relicense third-party code, which keeps its own license. It covers no other Impo
+client and no other revision. It does not change the public license of the
+voice-input repository.
+
+The bundled Web renderer includes the Godot Engine and its third-party
+components. See web/licenses/godot-engine.txt in the bundled resources.
+
+The bundled Web renderer includes TensorFlow.js, hand-pose-detection, the
+MediaPipe hand models, MoveNet, long.js and seedrandom for camera games. See
+web/licenses/game-tracking.json in the bundled resources.

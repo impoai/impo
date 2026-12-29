@@ -16,12 +16,13 @@ extension AppModel {
             profileLinks = links
             persistProfile()
         }
-        guard let scope = listeningScope, let client = liveClient() else { return .unavailable }
-        let ticket = region.profileOrder.start()
+        let group = isFamilyContext
+        guard let scope = listeningScope, let live = liveClient(), let client = group ? accountClient() : live else { return .unavailable }
+        let ticket: Int? = group ? nil : region.profileOrder.start()
         do {
             let profile = try await client.updateProfile(links: links, linksPrompted: true, displayName: clean.isEmpty ? nil : clean)
             guard listeningScope == scope else { return .unavailable }
-            if region.profileOrder.confirm(ticket) { applyProfile(profile) }
+            if let ticket { if region.profileOrder.confirm(ticket) { applyProfile(profile) } } else { applyPersonalLinks(profile) }
             persistProfile()
             if links.isEmpty { profileResearch = nil } else { await refreshProfileResearch() }
             return .saved
@@ -32,7 +33,7 @@ extension AppModel {
         } catch {
             if listeningScope != scope { return .unavailable }
             // Saved but research could not start: the next save or sync retries it (503 is retryable).
-            if let api = error as? InstantAPIError, api.statusCode == 503 { return .rejected("The links were saved, but Impo could not start looking you up. Please try again.") }
+            if let api = error as? InstantAPIError, api.statusCode == 503 { return .rejected(String(localized: "The links were saved, but Impo could not start looking you up. Please try again.")) }
             return .unavailable
         }
     }
@@ -59,11 +60,22 @@ extension AppModel {
         Task { _ = try? await client.updateProfile(linksPrompted: true) }
     }
 
+    func refreshPersonalLinks() async {
+        guard isFamilyContext, let scope = listeningScope, liveClient() != nil, let client = accountClient(),
+              let profile = try? await client.profile(), listeningScope == scope else { return }
+        applyPersonalLinks(profile)
+        if !profileLinks.isEmpty { await refreshProfileResearch() }
+    }
+
+    private func applyPersonalLinks(_ profile: AccountProfile) {
+        if let links = profile.links { profileLinks = links }
+        if let prompted = profile.linksPrompted { linksPrompted = prompted }
+    }
+
     /// The latest research state. A server without research leaves it unknown.
     func refreshProfileResearch() async {
-        // Profile research is Personal only (contracts/family.md, Profile).
-        guard !isFamilyContext, let scope = listeningScope, let client = liveClient() else { return }
-        guard let research = try? await client.profileResearch(), listeningScope == scope else { return }
+        guard let scope = accountScope, let client = accountClient() else { return }
+        guard let research = try? await client.profileResearch(), accountScope == scope else { return }
         profileResearch = research
     }
 
@@ -71,15 +83,15 @@ extension AppModel {
 
     /// Looks the user up again with the links they have now.
     func requestProfileResearch() async -> String? {
-        guard let scope = listeningScope, let client = liveClient() else { return "Connect your account to look you up." }
+        guard let scope = accountScope, liveClient() != nil, let client = accountClient() else { return String(localized: "Connect your account to look you up.") }
         do {
             let research = try await client.requestProfileResearch()
-            guard listeningScope == scope else { return nil }
+            guard accountScope == scope else { return nil }
             profileResearch = research
             return nil
         } catch let error as InstantAPIError {
             return error.message
-        } catch { return "Impo could not start looking you up. Please try again." }
+        } catch { return String(localized: "Impo could not start looking you up. Please try again.") }
     }
 }
 
@@ -163,21 +175,21 @@ struct ProfileLinksEditor: View {
         ZStack {
             InstantBackground()
             VStack(spacing: 0) {
-                BackHeader(title: "Your links", onBack: { dismiss() })
+                BackHeader(title: String(localized: "Your links"), onBack: { dismiss() })
                 ScrollView {
                     VStack(alignment: .leading, spacing: AppSpace.s4) {
                         Text("Public profiles \(model.assistantName) can look up to get to know you. Leave a field empty to remove it.")
                             .font(AppFont.body).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                         ProfileLinksForm(links: $draft)
                         if let error { Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.accent).accessibilityIdentifier("profile.links.error") }
-                        Button(saving ? "Saving…" : "Save") {
+                        Button(saving ? String(localized: "Saving…") : String(localized: "Save")) {
                             saving = true; error = nil
                             Task {
                                 let result = await model.saveProfileLinks(draft, confirmed: true)
                                 saving = false
                                 switch result {
                                 case .saved: dismiss()
-                                case .unavailable: error = "Couldn't confirm your links. Please try again."
+                                case .unavailable: error = String(localized: "Couldn't confirm your links. Please try again.")
                                 case .rejected(let message): error = message
                                 }
                             }
@@ -215,7 +227,7 @@ struct ProfileLinksPrompt: View {
                         ProfileLinksForm(links: $draft, compact: true)
                     }.padding(.top, AppSpace.s2)
                     if let error { Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.accent).accessibilityIdentifier("links.prompt.error") }
-                    Button(saving ? "Saving…" : "Save") {
+                    Button(saving ? String(localized: "Saving…") : String(localized: "Save")) {
                         saving = true; error = nil
                         Task {
                             // A name without links answers the prompt like Not now.
@@ -281,10 +293,10 @@ struct ProfileLinksSection: View {
                 if let notice { Text(notice).font(AppFont.meta).foregroundStyle(InstantStyle.accent) }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(AppSpace.s5).paperSurface()
             HStack(spacing: AppSpace.s3) {
-                Button(model.profileLinks.isEmpty ? "Add your links" : "Edit your links") { editing = true }
+                Button(model.profileLinks.isEmpty ? String(localized: "Add your links") : String(localized: "Edit your links")) { editing = true }
                     .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("profile.links.edit")
                 if !model.profileLinks.isEmpty, model.profileResearch?.inProgress != true, model.useLiveBackend {
-                    Button(lookingAgain ? "Looking…" : "Look again") {
+                    Button(lookingAgain ? String(localized: "Looking…") : String(localized: "Look again")) {
                         lookingAgain = true; notice = nil
                         Task { notice = await model.requestProfileResearch(); lookingAgain = false }
                     }.font(AppFont.button).foregroundStyle(InstantStyle.forest).frame(minHeight: 44).disabled(lookingAgain)
@@ -307,12 +319,12 @@ struct ProfileResearchStatusLine: View {
     }
     private var text: String {
         switch research.status {
-        case .pending, .running: return "\(model.assistantName) is looking you up to personalize its help…"
-        case .completed where research.found == false: return "Nothing public matched these links yet. Add another profile or look again later."
+        case .pending, .running: return String(localized: "\(model.assistantName) is looking you up to personalize its help…")
+        case .completed where research.found == false: return String(localized: "Nothing public matched these links yet. Add another profile or look again later.")
         case .completed:
             let when = research.completedAt.map { " on " + $0.formatted(date: .abbreviated, time: .omitted) } ?? ""
-            return "\(model.assistantName) looked you up\(when): \(research.facts.count) facts saved in Memory."
-        case .failed: return "\(model.assistantName) could not look you up this time. Edit a link or look again."
+            return String(localized: "\(model.assistantName) looked you up\(String(describing: when)): \(String(describing: research.facts.count)) facts saved in Memory.")
+        case .failed: return String(localized: "\(model.assistantName) could not look you up this time. Edit a link or look again.")
         case .none: return ""
         }
     }
@@ -346,7 +358,7 @@ struct ProfileResearchSuggestions: View {
                                     Spacer(minLength: 0)
                                     ImpoIcon("chevron.right", size: 14).foregroundStyle(InstantStyle.icon).accessibilityHidden(true)
                                 }.padding(.horizontal, AppSpace.s3).padding(.vertical, AppSpace.s2).frame(minHeight: 60).contentShape(Rectangle())
-                            }.buttonStyle(RowPressStyle()).disabled(model.isSending)
+                            }.buttonStyle(RowPressStyle())
                                 .accessibilityIdentifier("chat.research.suggestion.\(index)")
                         }
                     }
@@ -364,11 +376,11 @@ struct ProfileLinksFixture: View {
         model.displayName = "Alice"
         var links = ProfileLinks(); links[.github] = "alicelin"; links[.website] = "https://alicelin.dev"
         model.profileLinks = links
-        model.profileResearch = ProfileResearch(status: .completed, found: true, headline: "You build open-source developer tools",
-            summary: "You maintain a CLI on GitHub and write about developer experience.", facts: [.init(text: "Maintains the open-source CLI impo on GitHub"), .init(text: "Writes about developer experience")],
-            suggestions: [.init(title: "Plan the next release", body: "Your CLI ships every month.", prompt: "Help me plan the next release of my CLI."),
-                          .init(title: "Draft a blog post", body: "You publish on developer experience.", prompt: "Draft an outline for a post about CLI ergonomics."),
-                          .init(title: "Track issues worth answering", body: "Your repository has open questions.", prompt: "Which open issues on my CLI should I answer first?")],
+        model.profileResearch = ProfileResearch(status: .completed, found: true, headline: String(localized: "You build open-source developer tools"),
+            summary: String(localized: "You maintain a CLI on GitHub and write about developer experience."), facts: [.init(text: String(localized: "Maintains the open-source CLI impo on GitHub")), .init(text: String(localized: "Writes about developer experience"))],
+            suggestions: [.init(title: String(localized: "Plan the next release"), body: String(localized: "Your CLI ships every month."), prompt: String(localized: "Help me plan the next release of my CLI.")),
+                          .init(title: String(localized: "Draft a blog post"), body: String(localized: "You publish on developer experience."), prompt: String(localized: "Draft an outline for a post about CLI ergonomics.")),
+                          .init(title: String(localized: "Track issues worth answering"), body: String(localized: "Your repository has open questions."), prompt: String(localized: "Which open issues on my CLI should I answer first?"))],
             completedAt: Date())
         return model
     }()

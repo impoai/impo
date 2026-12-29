@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import androidx.compose.ui.res.stringResource
+import ai.impo.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -19,11 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.impo.client.Marks
-import ai.impo.client.chatMark
-import ai.impo.client.sidebarButtonDescription
 import ai.impo.client.UnreadMark
-import ai.impo.client.sessionUnreadLabel
+import ai.impo.sessionUnreadLabel
 
 /**
  * The small red dot of new Today posts (contracts/read-state.md, Unread marks: a dot is always Today), with a paper
@@ -31,6 +30,10 @@ import ai.impo.client.sessionUnreadLabel
  */
 @Composable internal fun UnreadDot(modifier: Modifier = Modifier) {
     Box(modifier.size(8.dp).background(LocalImpoColors.current.unreadRed, CircleShape).border(1.5.dp, Paper, CircleShape))
+}
+
+@Composable internal fun GroupInvitationDot(modifier: Modifier = Modifier) {
+    Box(modifier.size(14.dp).background(LocalImpoColors.current.unreadRed, CircleShape).border(2.dp, Paper, CircleShape))
 }
 
 /** A Today dot, or a chat count in white on red; both float over the entry without changing its size. */
@@ -51,7 +54,7 @@ import ai.impo.client.sessionUnreadLabel
     Row(modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp).semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = Forest.copy(alpha = .35f))
-        Text("New messages", color = Forest, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium))
+        Text(stringResource(R.string.read_state_new_messages), color = Forest, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium))
         HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = Forest.copy(alpha = .35f))
     }
 }
@@ -59,15 +62,8 @@ import ai.impo.client.sessionUnreadLabel
 /** A Today post the account had not read when this visit began: a label inside Today, forest like the separator. */
 @Composable internal fun NewPostMark(modifier: Modifier = Modifier) {
     Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(8.dp).background(Forest, CircleShape).border(1.5.dp, Paper, CircleShape))
-        Text("New", color = Forest, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium))
-    }
-}
-
-@Composable internal fun SidebarButton(marks: Marks, onClick: () -> Unit, tag: String, modifier: Modifier = Modifier, sidebarOpen: Boolean = false) {
-    Box(modifier) {
-        GlassCircleButton(ImpoIcons.Menu, if (sidebarOpen) "Open sidebar" else sidebarButtonDescription("Open sidebar", marks), onClick, Modifier.testTag(tag))
-        if (!sidebarOpen) UnreadIndicator(chatMark(marks.sidebar), Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).testTag("$tag.unread").clearAndSetSemantics { })
+        Box(Modifier.size(8.dp).background(Forest, CircleShape))
+        Text(stringResource(R.string.read_state_new), color = Forest, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium))
     }
 }
 

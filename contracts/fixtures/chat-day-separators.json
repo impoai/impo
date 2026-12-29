@@ -1,10 +1,291 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "scenarios": [
+    {
+      "name": "Five minutes from the last label, not from the previous message",
+      "now": "2026-11-30T12:44:00Z",
+      "timeZone": "Asia/Shanghai",
+      "hourCycle": "h23",
+      "messages": [
+        {
+          "id": "m1",
+          "createdAt": "2026-11-30T11:00:00Z"
+        },
+        {
+          "id": "m2",
+          "createdAt": "2026-11-30T11:02:00Z"
+        },
+        {
+          "id": "m3",
+          "createdAt": "2026-11-30T11:04:00Z"
+        },
+        {
+          "id": "m4",
+          "createdAt": "2026-11-30T11:06:00Z"
+        },
+        {
+          "id": "m5",
+          "createdAt": "2026-11-30T11:08:00Z"
+        },
+        {
+          "id": "m6",
+          "createdAt": "2026-11-30T11:10:00Z"
+        },
+        {
+          "id": "m7",
+          "createdAt": "2026-11-30T11:12:00Z"
+        }
+      ],
+      "labels": [
+        {
+          "beforeMessageId": "m1",
+          "label": "19:00"
+        },
+        {
+          "beforeMessageId": "m4",
+          "label": "19:06"
+        },
+        {
+          "beforeMessageId": "m7",
+          "label": "19:12"
+        }
+      ]
+    },
+    {
+      "name": "Five minutes is inclusive",
+      "now": "2026-11-30T12:44:00Z",
+      "timeZone": "Asia/Shanghai",
+      "hourCycle": "h23",
+      "messages": [
+        {
+          "id": "m1",
+          "createdAt": "2026-11-30T11:00:00Z"
+        },
+        {
+          "id": "m2",
+          "createdAt": "2026-11-30T11:04:59.999Z"
+        },
+        {
+          "id": "m3",
+          "createdAt": "2026-11-30T11:05:00Z"
+        }
+      ],
+      "labels": [
+        {
+          "beforeMessageId": "m1",
+          "label": "19:00"
+        },
+        {
+          "beforeMessageId": "m3",
+          "label": "19:05"
+        }
+      ]
+    },
+    {
+      "name": "Today, yesterday, weekday, this year and an earlier year",
+      "now": "2026-11-30T12:44:00Z",
+      "timeZone": "Asia/Shanghai",
+      "hourCycle": "h23",
+      "messages": [
+        {
+          "id": "m1",
+          "createdAt": "2025-10-22T23:10:00Z"
+        },
+        {
+          "id": "m2",
+          "createdAt": "2026-10-22T23:10:00Z"
+        },
+        {
+          "id": "m3",
+          "createdAt": "2026-11-23T01:00:00Z"
+        },
+        {
+          "id": "m4",
+          "createdAt": "2026-11-24T01:00:00Z"
+        },
+        {
+          "id": "m5",
+          "createdAt": "2026-11-28T10:26:00Z"
+        },
+        {
+          "id": "m6",
+          "createdAt": "2026-11-29T15:58:00Z"
+        },
+        {
+          "id": "m7",
+          "createdAt": "2026-11-29T16:01:00Z"
+        },
+        {
+          "id": "m8",
+          "createdAt": "2026-11-30T12:14:00Z"
+        }
+      ],
+      "labels": [
+        {
+          "beforeMessageId": "m1",
+          "label": "10/23/2025 07:10"
+        },
+        {
+          "beforeMessageId": "m2",
+          "label": "10/23 07:10"
+        },
+        {
+          "beforeMessageId": "m3",
+          "label": "11/23 09:00"
+        },
+        {
+          "beforeMessageId": "m4",
+          "label": "Tuesday 09:00"
+        },
+        {
+          "beforeMessageId": "m5",
+          "label": "Saturday 18:26"
+        },
+        {
+          "beforeMessageId": "m6",
+          "label": "Yesterday 23:58"
+        },
+        {
+          "beforeMessageId": "m7",
+          "label": "00:01"
+        },
+        {
+          "beforeMessageId": "m8",
+          "label": "20:14"
+        }
+      ]
+    },
+    {
+      "name": "Twelve-hour clock",
+      "now": "2026-11-30T12:44:00Z",
+      "timeZone": "Asia/Shanghai",
+      "hourCycle": "h12",
+      "messages": [
+        {
+          "id": "m1",
+          "createdAt": "2026-11-29T10:10:00Z"
+        },
+        {
+          "id": "m2",
+          "createdAt": "2026-11-29T16:05:00Z"
+        },
+        {
+          "id": "m3",
+          "createdAt": "2026-11-29T23:10:00Z"
+        },
+        {
+          "id": "m4",
+          "createdAt": "2026-11-30T04:00:00Z"
+        },
+        {
+          "id": "m5",
+          "createdAt": "2026-11-30T12:14:00Z"
+        }
+      ],
+      "labels": [
+        {
+          "beforeMessageId": "m1",
+          "label": "Yesterday 6:10 PM"
+        },
+        {
+          "beforeMessageId": "m2",
+          "label": "12:05 AM"
+        },
+        {
+          "beforeMessageId": "m3",
+          "label": "7:10 AM"
+        },
+        {
+          "beforeMessageId": "m4",
+          "label": "12:00 PM"
+        },
+        {
+          "beforeMessageId": "m5",
+          "label": "8:14 PM"
+        }
+      ]
+    },
+    {
+      "name": "A future timestamp reads as today",
+      "now": "2026-11-30T12:00:00Z",
+      "timeZone": "Asia/Shanghai",
+      "hourCycle": "h23",
+      "messages": [
+        {
+          "id": "m1",
+          "createdAt": "2026-11-30T11:50:00Z"
+        },
+        {
+          "id": "m2",
+          "createdAt": "2026-11-30T13:00:00Z"
+        }
+      ],
+      "labels": [
+        {
+          "beforeMessageId": "m1",
+          "label": "19:50"
+        },
+        {
+          "beforeMessageId": "m2",
+          "label": "21:00"
+        }
+      ]
+    },
+    {
+      "name": "A daylight-saving day that starts at 01:00",
+      "now": "2026-04-27T09:00:00Z",
+      "timeZone": "Africa/Cairo",
+      "hourCycle": "h23",
+      "messages": [
+        {
+          "id": "m1",
+          "createdAt": "2026-04-20T09:00:00Z"
+        },
+        {
+          "id": "m2",
+          "createdAt": "2026-04-21T09:00:00Z"
+        },
+        {
+          "id": "m3",
+          "createdAt": "2026-04-23T21:30:00Z"
+        },
+        {
+          "id": "m4",
+          "createdAt": "2026-04-23T22:30:00Z"
+        },
+        {
+          "id": "m5",
+          "createdAt": "2026-04-26T21:30:00Z"
+        }
+      ],
+      "labels": [
+        {
+          "beforeMessageId": "m1",
+          "label": "4/20 11:00"
+        },
+        {
+          "beforeMessageId": "m2",
+          "label": "Tuesday 11:00"
+        },
+        {
+          "beforeMessageId": "m3",
+          "label": "Thursday 23:30"
+        },
+        {
+          "beforeMessageId": "m4",
+          "label": "Friday 01:30"
+        },
+        {
+          "beforeMessageId": "m5",
+          "label": "00:30"
+        }
+      ]
+    },
     {
       "name": "Local day differs from UTC day",
       "now": "2026-10-17T01:00:00Z",
       "timeZone": "America/Los_Angeles",
+      "hourCycle": "h23",
       "messages": [
         {
           "id": "m1",
@@ -19,16 +300,18 @@
           "createdAt": "2026-10-17T00:59:59Z"
         }
       ],
-      "headers": [
+      "labels": [
         {
           "beforeMessageId": "m1",
-          "key": "2026-10-15",
-          "label": "Yesterday"
+          "label": "Yesterday 23:59"
         },
         {
           "beforeMessageId": "m2",
-          "key": "2026-10-16",
-          "label": "Today"
+          "label": "00:00"
+        },
+        {
+          "beforeMessageId": "m3",
+          "label": "17:59"
         }
       ]
     },
@@ -36,6 +319,7 @@
       "name": "Spring daylight saving day has 23 hours",
       "now": "2026-03-09T07:30:00Z",
       "timeZone": "America/Los_Angeles",
+      "hourCycle": "h23",
       "messages": [
         {
           "id": "m1",
@@ -50,16 +334,18 @@
           "createdAt": "2026-03-09T07:00:00Z"
         }
       ],
-      "headers": [
+      "labels": [
         {
           "beforeMessageId": "m1",
-          "key": "2026-03-08",
-          "label": "Yesterday"
+          "label": "Yesterday 00:15"
+        },
+        {
+          "beforeMessageId": "m2",
+          "label": "Yesterday 23:59"
         },
         {
           "beforeMessageId": "m3",
-          "key": "2026-03-09",
-          "label": "Today"
+          "label": "00:00"
         }
       ]
     },
@@ -67,6 +353,7 @@
       "name": "Autumn daylight saving day has 25 hours",
       "now": "2026-11-02T08:30:00Z",
       "timeZone": "America/Los_Angeles",
+      "hourCycle": "h23",
       "messages": [
         {
           "id": "m1",
@@ -89,16 +376,26 @@
           "createdAt": "2026-11-02T08:00:00Z"
         }
       ],
-      "headers": [
+      "labels": [
         {
           "beforeMessageId": "m1",
-          "key": "2026-11-01",
-          "label": "Yesterday"
+          "label": "Yesterday 00:00"
+        },
+        {
+          "beforeMessageId": "m2",
+          "label": "Yesterday 01:30"
+        },
+        {
+          "beforeMessageId": "m3",
+          "label": "Yesterday 01:30"
+        },
+        {
+          "beforeMessageId": "m4",
+          "label": "Yesterday 23:59"
         },
         {
           "beforeMessageId": "m5",
-          "key": "2026-11-02",
-          "label": "Today"
+          "label": "00:00"
         }
       ]
     },
@@ -106,6 +403,7 @@
       "name": "Year boundary",
       "now": "2027-01-01T00:30:00Z",
       "timeZone": "UTC",
+      "hourCycle": "h23",
       "messages": [
         {
           "id": "m1",
@@ -120,21 +418,18 @@
           "createdAt": "2027-01-01T00:00:00Z"
         }
       ],
-      "headers": [
+      "labels": [
         {
           "beforeMessageId": "m1",
-          "key": "2026-12-30",
-          "label": "Dec 30, 2026"
+          "label": "Wednesday 23:00"
         },
         {
           "beforeMessageId": "m2",
-          "key": "2026-12-31",
-          "label": "Yesterday"
+          "label": "Yesterday 23:59"
         },
         {
           "beforeMessageId": "m3",
-          "key": "2027-01-01",
-          "label": "Today"
+          "label": "00:00"
         }
       ]
     },
@@ -142,6 +437,7 @@
       "name": "Leap day",
       "now": "2028-03-01T12:00:00Z",
       "timeZone": "UTC",
+      "hourCycle": "h23",
       "messages": [
         {
           "id": "m1",
@@ -156,21 +452,18 @@
           "createdAt": "2028-03-01T12:00:00Z"
         }
       ],
-      "headers": [
+      "labels": [
         {
           "beforeMessageId": "m1",
-          "key": "2028-02-28",
-          "label": "Feb 28, 2028"
+          "label": "Monday 12:00"
         },
         {
           "beforeMessageId": "m2",
-          "key": "2028-02-29",
-          "label": "Yesterday"
+          "label": "Yesterday 12:00"
         },
         {
           "beforeMessageId": "m3",
-          "key": "2028-03-01",
-          "label": "Today"
+          "label": "12:00"
         }
       ]
     },
@@ -178,6 +471,7 @@
       "name": "Unknown timestamps preserve previous known day",
       "now": "2026-10-16T12:00:00Z",
       "timeZone": "UTC",
+      "hourCycle": "h23",
       "messages": [
         {
           "id": "m1",
@@ -208,16 +502,18 @@
           "createdAt": "2026-10-16T01:00:00Z"
         }
       ],
-      "headers": [
+      "labels": [
         {
           "beforeMessageId": "m3",
-          "key": "2026-10-15",
-          "label": "Yesterday"
+          "label": "Yesterday 01:00"
+        },
+        {
+          "beforeMessageId": "m6",
+          "label": "Yesterday 02:00"
         },
         {
           "beforeMessageId": "m7",
-          "key": "2026-10-16",
-          "label": "Today"
+          "label": "01:00"
         }
       ]
     },
@@ -225,6 +521,7 @@
       "name": "Sequence order survives a timestamp correction",
       "now": "2026-10-16T12:00:00Z",
       "timeZone": "UTC",
+      "hourCycle": "h23",
       "messages": [
         {
           "id": "m1",
@@ -239,21 +536,18 @@
           "createdAt": "2026-10-16T02:00:00Z"
         }
       ],
-      "headers": [
+      "labels": [
         {
           "beforeMessageId": "m1",
-          "key": "2026-10-16",
-          "label": "Today"
+          "label": "01:00"
         },
         {
           "beforeMessageId": "m2",
-          "key": "2026-10-15",
-          "label": "Yesterday"
+          "label": "Yesterday 01:00"
         },
         {
           "beforeMessageId": "m3",
-          "key": "2026-10-16",
-          "label": "Today"
+          "label": "02:00"
         }
       ]
     },
@@ -261,6 +555,7 @@
       "name": "Same-day older page moves header to first older message",
       "now": "2026-10-16T12:00:00Z",
       "timeZone": "UTC",
+      "hourCycle": "h23",
       "messages": [
         {
           "id": "m1",
@@ -279,16 +574,22 @@
           "createdAt": "2026-10-16T01:00:00Z"
         }
       ],
-      "headers": [
+      "labels": [
         {
           "beforeMessageId": "m1",
-          "key": "2026-10-15",
-          "label": "Yesterday"
+          "label": "Yesterday 01:00"
+        },
+        {
+          "beforeMessageId": "m2",
+          "label": "Yesterday 02:00"
+        },
+        {
+          "beforeMessageId": "m3",
+          "label": "Yesterday 03:00"
         },
         {
           "beforeMessageId": "m4",
-          "key": "2026-10-16",
-          "label": "Today"
+          "label": "01:00"
         }
       ]
     },
@@ -296,6 +597,7 @@
       "name": "Invalid calendar dates and unzoned values remain unknown",
       "now": "2026-03-02T12:00:00Z",
       "timeZone": "UTC",
+      "hourCycle": "h23",
       "messages": [
         {
           "id": "m1",
@@ -314,11 +616,10 @@
           "createdAt": "2026-03-02T01:00:00Z"
         }
       ],
-      "headers": [
+      "labels": [
         {
           "beforeMessageId": "m4",
-          "key": "2026-03-02",
-          "label": "Today"
+          "label": "01:00"
         }
       ]
     }

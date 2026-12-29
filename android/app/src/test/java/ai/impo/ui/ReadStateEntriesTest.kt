@@ -17,20 +17,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadStateEntriesTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private fun state(read: ReadState, loaded: Boolean = true) = AppState(readState = read, readStateLoaded = loaded, sessions = SessionReads().merged(read))
-    @Test fun mainChatCarriesItsCountAndTodayOnlyADot() {
+    @Test fun onlyMainChatContributesToUnread() {
         val read = ReadState(MainChatReadState("c", 1, true), TodayReadState(hasUnread = true), spaces = listOf(SpaceUnread("11111111-1111-4111-8111-111111111111")),
             sessions = listOf(SessionUnread("c", lastReadSeq = 1, unreadCount = 2), SessionUnread("t", taskId = "task-1", unreadCount = 4)))
         assertEquals("Main Chat's unread items", UnreadMark.Count(2), unreadEntry("chat", state(read)))
-        assertEquals("Today never shows a number", UnreadMark.Dot, unreadEntry("brief", state(read)))
+        assertEquals("Moments do not count", UnreadMark.None, unreadEntry("brief", state(read)))
         assertEquals("read on this device", UnreadMark.None, unreadEntry("chat", state(read).let { it.copy(sessions = it.sessions.reading("c", 3, remaining = 0)) }))
         assertEquals(UnreadMark.None, unreadEntry("brief", state(read.copy(today = TodayReadState()))))
         assertEquals(UnreadMark.None, unreadEntry("gadgets", state(read))); assertEquals(UnreadMark.None, unreadEntry("memories", state(read)))
         assertEquals(UnreadMark.None, unreadEntry("chat", AppState()))
         val gadget = read.copy(sessions = read.sessions + SessionUnread("g", taskId = "task-2", unreadCount = 1, place = "gadget"))
-        assertEquals(UnreadMark.Count(1), unreadEntry("gadgets", state(gadget)))
-        assertEquals(5, state(gadget).marks.sidebar)
-        assertEquals(7, state(gadget).badge)
+        assertEquals(UnreadMark.None, unreadEntry("gadgets", state(gadget)))
+        assertEquals(0, state(gadget).marks.sidebar)
+        assertEquals(2, state(gadget).badge)
     }
 
     @Test fun aSwitchShowsTheNewSpacesMarksFromTheLastAnswerUntilItsReadAnswers() {
@@ -40,6 +41,6 @@ class ReadStateEntriesTest {
         val switched = AppState(account = Account("user_1", "Alice", "a@example.com", "https://api.impo.ai", false, "sess_1", ActiveContext(smiths, "The Smiths")),
             readState = inPersonal.acrossSwitch(), sessions = SessionReads().merged(inPersonal))
         assertEquals("not blank while the new space's read is in flight", UnreadMark.Count(3), unreadEntry("chat", switched))
-        assertEquals(UnreadMark.Dot, unreadEntry("brief", switched))
+        assertEquals(UnreadMark.None, unreadEntry("brief", switched))
     }
 }

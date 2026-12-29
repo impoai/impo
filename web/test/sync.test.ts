@@ -109,7 +109,7 @@ test("reconnect backoff doubles from one second up to thirty", () => {
 });
 
 test("resources map to the cached reads and conversation controllers they name", () => {
-  assert.deepEqual(queryKeysFor("profile"), [["/profile"], ["personal-profile"]]);
+  assert.deepEqual(queryKeysFor("profile"), [["/profile"], ["personal-profile"], ["/usage"]]);
   assert.deepEqual(queryKeysFor("today"), [["feed"]]);
   assert.deepEqual(queryKeysFor("readState"), [["read-state"]]);
   assert.deepEqual(queryKeysFor("memories"), [["/memories/summary"], ["memories"]]);

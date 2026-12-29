@@ -1,6 +1,7 @@
 import Foundation
 import InstantClient
 import PhotoIntelligence
+import UIKit
 
 /// Pure presentation decisions shared by the recap and its native unit tests.
 enum PhotoRecapPresentation {
@@ -46,8 +47,15 @@ enum PhotoRecapPresentation {
     static func statementPhotos(_ ids: [String]) -> [String] { distinct(ids, limit: 2) }
 
     static func sampleNote(total: Int, returned: Int) -> String? {
-        total > returned ? "The newest \(returned) of \(total)." : nil
+        total > returned ? String(localized: "The newest \(returned) of \(total).") : nil
     }
+
+    static func device(isPad: Bool) -> String { isPad ? "iPad" : "iPhone" }
+    @MainActor static var currentDevice: String { device(isPad: UIDevice.current.userInterfaceIdiom == .pad) }
+    static func readingTitle(device: String) -> String { String(localized: "Read on this \(device)") }
+    static func libraryTitle(device: String) -> String { String(localized: "Analyzed on your \(device)") }
+    static func libraryCount(device: String) -> String { String(localized: "photos read on this \(device)") }
+    static func readCount(_ count: Int, device: String) -> String { String(localized: "\(String(describing: PhotoCount.text(count))) read on this \(device)") }
 }
 
 /// The index's description of one completed photo. Unknown fields never become empty or invented rows.
@@ -63,7 +71,8 @@ struct PhotoRecapReading: Equatable, Sendable {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
         guard let date = formatter.date(from: value) else { return value }
-        formatter.dateFormat = "EEE, MMM d, yyyy · h:mm a"
+        formatter.locale = .current
+        formatter.setLocalizedDateFormatFromTemplate("yMMMEdjm")
         return formatter.string(from: date)
     }
 
@@ -78,13 +87,13 @@ struct PhotoRecapReading: Equatable, Sendable {
             if !values.isEmpty { lines.append(Line(label: label, value: values.joined(separator: " · "))) }
         }
         let location = photo["location"] as? [String: Any] ?? [:]
-        add("PLACE", strings(photo["places"]) + [location["city"] as? String, location["country"] as? String].compactMap { $0 })
-        add("WHEN", [photo["date"] as? String].compactMap { $0 }.map(formattedDate))
+        add(String(localized: "PLACE"), strings(photo["places"]) + [location["city"] as? String, location["country"] as? String].compactMap { $0 })
+        add(String(localized: "WHEN"), [photo["date"] as? String].compactMap { $0 }.map(formattedDate))
         let labels = (photo["labels"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
-        add("SEES", Array(labels.prefix(4)))
+        add(String(localized: "SEES"), Array(labels.prefix(4)))
         if let food = photo["food"] as? [String: Any] {
             let cuisines = strings(food["cuisines"]).map { $0.replacingOccurrences(of: "cuisine:", with: "").replacingOccurrences(of: "_", with: " ").capitalized }
-            add("FOOD", Array((strings(food["dishes"]) + cuisines).prefix(4)))
+            add(String(localized: "FOOD"), Array((strings(food["dishes"]) + cuisines).prefix(4)))
         }
         // A visit ID is not evidence of a trip; the SDK does not return trip membership in photo details.
         return Self(id: id, lines: lines)

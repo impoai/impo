@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="message_delete_confirm">Tras eliminarlo, nadie podrá ver este mensaje.</string>
+    <string name="message_delete_failed">No se pudo eliminar. Revisa tu conexión e intenta de nuevo.</string>
+</resources>

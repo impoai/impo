@@ -1,7 +1,9 @@
+import { interfaceLanguage, t } from "./i18n/runtime";
+import { chineseInterface } from "./i18n/languages";
 import type { Profile } from "./api/types";
 
 export type Model = { id: string; name: string; maker: string };
-export type ModelCatalog = { power: Model[]; catalog: Model[] };
+export type ModelCatalog = { power: Model[]; catalog: Model[]; admin?: boolean };
 
 export const makerNames: Record<string, string> = {
   anthropic: "Anthropic",
@@ -19,6 +21,7 @@ export function selectedPowerModel(
   profile: Pick<Profile, "model">,
   models: ModelCatalog,
 ): string | undefined {
+  if (chineseInterface(interfaceLanguage())) return undefined;
   return profile.model ?? models.power[0]?.id;
 }
 
@@ -26,32 +29,33 @@ export function modelSummary(
   profile?: Pick<Profile, "mode" | "model">,
   models?: ModelCatalog,
 ): string {
-  if (profile?.mode !== "Power") return "Balanced";
-  if (!models) return "Power";
+  if (profile?.mode !== "Power") return t("modelSettings.balanced");
+  if (chineseInterface(interfaceLanguage())) return t("common.pro");
+  if (!models) return t("modelSettings.power");
   const id = selectedPowerModel(profile, models);
   const model =
-    models.catalog.find((choice) => choice.id === id) ??
-    models.power.find((choice) => choice.id === id);
-  return model ? `Power · ${model.name}` : "Power";
+    models.power.find((choice) => choice.id === id) ??
+    (models.admin ? models.catalog.find((choice) => choice.id === id) : undefined);
+  return model ? t("models.powerName", { name: model.name }) : t("modelSettings.power");
 }
 
-/** Only the server catalog supplies selectable IDs. Debug choices also turn on Power atomically. */
 export function modelChoicePatch(
   id: string,
   models: ModelCatalog,
-  debug = false,
+  adminChoice = false,
 ): { model: string | null; mode?: "Power" } {
   if (
-    !(debug ? models.catalog : models.power).some((choice) => choice.id === id)
+    chineseInterface(interfaceLanguage()) ||
+    !(adminChoice ? (models.admin ? models.catalog : []) : models.power).some((choice) => choice.id === id)
   )
     throw new Error(
-      "This model is no longer available. Refresh the model list.",
+      t("models.thisModelNoLongerAvailable"),
     );
-  return debug
+  return adminChoice
     ? { mode: "Power", model: id }
     : { model: id === models.power[0]?.id ? null : id };
 }
 
-export function modelFooter(family?: string): string {
-  return `Applies to the next reply and Moments post ${family ? `for everyone in ${family}` : "on all your devices"}. Work already running keeps its model.`;
+export function modelFooter(group: boolean, editsAgent: boolean): string {
+  return t(!editsAgent ? "models.onlyOwnerCanChange" : group ? "models.onlyForGroup" : "models.onlyForPersonal");
 }

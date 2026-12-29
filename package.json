@@ -52,6 +52,7 @@
     "typecheck:developers": "npm --workspace @impo/web run typecheck:developers"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
     "@sentry/cli": "3.8.2",
     "github-slugger": "2.0.0",
     "react": "19.3.0",

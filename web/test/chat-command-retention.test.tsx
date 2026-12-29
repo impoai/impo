@@ -11,6 +11,7 @@ import {
   useChatCommandWork,
 } from "../src/chat-command-work";
 import { Outbox, type PendingCommand } from "../src/api/outbox";
+import { readChatDraft, writeChatDraft } from "../src/chat-draft";
 
 const dom = new JSDOM("<!doctype html><body></body>", {
   url: "https://example.test/",
@@ -71,6 +72,12 @@ test("hidden command settlement clears only its own persisted outbox and draft",
     "Draft",
     "a newer command's identical text is still a separate draft",
   );
+  const firstDraft = writeChatDraft({ text: "Draft" }, "first");
+  const rewrittenDraft = writeChatDraft({ text: "Draft" }, "rewritten");
+  storage.setItem("alice-draft", rewrittenDraft);
+  clearAcceptedDraft(storage, "alice-draft", firstDraft);
+  assert.equal(storage.getItem("alice-draft"), rewrittenDraft);
+  assert.deepEqual(readChatDraft(rewrittenDraft), { text: "Draft" });
 });
 
 async function harness() {

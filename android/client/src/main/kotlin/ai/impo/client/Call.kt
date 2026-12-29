@@ -13,8 +13,9 @@ import java.time.Instant
 @Serializable data class CallState(val startedAt: String, val apps: Int = 0)
 
 /** Where to open the Call socket, within [expiresIn] seconds. The socket speaks the Gadget Live protocol without a gadget. */
-@Serializable data class CallTicket(val url: String, val ticket: String, val expiresIn: Int, val call: CallState? = null) {
-    val socketUrl: String? get() = liveSocketUrl(url, ticket)
+@Serializable data class CallTicket(val url: String, val ticket: String, val expiresIn: Int, val call: CallState? = null) : LiveTicket {
+    override val running: Boolean get() = call != null
+    override fun socketUrl(client: String?): String? = liveSocketUrl(url, ticket, client)
 }
 
 /** The `data-impo-call` part of a conversation message: a Call that ended, with what was said. */
@@ -40,18 +41,7 @@ data class CallRecord(val startedAt: Instant, val endedAt: Instant, val transcri
                 })
         }
 
-        /** Why a Call ended, in the person's terms. The same words as the iOS and Web clients. */
-        fun endedLabel(reason: String?): String = when (reason) {
-            "voice" -> "Ended by voice"
-            "app", "ended", null -> "Call ended"
-            "max_duration" -> "Reached the 15 minute limit"
-            "no_app" -> "Ended: nobody was listening"
-            "brain_lost", "brain_unavailable", "live_lost" -> "Calls are unavailable right now"
-            "connection_lost" -> "Connection lost"
-            "unavailable" -> "Couldn't start the call"
-            "admin" -> "Ended by Impo"
-            else -> "Ended: ${reason.replace('_', ' ')}"
-        }
+
     }
 }
 

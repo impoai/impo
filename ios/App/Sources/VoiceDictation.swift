@@ -9,6 +9,8 @@ struct VoiceClip: Equatable, Sendable {
     let mimeType: String
     /// UI tests: the text the server would return for this clip.
     var fixtureTranscript: String?
+    var durationMs: Int?
+    var text: String?
 }
 
 @MainActor @Observable
@@ -17,17 +19,59 @@ final class VoiceDictation {
     typealias Deliver = @MainActor (_ text: String, _ ending: Ending) async throws -> Void
 
     let controller: VoiceInputController
-    private(set) var strings: VoiceStrings
+    let tape = VoiceTape()
+    let strings: VoiceStrings
     private(set) var owner: UUID?
     private(set) var open = false
     private(set) var active = false
+    private(set) var recordsAlone = false
+    private(set) var aloneEnded = false
     @ObservationIgnored let store: any VoiceStore
     @ObservationIgnored let socket: VoiceSocketFactory
     @ObservationIgnored let fixture: String?
+    @ObservationIgnored private let capture: VoiceCaptureFactory
+    @ObservationIgnored private var alone: (any VoiceCapture)?
+    @ObservationIgnored private var aloneTask: Task<Void, Never>?
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var delivery: (session: String, sendsOnRelease: Bool, deliver: Deliver)?
-    static let sendHint = "Release to send · Slide up to cancel"
-    static let insertHint = englishVoiceStrings.holdHint
+    @ObservationIgnored private var unsettled: VoiceSession?
+    @ObservationIgnored private var settling: [CheckedContinuation<Void, Never>] = []
+
+    private static var interfaceStrings: VoiceStrings {
+        VoiceStrings(
+            voiceInput: String(localized: "Voice input"),
+            buttonHint: String(localized: "Tap to talk hands-free. Hold to talk while holding."),
+            stop: String(localized: "Stop and insert"),
+            listening: String(localized: "Listening"),
+            connecting: String(localized: "Connecting… your voice is being recorded"),
+            offline: String(localized: "Offline · still recording"),
+            paused: String(localized: "Paused by another app · tap Done or continue later"),
+            finishing: String(localized: "Finishing…"),
+            tidying: String(localized: "Tidying…"),
+            holdHint: "",
+            releaseToCancel: String(localized: "Release to cancel"),
+            tapHint: String(localized: "Tap Done when you finish"),
+            done: String(localized: "Done"),
+            cancel: String(localized: "Cancel"),
+            close: String(localized: "Close"),
+            latest: String(localized: "Latest"),
+            stillListening: String(localized: "Still listening · tap Done when you finish"),
+            minuteLeft: String(localized: "1 min left"),
+            stoppedAtLimit: String(localized: "Stopped at 20 minutes. Your text is kept."),
+            stoppedBySilence: String(localized: "Stopped after a long silence. Your text is kept."),
+            savedOffline: String(localized: "Saved. The text appears when you are back online."),
+            microphoneDenied: String(localized: "Allow microphone access to use voice input."),
+            signInAgain: String(localized: "Sign in again to finish this dictation. It is saved on this device."),
+            rejected: String(localized: "Voice input is not available right now. Your dictation is saved on this device."),
+            emptyResult: String(localized: "Didn't catch that."),
+            unfinished: { minutes in String(localized: "Unfinished dictation · \(minutes) min") },
+            restore: String(localized: "Restore"),
+            insert: String(localized: "Insert"),
+            discard: String(localized: "Discard"),
+            showOriginal: String(localized: "Show original"),
+            showTidied: String(localized: "Show tidied")
+        )
+    }
 
     static var launchFixture: String? {
         #if DEBUG
@@ -40,10 +84,7 @@ final class VoiceDictation {
     }
 
     init(fixture: String? = VoiceDictation.launchFixture) {
-        var strings = englishVoiceStrings
-        strings.holdHint = Self.sendHint
-        strings.tapHint = "Tap Done when you finish"
-        strings.emptyResult = "Didn't catch that."
+        let strings = Self.interfaceStrings
         let (store, socket, capture) = Self.transport(fixture)
         #if DEBUG
         self.fixture = fixture
@@ -53,6 +94,7 @@ final class VoiceDictation {
         self.strings = strings
         self.store = store
         self.socket = socket
+        self.capture = capture
         controller = VoiceInputController(configuration: .init(
             endpoint: { throw URLError(.notConnectedToInternet) },
             languages: VoiceInputController.preferredLanguages(),
@@ -60,7 +102,7 @@ final class VoiceDictation {
             surface: "composer",
             onText: { _, _ in },
             store: store,
-            capture: capture,
+            capture: tape.tapping(capture),
             socket: socket))
         controller.configuration.endpoint = endpoint
         controller.configuration.onText = { [weak self] text, info in try await self?.deliver(text, info) }
@@ -73,7 +115,15 @@ final class VoiceDictation {
             return (MemoryVoiceStore(), { _ in FixtureVoiceSocket(transcript: fixture) }, { sink in FixtureVoiceCapture(sink: sink) })
         }
         #endif
-        return (FileVoiceStore.shared, URLSessionVoiceSocket.factory, MicrophoneCapture.factory(queue: AudioSessionQueue.queue))
+        let socket: VoiceSocketFactory = { url in
+            let configuration = URLSessionConfiguration.default
+            configuration.httpAdditionalHeaders = [InterfaceLanguage.header: InterfaceLanguage.current]
+            let call = InstantNetworkMeter.shared.start(URLRequest(url: url), template: "/voice/stream")
+            let socket = URLSessionVoiceSocket(url: url, configuration: configuration)
+            if let call { return MeteredVoiceSocket(socket, url: url, call: call) }
+            return socket
+        }
+        return (FileVoiceStore.shared, socket, MicrophoneCapture.factory(queue: AudioSessionQueue.queue))
     }
 
     var endpoint: VoiceEndpointProvider {
@@ -86,7 +136,9 @@ final class VoiceDictation {
         }
     }
 
-    var isActive: Bool { active }
+    var recoverableStore: any VoiceStore { SettledVoiceStore(saved: store) { [weak self] in await self?.recordSettled() } }
+
+    var isActive: Bool { active || recordsAlone }
     var needsPermission: Bool { fixture == nil && AVAudioApplication.shared.recordPermission == .undetermined }
 
     func connect(_ model: AppModel) {
@@ -98,7 +150,7 @@ final class VoiceDictation {
     /// Sign-out closes it; another account replaces it.
     private func trackAccount() {
         guard fixture == nil, let model else { return }
-        let account = withObservationTracking { model.accountScope } onChange: { [weak self] in
+        let account = withObservationTracking { model.listeningScope } onChange: { [weak self] in
             Task { @MainActor in self?.trackAccount() }
         }
         guard controller.configuration.standbyAccount != account else { return }
@@ -107,44 +159,66 @@ final class VoiceDictation {
     }
 
     func isOpen(for owner: UUID) -> Bool { self.owner == owner && open }
-    func isRecording(for owner: UUID) -> Bool { self.owner == owner && active }
+    func isRecording(for owner: UUID) -> Bool { self.owner == owner && isActive }
 
     @discardableResult
     func begin(handsFree: Bool, sendsOnRelease: Bool, target: String, owner: UUID, deliver: @escaping Deliver) -> Bool {
-        guard !controller.isActive else { return false }
+        begin(mode: handsFree ? .handsFree : .hold, sendsOnRelease: sendsOnRelease, target: target, owner: owner, deliver: deliver)
+    }
+
+    @discardableResult
+    func begin(mode: VoiceMode, sendsOnRelease: Bool, target: String, owner: UUID, deliver: @escaping Deliver) -> Bool {
+        guard !controller.isActive, !recordsAlone else { return false }
         ReadAloudPlayer.shared.stop()
-        let hint = sendsOnRelease ? Self.sendHint : Self.insertHint
-        if strings.holdHint != hint { strings.holdHint = hint }
+        VoiceNotePlayer.shared.stop()
+        tape.reset()
         let previous = controller.session
         controller.configuration.target = target
-        guard let session = controller.begin(mode: handsFree ? .handsFree : .hold), session !== previous else { return false }
+        guard let session = controller.begin(mode: mode), session !== previous else { return false }
         delivery = (session.id, sendsOnRelease, deliver)
+        unsettled = session
         self.owner = owner
         sync()
         return true
     }
 
-    func armCancel(_ armed: Bool, owner: UUID) {
-        guard self.owner == owner, controller.isActive else { return }
-        controller.armCancel(armed)
-    }
-
     func finish(owner: UUID, stoppedBy: VoiceStop? = nil) {
         guard self.owner == owner else { return }
-        controller.armCancel(false)
+        stopRecordingAlone()
         controller.finish(stoppedBy: stoppedBy)
         sync()
     }
 
     func cancel(owner: UUID) {
         guard self.owner == owner else { return }
-        controller.armCancel(false)
+        stopRecordingAlone()
         controller.cancel()
         sync()
     }
 
+    func recordAlone(owner: UUID) {
+        guard self.owner == owner, !recordsAlone, !aloneEnded else { return }
+        recordsAlone = true
+        let sink = VoiceCaptureSink(samples: { [tape] in tape.append($0) },
+                                    interrupted: { [weak self] in self?.aloneEnded = true }, resumed: {})
+        aloneTask = Task { [weak self, capture] in
+            let started = try? await capture(sink)
+            guard let self, !Task.isCancelled else { started?.stop(); return }
+            alone = started
+            if started == nil { aloneEnded = true }
+        }
+    }
+
+    private func stopRecordingAlone() {
+        aloneTask?.cancel(); aloneTask = nil
+        alone?.stop(); alone = nil
+        if recordsAlone { recordsAlone = false }
+        if aloneEnded { aloneEnded = false }
+    }
+
     func detach(owner: UUID) {
         guard self.owner == owner else { return }
+        stopRecordingAlone()
         delivery = nil
         self.owner = nil
         if controller.session != nil { controller.detach() }
@@ -152,6 +226,7 @@ final class VoiceDictation {
     }
 
     func cancel() {
+        stopRecordingAlone()
         delivery = nil
         controller.cancel()
         sync()
@@ -180,6 +255,24 @@ final class VoiceDictation {
         let view = controller.view
         if open != view.open { open = view.open }
         if active != view.isActive { active = view.isActive }
+        if !view.open { settleRecord() }
+    }
+
+    private func recordSettled() async {
+        guard unsettled != nil else { return }
+        await withCheckedContinuation { settling.append($0) }
+    }
+
+    private func settleRecord() {
+        guard let session = unsettled else { return }
+        Task {
+            await session.flushed()
+            guard unsettled === session else { return }
+            unsettled = nil
+            let waiting = settling
+            settling = []
+            waiting.forEach { $0.resume() }
+        }
     }
 
     private func deliver(_ text: String, _ info: VoiceTextInfo) async throws {
@@ -189,9 +282,28 @@ final class VoiceDictation {
     }
 
     static func ending(_ info: VoiceTextInfo, sendsOnRelease: Bool) -> Ending {
+        if info.mode == .handsFree && info.stoppedBy == nil { return .inserted }
         guard info.mode == .hold && info.stoppedBy == nil else { return .done }
         return sendsOnRelease ? .released : .inserted
     }
+}
+
+private struct SettledVoiceStore: VoiceStore {
+    let saved: any VoiceStore
+    let settled: @MainActor @Sendable () async -> Void
+
+    func sessions() async throws -> [String] {
+        await settled()
+        return try await saved.sessions()
+    }
+
+    func append(_ session: String, _ record: JournalRecord) async throws { try await saved.append(session, record) }
+    func read(_ session: String) async throws -> [JournalRecord] { try await saved.read(session) }
+    func putFrames(_ session: String, first: Int, _ frames: [Data]) async throws { try await saved.putFrames(session, first: first, frames) }
+    func getFrames(_ session: String, from: Int, to: Int) async throws -> [Data] { try await saved.getFrames(session, from: from, to: to) }
+    func frameEnd(_ session: String) async throws -> Int { try await saved.frameEnd(session) }
+    func dropFrames(_ session: String, below: Int) async throws { try await saved.dropFrames(session, below: below) }
+    func remove(_ session: String) async throws { try await saved.remove(session) }
 }
 
 extension AppModel {
@@ -200,10 +312,11 @@ extension AppModel {
               var parts = URLComponents(url: base.appendingPathComponent("api/v1/voice/stream"), resolvingAgainstBaseURL: false)
         else { throw URLError(.notConnectedToInternet) }
         parts.scheme = parts.scheme == "http" ? "ws" : "wss"
+        if let owner = activeOwnerID { parts.queryItems = [URLQueryItem(name: "owner", value: owner)] }
         guard let url = parts.url else { throw URLError(.badURL) }
         do {
             return VoiceEndpoint(url: url, token: try await client.bearerToken())
-        } catch is ClerkTokenError {
+        } catch ClerkTokenError.notSignedIn {
             throw VoiceEndpointError.unauthorized
         }
     }
@@ -287,5 +400,52 @@ enum AudioSessionQueue {
 
     static func run<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in queue.async { continuation.resume(with: Result { try work() }) } }
+    }
+}
+
+@MainActor
+private final class MeteredVoiceSocket: VoiceSocket {
+    private let socket: any VoiceSocket
+    private let call: InstantNetworkCall
+    private var opened = false
+    var onOpen: (@MainActor () -> Void)?
+    var onText: (@MainActor (String) -> Void)?
+    var onClose: (@MainActor () -> Void)?
+    var bufferedAmount: Int { socket.bufferedAmount }
+
+    init(_ socket: any VoiceSocket, url: URL, call: InstantNetworkCall) {
+        self.socket = socket
+        self.call = call
+        socket.onOpen = { [weak self] in
+            self?.opened = true
+            self?.call.attach(response: HTTPURLResponse(url: url, statusCode: 101, httpVersion: nil, headerFields: nil))
+            self?.onOpen?()
+        }
+        socket.onText = { [weak self] text in
+            self?.call.add(received: Int64(text.utf8.count))
+            self?.onText?(text)
+        }
+        socket.onClose = { [weak self] in
+            guard let self else { return }
+            call.finish(error: opened ? nil : URLError(.cannotConnectToHost))
+            onClose?()
+        }
+    }
+
+    deinit { call.finish(error: CancellationError()) }
+
+    func send(text: String) throws {
+        try socket.send(text: text)
+        call.add(sent: Int64(text.utf8.count))
+    }
+
+    func send(data: Data) throws {
+        try socket.send(data: data)
+        call.add(sent: Int64(data.count))
+    }
+
+    func close(code: Int) {
+        call.finish(error: code == 1000 && opened ? nil : CancellationError())
+        socket.close(code: code)
     }
 }

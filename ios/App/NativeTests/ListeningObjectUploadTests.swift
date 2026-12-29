@@ -43,8 +43,7 @@ final class ListeningObjectUploadTests: XCTestCase {
         let fixture = try UploadFixture(); defer { fixture.close() }
         var urls: [URL] = []
         do {
-            try await fixture.sync(wifiOnly: true) { request, _ in
-                XCTAssertFalse(request.allowsCellularAccess)
+            try await fixture.sync { request, _ in
                 urls.append(request.url!)
                 throw InstantClientError.unexpectedHTTPStatus(403)
             }
@@ -52,7 +51,7 @@ final class ListeningObjectUploadTests: XCTestCase {
         } catch { }
         XCTAssertEqual(try fixture.queue.batches().count, 1)
         XCTAssertEqual(fixture.state.confirmations, 0)
-        try await fixture.sync(wifiOnly: true) { request, _ in
+        try await fixture.sync { request, _ in
             urls.append(request.url!); fixture.state.stored = true
         }
         XCTAssertEqual(urls.count, 2)
@@ -66,12 +65,12 @@ final class ListeningObjectUploadTests: XCTestCase {
                 "status": "upload", "url": "https://bucket.example.invalid/object", "headers": headers,
             ]))
         }
-        let request = try ListeningObjectUpload.request(ticket(["Content-Type": "application/json", "If-None-Match": "*"]), wifiOnly: true)
+        let request = try ListeningObjectUpload.request(ticket(["Content-Type": "application/json", "If-None-Match": "*"]))
         XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"), "*")
-        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization")); XCTAssertFalse(request.allowsCellularAccess)
-        XCTAssertNoThrow(try ListeningObjectUpload.request(ticket(["Content-Type": "application/json"]), wifiOnly: false), "Old signed tickets stay readable")
-        XCTAssertThrowsError(try ListeningObjectUpload.request(ticket(["If-None-Match": "another-value"]), wifiOnly: false))
-        XCTAssertThrowsError(try ListeningObjectUpload.request(ticket(["Authorization": "synthetic"]), wifiOnly: false))
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization")); XCTAssertTrue(request.allowsCellularAccess)
+        XCTAssertNoThrow(try ListeningObjectUpload.request(ticket(["Content-Type": "application/json"])), "Old signed tickets stay readable")
+        XCTAssertThrowsError(try ListeningObjectUpload.request(ticket(["If-None-Match": "another-value"])))
+        XCTAssertThrowsError(try ListeningObjectUpload.request(ticket(["Authorization": "synthetic"])))
     }
 
     func testConditionalPUTConflictKeepsAudioAndReconcilesThroughTheAPI() async throws {
@@ -128,7 +127,7 @@ final class ListeningObjectUploadTests: XCTestCase {
         let fixture = try UploadFixture(); defer { fixture.close() }
         var current = true
         do {
-            try await ListeningObjectUpload.sync(client: fixture.client, batch: fixture.batch, store: fixture.store, wifiOnly: false,
+            try await ListeningObjectUpload.sync(client: fixture.client, batch: fixture.batch, store: fixture.store,
                 isCurrent: { current }) { _, _ in fixture.state.stored = true; current = false }
             XCTFail("The replaced account cannot complete an upload")
         } catch { }
@@ -139,7 +138,7 @@ final class ListeningObjectUploadTests: XCTestCase {
     func testAccountChangeAfterConfirmationStillKeepsAudio() async throws {
         let fixture = try UploadFixture(); defer { fixture.close() }
         do {
-            try await ListeningObjectUpload.sync(client: fixture.client, batch: fixture.batch, store: fixture.store, wifiOnly: false,
+            try await ListeningObjectUpload.sync(client: fixture.client, batch: fixture.batch, store: fixture.store,
                 isCurrent: { fixture.state.confirmations == 0 }) { _, _ in fixture.state.stored = true }
             XCTFail("A stale confirmation must not remove audio")
         } catch { }
@@ -147,28 +146,7 @@ final class ListeningObjectUploadTests: XCTestCase {
         XCTAssertFalse(try fixture.store.recordings().isEmpty)
     }
 
-    func testBackgroundCleanupRequiresTheSameUserAndLoginSession() throws {
-        let data = try JSONSerialization.data(withJSONObject: ["sub": "alice", "sid": "login-one"])
-        let payload = data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        var request = URLRequest(url: URL(string: "https://synthetic.invalid")!)
-        request.setValue("Bearer header.\(payload).signature", forHTTPHeaderField: "Authorization")
-        XCTAssertNoThrow(try ListeningBackgroundUpload.verifyCurrentOwner(request, current: .init(userID: "alice", sessionID: "login-one")))
-        XCTAssertThrowsError(try ListeningBackgroundUpload.verifyCurrentOwner(request, current: .init(userID: "alice", sessionID: "login-two")))
-        XCTAssertThrowsError(try ListeningBackgroundUpload.verifyCurrentOwner(request, current: .init(userID: "bob", sessionID: "login-one")))
-        XCTAssertThrowsError(try ListeningBackgroundUpload.verifyCurrentOwner(request, current: nil))
-    }
-
-    func testBackgroundReceiptRejectsUnrelatedGoneAndMismatchedAcceptance() throws {
-        let fixture = try UploadFixture(); defer { fixture.close() }
-        let wrong = Data("{\"status\":\"accepted\",\"batchId\":\"wrong\",\"streamId\":\"wrong\",\"sequence\":1}".utf8)
-        XCTAssertThrowsError(try ListeningBackgroundUpload.validateBatchResponse(status: 202, body: wrong, batch: fixture.batch, store: fixture.store))
-        XCTAssertThrowsError(try ListeningBackgroundUpload.validateBatchResponse(status: 410, body: Data("{\"error\":{\"code\":\"expired\"}}".utf8), batch: fixture.batch, store: fixture.store))
-        XCTAssertThrowsError(try ListeningBackgroundUpload.validateBatchResponse(status: 409, body: Data("{\"error\":{\"code\":\"batch_deleted\"}}".utf8), batch: fixture.batch, store: fixture.store))
-        XCTAssertNoThrow(try ListeningBackgroundUpload.validateBatchResponse(status: 410, body: Data("{\"error\":{\"code\":\"batch_deleted\"}}".utf8), batch: fixture.batch, store: fixture.store))
-        XCTAssertFalse(try fixture.store.recordings().isEmpty, "Receipt validation alone never deletes audio")
-    }
-
-    func testRealS3BackgroundUploadKeepsLocalFileUntilAPIConfirmation() async throws {
+    func testRealS3UploadKeepsLocalFileUntilAPIConfirmation() async throws {
         guard let path = ProcessInfo.processInfo.environment["IMPO_S3_PROBE_PATH"] else {
             throw XCTSkip("Opt-in real S3 signed URL canary")
         }
@@ -178,20 +156,16 @@ final class ListeningObjectUploadTests: XCTestCase {
         let scope = "s3-canary-" + UUID().uuidString
         let store = try ListeningStore(scope: scope)
         defer { try? FileManager.default.removeItem(at: store.directory) }
-        let item = PendingRecording(id: UUID().uuidString.lowercased(), startedAt: Date().addingTimeInterval(-2), endedAt: Date(), hasSpeech: true, ready: true)
+        let item = PendingRecording(id: UUID().uuidString.lowercased(), startedAt: Date().addingTimeInterval(-2), endedAt: Date(), ready: true)
         try store.save(item); try Data("local audio canary".utf8).write(to: store.audioURL(item.id))
         let queue = ListeningBatchStore(store: store)
         let batch = try XCTUnwrap(queue.seal().first)
         // This opt-in transport test uses the exact bytes bound to the supplied signed URL.
         try payload.write(to: queue.payloadURL(batch.batchId), options: .atomic)
-        let request = try ListeningObjectUpload.request(probe.ticket, wifiOnly: false)
-        let background = ListeningBackgroundUpload(identifier: "ai.impo.s3-probe." + UUID().uuidString)
-        try await background.uploadObject(request: request, batch: batch, store: store)
+        let request = try ListeningObjectUpload.request(probe.ticket)
+        try await ListeningObjectUpload.upload(request, file: queue.payloadURL(batch.batchId))
         XCTAssertEqual(try Data(contentsOf: queue.payloadURL(batch.batchId)), payload)
         XCTAssertFalse(try store.recordings().isEmpty, "An S3 200 is not permission to delete local audio")
-        // The active app uses the same immutable file through a foreground session.
-        try await ListeningObjectUpload.upload(request, file: queue.payloadURL(batch.batchId))
-        XCTAssertFalse(try store.recordings().isEmpty)
     }
 }
 
@@ -207,7 +181,7 @@ private final class UploadFixture {
     let client: InstantClient
     init() throws {
         store = try ListeningStore(scope: scope, root: root)
-        let item = PendingRecording(id: UUID().uuidString.lowercased(), startedAt: Date().addingTimeInterval(-2), endedAt: Date(), hasSpeech: true, ready: true)
+        let item = PendingRecording(id: UUID().uuidString.lowercased(), startedAt: Date().addingTimeInterval(-2), endedAt: Date(), ready: true)
         try store.save(item); try Data(repeating: 67, count: 512_000).write(to: store.audioURL(item.id))
         queue = ListeningBatchStore(store: store)
         batch = try XCTUnwrap(queue.seal().first)
@@ -218,8 +192,8 @@ private final class UploadFixture {
         session = URLSession(configuration: configuration)
         client = InstantClient(baseURL: URL(string: "https://\(host)")!, bearerToken: "instant-dev-alice", session: session)
     }
-    func sync(wifiOnly: Bool = false, transfer: (URLRequest, URL) async throws -> Void) async throws {
-        try await ListeningObjectUpload.sync(client: client, batch: batch, store: store, wifiOnly: wifiOnly, transfer: transfer)
+    func sync(transfer: (URLRequest, URL) async throws -> Void) async throws {
+        try await ListeningObjectUpload.sync(client: client, batch: batch, store: store, transfer: transfer)
     }
     func close() { session.invalidateAndCancel(); try? FileManager.default.removeItem(at: root) }
 }

@@ -72,14 +72,58 @@ final class FamilyEverydayTests: XCTestCase {
         XCTAssertEqual(EverydayProtocol.requests.last?.body?["allDay"] as? Bool, false)
     }
 
+    func testOwnerReadsCreatesAndResetsTheGroupCode() async throws {
+        let (api, session) = client(owner: "f1")
+        defer { session.invalidateAndCancel() }
+        let code = GroupCode(value: "ABCD-EF23", link: "https://impo.ai/join/ABCD-EF23", expiresAt: "2026-12-10T10:00:00Z")
+        let reply = #"{"code":{"value":"\#(code.value)","link":"\#(code.link)","expiresAt":"\#(code.expiresAt)"}}"#
+        EverydayProtocol.script = [.reply(200, #"{"code":null}"#), .reply(200, reply), .reply(200, reply), .reply(200, reply),
+                                   .reply(200, #"{"code":{"value":"WXYZ-2345","link":"https://impo.ai/join/WXYZ-2345","expiresAt":"2026-12-11T10:00:00Z"}}"#)]
+
+        let missing = try await api.familyCode()
+        let created = try await api.createFamilyCode()
+        let reopened = try await api.createFamilyCode()
+        let read = try await api.familyCode()
+        let reset = try await api.resetFamilyCode()
+
+        XCTAssertNil(missing)
+        XCTAssertEqual(created, code)
+        XCTAssertEqual(reopened, code)
+        XCTAssertEqual(read, code)
+        XCTAssertEqual(reset.value, "WXYZ-2345")
+        XCTAssertEqual(reset.link, "https://impo.ai/join/WXYZ-2345")
+        XCTAssertEqual(EverydayProtocol.requests.map { "\($0.method) \($0.path)" }, [
+            "GET /api/v1/family/code", "POST /api/v1/family/code", "POST /api/v1/family/code",
+            "GET /api/v1/family/code", "POST /api/v1/family/code/reset"
+        ])
+        for request in EverydayProtocol.requests {
+            XCTAssertEqual(request.owner, "f1")
+            XCTAssertEqual(request.authorization, "Bearer fixture")
+            if request.method == "POST" { XCTAssertEqual(request.body, NSDictionary()) }
+            else { XCTAssertNil(request.body) }
+        }
+
+        EverydayProtocol.respond(#"{"error":{"code":"family_owner_only","message":"Owner only.","retryable":false}}"#, status: 403)
+        do {
+            _ = try await api.createFamilyCode()
+            XCTFail("Expected 403")
+        } catch let error as InstantAPIError {
+            XCTAssertEqual(error.code, "family_owner_only")
+            XCTAssertEqual(FamilyText.message(for: error), "Owner only.")
+        }
+    }
+
     func testTheCodeCheckSendsNoAccountAndRedeemDoes() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [EverydayProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        EverydayProtocol.respond(#"{"invite":{"family":{"name":"The Lins","people":[{"name":"Mei","imageUrl":null}]},"from":{"userId":"u1","name":"Mei","self":false},"email":"lin@example.com","contact":"l•••@example.com","expiresAt":"2026-11-28T00:00:00.000Z"}}"#)
+        EverydayProtocol.respond(#"{"invite":{"family":{"name":"The Lins","people":[{"name":"Mei","imageUrl":null}]},"from":{"userId":"u1","name":"Mei","self":false},"expiresAt":"2026-11-28T00:00:00.000Z"}}"#)
         let invite = try await InstantClient.checkInviteCode("ABCD-EF23", baseURL: URL(string: "https://everyday.invalid")!, session: session)
-        XCTAssertEqual(invite.family.name, "The Lins"); XCTAssertEqual(invite.from.name, "Mei")
+        XCTAssertEqual(invite.family.name, "The Lins")
+        XCTAssertEqual(invite.family.people.map(\.name), ["Mei"])
+        XCTAssertEqual(invite.from.name, "Mei")
+        XCTAssertEqual(invite.expiresAt, "2026-11-28T00:00:00.000Z")
         XCTAssertNil(EverydayProtocol.requests.last?.authorization, "a check before sign-in carries no token")
         XCTAssertEqual(EverydayProtocol.requests.last?.body?["code"] as? String, "ABCD-EF23")
 
@@ -93,6 +137,16 @@ final class FamilyEverydayTests: XCTestCase {
         let family = try await api.redeemInviteCode("ABCD-EF23")
         XCTAssertEqual(family.name, "The Lins")
         XCTAssertEqual(EverydayProtocol.requests.last?.authorization, "Bearer fixture")
+
+        XCTAssertFalse(family.sharesLocation)
+        EverydayProtocol.respond(#"{"error":{"code":"member_limit","message":"The group is full.","retryable":false}}"#, status: 409)
+        do {
+            _ = try await api.redeemInviteCode("ABCD-EF23")
+            XCTFail("Expected 409")
+        } catch let error as InstantAPIError {
+            XCTAssertEqual(error.statusCode, 409)
+            XCTAssertEqual(FamilyEverydayRules.message(for: error, invite: invite), "The Lins is full. Ask Mei to make room.")
+        }
     }
 
     func testCopiedInviteHintDetectsEachChangeWithoutReadingText() {
@@ -109,6 +163,45 @@ final class FamilyEverydayTests: XCTestCase {
         XCTAssertTrue(hint.begin(change: 9))
         hint.detected(change: 9, hasLink: true)
         XCTAssertTrue(hint.hasLink)
+        XCTAssertTrue(hint.offers)
+    }
+
+    func testCopiedInviteHintIsOfferedUntilClosedAndSkipsTheAppsOwnCopies() {
+        var hint = CopiedInviteLinkHint()
+        XCTAssertFalse(hint.offers)
+        hint.close()
+        XCTAssertNil(hint.handled, "nothing detected yet, nothing to close")
+
+        XCTAssertTrue(hint.begin(change: 3))
+        hint.detected(change: 3, hasLink: true)
+        XCTAssertTrue(hint.offers)
+        hint.leaving(change: 3)
+        XCTAssertTrue(hint.offers, "leaving with the same clipboard keeps the offer for the next return")
+        hint.close()
+        XCTAssertFalse(hint.offers)
+        XCTAssertEqual(hint.handled, 3)
+        XCTAssertFalse(hint.begin(change: 3))
+
+        var relaunched = CopiedInviteLinkHint(handled: 3)
+        XCTAssertFalse(relaunched.begin(change: 3), "a closed copy is not offered after a relaunch")
+        relaunched.detected(change: 3, hasLink: true)
+        XCTAssertFalse(relaunched.offers)
+
+        XCTAssertTrue(relaunched.begin(change: 4))
+        relaunched.detected(change: 4, hasLink: true)
+        XCTAssertTrue(relaunched.offers, "a new copy from another app is offered")
+
+        var own = CopiedInviteLinkHint()
+        XCTAssertTrue(own.begin(change: 10))
+        own.detected(change: 10, hasLink: false)
+        own.leaving(change: 11)
+        XCTAssertEqual(own.handled, 11, "a copy made while the app was in front is the app's own")
+        XCTAssertFalse(own.begin(change: 11))
+        own.detected(change: 11, hasLink: true)
+        XCTAssertFalse(own.offers)
+        XCTAssertTrue(own.begin(change: 12))
+        own.detected(change: 12, hasLink: true)
+        XCTAssertTrue(own.offers)
     }
 
     func testInviteLinksAndCopiedInvites() throws {
@@ -121,7 +214,9 @@ final class FamilyEverydayTests: XCTestCase {
                      "https://evil.example/join/ABCD-EF23", "ai.impo://share?code=ABCD-EF23", "ai.impo://join"] {
             XCTAssertNil(FamilyEverydayRules.inviteCode(in: try XCTUnwrap(URL(string: link))), link)
         }
-        let message = FamilyText.inviteMessage(from: "Ada", family: "The Smiths", code: "WXYZ-2345", expires: "Nov 25, 2026")
+        let code = GroupCode(value: "WXYZ-2345", link: "https://impo.ai/join/WXYZ-2345", expiresAt: "2026-12-10T10:00:00Z")
+        let message = FamilyText.inviteMessage(family: "The Smiths", code: code)
+        XCTAssertEqual(message, "Download or open Impo\nhttps://impo.ai/join/WXYZ-2345\nJoin “The Smiths” with code WXYZ-2345")
         XCTAssertEqual(FamilyEverydayRules.copiedInvite(message), "WXYZ-2345", "the shared message")
         XCTAssertEqual(FamilyEverydayRules.copiedInvite("Impo 邀请码 WXYZ-2345 https://impo.ai/join/WXYZ-2345"), "WXYZ-2345", "the page's Copy invite")
         XCTAssertEqual(FamilyEverydayRules.copiedInvite("Impo invite code WXYZ-2345"), "WXYZ-2345", "a code with Impo and no link")
@@ -138,7 +233,11 @@ final class FamilyEverydayTests: XCTestCase {
         XCTAssertNil(FamilyEverydayRules.normalizedCode("ABCD-EFO3"), "O is not in the alphabet")
         XCTAssertEqual(FamilyEverydayRules.codeFieldText("abcde"), "ABCD-E")
         XCTAssertEqual(FamilyEverydayRules.codeFieldText("ab-cd-ef-23-99"), "ABCD-EF23")
-        XCTAssertEqual(FamilyEverydayRules.codeIn("Mei invited you. Your code: ABCD-EF23. It works for 14 days."), "ABCD-EF23")
+        XCTAssertEqual(FamilyEverydayRules.codeFieldEdit(previous: "", "Join my group on Impo with code ABCD-EF23 at impo.ai"), "ABCD-EF23")
+        XCTAssertEqual(FamilyEverydayRules.codeFieldEdit(previous: "", "Join me: https://impo.ai/join/WXYZ-2345"), "WXYZ-2345")
+        XCTAssertEqual(FamilyEverydayRules.codeFieldEdit(previous: "ABCD-EF2", "ABCD-EF23"), "ABCD-EF23")
+        XCTAssertEqual(FamilyEverydayRules.codeFieldEdit(previous: "", "MPNV"), "MPNV")
+        XCTAssertEqual(FamilyEverydayRules.codeIn("Mei invited you. Your code: ABCD-EF23."), "ABCD-EF23")
         XCTAssertNil(FamilyEverydayRules.codeIn("No code here, just words."))
         XCTAssertFalse(FamilyEverydayRules.showsOwnTools(onboarded: false), "joining a Family alone never shows own tools")
         XCTAssertTrue(FamilyEverydayRules.showsOwnTools(onboarded: true))
@@ -288,10 +387,41 @@ final class FamilyLocationsTests: XCTestCase {
         return (InstantClient(baseURL: URL(string: "https://everyday.invalid")!, bearerToken: "fixture", session: session), session)
     }
 
+    func testManualGroupLocationIsSeparateFromDeviceReports() async throws {
+        let (api, session) = client()
+        defer { session.invalidateAndCancel() }
+        let owner = "7b0f4d36-5b8a-4f53-9d1e-0c4c2b8b9a11"
+        EverydayProtocol.respond(#"{"members":[{"person":{"userId":"u1","name":"Lin","self":true},"role":"owner","sharing":false,"locationControl":{"point":null}},{"person":{"userId":"u2","name":"Leo","self":false},"role":"member","sharing":false}]}"#)
+        let members = try await api.owner(owner).familyLocations()
+        XCTAssertNotNil(members[0].locationControl)
+        XCTAssertNil(members[0].location)
+        XCTAssertNil(members[1].locationControl)
+        let point = try XCTUnwrap(GroupCoordinate("0, -73.1"))
+        EverydayProtocol.respond(#"{"point":{"latitude":0,"longitude":-73.1,"at":"2026-12-19T10:00:00.000Z"}}"#)
+        let saved = try await api.owner(owner).setFixedGroupLocation(point)
+        XCTAssertEqual(saved.point, point)
+        let request = try XCTUnwrap(EverydayProtocol.requests.last)
+        XCTAssertEqual(request.owner, owner)
+        XCTAssertEqual(request.method, "PUT")
+        XCTAssertEqual(request.path, "/api/v1/family/locations/fixed")
+        XCTAssertEqual(request.body?["point"] as? [String: Double], ["latitude": 0, "longitude": -73.1])
+    }
+
+    func testManualGroupCoordinatesRoundTripFromTheDisplayedMap() {
+        for (lat, lon) in [(39.99, 116.39), (37.77, -122.42), (-33.87, 151.21)] {
+            let shown = FamilyGeo.display(lat, lon)
+            let point = GroupCoordinate(displayLatitude: shown.latitude, displayLongitude: shown.longitude)
+            XCTAssertEqual(point.latitude, lat, accuracy: 0.000001)
+            XCTAssertEqual(point.longitude, lon, accuracy: 0.000001)
+            XCTAssertNotNil(GroupCoordinate(point.text))
+        }
+        for invalid in ["", "1,", "-90.1,0", "0,181", "NaN,0", "0,1,2"] { XCTAssertNil(GroupCoordinate(invalid)) }
+    }
+
     func testLocationsDecodeAndReportsSendEveryField() async throws {
         let (api, session) = client()
         defer { session.invalidateAndCancel() }
-        EverydayProtocol.respond(#"{"members":[{"person":{"userId":"u1","name":"Lin","imageUrl":null,"self":true},"role":"owner","location":{"latitude":39.99,"longitude":116.39,"accuracy":12.5,"at":"2026-11-17T10:00:00.000Z"}},{"person":{"userId":"u2","name":"Dave","imageUrl":null,"self":false},"role":"member","location":null}]}"#)
+        EverydayProtocol.respond(#"{"members":[{"person":{"userId":"u1","name":"Lin","imageUrl":null,"self":true},"role":"owner","sharing":true,"location":{"latitude":39.99,"longitude":116.39,"accuracy":12.5,"at":"2026-11-17T10:00:00.000Z"}},{"person":{"userId":"u2","name":"Dave","imageUrl":null,"self":false},"role":"member","location":null}]}"#)
         let members = try await api.familyLocations()
         XCTAssertEqual(EverydayProtocol.requests.last.map { "\($0.method) \($0.path)" }, "GET /api/v1/family/locations")
         XCTAssertNil(EverydayProtocol.requests.last?.owner, "Family routes need no Impo-Owner")
@@ -299,7 +429,8 @@ final class FamilyLocationsTests: XCTestCase {
         XCTAssertTrue(members[0].person.isSelf)
         XCTAssertEqual(members[0].location?.accuracy, 12.5)
         XCTAssertNotNil(members[0].location?.date)
-        XCTAssertNil(members[1].location, "no report yet")
+        XCTAssertFalse(members[1].sharing)
+        XCTAssertNil(members[1].location)
 
         EverydayProtocol.respond(#"{"stored":1}"#)
         let at = Date(timeIntervalSince1970: 1_763_000_000)

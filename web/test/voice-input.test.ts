@@ -1,14 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { CaptureSink } from "@nomoat/voice-input/client";
-import { englishVoiceStrings, voiceKeyHintText } from "@nomoat/voice-input/react";
+import { voiceKeyHintText } from "@nomoat/voice-input/react";
 import {
   classifyVoiceError,
-  composerPanelStrings,
   composerVoiceStrings,
   impoVoiceCapture,
   VoiceInputError,
+  voiceNoticeText,
   voiceRecoveryDescription,
+  voiceStreamAddress,
 } from "../src/voice-input.ts";
 
 const sink: CaptureSink = { samples() {}, interrupted() {}, resumed() {} };
@@ -59,17 +60,15 @@ test("the composer's key hint names Space and /", () => {
   assert.equal(composerVoiceStrings.spaceKey, "Space");
 });
 
-test("the hold footer says send in voice mode and insert in text mode", () => {
-  assert.equal(composerPanelStrings({ mode: "voice", keys: false }).holdHint, "Release to send · Slide up to cancel");
-  assert.equal(composerPanelStrings({ mode: "voice", keys: true }).holdHint, "Release to send · Slide up to cancel");
-  assert.equal(composerPanelStrings({ mode: "text", keys: false }).holdHint, "Release to insert · Slide up to cancel");
-  assert.equal(composerPanelStrings({ mode: "text", keys: true }).holdHint, englishVoiceStrings.holdHint);
-  assert.equal(composerPanelStrings({ mode: "text", keys: true }).releaseToCancel, "Release to cancel");
+test("every notice of the dictation has words", () => {
+  for (const notice of ["empty", "microphone", "unauthorized", "rejected", "limit", "silence", "pending"] as const)
+    assert.ok(voiceNoticeText(notice).trim(), notice);
 });
 
-test("hands-free names the way it started: the bar, or Space", () => {
-  assert.equal(composerPanelStrings({ mode: "voice", keys: false }).tapHint, "Tap the bar again or Done when you finish");
-  assert.equal(composerPanelStrings({ mode: "voice", keys: true }).tapHint, "Press Space again or tap Done when you finish");
-  assert.equal(composerPanelStrings({ mode: "text", keys: true }).tapHint, "Press Space again or tap Done when you finish");
-  assert.deepEqual(composerPanelStrings({ mode: "voice", keys: false }), composerVoiceStrings);
+test("the voice stream names the open Group, as Impo-Owner does for HTTP, and nothing in Personal", () => {
+  assert.equal(voiceStreamAddress("/api/v1", undefined, "https://app.impo.ai/chat"), "wss://app.impo.ai/api/v1/voice/stream");
+  assert.equal(
+    voiceStreamAddress("http://127.0.0.1:8787/api/v1", "7d1f3c52-8a4e-4b6f-9c2d-0e5a6b7c8d9e", "http://localhost:5173/"),
+    "ws://127.0.0.1:8787/api/v1/voice/stream?owner=7d1f3c52-8a4e-4b6f-9c2d-0e5a6b7c8d9e",
+  );
 });

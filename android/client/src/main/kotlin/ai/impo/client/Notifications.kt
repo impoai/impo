@@ -24,7 +24,7 @@ import java.util.UUID
 @Serializable data class PushRegistrationReceipt(val registrationId: String)
 @Serializable data class PushRevocationReceipt(val revoked: Boolean)
 /** Where an alert leads: a push that was tapped, or an in-app notice. [ownerId] is the space whose content it shows. */
-data class AlertDestination(val category: String, val targetId: String, val ownerId: String? = null)
+data class AlertDestination(val category: String, val targetId: String, val ownerId: String? = null, val eventId: String? = null)
 
 /**
  * One alert's payload (contracts/notifications.md, Payload). [ownerId] is the owner whose content the alert shows
@@ -35,7 +35,7 @@ data class AlertDestination(val category: String, val targetId: String, val owne
     fun isCurrent(registration: String?, now: Instant = Instant.now()) = registration == registrationId && runCatching { Instant.parse(expiresAt) > now }.getOrDefault(false)
     /** The notification's tag: a session alert takes its session's, so a newer one replaces the older; another alert its event's. */
     val tag: String get() = sessionId?.let(::sessionKey) ?: eventId
-    val destination: AlertDestination get() = AlertDestination(category, targetId, ownerId)
+    val destination: AlertDestination get() = AlertDestination(category, targetId, ownerId, eventId)
     companion object {
         fun parse(data: Map<String, String>): PushRoute? = runCatching {
             require(data["version"] == "1" && data["category"] in NotificationPreferences.categories)
@@ -83,15 +83,24 @@ sealed interface PushMessage {
     }
 }
 
-/** The app badge a message carries, as a decimal string (contracts/read-state.md, App badge). */
+fun backgroundMainChatBadge(data: Map<String, String>, registration: String?, foreground: Boolean): Int? =
+    if (!foreground && !registration.isNullOrBlank() && data["registrationId"] == registration && data["badgeScope"] == "mainChat")
+        appBadgeIn(data) else null
+
+fun chatBadgeNumbers(count: Int, latestFirst: List<ShownAlert>): Map<ShownAlert, Int> {
+    if (count <= 0) return emptyMap()
+    val alerts = badgedAlerts(latestFirst).distinct()
+    return alerts.mapIndexed { index, alert ->
+        alert to when {
+            index == 0 -> (count - alerts.size + 1).coerceAtLeast(1)
+            index < count -> 1
+            else -> 0
+        }
+    }.toMap()
+}
+
 fun appBadgeIn(data: Map<String, String>): Int? = data["appBadge"]?.toIntOrNull()?.takeIf { it >= 0 }
 
-/**
- * The launcher badge is the app badge: the unread chat items of every session the person follows
- * (contracts/read-state.md, App badge). The notifications it counts, session alerts, carry the number and their
- * channels show badges; the other channels, Today's among them, have badges off. Android keeps a channel's badge
- * setting forever, so a channel whose rule changed has a new ID and its old one is deleted.
- */
 object NotificationChannels {
     val categories = NotificationPreferences.categories
     /** The alerts that belong to one session and one item in it (contracts/notifications.md). */
@@ -99,11 +108,12 @@ object NotificationChannels {
     fun id(category: String) = when (category) {
         // Today stopped counting in the badge: its channel shows none, so it has a new ID.
         "brief" -> "impo_brief_v2"
-        in sessionAlerts -> "impo_${category}_v3"
+        "tasks", "scheduledTasks" -> "impo_${category}_v4"
+        "chat" -> "impo_chat_v3"
         else -> "impo_${category}_v2"
     }
-    fun showsBadge(category: String) = category in sessionAlerts
-    val superseded = listOf("impo_chat", "impo_tasks", "impo_scheduledTasks", "impo_chat_v2", "impo_tasks_v2", "impo_scheduledTasks_v2", "impo_brief")
+    fun showsBadge(category: String) = category == "chat"
+    val superseded = listOf("impo_chat", "impo_tasks", "impo_scheduledTasks", "impo_chat_v2", "impo_tasks_v2", "impo_scheduledTasks_v2", "impo_tasks_v3", "impo_scheduledTasks_v3", "impo_brief")
     val badged: Set<String> = categories.filter(::showsBadge).map(::id).toSet()
     val sessions: Set<String> = sessionAlerts.map(::id).toSet()
 }

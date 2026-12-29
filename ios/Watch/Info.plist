@@ -12,6 +12,9 @@
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>ai.impo.echo</string><key>CFBundleURLSchemes</key><array><string>impo</string></array></dict></array>
+  <key>FirebaseCrashlyticsCollectionEnabled</key><false/>
+  <key>ImpoFirebaseDiagnostics</key><string>$(IMPO_FIREBASE_DIAGNOSTICS)</string>
+  <key>ImpoFirebaseCrashProbe</key><string>$(IMPO_FIREBASE_CRASH_PROBE)</string>
   <key>WKApplication</key><true/>
   <key>WKCompanionAppBundleIdentifier</key><string>ai.impo</string>
   <key>WKRunsIndependentlyOfCompanionApp</key><false/>

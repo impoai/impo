@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_transfer_choose_owner">새 그룹 소유자 선택</string>
+    <string name="group_transfer_confirm_title">%1$s을(를) 그룹 소유자로 지정할까요?</string>
+    <string name="group_transfer_make_owner">소유자로 지정</string>
+    <string name="group_transfer_and_leave">이전하고 나가기</string>
+    <string name="group_transfer_limit">%1$s은(는) 이미 최대 30개의 그룹을 소유하고 있어요.</string>
+    <string name="group_admin_make">관리자로 지정</string>
+    <string name="group_admin_remove">관리자 해제</string>
+    <string name="group_admin_confirm_title">%1$s님을 관리자로 지정할까요?</string>
+    <string name="group_admin_confirm_body">관리자는 그룹 소유자와 같은 권한을 가지지만 그룹을 넘기거나 삭제할 수는 없어요.</string>
+    <string name="group_set_by_owner_named">그룹 소유자 %1$s님이 설정했어요.</string>
+    <string name="group_set_by_owner">그룹 소유자가 설정했어요.</string>
+    <string name="vault_saved_by">저장한 사람: %1$s</string>
+    <string name="vault_agent_cant_sign_in_with_it">에이전트가 더 이상 이 로그인으로 로그인할 수 없게 돼요.</string>
+    <string name="trigger_created_by">만든 사람: %1$s</string>
+    <string name="connector_connected_by">%1$s님이 연결함</string>
+    <string name="group_start_with">%1$s 님과 서클 만들기</string>
+    <string name="group_pair_name">%1$s, %2$s</string>
+    <string name="group_pro_member">Impo Pro 회원</string>
+    <string name="group_message_from">보낸 사람: %1$s</string>
+</resources>

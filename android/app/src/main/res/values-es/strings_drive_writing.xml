@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cowrite_new_document">Nuevo documento</string>
+    <string name="cowrite_edit">Editar</string>
+    <string name="cowrite_comment">Comentar en el chat</string>
+    <string name="cowrite_ask">Preguntar a %1$s</string>
+    <string name="cowrite_not_saved">Aún sin guardar</string>
+    <string name="cowrite_unfinished_short">Cambios sin terminar</string>
+    <string name="cowrite_kept_short">Guardado en este dispositivo</string>
+    <string name="cowrite_saved_new">Este archivo ya no estaba en Archivos. Tu texto se guardó como un documento nuevo.</string>
+    <string name="cowrite_combined">Combinado con cambios más recientes.</string>
+    <string name="cowrite_combined_named">Combinado con los cambios que hizo %1$s.</string>
+    <string name="cowrite_same">Las mismas líneas se cambiaron dos veces. Se conservan ambas; lugares por revisar: %1$d.</string>
+    <string name="cowrite_same_named">Tú y %1$s cambiaron las mismas líneas. Se conservan ambas; lugares por revisar: %2$d.</string>
+    <string name="cowrite_conflict">No se pudo combinar tu texto con la versión más reciente. Tu texto se conserva en este dispositivo.</string>
+    <string name="cowrite_refused">No se pudo guardar tu texto. Se conserva en este dispositivo.</string>
+    <string name="cowrite_unfinished">Tienes cambios sin terminar en este dispositivo.</string>
+    <string name="cowrite_kept">Guardado en este dispositivo. Se enviará cuando estés en línea.</string>
+    <string name="cowrite_use_mine">Usar mi texto</string>
+    <string name="cowrite_discard">Descartar</string>
+    <string name="cowrite_discard_text">¿Descartar tu texto?</string>
+    <string name="cowrite_discard_changes_question">¿Descartar tus cambios?</string>
+    <string name="cowrite_discard_changes">Descartar cambios</string>
+    <string name="cowrite_keep_editing">Seguir editando</string>
+    <string name="cowrite_too_long">Este texto es demasiado largo para guardarlo. Acórtalo para terminar.</string>
+    <string name="cowrite_empty">Un archivo no puede estar vacío.</string>
+    <string name="cowrite_newer_named">%1$s guardó cambios. Se combinarán con los tuyos cuando termines.</string>
+    <string name="cowrite_newer">Se guardó una versión más reciente. Se combinará con la tuya cuando termines.</string>
+    <string name="cowrite_remove_file">Quitar archivo</string>
+    <string name="cowrite_you_started">Empezaste %1$s</string>
+    <string name="cowrite_you_changed">Cambiaste %1$s</string>
+    <string name="cowrite_person_started">%1$s empezó %2$s</string>
+    <string name="cowrite_person_changed">%1$s cambió %2$s</string>
+    <string name="cowrite_chat_gone">Este archivo ya no está en Archivos.</string>
+    <string name="cowrite_send_without">Enviar sin el archivo</string>
+    <string name="cowrite_saved_new_short">Guardado como documento nuevo</string>
+    <string name="cowrite_both_kept_short">Se conservaron ambos cambios</string>
+</resources>

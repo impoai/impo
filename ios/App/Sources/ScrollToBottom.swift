@@ -24,6 +24,13 @@ struct ConversationUnreadMessages: Equatable {
     }
 }
 
+enum ConversationJumpLog {
+    static func record(_ jump: ConversationJump) {
+        ListeningDiagnostics.shared.record("chat.jump", ["status": jump.kind.rawValue, "messageId": jump.row, "rows": String(jump.rows),
+            jump.kind == .movedDown ? "points" : "seconds": String(format: "%.1f", jump.amount), "reason": jump.cause])
+    }
+}
+
 /// Impo styling around the same measured conversation component used by Rebyte.
 struct ImpoConversationScrollView: View {
     @Environment(\.primaryPageActive) private var pageActive
@@ -39,10 +46,13 @@ struct ImpoConversationScrollView: View {
     var reveal: ConversationListReveal?
     var followRequest = 0
     var onVisibleRows: ([String]) -> Void = { _ in }
+    var jumpCause: String?
     @State private var selecting: Set<String> = []
     @State private var unread = ConversationUnreadTracker()
     @State private var pendingHistory: HistoryEdge?
     @State private var latestVisibleRows: [String] = []
+    @State private var moments = RewindMomentRoute()
+    @State private var files = DriveLinkRoute()
 
     private struct HistoryEdge: Equatable {
         let first: String?
@@ -51,10 +61,11 @@ struct ImpoConversationScrollView: View {
 
     var body: some View {
         let historyEdge = HistoryEdge(first: rows.first?.id, count: rows.count)
+        let onJump: ((ConversationJump) -> Void)? = jumpCause == nil ? nil : { ConversationJumpLog.record($0) }
         // Each row is hosted on its own, so selection reaches the list through this closure, not a preference.
         let rows = rows.map { row in
             ConversationListRow(id: row.id, revision: row.revision) {
-                row.content.onPreferenceChange(ResponseSelectionActiveKey.self) { active in
+                row.content.environment(moments).environment(files).onPreferenceChange(ResponseSelectionActiveKey.self) { active in
                     if active { selecting.insert(row.id) } else { selecting.remove(row.id) }
                 }
             }
@@ -64,8 +75,8 @@ struct ImpoConversationScrollView: View {
             // The shared list reports each history edge and visible range only once.
             // Keep those events while inactive, including initial UIKit appearance;
             // dropping them would prevent the retained list from reporting them again.
-            onReachTop: { pendingHistory = historyEdge }, reveal: reveal,
-            onVisibleRows: { latestVisibleRows = $0 }) { status, followLatest in
+            onReachTop: { pendingHistory = historyEdge }, reveal: pageActive && !latestVisibleRows.isEmpty ? reveal : nil,
+            onVisibleRows: { latestVisibleRows = $0 }, cause: jumpCause ?? "update", onJump: onJump) { status, followLatest in
                 let unreadCount = unreadMessages.count(in: unread)
                 Group {
                     if status.showsReturnToLatest {
@@ -73,7 +84,7 @@ struct ImpoConversationScrollView: View {
                             HStack(spacing: AppSpace.s2) {
                                 ImpoIcon("arrow.down", size: 15)
                                 if unreadCount > 0 {
-                                    Text("\(unreadCount) new \(unreadCount == 1 ? "message" : "messages")")
+                                    Text("\(unreadCount) new messages")
                                         .font(AppFont.ui.weight(.medium))
                                 }
                             }.foregroundStyle(InstantStyle.ink)
@@ -84,8 +95,8 @@ struct ImpoConversationScrollView: View {
                                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
                         }
                         .buttonStyle(.plain).padding(.bottom, 10)
-                        .accessibilityLabel(unreadCount == 0 ? "Scroll to bottom" : "\(unreadCount) new messages. Scroll to bottom")
-                        .accessibilityValue(String(unreadCount)).accessibilityIdentifier(identifier)
+                        .accessibilityLabel(unreadCount == 0 ? String(localized: "Scroll to bottom") : String(localized: "\(unreadCount) new messages. Scroll to bottom"))
+                        .accessibilityValue(unreadCount.formatted()).accessibilityIdentifier(identifier)
                         .transition(.opacity.combined(with: .scale(scale: 0.85)))
                     }
                 }
@@ -106,5 +117,7 @@ struct ImpoConversationScrollView: View {
                 if let visible { onVisibleRows(visible) }
             }
             .scrollIndicators(.hidden)
+            .modifier(RewindMomentPresenter(route: moments))
+            .modifier(DriveLinkPresenter(route: files))
     }
 }

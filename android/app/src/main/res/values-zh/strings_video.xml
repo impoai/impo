@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_too_large">该视频压缩后为 %1$s MB，上限是 200 MB。请剪短视频，或分段发送。</string>
+    <string name="video_would_be_too_large">该视频压缩后预计约 %1$s MB，上限是 200 MB。请剪短视频，或分段发送。</string>
+    <string name="video_remove_to_send">移除该视频后，可以继续发送文字。</string>
+    <string name="video_cant_send">无法发送该视频</string>
+    <string name="video_reading">正在读取视频…</string>
+    <string name="video_preparing_progress">正在压缩视频… %1$s</string>
+    <string name="video_uploading_progress">正在上传视频… %1$s</string>
+    <string name="video_couldnt_use">无法使用这个视频，请重新选择。</string>
+    <string name="video_preparing">正在准备视频</string>
+    <string name="video_tile">视频，%1$s</string>
+    <string name="video_play">播放第 %1$d 个视频（共 %2$d 个），%3$s</string>
+    <string name="video_save_failed">无法将这个视频存入「照片」。</string>
+    <string name="video_save_denied">请在「设置」中允许应诺添加到「照片」后再保存视频。</string>
+    <string name="video_download_failed">无法下载这个视频。请检查网络连接后重试。</string>
+    <string name="video_play_failed">无法播放这个视频。</string>
+    <string name="video_check_connection">请检查网络连接后重试。</string>
+    <string name="video_loading">正在加载视频…</string>
+    <string name="camera_take_photo">拍照</string>
+    <string name="camera_record_video">录像</string>
+    <string name="group_list_kind_video">[视频]</string>
+    <string name="group_info_chat_files">图片和文件</string>
+</resources>

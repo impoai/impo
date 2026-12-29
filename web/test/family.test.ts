@@ -1,19 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { ApiError, ImpoClient, ownerScope, personalOnly } from "../src/api/client.ts";
 import { clearAccountStorage, Outbox } from "../src/api/outbox.ts";
 import { queryKeysFor } from "../src/api/sync-logic.ts";
 import type { Message } from "../src/api/types.ts";
 import {
+  activeMembers,
   allow,
   autoEnterFamily,
   callAvailable,
-  canCreateFamily,
+  canChangeRole,
   canDissolve,
   canInvite,
-  canLeave,
   canRemove,
+  canTransferTo,
   confirmingFamilyGate,
   isDissolveFinished,
   authorLabel,
@@ -21,25 +21,26 @@ import {
   familyEnabled,
   familyErrorMessage,
   familyRow,
-  familySettingsShown,
   familyText,
+  groupInviteRequired,
+  groupMemberCount,
   hasPersonal,
   lostFamilyNotice,
   initials,
-  inviteMessage,
   isFamilyOwnerDeletion,
+  isManager,
   isOwnerUnavailable,
-  mayJoin,
   memberDetail,
   memberTitle,
+  pendingMembers,
+  pendingTitle,
+  withMemberRole,
   moveGadgetError,
   pageAvailable,
   noRefusals,
   peopleLine,
   refuse,
-  seatsLeft,
   settingsText,
-  spaceNavigation,
   startedBy,
   recordedBy,
   switchFamilies,
@@ -51,6 +52,19 @@ import {
   type FamilyMember,
   type OwnerContext,
 } from "../src/family.ts";
+
+test("group work uses a kept count while reads refresh and follows active membership", () => {
+  const owner = { status: "active", role: "owner" } as FamilyMember;
+  const pending = { status: "pending", role: "member" } as FamilyMember;
+  const member = { ...pending, status: "active" } as const;
+  assert.equal(groupInviteRequired("owner", groupMemberCount(1)), true);
+  assert.equal(groupInviteRequired("owner", groupMemberCount(undefined)), false);
+  assert.equal(groupInviteRequired("member", 1), false);
+  assert.equal(groupInviteRequired(undefined, 1), false);
+  assert.equal(groupInviteRequired("owner", groupMemberCount(2, undefined, { members: [owner, pending], at: 1 })), true);
+  assert.equal(groupInviteRequired("owner", groupMemberCount(1, { count: 1, at: 1 }, { members: [owner, member], at: 2 })), false);
+  assert.equal(groupInviteRequired("owner", groupMemberCount(1, { count: 2, at: 3 }, { members: [owner, pending], at: 2 })), false);
+});
 
 // contracts/family.md, the parts a client decides.
 const familyId = "7d1f0e2a-3b4c-4d5e-8f60-718293a4b5c6";
@@ -138,13 +152,9 @@ test("403 owner_unavailable reports the Family as gone, only for a Family client
   assert.equal(isOwnerUnavailable(new ApiError("x", 403, "forbidden")), false);
 });
 
-test("a lost Family never tells someone with only a Family that they are back in Personal", () => {
-  // Personal set up: the notice says where they are now.
-  assert.equal(lostFamilyNotice("unavailable", true), "This group is no longer available. You're back in Personal.");
-  assert.equal(lostFamilyNotice("left", true), "You're back in Personal.");
-  // Only a Family (joined by code, never set up Impo): nothing to be back in.
-  assert.equal(lostFamilyNotice("unavailable", false), "This group is no longer available.");
-  assert.equal(lostFamilyNotice("left", false), undefined);
+test("a lost Family says only that it is no longer available, and leaving says nothing, as on iOS", () => {
+  assert.equal(lostFamilyNotice("unavailable"), "This group is no longer available.");
+  assert.equal(lostFamilyNotice("left"), undefined);
   // The profile decides; before it answers, the device's kept state does.
   assert.equal(hasPersonal({ onboarded: true }, true), true);
   assert.equal(hasPersonal({ onboarded: false }, false), false);
@@ -158,7 +168,8 @@ test("a Family that refused this launch is not entered by itself again in this l
   const listed = [personal, smiths];
   // Someone with only a Family is put into the first listed, else the one read.
   assert.equal(autoEnterFamily(listed, undefined, noRefusals), familyId);
-  assert.equal(autoEnterFamily([personal], { id: chens.ownerId }, noRefusals), chens.ownerId);
+  assert.equal(autoEnterFamily([personal], { id: chens.ownerId }, noRefusals), undefined);
+  assert.equal(autoEnterFamily(undefined, { id: chens.ownerId }, noRefusals), chens.ownerId);
   assert.equal(autoEnterFamily(undefined, null, noRefusals), undefined);
 
   // A 403 refuses it (any case of the id): not while it is listed, not as the one read.
@@ -218,11 +229,11 @@ test("local data is keyed by the owner, so a switch never shows another owner's 
   assert.deepEqual(Object.keys(storage), ["impo:draft:bob:main"]);
 });
 
-test("family notices refresh the Family reads and the invites", () => {
-  assert.deepEqual(queryKeysFor("family"), [["family"]]);
+test("family notices refresh the Family reads, the usage and the invites", () => {
+  assert.deepEqual(queryKeysFor("family"), [["family"], ["/usage"]]);
   assert.deepEqual(queryKeysFor("familyInvites"), [["family-invites"]]);
   // The server announces `profile` to everyone whose gate a Family change can open or close.
-  assert.deepEqual(queryKeysFor("profile"), [["/profile"], ["personal-profile"]]);
+  assert.deepEqual(queryKeysFor("profile"), [["/profile"], ["personal-profile"], ["/usage"]]);
 });
 
 test("a Family read that answers 404 waits for a newer profile read before it offers Try again", () => {
@@ -263,11 +274,14 @@ const family: Family = {
   members: 2,
   pending: 1,
   createdAt: "2026-11-11T00:00:00Z",
+  boosted: false,
+  boosts: 0,
 };
 const ownerRow: FamilyMember = {
   id: "m0",
   status: "active",
   role: "owner",
+  boosts: 0,
   person: family.owner,
   contact: null,
   invitedAt: null,
@@ -278,6 +292,7 @@ const bob: FamilyMember = {
   id: "m1",
   status: "active",
   role: "member",
+  boosts: 0,
   person: { userId: "u2", name: "Bob", imageUrl: null, self: false },
   contact: "bo•••@example.com",
   invitedAt: "2026-11-10T00:00:00Z",
@@ -288,6 +303,7 @@ const invite: FamilyMember = {
   id: "i1",
   status: "pending",
   role: "member",
+  boosts: 0,
   person: null,
   contact: "ca•••@example.com",
   invitedAt: "2026-11-11T00:00:00Z",
@@ -298,13 +314,44 @@ const invite: FamilyMember = {
 test("Family errors read by their code", () => {
   const error = (code: string, status = 409) => new ApiError("server text", status, code);
   assert.match(familyErrorMessage(error("member_limit")), /up to 10/);
-  assert.match(familyErrorMessage(error("family_owner_cannot_leave")), /Delete the group/);
   assert.match(familyErrorMessage(error("family_required")), /Open the group first/);
   assert.equal(familyErrorMessage(error("something_new")), "server text");
+  assert.equal(familyErrorMessage(error("family_owner_only", 403)), "server text");
+  assert.equal(familyErrorMessage(new ApiError("", 403, "family_owner_only")), "Only the group owner or an admin can do that.");
   assert.equal(isFamilyOwnerDeletion(error("family_owner")), true);
   assert.equal(isFamilyOwnerDeletion(error("family_owner", 403)), false);
   assert.match(moveGadgetError(error("already_family_gadget")), /already in the group/);
   assert.match(moveGadgetError(error("not_found", 404)), /paired this gadget/);
+});
+
+test("Group permission refusals preserve the server's message", async () => {
+  const examples = [
+    {
+      path: "/profile", method: "PATCH", status: 403, code: "family_owner_only",
+      message: "Only the group owner, Alice, can change Impo's settings in this group.",
+    },
+    ...["/scheduled-tasks/example", "/connectors/custom/example"].map((path) => ({
+      path, method: "PUT", status: 403, code: "author_only",
+      message: "Only the person who added this or the group owner can change it.",
+    })),
+    {
+      path: "/vault/logins/example", method: "GET", status: 403, code: "author_only",
+      message: "Only the person who saved this login can see or change its password.",
+    },
+    {
+      path: "/family/leave", method: "POST", status: 409, code: "family_owner_cannot_leave",
+      message: "Make another member the group owner before you leave, or delete the group.",
+    },
+  ];
+
+  for (const { path, method, status, code, message } of examples) {
+    const api = new ImpoClient("member", async () => "token",
+      async () => Response.json({ error: { code, message } }, { status })).forOwner(familyId);
+    const request = method === "GET" ? api.get(path) : api.mutate(path, {}, method);
+    await assert.rejects(request, (error: unknown) =>
+      error instanceof ApiError && error.status === status && error.code === code &&
+      error.message === message && familyErrorMessage(error) === message);
+  }
 });
 
 const typed = (author?: Message["author"]): Message => ({
@@ -356,35 +403,12 @@ test("in a Family someone else's message goes on the left with their picture and
   assert.equal(authorLabel({ name: "  ", self: false }), undefined);
 });
 
-test("Create a Family shows when the server says so, also for a super admin already in one", () => {
-  assert.equal(canCreateFamily({ family: null, canCreate: true }), true);
-  // An invitee or a former member passes the gate through someone else's Family only.
-  assert.equal(canCreateFamily({ family: null, canCreate: false }), false);
-  // The server does not say; the client does not guess.
-  assert.equal(canCreateFamily({ family: null }), false);
-  assert.equal(canCreateFamily(undefined), false);
-  // Several Families (contracts/family.md): a super admin in one can create another.
-  assert.equal(canCreateFamily({ family: { id: "f" } as never, canCreate: true }), true);
-  // One Family each, except a super admin.
-  assert.equal(mayJoin(false, false), true);
-  assert.equal(mayJoin(true, false), false);
-  assert.equal(mayJoin(true, true), true);
+test("attempting to create a sixth group shows the server's group limit reason", () => {
+  assert.match(familyErrorMessage(new ApiError("Limit", 409, "family_creation_limit")), /5 groups/);
 });
 
-test("joining or creating a Family says that location is shared, in the same words as iOS and Android", () => {
-  assert.equal(familyText.locationTitle, "Your location:");
-  assert.equal(
-    familyText.locationDetail("The Smiths"),
-    "everyone in The Smiths sees where you are when you open The Smiths on your phone, and where you went while its Home is open. You can turn off Share my location in Group settings.",
-  );
-  assert.equal(
-    familyText.locationDetail("the group"),
-    "everyone in the group sees where you are when you open the group on your phone, and where you went while its Home is open. You can turn off Share my location in Group settings.",
-  );
-  assert.match(
-    readFileSync(new URL("../src/FamilySettings.tsx", import.meta.url), "utf8"),
-    /"Your group sees where you are when you open the group on your phone, and where you went while its Home is open\."/,
-  );
+test("deleting a group explains who loses content and that deletion is permanent", () => {
+  assert.equal(familyText.dissolveWarning, "Deletes everything in this group for everyone. You can't undo this.");
 });
 
 test("a repeated dissolve that answers 404 counts as finished; other errors do not", () => {
@@ -420,54 +444,64 @@ const codeInvite: FamilyMember = {
   id: "i2",
   status: "pending",
   role: "member",
+  boosts: 0,
   person: null,
   contact: null,
   invitedAt: "2026-11-11T00:00:00Z",
   joinedAt: null,
   expiresAt: "2026-11-25T00:00:00Z",
 };
-const day = (iso: string) => iso.slice(0, 10);
-
 test("the Family owner invites and removes; nobody removes the Family owner or themselves", () => {
   assert.equal(canInvite(family), true);
   assert.equal(canInvite({ ...family, role: "member" }), false);
   assert.equal(canRemove(ownerRow, family), false);
   assert.equal(canRemove(bob, family), true);
-  assert.equal(canRemove(invite, family), true);
+  assert.equal(canRemove(invite, family), false);
   assert.equal(canRemove(bob, { ...family, role: "member" }), false);
   assert.equal(canRemove({ ...bob, person: { ...bob.person!, self: true } }, family), false);
-  assert.equal(canLeave(family), false);
-  assert.equal(canLeave({ ...family, role: "member" }), true);
   assert.equal(canDissolve(family), true);
   assert.equal(canDissolve({ ...family, role: "member" }), false);
 });
 
-test("member rows name the person, the contact an invite went to, else a code invite", () => {
+test("a group admin manages members like the owner but never transfers, deletes or touches the owner", () => {
+  const admin: Family = { ...family, role: "admin" };
+  const carol: FamilyMember = { ...bob, id: "m2", role: "admin", person: { ...bob.person!, userId: "u3", name: "Carol" } };
+  assert.deepEqual([isManager("owner"), isManager("admin"), isManager("member"), isManager(null), isManager(undefined)],
+    [true, true, false, false, false]);
+  assert.equal(canInvite(admin), true);
+  assert.equal(canRemove(bob, admin), true);
+  assert.equal(canRemove(carol, admin), true);
+  assert.equal(canRemove(ownerRow, admin), false);
+  assert.equal(canChangeRole(bob, admin), true);
+  assert.equal(canChangeRole(carol, family), true);
+  assert.equal(canChangeRole(ownerRow, admin), false);
+  assert.equal(canChangeRole(invite, family), false);
+  assert.equal(canChangeRole({ ...carol, person: { ...carol.person!, self: true } }, admin), false);
+  assert.equal(canChangeRole(bob, { ...family, role: "member" }), false);
+  assert.equal(canTransferTo(bob, family), true);
+  assert.equal(canTransferTo(carol, family), true);
+  assert.equal(canTransferTo(bob, admin), false);
+  assert.equal(canTransferTo(invite, family), false);
+  assert.equal(canDissolve(admin), false);
+  assert.equal(memberDetail(carol), "Admin");
+  assert.deepEqual(withMemberRole([ownerRow, bob], { ...bob, role: "admin" }).map((member) => member.role), ["owner", "admin"]);
+});
+
+test("member lists keep owners and joined people and omit pending invitations", () => {
+  assert.deepEqual(activeMembers([ownerRow, invite, bob, codeInvite]), [ownerRow, bob]);
   assert.equal(memberTitle(ownerRow), "Alice");
   assert.equal(memberTitle(bob), "Bob");
-  assert.equal(memberTitle(invite), "ca•••@example.com");
-  assert.equal(memberTitle(codeInvite), "Invite with a code");
   assert.equal(memberDetail(ownerRow), "Group owner");
   assert.equal(memberDetail(bob), "Member");
-  assert.equal(memberDetail(codeInvite, day), "Expires 2026-11-25");
-  assert.equal(memberDetail({ ...codeInvite, expiresAt: null }, day), "Invited");
+  assert.equal(memberDetail(invite), "Invited");
 });
 
-test("ten members and invites fill a Family; the Family owner is not counted", () => {
-  const others = (n: number) => Array.from({ length: n }, (_, i) => ({ ...bob, id: `m${i}` }));
-  assert.equal(seatsLeft([ownerRow, bob, invite]), 8);
-  assert.equal(seatsLeft([ownerRow, ...others(10)]), 0);
-  assert.equal(seatsLeft([ownerRow, ...others(11)]), 0);
-});
-
-test("the invite message makes sense to someone who never heard of Impo, with the link and the code", () => {
-  const text = inviteMessage("Mei", "The Lins", "KMTQ-7H2C", "Nov 25, 2026");
-  assert.match(text, /^Mei invited you to join “The Lins” on Impo/);
-  assert.match(text, /Tap to join: https:\/\/impo\.ai\/join\/KMTQ-7H2C/);
-  assert.match(text, /type KMTQ-7H2C\./);
-  assert.match(text, /good until Nov 25, 2026\.$/);
-  assert.match(inviteMessage(" ", "The Lins", "KMTQ-7H2C"), /^You're invited to join/);
-  assert.match(inviteMessage("Mei", "The Lins", "KMTQ-7H2C"), /The code works once\.$/);
+test("pending invites sit after the members, newest first, named by person, then contact", () => {
+  const older: FamilyMember = { ...invite, id: "i0", invitedAt: "2026-11-09T00:00:00Z", person: bob.person };
+  assert.deepEqual(pendingMembers([ownerRow, older, bob, invite]).map((member) => member.id), ["i1", "i0"]);
+  assert.equal(pendingTitle(invite), "ca•••@example.com");
+  assert.equal(pendingTitle(older), "Bob");
+  assert.equal(pendingTitle({ ...invite, contact: null }), "Impo user");
 });
 
 const waiting: FamilyInvite = {
@@ -489,7 +523,7 @@ test("the switch shows for someone in a Family, or who can start or join one, be
   assert.equal(switchShown({ ...base, canCreate: true }), true);
   assert.equal(familyRow(true, waiting, true), undefined);
   assert.equal(familyRow(false, waiting, true), "Lin invited you to The Chens");
-  assert.equal(familyRow(false, undefined, true), "Create a group");
+  assert.equal(familyRow(false, undefined, true), "Create a Circle");
   assert.equal(familyRow(false, undefined, false), undefined);
   assert.equal(peopleLine(0), "Everyone in it");
   assert.equal(peopleLine(1), "1 person");
@@ -501,8 +535,7 @@ test("the switch's menu: Personal and each Family with its people; no row about 
     owner: familyId,
     familyOnly: false,
     families: [{ id: familyId, name: "The Smiths" }],
-    shownFamily: familyId,
-    people: 3,
+    peopleOf: (family: string) => (family === familyId ? 3 : undefined),
     invite: undefined,
     canCreate: false,
   };
@@ -518,7 +551,7 @@ test("the switch's menu: Personal and each Family with its people; no row about 
   assert.deepEqual(switchRows({ ...input, canCreate: true }).map((row) => [row.kind, "detail" in row ? row.detail : row.title]), [
     ["personal", "Only you"],
     ["family", "3 people"],
-    ["create", "Create a group"],
+    ["create", "Create a Circle"],
   ]);
   const several = switchRows({
     ...input,
@@ -530,8 +563,14 @@ test("the switch's menu: Personal and each Family with its people; no row about 
     ["personal", "Only you"],
     ["family", "3 people"],
     ["family", "Group"],
-    ["create", "Create a group"],
+    ["create", "Create a Circle"],
   ]);
+  const kept = switchRows({
+    ...input,
+    families: [{ id: familyId, name: "The Smiths" }, { id: chens.ownerId, name: "The Chens" }],
+    peopleOf: (family) => ({ [familyId]: 4, [chens.ownerId]: 1 })[family],
+  });
+  assert.deepEqual(kept.map((row) => "detail" in row && row.detail), ["Only you", "4 people", "1 person"]);
   // Someone with only a Family: no Personal row, and Set up your own Impo.
   assert.deepEqual(switchRows({ ...input, familyOnly: true }).map((row) => row.kind), ["family", "setUp"]);
   // In no Family: the invite that waits, else Create a Family.
@@ -541,37 +580,9 @@ test("the switch's menu: Personal and each Family with its people; no row about 
   ]);
   assert.deepEqual(switchRows({ ...input, owner: undefined, families: [], canCreate: true }).map((row) => [row.kind, row.title]), [
     ["personal", "Personal"],
-    ["familyPage", "Create a group"],
+    ["familyPage", "Create a Circle"],
   ]);
   assert.deepEqual(switchRows({ ...input, owner: undefined, families: [] }).map((row) => row.kind), ["personal"]);
-});
-
-test("the group settings button shows only while a Family is open and the reader's role in it is owner", () => {
-  const owned: OwnerContext = { ...smiths, role: "owner" };
-  assert.equal(familySettingsShown(familyId, [personal, owned], undefined, null), true);
-  assert.equal(familySettingsShown(familyId.toUpperCase(), [personal, owned], undefined, null), true);
-  assert.equal(familySettingsShown(familyId, [personal, smiths], undefined, null), false);
-  assert.equal(familySettingsShown(chens.ownerId, [personal, smiths, chens], undefined, null), true);
-  assert.equal(familySettingsShown(familyId, [personal, smiths, chens], undefined, null), false);
-  assert.equal(familySettingsShown(familyId, undefined, undefined, undefined), false);
-  assert.equal(familySettingsShown(familyId, undefined, undefined, null), false);
-  assert.equal(familySettingsShown(familyId, [{ ...smiths, role: null }], undefined, undefined), false);
-  assert.equal(familySettingsShown(undefined, [personal, owned], "owner", family), false);
-});
-
-test("the group settings role: this launch's contexts, else the kept role before they answer, else the open Family read", () => {
-  const owned: OwnerContext = { ...smiths, role: "owner" };
-  assert.equal(familySettingsShown(familyId, [personal, smiths], "owner", family), false);
-  assert.equal(familySettingsShown(familyId, [personal, owned], "member", { ...family, role: "member" }), true);
-  assert.equal(familySettingsShown(familyId, undefined, "owner", undefined), true);
-  assert.equal(familySettingsShown(familyId, undefined, "owner", { ...family, role: "member" }), true);
-  assert.equal(familySettingsShown(familyId, undefined, "member", family), false);
-  assert.equal(familySettingsShown(familyId, undefined, undefined, family), true);
-  assert.equal(familySettingsShown(familyId, undefined, undefined, { ...family, role: "member" }), false);
-  assert.equal(familySettingsShown(chens.ownerId, undefined, undefined, family), false);
-  assert.equal(familySettingsShown(familyId, [personal], "owner", null), false);
-  assert.equal(familySettingsShown(familyId, [personal], "member", family), true);
-  assert.equal(familySettingsShown(familyId, [{ ...smiths, role: null }], "owner", { ...family, role: "member" }), false);
 });
 
 test("the switch lists the contexts, else the Family read, else the open one by its kept name", () => {
@@ -585,37 +596,15 @@ test("the switch lists the contexts, else the Family read, else the open one by 
   assert.deepEqual(switchFamilies([personal], null, undefined, undefined), []);
 });
 
-test("a Family's navigation has Home (the map) and Photo Recap, and no Rewind; pages of the other space open Main Chat", () => {
-  assert.deepEqual(spaceNavigation(false).main, ["/", "/gadgets", "/rewind", "/feed"]);
-  assert.deepEqual(spaceNavigation(true).main, ["/", "/gadgets", "/location", "/feed"]);
-  assert.deepEqual(spaceNavigation(true).dock, ["/", "/location", "/feed"]);
-  assert.equal(spaceNavigation(true).photos, "Photo Recap");
-  assert.equal(spaceNavigation(false).photos, "Photo Recap");
-  assert.equal(spaceNavigation(false).photos, "Photo Recap");
-  assert.equal(spaceNavigation(true).group, "Group space");
-  assert.equal(spaceNavigation(true).rewind, false);
+test("member locations and Toymix belong to circles and Rewind stays personal", () => {
+  assert.equal(pageAvailable("/toymix", false), false);
+  assert.equal(pageAvailable("/toymix", true), true);
   assert.equal(pageAvailable("/rewind", true), false);
   assert.equal(pageAvailable("/rewind", false), true);
+  assert.equal(pageAvailable("/rewind/start", true), true);
   assert.equal(pageAvailable("/location", false), false);
   assert.equal(pageAvailable("/location", true), true);
-  assert.equal(pageAvailable("/feed", true), true);
-});
-
-test("Personal's phone dock is Main Chat, the Rewind page and Moments; Gadgets is in the More menu under Main Chat", () => {
-  for (const inFamily of [false, true]) {
-    const { main, dock } = spaceNavigation(inFamily);
-    assert.equal(dock.length, 3);
-    assert.equal(dock[0], "/");
-    assert.equal(dock[2], "/feed");
-    assert.ok(!dock.includes("/gadgets"));
-    assert.deepEqual(main.slice(0, 2), ["/", "/gadgets"]);
-    assert.ok(dock.every((path) => main.includes(path)));
-  }
-  assert.deepEqual(spaceNavigation(false).dock, ["/", "/rewind", "/feed"]);
-  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(app, /label="Open Rewind"/);
-  assert.match(app, /\{nav\.map\(\(entry\) => \[\s*item\(entry\),\s*entry\.to === "\/feed" && \(\s*<BrowserNavItem/);
-  assert.match(app, /\{nav\.map\(\(entry\) => \[\s*sideItem\(entry\),\s*entry\.to === "\/feed" && \(\s*<BrowserNavItem/);
+  assert.equal(pageAvailable("/feed", true), false);
 });
 
 test("Settings rows name the Family's agent and About while a Family is open", () => {
@@ -623,9 +612,4 @@ test("Settings rows name the Family's agent and About while a Family is open", (
   assert.equal(settingsText.agent(undefined), "Your agent");
   assert.equal(settingsText.about("The Smiths"), "About The Smiths");
   assert.equal(settingsText.about(undefined), "About you");
-  assert.equal(settingsText.agentNameQuestion("The Smiths"), "What should the group call its agent?");
-  assert.equal(settingsText.familyDetail(family, 0, false), "The Smiths · 2 people");
-  assert.equal(settingsText.familyDetail(null, 1, true), "You have a group invite");
-  assert.equal(settingsText.familyDetail(null, 0, true), "Create a group to share a chat, Moments and gadgets");
-  assert.equal(settingsText.familyDetail(null, 0, false), "Join a group with an invite code");
 });

@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2023", "module": "CommonJS", "moduleResolution": "Node",
     "rootDir": "..", "outDir": "build", "strict": true,
-    "esModuleInterop": true, "skipLibCheck": true, "types": ["node"]
+    "esModuleInterop": true, "resolveJsonModule": true, "skipLibCheck": true, "types": ["node"]
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "../contracts/desktop.ts", "../contracts/product-name.ts"]
 }

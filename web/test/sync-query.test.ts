@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import {
   invalidateChangedQueries,
+  membershipQueryKeys,
   NoticeBatch,
   queryKeysFor,
   refetchResources,
@@ -128,6 +129,30 @@ test("a burst of Rewind notices starts only one replacement and leaves unrelated
   assert.equal(reader.observer.getCurrentResult().data, 20);
   assert.equal(reader.calls.length, 2);
   assert.equal(timers.length, 0);
+  batch.close();
+});
+
+test("Group stream catch-up refreshes account membership only when a notice names it", () => {
+  const runs: Array<() => void> = [];
+  const reads: QueryKey[][] = [];
+  const batch = new NoticeBatch(
+    (refetch, named) => reads.push(membershipQueryKeys(refetch, named, true)),
+    250,
+    (run) => runs.push(run),
+  );
+  batch.add("all");
+  runs.shift()!();
+  assert.deepEqual(reads, [[["/notifications/settings"]]]);
+
+  batch.add("all");
+  batch.add(["family"]);
+  runs.shift()!();
+  assert.deepEqual(reads, [[["/notifications/settings"]], [["family", "contexts"], ["/notifications/settings"]]]);
+  assert.deepEqual(membershipQueryKeys("all", new Set(), false), [
+    ["family", "contexts"],
+    ["family-invites"],
+    ["/notifications/settings"],
+  ]);
   batch.close();
 });
 

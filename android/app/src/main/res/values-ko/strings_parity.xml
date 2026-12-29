@@ -1,0 +1,23 @@
+<resources>
+    <string name="parity_back_to_invite">초대로 돌아가기</string>
+    <string name="parity_unsynced_group_work">동기화되지 않은 그룹 작업</string>
+    <string name="parity_withdraw_invite">초대 철회</string>
+    <string name="parity_delete_group_owner">계정을 삭제하기 전에 %1$s의 소유권을 이전하거나 그룹을 삭제하세요.</string>
+    <string name="parity_run_queued">대기 중</string>
+    <string name="parity_run_started">시작됨</string>
+    <string name="parity_run_running">실행 중</string>
+    <string name="parity_run_waiting_device">기기를 기다리는 중</string>
+    <string name="parity_run_failed">실패</string>
+    <string name="parity_run_cancelled">취소됨</string>
+    <string name="parity_run_unavailable">사용할 수 없음</string>
+    <string name="parity_schedule_managed_by">%1$s이(가) 관리</string>
+    <string name="parity_search_zones">시간대 검색</string>
+    <string name="parity_group_agent_name">에이전트 이름</string>
+    <string name="parity_load_more">더 불러오기</string>
+    <string name="parity_app_store_qr">App Store의 Impo QR 코드</string>
+    <string name="parity_open_app_store">App Store에서 열기</string>
+    <string name="parity_reply_table">표, 스크롤하여 더 많은 열 보기</string>
+    <string name="parity_code">코드</string>
+    <string name="parity_copy_code">코드 복사</string>
+    <string name="parity_invitations">초대</string>
+</resources>

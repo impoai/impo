@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ApiTransportTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private val tokens = StaticTokenProvider("token", "account")
     // The two identities a Debug build signs in with: a fixed development identity and a Clerk account (impo.test.ticket).
     private val fixture = Account("development:alice:http://10.0.2.2:3001", "Developer", "Local development", "http://10.0.2.2:3001", development = true)

@@ -14,6 +14,8 @@ enum ConversationRoute: Identifiable, Equatable {
 struct NewConversationView: View {
     @Environment(AppModel.self) private var model
     @Environment(ConversationsModel.self) private var tasks
+    @Environment(ListeningModel.self) private var listening
+    @Environment(\.groupsListAlongside) private var groupsListAlongside
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
     @State private var sending = false
@@ -24,6 +26,12 @@ struct NewConversationView: View {
     @State private var outgoing: PendingTaskCreation?
     @State private var deliveryRecovery: String?
     @State private var visible = false
+    @State private var openingQueuedID: String?
+
+    private var queueScope: String? { tasks.queuedCreationScope(using: model, source: feedSource) }
+    private var queued: [ChatSend] { queueScope.map { model.chatOutbox.entries($0) } ?? [] }
+    private var openingReceipt: ChatSend.Receipt? { queued.first { $0.id == openingQueuedID }?.receipt }
+    private var queueRecovery: String? { queueScope.flatMap { model.chatOutbox.recovery($0) } }
 
     let feedSource: FeedTaskSource?
     init(prefill: String, feedSource: FeedTaskSource? = nil) { _text = State(initialValue: prefill); self.feedSource = feedSource }
@@ -32,37 +40,22 @@ struct NewConversationView: View {
         ZStack {
             InstantBackground()
             VStack(alignment: .leading, spacing: 0) {
-                ConversationTopBar(title: "New conversation") { dismiss() }
-                ScrollView {
-                    if let outgoing {
-                        LocalOutgoingMessage(text: outgoing.text, files: outgoing.attachments.map(\.deliveredFile), delivery: outgoing.delivery, retry: { submit(retry: true) })
-                        if OutgoingDelivery.showsThinking(outgoing: outgoing.delivery?.phase, running: outgoing.receipt != nil) {
-                            LiveReplyActivity(steps: []).padding(.horizontal, AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityIdentifier("task.new.thinking")
-                        }
-                        if outgoing.receipt != nil { Button("Open conversation") { submit(retry: true) }.buttonStyle(TextButtonStyle()) }
-                    }
-                }
-                VStack(alignment: .leading, spacing: AppSpace.s1) {
-                    if let recovery = deliveryRecovery {
-                        OutgoingStorageRecoveryNotice(message: recovery) {
-                            deliveryRecovery = tasks.creationRecovery(using: model, source: feedSource)
-                            outgoing = tasks.pendingCreation(using: model, source: feedSource)
-                        }
-                    }
-                    if let error { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.accent) }
-                    ChatComposer(text: $text, focused: $focused, attachments: $attachments, placeholder: "What would you like to talk about?", identifier: "task.new",
-                                 sendDisabled: sending || deliveryRecovery != nil || (outgoing?.receipt == nil && outgoing != nil), voice: voice, onSend: { submit() }) { spoken in
-                        text = VoiceInput.joined(text, spoken)
-                        submit()
-                    }
-                        .padding(.top, AppSpace.s3)
-                }.padding(.horizontal, AppSpace.s4 + 2).padding(.bottom, AppSpace.s2)
+                ConversationTopBar(title: String(localized: "New task")) { dismiss() }
+                ScrollView { outgoingContent }
+                editor
             }
         }
         .onAppear { visible = true }
         .onDisappear { visible = false }
-        .task {
+        .onChange(of: openingReceipt) { _, receipt in
+            guard receipt != nil, visible, let entry = queued.first(where: { $0.id == openingQueuedID }) else { return }
+            tasks.openQueuedCreation(entry, using: model, source: feedSource)
+        }
+        .task(id: queueScope) {
+            if let scope = queueScope {
+                model.chatOutbox.restore(scope)
+                tasks.adoptSavedCreation(using: model, source: feedSource)
+            }
             deliveryRecovery = tasks.creationRecovery(using: model, source: feedSource)
             if let pending = tasks.pendingCreation(using: model, source: feedSource) {
                 outgoing = pending
@@ -71,14 +64,108 @@ struct NewConversationView: View {
         }
     }
 
-    private func submit(retry: Bool = false) {
-        guard !sending else { return }
+    @ViewBuilder private var outgoingContent: some View {
+        if let scope = queueScope, !queued.isEmpty {
+            let rows = Dictionary(model.chatOutbox.messages(scope).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            ForEach(queued) { entry in
+                if let row = rows[entry.id] {
+                    LocalOutgoingMessage(text: row.text, files: row.files, delivery: row.delivery, localFiles: row.localFiles,
+                        traceMessage: row, delete: { updateQueued(entry, delete: true) }, allowsRetry: model.groupWorkAccess.allowsWork,
+                        retry: { updateQueued(entry, delete: false) })
+                    if entry.receipt != nil {
+                        Button("Open task") { tasks.openQueuedCreation(entry, using: model, source: feedSource) }
+                            .buttonStyle(TextButtonStyle())
+                    }
+                }
+            }
+        }
+        if let outgoing {
+            LocalOutgoingMessage(text: outgoing.text, files: outgoing.attachments.map(\.deliveredFile), delivery: outgoing.delivery,
+                                 delete: {
+                                     tasks.deleteFailedCreation(outgoing.id, using: model, source: feedSource)
+                                     self.outgoing = tasks.pendingCreation(using: model, source: feedSource)
+                                 },
+                                 allowsRetry: model.groupWorkAccess.allowsWork, retry: { submit(retry: true) })
+            if outgoing.receipt != nil {
+                LiveReplyActivity(steps: []).padding(.horizontal, AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("task.new.thinking")
+            }
+            if outgoing.receipt != nil { Button("Open task") { submit(retry: true) }.buttonStyle(TextButtonStyle()) }
+        }
+    }
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: AppSpace.s1) {
+            if let recovery = deliveryRecovery ?? queueRecovery {
+                OutgoingStorageRecoveryNotice(message: recovery) {
+                    deliveryRecovery = tasks.creationRecovery(using: model, source: feedSource)
+                    outgoing = tasks.pendingCreation(using: model, source: feedSource)
+                    if let scope = queueScope { model.chatOutbox.restore(scope, retry: true) }
+                }
+            }
+            if let error { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.accent) }
+            if model.groupWorkAccess.allowsWork { composerView.padding(.top, AppSpace.s3) }
+            else { GroupWorkNotice(access: model.groupWorkAccess).padding(.top, AppSpace.s3) }
+        }.padding(.horizontal, AppSpace.s4 + 2).padding(.bottom, AppSpace.s2)
+            .overlay(alignment: .top) {
+                if !groupsListAlongside, model.useLiveBackend, model.accountNotConnected || listening.networkPathAvailable == false {
+                    ConversationConnectionPill(state: .unreachable) { model.retryConnection(model.retryChatHistory) }
+                        .padding(.horizontal, AppSpace.s4 + 2)
+                        .alignmentGuide(.top) { $0[.bottom] }
+                }
+            }
+    }
+
+    private var composerView: ChatComposer {
+        let action: ChatComposer.SendAction = queueScope == nil ? .direct { submit(accepted: $0) } : .queued(sendQueued)
+        return ChatComposer(text: $text, focused: $focused, attachments: $attachments, placeholder: String(localized: "Say something to Impo…"),
+            mainChatMode: .personal, identifier: "task.new",
+            sendDisabled: sending || deliveryRecovery != nil || queueRecovery != nil,
+            voice: voice, onSend: action, onSpoken: { spoken, _ in
+                text = VoiceInput.joined(text, spoken)
+                if queueScope != nil { _ = sendQueued([]) }
+                else { submit() }
+            })
+    }
+
+    private func sendQueued(_ uploads: [ComposerUpload]) -> Bool {
+        do {
+            openingQueuedID = try tasks.queueCreation(text, using: model, attachments: attachments, uploads: uploads, source: feedSource)
+            text = ""; attachments = []; error = nil
+            return true
+        } catch let problem as ConversationInputError {
+            error = problem.localizedDescription
+            return false
+        } catch let full as ChatOutboxFull {
+            error = full.localizedDescription
+            return false
+        } catch {
+            self.error = String(localized: "Couldn't save your message on this device.")
+            return false
+        }
+    }
+
+    private func updateQueued(_ entry: ChatSend, delete: Bool) {
+        guard delete || model.groupWorkAccess.allowsWork else { return }
+        guard let scope = queueScope else { return }
+        let changed = delete ? model.chatOutbox.delete(entry.id, scope: scope) : model.chatOutbox.retry(entry.id, scope: scope)
+        guard changed else { error = String(localized: "Couldn't save your message on this device."); return }
+        error = nil
+        if !delete {
+            openingQueuedID = entry.id
+            tasks.sendQueuedCreation(using: model, source: feedSource)
+        }
+    }
+
+    private func submit(retry: Bool = false, accepted: () -> Void = {}) {
+        guard !sending, model.groupWorkAccess.allowsWork || (retry && outgoing?.receipt != nil) else { return }
         let command: PendingTaskCreation
         do {
             if retry, let saved = outgoing { command = saved }
             else {
                 command = try tasks.captureCreation(text, using: model, attachments: attachments, feedSource: feedSource)
                 outgoing = command; text = ""; attachments = []
+                accepted()
             }
         } catch { self.error = error.localizedDescription; return }
         sending = true; error = nil
@@ -101,7 +188,9 @@ struct NewConversationView: View {
 
 struct ConversationView: View {
     @Environment(\.primaryPageActive) private var pageActive
+    @Environment(\.groupsListAlongside) private var groupsListAlongside
     @Environment(AppModel.self) private var model
+    @Environment(ListeningModel.self) private var listening
     @Environment(ConversationsModel.self) private var tasks
     @Environment(GadgetsModel.self) private var gadgets
     @Environment(\.dismiss) private var dismiss
@@ -120,53 +209,68 @@ struct ConversationView: View {
     @State private var dayContext = ChatDayContext()
     @State private var liveTranscript: GadgetLiveTranscriptSheet?
     @State private var visit = ChatUnreadVisit()
-    @State private var visibleRows: [String] = []
     private var attachments: [UploadedAttachment] {
         get { thread.draftAttachments }
         nonmutating set { thread.draftAttachments = newValue }
     }
 
     var body: some View {
-        let messages = ConversationRowRules.visible(thread.messages)
-        let separators = dayContext.separators(for: messages)
-        let unreadID = visit.firstUnread(in: messages, hasOlder: thread.hasOlderMessages, othersCount: true)
+        let messages = ConversationRowRules.visible(thread.visibleMessages)
+        let listed = messages.filter { !$0.isReplyPlaceholder }
+        let timeLabels = dayContext.timeLabels(for: messages)
         ZStack {
             InstantBackground()
             VStack(spacing: 0) {
-                if !embedded { ConversationTopBar(title: thread.title.isEmpty ? "Conversation" : thread.title, callTarget: ConversationCallTarget.page(taskId: thread.taskId, name: resolvedGadgetName ?? (thread.title.isEmpty ? "Conversation" : thread.title), family: model.isFamilyContext), onCallReturn: { thread.changed() }) {
+                if !embedded { ConversationTopBar(title: thread.title.isEmpty ? String(localized: "Task") : thread.title, callTarget: ConversationCallTarget.page(taskId: thread.taskId, name: resolvedGadgetName ?? (thread.title.isEmpty ? String(localized: "Task") : thread.title), family: model.isFamilyContext), onCallReturn: { thread.changed() }) {
                     dismiss()
                     Task { await tasks.refresh(using: model) }
                 } }
-                ImpoConversationScrollView(rows: rows(messages, separators: separators, unreadID: unreadID),
-                    unreadMessages: ConversationUnreadMessages(messages), identifier: "task.scrollToBottom",
+                ImpoConversationScrollView(rows: rows(messages, timeLabels: timeLabels),
+                    unreadMessages: ConversationUnreadMessages([]), identifier: "task.scrollToBottom",
                     padding: EdgeInsets(top: 0, leading: ConversationStyle.pageInset, bottom: AppSpace.s6, trailing: ConversationStyle.pageInset),
                     onReachTop: {
                         // Same as Chat: nearing the first message loads the page before it.
                         thread.loadOlder()
                     },
-                    reveal: unreadID == nil || visit.preservesViewport ? nil : ConversationListReveal(id: ChatUnreadVisit.separatorID, request: visit.number),
-                    followRequest: visit.follows,
-                    onVisibleRows: { rows in
-                        visibleRows = rows
-                        if rows.contains(ChatUnreadVisit.separatorID) { visit.revealed = true }
-                    })
+                    followRequest: visit.follows, jumpCause: model.debugMode ? thread.listEvent : nil)
+                    .gesture(ConversationTapToClose(enabled: focused) { focused = false })
             }
             // Keep native composer measurement separate from the scrolling message viewport.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: AppSpace.s2) {
-                    if let state = thread.connection {
-                        ConversationConnectionLine(state: state) { thread.stop(); thread.start() }
-                    }
-                    if let recovery = thread.deliveryRecovery { OutgoingStorageRecoveryNotice(message: recovery, reload: thread.reloadSavedMessages) }
-                    ChatComposer(text: Binding(get: { text }, set: { text = $0 }), focused: $focused, attachments: Binding(get: { attachments }, set: { attachments = $0 }), placeholder: "Chat or Hold to Speak", identifier: "task.detail",
-                                 sendDisabled: thread.isSending || thread.hasPendingInput || thread.deliveryRecovery != nil,
-                                 attaches: attaches, voice: voice, voiceTarget: "task:\(thread.taskId)",
-                                 onSend: { if thread.send(text, attachments: attachments) { text = ""; attachments = [] } }) { spoken in
-                        if thread.send(spoken, attachments: attachments) { attachments = [] } else { text = VoiceInput.joined(text, spoken) }
+                    if let recovery = thread.deliveryRecovery ?? thread.outboxRecovery { OutgoingStorageRecoveryNotice(message: recovery, reload: thread.reloadSavedMessages) }
+                    if model.groupWorkAccess.allowsWork {
+                        ChatComposer(text: Binding(get: { text }, set: { text = $0 }), focused: $focused, attachments: Binding(get: { attachments }, set: { attachments = $0 }),
+                                     placeholder: String(localized: "Say something to Impo…"), mainChatMode: .personal, identifier: "task.detail",
+                                     sendDisabled: thread.deliveryRecovery != nil || thread.outboxRecovery != nil,
+                                     notice: thread.composerError.map { ComposerNotice(text: $0) },
+                                     attaches: attaches, voice: voice, voiceTarget: "task:\(thread.taskId)",
+                                     onStopReply: thread.canStopReply ? { thread.stopReply() } : nil, stoppingReply: thread.stoppingReply,
+                                     onSend: .queued { uploads in
+                                         guard thread.send(text, attachments: attachments, uploads: uploads) else { return false }
+                                         text = ""; attachments = []; return true
+                                     }) { spoken, _ in
+                            if thread.send(spoken, attachments: attachments) { attachments = [] } else { text = VoiceInput.joined(text, spoken) }
+                        }
+                    } else {
+                        GroupWorkNotice(access: model.groupWorkAccess)
                     }
                 }.padding(.horizontal, AppSpace.s4 + 2).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s2)
+                .overlay(alignment: .top) {
+                    VStack(spacing: 0) {
+                        if !groupsListAlongside, let state = taskConnection {
+                            ConversationConnectionPill(state: state) { model.retryConnection { thread.stop(); thread.start() } }
+                        }
+                    }
+                    .padding(.horizontal, AppSpace.s4 + 2)
+                    .alignmentGuide(.top) { $0[.bottom] }
+                }
             }
         }
+        .appReview(model.appReview, on: model.listeningScope, moments: [.task(thread.taskId)],
+                   busy: !pageActive || focused || liveTranscript != nil || offeredDraft != nil || thread.status == "in_progress",
+                   errors: [thread.composerError, thread.deliveryRecovery, thread.outboxRecovery,
+                            thread.connection == .unreachable ? "taskConnection" : nil, ReadAloudPlayer.shared.failedMessageID])
         .refreshChatDays($dayContext)
         .sheet(item: $liveTranscript) { sheet in
             GadgetLiveTranscriptView(sheet: sheet)
@@ -179,6 +283,9 @@ struct ConversationView: View {
             else { thread.stop(); focused = false; voice.leave(model.dictation) }
         }
         .onChange(of: tasks.pendingDraft?.text) { _, _ in takeDraft() }
+        .onChange(of: model.groupWorkAccess) { _, access in
+            if !access.allowsWork { focused = false; voice.leave(model.dictation); offeredDraft = nil }
+        }
         .alert("Use this suggestion from Moments?", isPresented: Binding(get: { offeredDraft != nil }, set: { if !$0 { offeredDraft = nil } })) {
             Button("Replace draft") { text = offeredDraft ?? text; offeredDraft = nil; focused = true }
             Button("Keep current draft", role: .cancel) { offeredDraft = nil }
@@ -191,12 +298,17 @@ struct ConversationView: View {
         .onChange(of: phase) { _, phase in if phase == .active && pageActive { thread.start() } else if phase == .background { thread.stop() } }
         // The list load right after this reply ends plays the completion haptic at once, and only once.
         .onChange(of: thread.status) { was, now in if was == "in_progress", now != "in_progress" { Task { await tasks.refresh(using: model) } } }
-        .modifier(SessionReading(thread: thread, messages: messages, separated: unreadID != nil, visibleRows: visibleRows, visit: $visit))
+        .modifier(SessionReading(thread: thread, messages: listed, visit: $visit))
+    }
+
+    private var taskConnection: ChatConnection? {
+        if model.useLiveBackend && (model.accountNotConnected || listening.networkPathAvailable == false) { return .unreachable }
+        return thread.connection
     }
 
     /// A Today plan item's draft goes into the composer, editable and not sent; other text is replaced only when the user agrees.
     private func takeDraft() {
-        guard pageActive, let draft = tasks.pendingDraft, draft.taskId == thread.taskId else { return }
+        guard pageActive, model.groupWorkAccess.allowsWork, let draft = tasks.pendingDraft, draft.taskId == thread.taskId else { return }
         tasks.pendingDraft = nil
         let current = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if current.isEmpty || current == draft.text { text = draft.text; focused = true } else { offeredDraft = draft.text }
@@ -214,37 +326,46 @@ struct ConversationView: View {
         return gadgets.gadgets.first { $0.conversation?.taskId == thread.taskId }?.isShared != true
     }
 
-    private func rows(_ messages: [ChatMessage], separators: [String: String], unreadID: String?) -> [ConversationListRow] {
+    private func rows(_ messages: [ChatMessage], timeLabels: [String: String]) -> [ConversationListRow] {
         let gadgetName = resolvedGadgetName
         let activeID = ReplyParts.activeMessageID(in: thread.messages,
-            running: thread.isRunning || thread.isSending || thread.hasPendingInput)
+            running: thread.isRunning || thread.hasSendingInput)
         var rows: [ConversationListRow] = []
+        if thread.olderHistoryFailed {
+            rows.append(ConversationListRow(id: "task.older.retry") {
+                Button(earlierHistoryTitle(failed: true)) { thread.loadOlder(retry: true) }
+                    .buttonStyle(SecondaryButtonStyle()).frame(maxWidth: .infinity)
+            })
+        }
+        if messages.isEmpty, thread.tailRead, !thread.isRunning, thread.branch == nil {
+            rows.append(ConversationListRow(id: "task.empty") {
+                Text("Send a message to continue.").font(AppFont.body).foregroundStyle(InstantStyle.muted)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .accessibilityIdentifier("task.empty")
+            })
+        }
         // A branch starts with where it came from, above its first message (contracts/branches.md).
         if let branch = thread.branch, !thread.hasOlderMessages {
             rows.append(ConversationListRow(id: "task.branch", revision: AnyHashable(branch)) {
                 BranchHeader(branch: branch) {
-                    model.selectedTab = 0
+                    model.openGroupPage()
                     dismiss()
                     Task { await tasks.refresh(using: model) }
                 }
             })
         }
-        for message in messages {
-            let separator = separators[message.id]
-            if message.id == unreadID {
-                rows.append(ConversationListRow(id: ChatUnreadVisit.separatorID) { NewMessagesSeparator() })
-            }
-            rows.append(ConversationListRow(id: message.id, revision: [message.text.utf8.count, message.files.count,
-                separator == nil ? 0 : 1, message.gadget == nil ? 0 : 1, gadgetName?.hashValue ?? 0, message.othersAuthor == nil ? 0 : 1, message.delivery?.hashValueForRow ?? 0]) {
-                TaskMessageRow(thread: thread, message: message, separator: separator, gadgetName: gadgetName,
+        for (message, rowID) in zip(messages, ChatRowIdentity.rowIDs(messages)) {
+            let timeLabel = timeLabels[message.id]
+            rows.append(ConversationListRow(id: rowID, revision: [message.text.utf8.count, message.files.count, message.showsReplyActions ? 1 : 0,
+                timeLabel == nil ? 0 : 1, message.gadget == nil ? 0 : 1, gadgetName?.hashValue ?? 0, message.othersAuthor == nil ? 0 : 1, message.delivery?.hashValueForRow ?? 0,
+                message.replyOpen ? 1 : 0, message.isReplyPlaceholder ? 1 : 0, message.replyNotice?.utf8.count ?? 0, message.traceRevision, message.localFileRevision]) {
+                TaskMessageRow(thread: thread, message: message, timeLabel: timeLabel, gadgetName: gadgetName,
                                linksActive: message.id == activeID,
                                onTranscript: { liveTranscript = $0 },
-                               onQuote: { text = replyDraft(quote: $0, draft: text); focused = true }).equatable()
-            })
-        }
-        if thread.showsThinking {
-            rows.append(ConversationListRow(id: "task.thinking") {
-                LiveReplyActivity(steps: thread.steps).accessibilityIdentifier("task.thinking")
+                               onQuote: {
+                                   guard model.groupWorkAccess.allowsWork else { return }
+                                   text = replyDraft(quote: $0, draft: text); focused = true
+                               }).equatable()
             })
         }
         return rows
@@ -257,8 +378,6 @@ private struct SessionReading: ViewModifier {
     @Environment(\.scenePhase) private var phase
     let thread: ConversationThreadModel
     let messages: [ChatMessage]
-    let separated: Bool
-    let visibleRows: [String]
     @Binding var visit: ChatUnreadVisit
     @State private var token = UUID()
     @State private var appeared = false
@@ -280,9 +399,6 @@ private struct SessionReading: ViewModifier {
             .onChange(of: SessionPosition(sessionId: sessionId, reads: model.readState.reads)) { _, _ in
                 if shown { visit.snapshot(model.readState.position(of: sessionId)) }
             }
-            .onChange(of: shown && visit.needsOlder(in: messages, hasOlder: thread.hasOlderMessages, loading: thread.isLoadingOlder), initial: true) { _, needed in
-                if needed { visit.olderLoads += 1; thread.loadOlder() }
-            }
             .onChange(of: ChatUnreadVisit.sending(in: messages)) { _, sending in if sending != nil { visit.sent() } }
             .onChange(of: reading ? followTarget(sessionId) : nil, initial: true) { _, target in
                 if let target, let sessionId { model.readState.follow(session: sessionId, sequence: target, messages: thread.messages) }
@@ -303,10 +419,9 @@ private struct SessionReading: ViewModifier {
     }
 
     private func readTarget(_ sessionId: String?) -> Int? {
-        guard let sessionId, visit.lastRead != nil, !separated || visit.revealed else { return nil }
-        let shown = Set(visibleRows)
-        return ReadStateRules.chatReadTarget(visible: messages.filter { shown.contains($0.id) }.map { ($0.sequence, $0.status) },
-                                             known: model.readState.knownCursor(sessionId) ?? -1)
+        guard let sessionId, visit.lastRead != nil else { return nil }
+        return ReadStateRules.openTarget(messages: thread.messages.map { ($0.sequence, $0.status) },
+                                         newestUnread: model.readState.newestUnread(of: sessionId), known: model.readState.knownCursor(sessionId))
     }
 }
 
@@ -316,20 +431,20 @@ struct TaskMessageRow: View, Equatable {
     @Environment(AppModel.self) private var app
     let thread: ConversationThreadModel
     let message: ChatMessage
-    let separator: String?
+    let timeLabel: String?
     let gadgetName: String?
     let linksActive: Bool
     let onTranscript: (GadgetLiveTranscriptSheet) -> Void
     let onQuote: (String) -> Void
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.thread === b.thread && a.message == b.message && a.separator == b.separator && a.gadgetName == b.gadgetName
+        a.thread === b.thread && a.message == b.message && a.timeLabel == b.timeLabel && a.gadgetName == b.gadgetName
             && a.linksActive == b.linksActive
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let separator { ChatDaySeparator(label: separator) }
+            if let timeLabel { ChatTimeLabel(label: timeLabel) }
             VStack(alignment: .leading, spacing: AppSpace.s3) {
                 switch (message.role, message.gadget) {
                 case ("user", .event(_, let label)?):
@@ -348,41 +463,53 @@ struct TaskMessageRow: View, Equatable {
                                 lines: CallText.transcript(call, assistantName: gadgetName ?? app.assistantName)))
                         }
                     } else {
-                        MessageActionSurface(text: { message.actionText }, reply: { onQuote(message.actionText) }) {
-                            if let author = message.othersAuthor {
-                                OthersMessage(author: author, text: message.text, identifier: "task.message", spacing: AppSpace.s3) {
-                                    userExtras(trailing: false)
-                                }
-                            } else {
-                                VStack(alignment: .leading, spacing: AppSpace.s3) {
-                                    if !message.text.isEmpty { ConversationUserMessage(text: message.text, sending: message.delivery?.presentation == .indicator).accessibilityIdentifier("task.message.user") }
-                                    userExtras(trailing: true)
-                                }
-                            }
+                        PersonMessage(message: message, identifier: "task.message", spacing: AppSpace.s3,
+                                      reply: app.groupWorkAccess.allowsWork ? { onQuote(message.actionText) } : nil) {
+                            userExtras(trailing: message.othersAuthor == nil)
                         }
+                        .environment(\.deliveryFailure, deliveryFailure)
                     }
                 default:
-                    if !message.text.isEmpty {
-                        ConversationAssistantMessage(id: message.id, text: message.text, showsActions: message.showsReplyActions, usage: message.usage,
+                    if message.isReplyPlaceholder {
+                        ReplyFooterLine(footer: .activity)
+                    } else if !message.text.isEmpty {
+                        ConversationAssistantMessage(id: message.id, text: message.text, showsActions: message.showsReplyActions,
+                                                     footer: message.replyFooter, usage: message.usage, trace: message.trace,
                                                      identifier: "task.message.assistant", spacing: AppSpace.s3,
-                                                     onReplyLink: linksActive ? { _ = thread.send($0) } : nil,
-                                                     widgetsEnabled: !thread.isSending && !thread.hasPendingInput, onWidgetAction: { _ = thread.send($0) }) {
+                                                     onReplyLink: linksActive && app.groupWorkAccess.allowsWork ? { _ = thread.send($0); return true } : nil,
+                                                     widgetsEnabled: true, onWidgetAction: { _ = thread.send($0) }) {
                             onQuote(message.text)
                         } attachments: { replyExtras }
                     } else {
-                        MessageActionSurface(text: { message.actionText }, reply: { onQuote(message.actionText) }) { replyExtras }
+                        MessageActionSurface(text: { message.actionText }, reply: app.groupWorkAccess.allowsWork ? { onQuote(message.actionText) } : nil) {
+                            replyExtras
+                            if app.debugMode, let trace = message.trace { ReplyTraceLine(trace: trace) }
+                        }
                     }
                 }
             }
             .padding(.top, (message.role == "user" ? ConversationStyle.turnGap : ConversationStyle.replyGap) - ConversationStyle.rowGap)
+            if message.role == "assistant", message.text.isEmpty, !message.isReplyPlaceholder {
+                ReplyFooterLine(footer: message.replyFooter).padding(.top, message.hasContent ? ConversationStyle.rowGap : 0)
+            }
         }
+        .environment(thread)
     }
 
     /// A user message's files, then `Said to {gadget}` for one said to the gadget: trailing under one's own bubble,
     /// leading under someone else's.
+    private var deliveryFailure: DeliveryFailure? {
+        guard let delivery = message.delivery else { return nil }
+        return DeliveryFailure(delivery, allowsRetry: app.groupWorkAccess.allowsWork && thread.isQueued(delivery.clientId), retry: {
+            thread.handleQueuedMessage(delivery.clientId)
+        }, delete: thread.canDeleteFailed(delivery.clientId) ? { thread.deleteFailed(delivery.clientId) } : nil)
+    }
+
     @ViewBuilder private func userExtras(trailing: Bool) -> some View {
-        if let delivery = message.delivery { OutgoingDeliveryLine(delivery: delivery) { thread.retryPending() } }
-        if !message.files.isEmpty { DeliveredFilesView(files: message.files, trailing: trailing, sending: message.text.isEmpty && message.delivery?.presentation == .indicator) }
+        let mark = message.text.isEmpty ? message.delivery?.presentation ?? .none : .none
+        if !message.files.isEmpty { DeliveredFilesView(files: message.files, trailing: trailing, mark: mark) }
+        if !message.localFiles.isEmpty { ChatLocalFilesView(files: message.localFiles, failed: mark == .failed && message.files.isEmpty) }
+        if trailing { OutgoingTraceLine(message: message) }
         if message.gadget == .voice {
             GadgetMessageCaption(icon: "mic", text: GadgetConversationText.saidTo(gadgetName), trailing: trailing)
                 .padding(.top, -AppSpace.s2)
@@ -394,10 +521,9 @@ struct TaskMessageRow: View, Equatable {
         if !message.files.isEmpty { DeliveredFilesView(files: message.files) }
         if !message.actions.isEmpty { ClientActionsView(actions: message.actions) }
         if !message.browserViews.isEmpty {
-            BrowserCards(cards: message.browserViews, onSignIn: linksActive ? { _ = thread.send($0) } : nil)
+            BrowserCards(cards: message.browserViews, onSignIn: linksActive && app.groupWorkAccess.allowsWork ? { _ = thread.send($0) } : nil)
         }
         if !message.products.isEmpty { ProductResultsView(messageID: message.id, selections: message.products) }
-        if let notice = message.replyNotice { ReplyStatusLine(text: notice) }
         if message.gadget == .spoken {
             GadgetMessageCaption(icon: "volume-2", text: GadgetConversationText.spokenAloud).padding(.top, -AppSpace.s2)
         }
@@ -411,20 +537,21 @@ private struct ConversationTopBar: View {
     var onCallReturn: () -> Void = {}
     var onBack: () -> Void
     var body: some View {
+        let speaking = ReadAloudPlayer.shared.phase == .playing
         ZStack {
-            Text(title).font(AppFont.navigationTitle).foregroundStyle(InstantStyle.ink).lineLimit(1)
+            Text(title).font(AppFont.navigationTitle).foregroundStyle(InstantStyle.ink).lineLimit(1).truncationMode(.tail)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 60)
-            HStack {
-                CircleButton(symbol: "arrow-left", label: "Back", action: onBack).accessibilityIdentifier("task.back")
+                .padding(.horizontal, speaking && callTarget != nil ? 108 : 60)
+            HStack(spacing: AppSpace.s2) {
+                CircleButton(symbol: "arrow-left", label: String(localized: "Back"), action: onBack).accessibilityIdentifier("task.back")
                 Spacer(minLength: 0)
+                ChatHeaderSpeechButton(identifier: "task.header.stopReading") { ImpoIcon("volume-2", size: 19) }
                 if let callTarget { ConversationCallButton(target: callTarget, onReturn: onCallReturn) }
             }
         }.padding(.horizontal, AppSpace.s4 + 2).frame(minHeight: AppLayout.headerHeight)
     }
 }
 
-/// "Branched from Main Chat" and what the branch is about, at the top of its history (contracts/branches.md).
 struct BranchHeader: View {
     let branch: ConversationBranch
     let openMainChat: () -> Void
@@ -434,14 +561,14 @@ struct BranchHeader: View {
             Button(action: openMainChat) {
                 HStack(spacing: 6) {
                     ImpoIcon("git-branch", size: 14).accessibilityHidden(true)
-                    Text("Branched from Main Chat").font(AppFont.meta)
+                    Text("Branched from Chat").font(AppFont.meta)
                 }
                 .foregroundStyle(InstantStyle.muted)
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Branched from Main Chat")
-            .accessibilityHint("Opens Main Chat")
+            .accessibilityLabel("Branched from Chat")
+            .accessibilityHint("Opens Chat")
             .accessibilityIdentifier("task.branch.source")
             switch branch.body {
             case .summarizing:
@@ -470,12 +597,19 @@ struct LocalOutgoingMessage: View {
     let text: String
     let files: [DeliveredFile]
     let delivery: OutgoingDelivery?
+    var localFiles: [ChatLocalFile] = []
+    var traceMessage: ChatMessage?
+    var delete: (() -> Void)? = nil
+    var allowsRetry = true
     let retry: () -> Void
     var body: some View {
+        let mark = delivery?.presentation ?? .none
         VStack(alignment: .trailing, spacing: AppSpace.s2) {
-            if !text.isEmpty { ConversationUserMessage(text: text, sending: delivery?.presentation == .indicator) }
-            if !files.isEmpty { DeliveredFilesView(files: files, trailing: true, sending: text.isEmpty && delivery?.presentation == .indicator) }
-            if let delivery { OutgoingDeliveryLine(delivery: delivery, retry: retry) }
-        }.padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .trailing)
+            if !text.isEmpty { ConversationUserMessage(text: text, mark: mark) }
+            if !files.isEmpty { DeliveredFilesView(files: files, trailing: true, mark: text.isEmpty ? mark : .none) }
+            if !localFiles.isEmpty { ChatLocalFilesView(files: localFiles, failed: mark == .failed && text.isEmpty && files.isEmpty) }
+            if let traceMessage { OutgoingTraceLine(message: traceMessage) }
+        }.ownPicture(true).padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .trailing)
+            .environment(\.deliveryFailure, DeliveryFailure(delivery, allowsRetry: allowsRetry, retry: retry, delete: delete))
     }
 }

@@ -286,6 +286,7 @@
     "text-select": [
       "text.badge.checkmark"
     ],
+    "case-sensitive": [],
     "text-cursor": [
       "text.cursor"
     ],
@@ -356,11 +357,17 @@
     "triangle-alert": [],
     "git-branch": [],
     "layers": [],
-    "user-plus": []
+    "user-plus": [],
+    "file": [],
+    "file-code": [],
+    "file-spreadsheet": [],
+    "file-image": [],
+    "zap": []
   },
   "filled": [
     "thumbs-up",
     "thumbs-down",
-    "star"
+    "star",
+    "zap"
   ]
 }

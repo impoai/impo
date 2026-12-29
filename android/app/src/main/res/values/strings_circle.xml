@@ -1,0 +1,36 @@
+<resources>
+    <string name="circle_title">Circle</string>
+    <string name="circle_together">Better together</string>
+    <string name="circle_guide">Each Circle has its own agent. You and your friends can ask one to plan a trip and another to host a quiz.</string>
+    <string name="circle_create">Create a Circle</string>
+    <string name="circle_join">Join with a code</string>
+    <string name="circle_members">Members</string>
+    <string name="circle_agent">Agent</string>
+    <string name="circle_location">Member locations</string>
+    <string name="circle_location_hint">Members who share their location appear here.</string>
+    <string name="circle_working">Working…</string>
+    <string name="circle_online">Online</string>
+    <string name="circle_offline">Not connected</string>
+    <string name="circle_connecting">Connecting…</string>
+    <string name="circle_invite">Invite people</string>
+    <string name="circle_back">Back to chat</string>
+    <string name="circle_settings">Settings</string>
+    <string name="circle_open_boost">Open Boost</string>
+    <string name="circle_tasks">Tasks</string>
+    <string name="circle_files">Files</string>
+    <string name="circle_photos">Photo Recap</string>
+    <string name="circle_links">Shared links</string>
+    <string name="circle_rewind">Rewind</string>
+    <string name="circle_gadgets">Gadgets</string>
+    <string name="circle_toymix">Toymix</string>
+    <string name="circle_none">No games shared yet</string>
+    <string name="circle_share">Share a Toymix link, a score, or a game invitation in this Circle to find it here.</string>
+    <string name="circle_game_open">Open in Toymix</string>
+    <string name="circle_game_loading">Loading earlier games…</string>
+    <string name="circle_unavailable">This game link is no longer available.</string>
+    <string name="circle_older">Look for games in earlier messages</string>
+    <string name="circle_game_error">Couldn\'t load the games.</string>
+    <string name="circle_five">Five in a Row</string>
+    <string name="circle_draw">Draw &amp; Guess</string>
+    <string name="settings_toymix_runtime">Toymix runtime</string>
+</resources>

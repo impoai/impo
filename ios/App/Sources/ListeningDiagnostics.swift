@@ -14,7 +14,7 @@ final class ListeningDiagnostics: @unchecked Sendable {
         "device","osVersion","simulator","batteryPercent","thermal","lowPower","foreground","cpuSeconds","intervalSeconds","cpuDeltaSeconds","cpuPercentOneCore",
         "batteryWindowSeconds","batteryDropPercentagePoints","batteryPercentagePointsPerHour","uploadAttempts","uploadAudioBytes","uploadFailures","partsSaved",
         "locationEnabled","locationCallbacks","geocodeRequests","activityUpdates","audioSeconds","processingSeconds","vadFrames","meterUpdates",
-        "devicePolls","sessionReads","noteReads",
+        "devicePolls","sessionReads","noteReads","rows","points",
         // Sign-in checks (AuthTrace): booleans and states only.
         "stage","created","current","clientLoaded","sessions","lastActiveSet","sessionPresent","sessionStatus","userPresent","organizationSet",
         "currentPresent","currentUserMatches","currentSessionMatches","jwtPresent","jwtUserMatches","jwtSessionMatches","live","endpoint","realAuth","scope"]

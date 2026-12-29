@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_setup_every_day">Cada día a las %1$s</string>
+    <string name="group_setup_every_weekdays">Cada %1$s a las %2$s</string>
+    <string name="group_setup_scene_question">¿Qué quieren hacer juntos?</string>
+    <string name="group_setup_scene_text">Elige el rol del agente de este círculo. Puedes cambiar sus tareas y habilidades después.</string>
+    <string name="group_setup_role">El papel de Impo</string>
+    <string name="group_setup_show_all">Ver todo</string>
+    <string name="group_setup_apps">Apps para conectar</string>
+    <string name="group_setup_after_setup">Después de configurar</string>
+    <string name="group_setup_change_later">Puedes modificar estas opciones en los ajustes del círculo.</string>
+    <string name="group_setup_setting_up">Configurando…</string>
+    <string name="group_setup_other_scenes">Otras escenas</string>
+    <string name="group_setup_apply">Configurar</string>
+    <string name="group_setup_unfinished">Se creó tu círculo. Vuelve a configurar su agente o salta este paso.</string>
+    <string name="group_setup_skip">Omitir configuración</string>
+    <string name="group_setup_ready">Tu círculo ya está listo</string>
+    <string name="group_setup_done_title">El agente de tu círculo ya está listo</string>
+    <string name="group_setup_done_detail">Impo seguirá este plan y compartirá los avances en tu círculo.</string>
+    <string name="group_setup_schedule_limit">Este círculo ya tiene 10 activadores. No se añadió otro.</string>
+    <string name="group_setup_schedule_failed">No se añadió. Inténtalo de nuevo en Disparadores.</string>
+    <string name="group_setup_skill_added">Habilidad añadida a Archivos</string>
+    <string name="group_setup_skill_kept">Ya está en este círculo</string>
+    <string name="group_setup_connect_apps">Conectar apps</string>
+    <string name="group_setup_connect_footer">Conecta tus cuentas ahora o más tarde en las aplicaciones de tu círculo.</string>
+    <string name="group_setup_all_set">Todo listo</string>
+    <string name="group_setup_open_chat">Abrir círculo</string>
+    <string name="group_setup_with_scene">Configurar con una escena</string>
+</resources>

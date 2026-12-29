@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cowrite_new_document">새 문서</string>
+    <string name="cowrite_edit">편집</string>
+    <string name="cowrite_comment">채팅에서 댓글 남기기</string>
+    <string name="cowrite_ask">%1$s에게 묻기</string>
+    <string name="cowrite_not_saved">아직 저장되지 않음</string>
+    <string name="cowrite_unfinished_short">완료하지 않은 변경 사항</string>
+    <string name="cowrite_kept_short">이 기기에 저장됨</string>
+    <string name="cowrite_saved_new">이 파일은 더 이상 파일에 없었어요. 내 텍스트는 새 문서로 저장했어요.</string>
+    <string name="cowrite_combined">더 새로운 변경 사항과 합쳐졌어요.</string>
+    <string name="cowrite_combined_named">%1$s이(가) 한 변경 사항과 합쳐졌어요.</string>
+    <string name="cowrite_same">같은 줄이 두 번 수정됐어요. 둘 다 유지했어요. 확인할 곳: %1$d곳.</string>
+    <string name="cowrite_same_named">나와 %1$s이(가) 같은 줄을 수정했어요. 둘 다 유지했어요. 확인할 곳: %2$d곳.</string>
+    <string name="cowrite_conflict">내 텍스트를 최신 버전과 합치지 못했어요. 내 텍스트는 이 기기에 보관돼요.</string>
+    <string name="cowrite_refused">텍스트를 저장하지 못했어요. 이 기기에 보관돼 있어요.</string>
+    <string name="cowrite_unfinished">이 기기에 완료하지 않은 변경 사항이 있어요.</string>
+    <string name="cowrite_kept">이 기기에 저장했어요. 온라인이 되면 전송돼요.</string>
+    <string name="cowrite_use_mine">내 텍스트 사용</string>
+    <string name="cowrite_discard">삭제</string>
+    <string name="cowrite_discard_text">내 텍스트를 삭제할까요?</string>
+    <string name="cowrite_discard_changes_question">변경 사항을 삭제할까요?</string>
+    <string name="cowrite_discard_changes">변경 사항 삭제</string>
+    <string name="cowrite_keep_editing">계속 편집</string>
+    <string name="cowrite_too_long">텍스트가 너무 길어서 저장할 수 없어요. 마치려면 줄여 주세요.</string>
+    <string name="cowrite_empty">파일은 비워 둘 수 없어요.</string>
+    <string name="cowrite_newer_named">%1$s이(가) 변경 사항을 저장했어요. 작성을 마치면 내 변경 사항과 합쳐져요.</string>
+    <string name="cowrite_newer">더 새로운 버전이 저장됐어요. 작성을 마치면 내 버전과 합쳐져요.</string>
+    <string name="cowrite_remove_file">파일 제거</string>
+    <string name="cowrite_you_started">내가 %1$s을(를) 새로 만들었어요</string>
+    <string name="cowrite_you_changed">내가 %1$s을(를) 수정했어요</string>
+    <string name="cowrite_person_started">%1$s이(가) %2$s을(를) 새로 만들었어요</string>
+    <string name="cowrite_person_changed">%1$s이(가) %2$s을(를) 수정했어요</string>
+    <string name="cowrite_chat_gone">이 파일은 더 이상 파일에 없어요.</string>
+    <string name="cowrite_send_without">파일 없이 보내기</string>
+    <string name="cowrite_saved_new_short">새 문서로 저장했어요</string>
+    <string name="cowrite_both_kept_short">두 변경 사항을 모두 남겼어요</string>
+</resources>

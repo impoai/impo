@@ -43,8 +43,10 @@ class CardMediaTest {
             CardMedia("second_med_1", "IMAGE/JPEG; charset=binary"),
             CardMedia("third_med_2", "image/webp"),
             CardMedia("fourth_med_5", "image/gif"),
+            CardMedia("fifth_med_6", "image/png"),
         ), media)
-        assertEquals("at most four pictures", CardMedia.MAX_ITEMS, media.size)
+        val pictures = (0..9).joinToString(",", "[", "]") { """{"fileId":"photo$it","mediaType":"image/png","alt":""}""" }
+        assertEquals((0..8).map { "photo$it" }, card(pictures).media.map { it.fileId })
     }
 
     @Test fun aPictureIsADeliveredImageOfUnknownSize() {
@@ -80,10 +82,10 @@ class CardMediaTest {
             assertEquals(listed, client.brief("run").visibleContent!!.cards.single())
             val list = server.takeRequest().requestUrl!!
             assertEquals("/api/v1/today/briefs", list.encodedPath)
-            assertEquals("5", list.queryParameter("cardVersion"))
+            assertEquals("6", list.queryParameter("cardVersion"))
             val detail = server.takeRequest().requestUrl!!
             assertEquals("/api/v1/today/briefs/run", detail.encodedPath)
-            assertEquals("5", detail.queryParameter("cardVersion"))
+            assertEquals("6", detail.queryParameter("cardVersion"))
         } finally { server.shutdown() }
     }
 

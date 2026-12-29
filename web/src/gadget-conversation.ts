@@ -1,4 +1,6 @@
+import { interfaceTime, t } from "./i18n/runtime";
 import { record, terminal, type Message } from "./api/types";
+import { taskResultLink } from "./api/task-result";
 import { browserCards } from "./api/browser";
 import { deliveredImages } from "./delivered-images";
 import { replyActivity } from "./reply-activity";
@@ -60,11 +62,11 @@ export function liveMinutes(startedAt: string, endedAt: string): number {
 }
 
 export const liveLabel = (startedAt: string, endedAt: string) =>
-  `Live · ${liveMinutes(startedAt, endedAt)} min`;
+  t("gadgetConversation.liveDuration", { minutes: liveMinutes(startedAt, endedAt) });
 
 /** The gadget's name in captions; `your gadget` when the gadget is not known. */
 export const gadgetDisplayName = (name?: string) =>
-  name?.trim() || "your gadget";
+  name?.trim() || t("chatMentions.yourGadget");
 
 /** Replies in a gadget conversation are labelled with the gadget, the one talking. */
 export const gadgetLabel = (name?: string) => {
@@ -74,43 +76,50 @@ export const gadgetLabel = (name?: string) => {
 
 /** Local 24-hour time of an event row. */
 export const eventTime = (date: Date) =>
-  `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  interfaceTime(date, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 export const eventAccessibleLabel = (
   name: string | undefined,
   label: string,
   time: string,
-) => `${gadgetLabel(name)}: ${label}${time ? `, ${time}` : ""}`;
+) => t("gadgetConversation.eventTitle", { name: gadgetLabel(name), label, when: time ? "timed" : "untimed", time: time ?? "" });
 
-export const voiceCaption = (name?: string) =>
-  `Said to ${gadgetDisplayName(name)}`;
+export function voiceCaption(name?: string): string {
+  const gadget = name?.trim();
+  return gadget ? t("gadgetConversation.saidValue", { value: gadget }) : t("gadgetConversation.saidToYourGadget");
+}
 
-export const spokenCaption = "Spoken aloud";
+export const spokenCaption = () => t("gadgetConversation.spokenAloud");
 
 export const transcriptLine = (
   line: { who: "person" | "gadget"; text: string },
   name?: string,
-) => `${line.who === "person" ? "You" : gadgetLabel(name)}: ${line.text}`;
+) => t("common.nameAndText", { name: line.who === "person" ? t("settings.you") : gadgetLabel(name), text: line.text });
 
 /**
  * A finished reply with nothing to show: the gadget chose to stay quiet.
  * Running, failed and stopped replies keep their row and status.
  */
 export function quietReply(message: Message): boolean {
-  if (message.role !== "assistant" || message.status !== "completed")
+  if (message.role !== "assistant" || message.status !== "completed" || message.body === "unavailable")
     return false;
   return !replyContent(message);
+}
+
+export function startsQuietRun(message: Message): boolean {
+  const origin = message.role === "user" ? gadgetOrigin(message)?.origin : undefined;
+  return origin === "event" || origin === "live_session";
 }
 
 export const unstartedReply = (message: Message): boolean =>
   message.role === "assistant" &&
   !terminal(message.status) &&
   message.status !== "reconnecting" &&
-  replyActivity({ ...message, text: message.text.trim() }) === "Thinking…" &&
+  replyActivity({ ...message, text: message.text.trim() }) === t("conversationHistory.thinking") &&
   !replyContent(message);
 
-function replyContent(message: Message): boolean {
-  if (message.text.trim()) return true;
+export function replyContent(message: Message): boolean {
+  if (message.text.trim() || taskResultLink(message)) return true;
   const parts = message.parts ?? [];
   return (
     parts.some(

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_save_to_photos">写真に保存</string>
+    <string name="image_saved">保存しました</string>
+    <string name="image_save_failed">画像を保存できませんでした。もう一度お試しください。</string>
+    <string name="image_save_denied">設定でImpoに写真の追加を許可してから、もう一度お試しください。</string>
+    <string name="image_open_qr_code">QRコードを開く</string>
+    <string name="image_code_open_link">このリンクを開きますか？</string>
+    <string name="image_code_text">QRコードのテキスト</string>
+    <string name="group_event_you_joined">グループに参加しました</string>
+    <string name="group_event_joined">%1$sがグループに参加しました</string>
+    <string name="group_event_you_owner">あなたがグループのオーナーになりました</string>
+    <string name="group_event_owner">%1$sがグループのオーナーになりました</string>
+    <string name="group_event_you_renamed">グループ名を「%1$s」に変更しました</string>
+    <string name="group_event_renamed">%1$sがグループ名を「%2$s」に変更しました</string>
+    <string name="report_action">通報</string>
+    <string name="report_this_group">このグループを通報</string>
+    <string name="report_reason_harassment">嫌がらせ</string>
+    <string name="report_reason_illegal">違法なコンテンツ</string>
+    <string name="report_reason_spam">スパム</string>
+    <string name="report_reason_other">その他</string>
+    <string name="report_why">通報する理由</string>
+    <string name="report_note_hint">メモを追加（任意）</string>
+    <string name="report_submit">送信</string>
+    <string name="report_team_only">通報はImpoのチームだけが確認します。</string>
+    <string name="report_received">ありがとうございます。通報を受け付けました。</string>
+</resources>

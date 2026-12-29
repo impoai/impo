@@ -9,6 +9,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 
 class AboutYouTextTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private val utc = ZoneOffset.UTC
     private val now = Instant.parse("2026-10-25T12:00:00Z")
 
@@ -24,7 +25,7 @@ class AboutYouTextTest {
     }
 
     @Test fun agentIsNamedOrImpo() {
-        assertEquals("impo", agentReference(UserSettings()))
+        assertEquals("Impo", agentReference(UserSettings()))
         assertEquals("Your agent", capitalized("your agent"))
     }
 
@@ -33,21 +34,14 @@ class AboutYouTextTest {
     }
 
     @Test fun settingsPanelsAndPlanCopyFollowTheWeb() {
-        assertEquals(listOf("Account", "Appearance", "Privacy & AI data", "Permissions", "Debug", "Help & support", "About Impo", "Open-source notices"), settingsPanels.values.toList())
+        assertEquals(listOf("Account", "Plan", "Usage", "Appearance", "Text size", "Privacy & AI data", "Permissions", "Storage", "Help & support", "About Impo", "Debug", "Open-source notices"), settingsPanels.values.toList())
         assertEquals("Free · Pro adds Power mode, better images and Rewinds up to 8 hours. Your account's plan applies on every device.", planDescription(UserSettings()))
         assertEquals("You're on Impo Pro. Your plan applies on every device.", planDescription(UserSettings(planPro = true)))
     }
 
-    @Test fun impoLookLeadsTheAvatarsWithoutChangingStoredIndexes() {
-        assertEquals(listOf(3, 0, 1, 2, 4, 5), avatarChoices)
-        assertEquals(ai.impo.R.drawable.avatar_impo, avatarResources[3])
-        assertEquals(ai.impo.R.drawable.avatar_impo, avatarResource(3))
-        assertEquals(ai.impo.R.drawable.avatar_moss, avatarResource(0))
-        assertEquals(ai.impo.R.drawable.avatar_impo, avatarResource(-1))
-        assertEquals(ai.impo.R.drawable.avatar_impo, avatarResource(6))
-        // The Impo look is named like the app: Impo, or 应诺 on a Chinese device.
-        assertNull(avatarLookNames[avatarChoices.first()])
-        assertEquals(listOf("Moss", "Mist", "Tide", "Stone", "Dusk"), avatarChoices.drop(1).map { avatarLookNames[it] })
+    @Test fun everySpaceShowsTheImpoMarkInBothThemes() {
+        assertEquals(ai.impo.R.drawable.avatar_impo, avatarResource(dark = false))
+        assertEquals(ai.impo.R.drawable.avatar_impo_dark, avatarResource(dark = true))
     }
     @Test fun agentLooksUseTheSameTwentyEightPercentRoundedSquare() {
         for (size in listOf(20f, 42f, 84f, 108f)) {

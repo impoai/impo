@@ -12,8 +12,17 @@ import kotlinx.serialization.Serializable
     val canRetry get() = phase == "failed" && retryable
     /** Still on its way: an indicator beside the bubble shows it, inside the row's height (contracts/outgoing-delivery.md). */
     val sending get() = phase == "preparing" || phase == "sending"
-    /** Only a failed record adds a line under the bubble, with its reason and Retry; sending never changes the row's height. */
-    val showsLine get() = phase == "failed"
+    /** What a row shows for this delivery (contracts/outgoing-delivery.md, "Impo rows keep their height across a send"). */
+    enum class Presentation {
+        /** Nothing: the message is accepted. */
+        None,
+        /** A small indicator beside the bubble that adds no height; nothing is drawn under the bubble. */
+        Indicator,
+        /** A mark in the indicator's place. The reason and Retry open from it; nothing is drawn under the bubble. */
+        Failed,
+    }
+    /** No phase adds a line, so the row has one height from the tap to the end. */
+    val presentation get() = when (phase) { "failed" -> Presentation.Failed; "accepted" -> Presentation.None; else -> Presentation.Indicator }
     @Serializable data class Event(
         val type: String, val scope: String, val clientId: String, val attempt: Int? = null,
         val code: String? = null, val retryable: Boolean? = null, val receiptKey: String? = null,

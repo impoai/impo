@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { billingAction, stripeDestination } from "../src/billing";
+import {
+  billingAction,
+  otherManageActions,
+  planOtherStores,
+  stripeDestination,
+} from "../src/billing";
 
 test("each subscriber manages the original provider and unavailable billing never offers Checkout", () => {
   const available = { available: true, canManage: true };
@@ -26,6 +31,44 @@ test("each subscriber manages the original provider and unavailable billing neve
     "unavailable",
   );
   assert.equal(billingAction({ tier: "free" }, undefined), "unavailable");
+});
+test("a plan that charges twice offers the manage action of each other store once", () => {
+  const available = { available: true, canManage: true };
+  const once = { tier: "pro", store: "apple" } as const;
+  assert.equal(planOtherStores(once), undefined);
+  assert.deepEqual(otherManageActions(once, available), []);
+  assert.deepEqual(planOtherStores({ ...once, duplicate: true }), []);
+  assert.deepEqual(otherManageActions({ ...once, duplicate: true }, available), []);
+
+  const three = {
+    ...once,
+    duplicate: true,
+    duplicateStores: ["stripe", "google", "stripe"],
+  } as const;
+  assert.deepEqual(planOtherStores({ ...three, duplicateStores: [...three.duplicateStores] }), ["google", "stripe"]);
+  assert.deepEqual(
+    otherManageActions({ ...three, duplicateStores: [...three.duplicateStores] }, available),
+    ["google", "portal"],
+  );
+  assert.deepEqual(
+    otherManageActions({ ...three, duplicateStores: [...three.duplicateStores] }, undefined),
+    ["google"],
+    "the portal needs web billing",
+  );
+  assert.deepEqual(
+    otherManageActions({ tier: "pro", store: "google", duplicate: true, duplicateStores: ["google", "apple"] }, available),
+    ["apple"],
+    "the plan's own store already has its button",
+  );
+  assert.deepEqual(
+    otherManageActions({ tier: "pro", store: "stripe", duplicate: true, duplicateStores: ["stripe"] }, available),
+    [],
+  );
+  assert.equal(
+    planOtherStores({ tier: "free", duplicate: true, duplicateStores: ["apple"] }),
+    undefined,
+    "a Free plan charges nothing",
+  );
 });
 test("Web and Desktop accept only HTTPS Stripe checkout and portal destinations", () => {
   for (const host of ["checkout.stripe.com", "billing.stripe.com"])

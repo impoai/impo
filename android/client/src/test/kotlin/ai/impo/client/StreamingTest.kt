@@ -78,19 +78,20 @@ class StreamingTest {
     }
     @Test fun legacyStepTitlesDisplayTheActualActionSummary() {
         val cases = listOf(
-            listOf("tool", "Use tool", "calendar.search_events", "Using calendar.search_events"),
-            listOf("command", "Run command", "\n npm test\nsecond command", "Running npm test"),
-            listOf("search", "Search the web", "quiet\n walking routes", "Searching the web: quiet walking routes"),
-            listOf("reasoning", "Thinking", "Checking available\n dates", "Checking available dates"),
-            listOf("note", "Update", "Comparing two options", "Comparing two options"),
+            Triple("tool", "Use tool", StepActivity.Tool("calendar.search_events")) to "calendar.search_events",
+            Triple("command", "Run command", StepActivity.Command("npm test")) to "\n npm test\nsecond command",
+            Triple("search", "Search the web", StepActivity.Search("quiet walking routes")) to "quiet\n walking routes",
+            Triple("reasoning", "Thinking", StepActivity.Text("Checking available dates")) to "Checking available\n dates",
+            Triple("note", "Update", StepActivity.Text("Comparing two options")) to "Comparing two options",
         )
-        cases.forEach { (kind, title, detail, expected) ->
-            assertEquals(expected, StreamStep("step", kind, title, "in_progress", detail, "Private output").activitySummary)
+        cases.forEach { (step, detail) ->
+            val (kind, title, expected) = step
+            assertEquals(expected, StreamStep("step", kind, title, "in_progress", detail, "Private output").activity)
         }
     }
-    @Test fun specificStepSummariesWinAndMissingDetailsKeepTheTitle() {
-        assertEquals("Running npm test", StreamStep("step", "command", "Running npm test", "completed", "Private arguments", "Private output").activitySummary)
-        assertEquals("Use tool", StreamStep("step", "tool", "Use tool", "in_progress").activitySummary)
+    @Test fun specificStepSummariesWinAndMissingDetailsKeepTheCategory() {
+        assertEquals(StepActivity.Text("Running npm test"), StreamStep("step", "command", "Running npm test", "completed", "Private arguments", "Private output").activity)
+        assertEquals(StepActivity.Tool(""), StreamStep("step", "tool", "Use tool", "in_progress").activity)
     }
     @Test fun submissionAndDeviceRequestIdentityCannotChange() {
         val reducer = UIMessageReducer(); reducer.consume(chunks[0]); reducer.consume(chunks[4])

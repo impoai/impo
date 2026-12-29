@@ -1,3 +1,5 @@
+import { GroupRulesList } from "./GroupRulesList";
+import { t } from "./i18n/runtime";
 import {
   createContext,
   useContext,
@@ -10,11 +12,14 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { CircleAlert, MapPin, Plus, ShieldCheck, User, Users } from "lucide-react";
+import { CircleAlert, ShieldCheck } from "lucide-react";
 import { ApiError } from "./api/client";
 import { AIDisclosureText } from "./AIConsent";
-import { FacePile, PersonAvatar, useFamily, useSwitchSpace } from "./FamilyContext";
-import { expires, familyText, shortDate } from "./family";
+import { needsDisplayName } from "./display-name";
+import { RequiredName } from "./RequiredName";
+import { personalAgentName } from "./personal-agent";
+import { FacePile, PersonAvatar, useActiveOwner } from "./FamilyContext";
+import { expires, shortDate } from "./family";
 import {
   checkCode,
   codeFieldText,
@@ -28,14 +33,14 @@ import {
   type CodeInvite,
 } from "./family-join";
 import { saveProfile, useProfile, useSession } from "./session";
-import { Button, Dialog, DialogBody, DialogHeader, HStack, TextInput, VStack } from "./ui";
+import { Button, Dialog, DialogBody, DialogHeader, ErrorNotice, HStack, TextInput, VStack } from "./ui";
 
 // Joining a Family with a code (contracts/family-everyday.md, Invite codes and Invite links): the code, who invited
 // the person, then signing in the way Impo always signs people in. Whoever is signed in joins, and the app opens the
 // Family. The same steps and copy as iOS FamilyJoinFlow. The join outlives the sign-in it may need, so it lives above
 // the signed-in app; a sign-in that leaves the page (Apple, Google) finds the code again when it comes back.
 
-type Step = "code" | "found" | "joining" | "already";
+type Step = "code" | "found" | "name" | "joining" | "already";
 interface JoinState {
   open: boolean;
   /** Each join the person starts gets its own; an answer for an earlier join can't change this one. */
@@ -50,7 +55,6 @@ interface JoinState {
   allowAI: boolean;
   /** The person went to sign in; the code waits until they are signed in, then this screen comes back. */
   waitingForSignIn: boolean;
-  alreadyReason?: string;
   joinError?: string;
 }
 interface Join {
@@ -154,7 +158,8 @@ export function SignedOutJoin() {
 export function SignedInJoin() {
   const join = useFamilyJoin();
   const { state, update } = join;
-  const consented = useProfile().data?.aiConsent === true;
+  const profile = useProfile().data;
+  const consented = profile?.aiConsent === true;
   // Back from signing in: the invite shows again, now with Join.
   useEffect(() => {
     if (state.open && state.waitingForSignIn) {
@@ -163,6 +168,13 @@ export function SignedInJoin() {
     }
   }, [state.open, state.waitingForSignIn, state.invite, state.code, update]);
   if (!state.open || state.waitingForSignIn) return null;
+  if (state.step === "name")
+    return (
+      <RequiredName
+        agent={personalAgentName()}
+        onSaved={() => join.updateIf(state.id, "name", { step: "joining" })}
+      />
+    );
   return (
     <JoinDialog>
       {state.step === "code" && <CodeStep />}
@@ -185,7 +197,7 @@ function JoinDialog({ children }: { children: ReactNode }) {
 }
 
 function CodeStep() {
-  const { state, update } = useFamilyJoin();
+  const { state, update, updateIf } = useFamilyJoin();
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string>();
   const check = async (raw = state.code) => {
@@ -195,10 +207,10 @@ function CodeStep() {
     setError(undefined);
     try {
       const invite = await checkCode(code);
-      update({ invite, checked: code, step: "found", joinError: undefined, checkNow: false });
+      updateIf(state.id, "code", { invite, checked: code, step: "found", joinError: undefined, checkNow: false });
     } catch (failure) {
       setError(joinMessage(failure));
-      update({ checkNow: false });
+      updateIf(state.id, "code", { checkNow: false });
     } finally {
       setChecking(false);
     }
@@ -211,9 +223,10 @@ function CodeStep() {
   return (
     <VStack gap={4}>
       <p className="muted">{joinText.intro}</p>
+      {window.impoDesktop && <p className="muted">{t("familyJoin.pasteIntoCodeField")}</p>}
       <HStack gap={2} vAlign="end">
         <TextInput
-          label="Invite code"
+          label={t("familyJoin.inviteCode")}
           placeholder="ABCD-EF23"
           width="100%"
           value={state.code}
@@ -238,7 +251,7 @@ function CodeStep() {
         {/* The Mac app never grants clipboard reads (desktop/src/media-permissions.ts); ⌘V in the field works. */}
         {!window.impoDesktop && (
           <Button
-            label="Paste"
+            label={t("familyJoin.paste")}
             onClick={async () => {
               // Reads the clipboard only when clicked.
               const text = (await navigator.clipboard?.readText().catch(() => "")) ?? "";
@@ -257,7 +270,7 @@ function CodeStep() {
         </p>
       )}
       <Button
-        label={checking ? "Checking…" : "Join"}
+        label={checking ? t("familyJoin.checking") : t("familyJoin.join")}
         variant="primary"
         width="100%"
         isLoading={checking}
@@ -265,7 +278,7 @@ function CodeStep() {
         onClick={() => void check()}
         data-testid="join-check"
       />
-      <small>{joinText.oneFamily}</small>
+      <small>{joinText.codePreview}</small>
     </VStack>
   );
 }
@@ -277,9 +290,7 @@ function InviteHeader({ invite }: { invite: CodeInvite }) {
       <HStack gap={3} vAlign="center">
         <PersonAvatar name={invite.from.name} imageUrl={invite.from.imageUrl} size={52} />
         <VStack gap={1}>
-          <h3>
-            {invite.from.name || "Someone"} invited you to {invite.family.name}
-          </h3>
+          <h3>{t("smartGroup.invitedTo", { person: invite.from.name || t("common.someone"), group: invite.family.name })}</h3>
           {date && <small>{expires(date)}</small>}
         </VStack>
       </HStack>
@@ -311,7 +322,7 @@ function Consent({ family }: { family: string }) {
       <p className="muted">{joinText.consentRecipients}</p>
       <p className="muted">{joinText.consentWithdraw}</p>
       <Button
-        label={open ? "Hide the full details" : "Everything that is sent and who receives it"}
+        label={open ? t("familyJoin.hideFullDetails") : t("familyJoin.everythingThatSentWhoReceives")}
         variant="ghost"
         onClick={() => setOpen(!open)}
       />
@@ -328,12 +339,9 @@ function FoundStep({ signedIn, consented }: { signedIn: boolean; consented: bool
   return (
     <VStack gap={4}>
       <InviteHeader invite={invite} />
-      {signedIn ? (
+      <GroupRulesList kind="join" testId="join-rules" />
+      {signedIn && (
         <>
-          <ChangeRow icon={<Plus />} bold={joinText.added} rest={joinText.addedDetail(family)} />
-          <ChangeRow icon={<User />} bold={joinText.yours} rest={joinText.yoursDetail} />
-          <ChangeRow icon={<Users />} bold={joinText.seen(family)} rest={joinText.seenDetail} />
-          <LocationRow family={family} />
           {consented ? (
             <>
               <HStack gap={2} vAlign="start">
@@ -341,7 +349,7 @@ function FoundStep({ signedIn, consented }: { signedIn: boolean; consented: bool
                 <p className="muted">{joinText.allowed(family)}</p>
               </HStack>
               <Button
-                label={open ? "Hide what is sent" : "What is sent and who receives it"}
+                label={open ? t("familyJoin.hideWhatSent") : t("familyJoin.whatSentWhoReceives")}
                 variant="ghost"
                 onClick={() => setOpen(!open)}
               />
@@ -350,12 +358,6 @@ function FoundStep({ signedIn, consented }: { signedIn: boolean; consented: bool
           ) : (
             <Consent family={family} />
           )}
-        </>
-      ) : (
-        <>
-          <ChangeRow icon={<Users />} bold={joinText.shared(family)} rest={joinText.sharedDetail} />
-          <LocationRow family={family} />
-          <ChangeRow icon={<User />} bold={joinText.signIn} rest={joinText.signInDetail} />
         </>
       )}
       {state.joinError && (
@@ -366,7 +368,7 @@ function FoundStep({ signedIn, consented }: { signedIn: boolean; consented: bool
       <VStack gap={2}>
         {signedIn ? (
           <Button
-            label={state.joinError ? "Try again" : consented ? `Join ${family}` : "Allow and join"}
+            label={state.joinError ? t("app.tryAgain") : consented ? t("familyJoin.join") : t("familyJoin.allowJoin")}
             variant="primary"
             width="100%"
             onClick={() => update({ allowAI: !consented, step: "joining", joinError: undefined })}
@@ -374,7 +376,7 @@ function FoundStep({ signedIn, consented }: { signedIn: boolean; consented: bool
           />
         ) : (
           <Button
-            label="Sign in to join"
+            label={t("app.signJoin")}
             variant="primary"
             width="100%"
             onClick={() => update({ waitingForSignIn: true })}
@@ -382,7 +384,7 @@ function FoundStep({ signedIn, consented }: { signedIn: boolean; consented: bool
           />
         )}
         <Button
-          label="Use another code"
+          label={t("familyJoin.useAnotherCode")}
           variant="ghost"
           onClick={() => update({ step: "code", invite: undefined, joinError: undefined })}
         />
@@ -391,87 +393,64 @@ function FoundStep({ signedIn, consented }: { signedIn: boolean; consented: bool
   );
 }
 
-function LocationRow({ family }: { family: string }) {
-  return <ChangeRow icon={<MapPin />} bold={familyText.locationTitle} rest={familyText.locationDetail(family)} />;
-}
-
-function ChangeRow({ icon, bold, rest }: { icon: ReactNode; bold: string; rest: string }) {
-  return (
-    <HStack gap={3} vAlign="start" className="family-change">
-      <span className="family-change-icon" aria-hidden>
-        {icon}
-      </span>
-      <p>
-        <b>{bold}</b> {rest}
-      </p>
-    </HStack>
-  );
-}
-
-/**
- * Signed in: records the AI choice when it was asked here, then redeems the code as the person (no `Impo-Owner`). A
- * retry after a lost answer returns the same Family. Then the app opens the Family.
- */
 function Redeem() {
   const join = useFamilyJoin();
   const { api } = useSession();
   const cache = useQueryClient();
   const profile = useProfile();
-  const switchSpace = useSwitchSpace();
+  const { joinFamily } = useActiveOwner();
   const navigate = useNavigate();
   const started = useRef(false);
   useEffect(() => {
     if (started.current || !profile.data) return;
     started.current = true;
     const personal = api.forOwner(undefined);
+    const { id, checked, invite, allowAI } = join.state;
     void (async () => {
       try {
-        if (join.state.allowAI && profile.data.aiConsent !== true)
-          await saveProfile(personal, cache, { aiConsent: true });
-        const family = await redeemCode(personal, join.state.checked!);
-        // The code admitted them: the profile now says `family: true`, and the Family is theirs to open.
-        await Promise.all([
-          cache.invalidateQueries({ queryKey: ["/profile"] }),
-          cache.invalidateQueries({ queryKey: ["family"] }),
-          cache.invalidateQueries({ queryKey: ["family-invites"] }),
-        ]);
+        const ready = allowAI && profile.data.aiConsent !== true
+          ? await saveProfile(api, cache, { aiConsent: true })
+          : profile.data;
+        api.controller.signal.throwIfAborted();
+        if (needsDisplayName(ready)) {
+          join.updateIf(id, "joining", { step: "name", allowAI: false });
+          return;
+        }
+        const family = await redeemCode(personal, checked!, api.controller.signal);
+        if (api.controller.signal.aborted) return;
+        void cache.cancelQueries();
+        void cache.invalidateQueries({ refetchType: "none" });
+        joinFamily(family);
         join.close();
-        // The Family opens on its Main Chat, wherever the join started (as iOS).
-        await switchSpace(family.id, () => navigate("/"));
+        navigate("/");
       } catch (failure) {
+        if (api.controller.signal.aborted) return;
         if (
           failure instanceof ApiError &&
-          (failure.code === "already_in_family" || failure.code === "already_in_this_family")
+          failure.code === "already_in_this_family"
         )
-          join.update({ step: "already", alreadyReason: failure.code });
-        else join.update({ step: "found", joinError: joinMessage(failure) });
+          join.updateIf(id, "joining", { step: "already" });
+        else join.updateIf(id, "joining", { step: "found", joinError: joinMessage(failure, invite) });
       }
     })();
-  }, [profile.data, api, cache, join, switchSpace, navigate]);
+  }, [profile.data, api, cache, join, joinFamily, navigate]);
+  if (!profile.data && profile.error)
+    return <ErrorNotice error={t("app.couldnTRefreshProfile")} retry={() => void profile.refetch()} />;
   return (
     <p className="muted" role="status">
-      Joining {join.state.invite?.family.name ?? "the group"}…
+      {t("familyJoin.joiningTitle", { group: join.state.invite?.family.name ?? t("common.theGroup") })}
     </p>
   );
 }
 
 function AlreadyStep() {
   const join = useFamilyJoin();
-  const read = useFamily().data?.family?.name;
-  const reason = join.state.alreadyReason;
-  const other = join.state.invite;
-  // A super admin may be in several Families: "this Family" is the one the code is for.
-  const mine = (reason === "already_in_this_family" ? other?.family.name : undefined) ?? read ?? "a group";
+  const mine = join.state.invite?.family.name ?? t("common.thisGroup");
   return (
     <VStack gap={3}>
       <CircleAlert className="family-attention" />
-      <h3>You're already in {mine}.</h3>
-      <p>
-        {reason === "already_in_this_family"
-          ? joinText.alreadyThis(mine)
-          : joinText.alreadyOther(other?.from.name || "Someone", other?.family.name ?? "another group", mine)}
-      </p>
-      <Button label={`Stay in ${mine}`} variant="primary" width="100%" onClick={() => join.close()} />
+      <h3>{t("familyJoin.alreadyTitle", { group: mine })}</h3>
+      <Button label={t("familyJoin.stayMine", { mine })} variant="primary" width="100%" onClick={() => join.close()} />
     </VStack>
   );
 }

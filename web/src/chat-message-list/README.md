@@ -4,4 +4,4 @@ Adapted from Rebyte `cctools/frontend/src/components/agent-loop/chat-message-lis
 
 Impo uses Astryx stacks for the structural wrappers and keeps the structural styles in `../styles.ts`. `../ConversationHistory.tsx` adapts Impo messages and paging to this view. The message controller remains the owner of history and live subscriptions.
 
-Local adaptations preserve the first visible row and its pixel offset when an older page arrives, including a concurrent append that does not follow the bottom. Automatic older-page reads require reader interaction after initial bottom placement. The adapter uses Rebyte's 8192-pixel rendering buffer and keeps rich message rendering unchanged.
+Local adaptations preserve the first visible row and its pixel offset when an older page arrives, including a concurrent append that does not follow the bottom. Automatic older-page reads require reader interaction after initial bottom placement. The adapter uses a 1600-pixel rendering buffer (Rebyte uses 8192; see W16 in `docs/web-rendering.md`) and keeps rich message rendering unchanged.

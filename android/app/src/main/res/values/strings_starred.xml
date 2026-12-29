@@ -1,0 +1,11 @@
+<resources>
+    <string name="starred_new">New</string>
+    <string name="starred_undo">Undo</string>
+    <string name="starred_empty_title">Keep your Circles here</string>
+    <string name="starred_empty_detail">Tap to choose starred Circles</string>
+    <string name="starred_detail">You choose these Circles, and they stay in this order.</string>
+    <string name="starred_title">Starred Circles</string>
+    <string name="starred_star">Star</string>
+    <string name="starred_remove">Remove star</string>
+    <string name="starred_on">Starred</string>
+</resources>

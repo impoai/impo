@@ -28,7 +28,7 @@ struct DeviceAccessCard: View {
         }
     }
     private var status: String {
-        if !enabled && permissionAvailable { return "Not enabled in Impo · permission available" }
+        if !enabled && permissionAvailable { return String(localized: "Not enabled in Impo · permission available") }
         switch kind {
         case "calendar": return model.deviceData.calendarStatus
         case "reminders": return model.deviceData.remindersStatus
@@ -37,9 +37,9 @@ struct DeviceAccessCard: View {
     }
     private var title: String {
         switch kind {
-        case "calendar": "Apple Calendar"
-        case "reminders": "Apple Reminders"
-        default: "Apple Contacts"
+        case "calendar": String(localized: "Apple Calendar")
+        case "reminders": String(localized: "Apple Reminders")
+        default: String(localized: "Apple Contacts")
         }
     }
     private var symbol: String {
@@ -51,9 +51,9 @@ struct DeviceAccessCard: View {
     }
     private var summary: String {
         switch kind {
-        case "calendar": "Read events to help plan your day. Impo does not create or change events."
-        case "reminders": "Read your reminders, and add one when you ask. Impo does not change or delete existing reminders."
-        default: "Look up people you ask about. Impo does not change your contacts."
+        case "calendar": String(localized: "Read events to help plan your day. Impo does not create or change events.")
+        case "reminders": String(localized: "Read your reminders, and add one when you ask. Impo does not change or delete existing reminders.")
+        default: String(localized: "Look up people you ask about. Impo does not change your contacts.")
         }
     }
 
@@ -84,7 +84,7 @@ struct DeviceAccessCard: View {
     }
 
     @ViewBuilder private var accessActions: some View {
-        Button(enabled ? "Review access" : "Connect") {
+        Button(enabled ? String(localized: "Review access") : String(localized: "connections.connect", defaultValue: "Connect")) {
             Task { await model.connectDeviceData(kind) }
         }
         .buttonStyle(SecondaryButtonStyle()).fixedSize()

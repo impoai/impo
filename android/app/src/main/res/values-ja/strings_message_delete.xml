@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="message_delete_confirm">削除すると、誰もこのメッセージを見られなくなります。</string>
+    <string name="message_delete_failed">削除できませんでした。接続を確認して、もう一度お試しください。</string>
+</resources>

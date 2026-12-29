@@ -1,5 +1,6 @@
 package ai.impo.ui
 
+import ai.impo.AppLocale
 import ai.impo.client.ApiException
 import android.content.Context
 import android.media.AudioAttributes
@@ -20,7 +21,7 @@ import kotlinx.coroutines.launch
 /** Plays one read-aloud link. Callbacks arrive on the main thread and only for the clip playing now. */
 internal interface ReplyPlayer {
     /** False when the clip cannot start (audio focus refused). [ended]: it finished, or another sound took focus. */
-    fun play(url: String, started: () -> Unit, ended: () -> Unit, failed: () -> Unit): Boolean
+    fun play(url: String, started: () -> Unit, stalled: () -> Unit, ended: () -> Unit, failed: () -> Unit): Boolean
     fun stop()
 }
 
@@ -88,6 +89,7 @@ internal class ReplyReader(private val scope: CoroutineScope, private val player
                 if (url == null) { stop(); return@launch }
                 val playing = player.play(url,
                     started = { if (read == generation) mutableState.value = Reading(messageId, Phase.PLAYING) },
+                    stalled = { if (read == generation) mutableState.value = Reading(messageId, Phase.LOADING) },
                     ended = { if (read == generation) stop() },
                     failed = { fail(read, messageId) })
                 if (!playing) fail(read, messageId)
@@ -140,29 +142,41 @@ internal object ReplySpeech {
  * Playback holds transient audio focus, so other audio pauses and resumes afterwards; losing focus
  * stops reading. Rewind's microphone is unaffected.
  */
-private class MediaReplyPlayer : ReplyPlayer {
+internal class MediaReplyPlayer : ReplyPlayer {
     var context: Context? = null
     private var media: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
     private var audio: AudioManager? = null
     private val attributes by lazy { AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build() }
 
-    override fun play(url: String, started: () -> Unit, ended: () -> Unit, failed: () -> Unit): Boolean {
-        val manager = context?.getSystemService(AudioManager::class.java) ?: return false
+    override fun play(url: String, started: () -> Unit, stalled: () -> Unit, ended: () -> Unit, failed: () -> Unit): Boolean =
+        open(started, stalled, ended, lost = ended, failed) { setDataSource(it, android.net.Uri.parse(url), mapOf("Accept-Language" to AppLocale.language(it))) }
+
+    fun open(started: () -> Unit, stalled: () -> Unit, ended: () -> Unit, lost: () -> Unit, failed: () -> Unit, source: MediaPlayer.(Context) -> Unit): Boolean {
+        val sourceContext = context ?: return false
+        val manager = sourceContext.getSystemService(AudioManager::class.java) ?: return false
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes)
             .setOnAudioFocusChangeListener { change ->
                 // A short ducking request (a notification) is ducked by the system; anything longer stops reading.
-                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) ended()
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) lost()
             }.build()
         if (manager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
         audio = manager; focus = request
         val player = MediaPlayer()
         media = player
         player.setAudioAttributes(attributes)
-        player.setOnPreparedListener { if (media === it) { it.start(); started() } }
+        var begun = false
+        player.setOnPreparedListener { if (media === it) { it.start(); begun = true; started() } }
+        player.setOnInfoListener { it, what, _ ->
+            if (media === it && begun) when (what) {
+                MediaPlayer.MEDIA_INFO_BUFFERING_START -> stalled()
+                MediaPlayer.MEDIA_INFO_BUFFERING_END -> started()
+            }
+            false
+        }
         player.setOnCompletionListener { if (media === it) ended() }
         player.setOnErrorListener { it, _, _ -> if (media === it) failed(); true }
-        player.setDataSource(url)
+        player.source(sourceContext)
         player.prepareAsync()
         return true
     }

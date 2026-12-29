@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="message_delete_confirm">刪除後所有人都看不到這則訊息</string>
+    <string name="message_delete_failed">無法刪除。請檢查網路後重試。</string>
+</resources>

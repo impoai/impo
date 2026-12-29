@@ -35,3 +35,10 @@ export function forgetSentFiles() {
   files.clear();
   total = 0;
 }
+
+export function forgetSentFile(account: string, fileId: string) {
+  const id = key(account, fileId);
+  const file = files.get(id);
+  if (file) total -= file.size;
+  files.delete(id);
+}

@@ -12,12 +12,14 @@ import ai.impo.client.ConversationState
 import ai.impo.client.DeviceRecovery
 import ai.impo.client.DeviceRecoveryState
 import org.junit.Assert.assertEquals
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class) class ChatNoticesInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private fun message(id: String, role: String, sequence: Int, text: String, status: String = "completed") =
         ConversationMessage(id, role, sequence, text, status, "2026-10-17T08:00:00Z")
     private val request = DeviceRecovery("request", "main", "health-reply", "phone", "impo_get_health_summary",

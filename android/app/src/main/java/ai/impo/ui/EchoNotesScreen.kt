@@ -1,5 +1,14 @@
 package ai.impo.ui
 
+import androidx.compose.ui.res.stringResource
+import ai.impo.localePattern
+import ai.impo.displayName
+import ai.impo.title
+import ai.impo.text
+import ai.impo.span
+import ai.impo.label
+import ai.impo.appString
+import ai.impo.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +64,20 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
     fun number(id: String) = numbers[id] ?: 0
 }
 
+@Composable internal fun RewindLoading(id: String, retry: () -> Unit) {
+    var attempt by remember(id) { mutableIntStateOf(0) }
+    var delayed by remember(id, attempt) { mutableStateOf(false) }
+    LaunchedEffect(id, attempt) {
+        kotlinx.coroutines.delay(4_000)
+        delayed = true
+    }
+    BusyLine(true)
+    if (delayed) Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(appString(R.string.rewind_delayed), style = MaterialTheme.typography.bodyLarge, color = Ink)
+        SecondaryCapsule(appString(R.string.common_try_again), { attempt++; retry() }, fill = false)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun EchoNoteScreen(vm: AppViewModel, state: AppState, id: String, go: (String) -> Unit, back: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -69,24 +92,33 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
     DisposableEffect(id) { vm.retainEchoSession(id); onDispose { vm.closeEchoSession(id) } }
     val session = state.selectedEchoSession?.takeIf { it.id == id }
     val note = state.selectedEchoNote?.takeIf { it.id == session?.noteId }
-    val document = note?.document ?: session?.live?.let { EchoNoteDocument(session.title ?: "Rewind", emptyList(), chapters = it.chapters, sections = emptyList()) }
-    val speakerNames = session?.speakerLabels?.items.orEmpty().mapIndexed { index, label -> label.name ?: label.displayName ?: "Speaker ${index + 1}" }
+    var wasProcessing by remember(id, state.account?.contextScope) { mutableStateOf(false) }
+    var completed by remember(id, state.account?.contextScope) { mutableStateOf<String?>(null) }
+    LaunchedEffect(session?.isProcessing, note?.id) {
+        if (session?.isProcessing == true) wasProcessing = true
+        if (wasProcessing && note?.document != null) {
+            wasProcessing = false
+            completed = note.id
+        }
+    }
+    ReviewAfter(completed, busy = sourceId != null || sharing || shareError != null || state.errors["echoNote"] != null)
+    val document = note?.document ?: session?.live?.let { EchoNoteDocument(session.title ?: appString(R.string.common_rewind), emptyList(), chapters = it.chapters, sections = emptyList()) }
+    val speakerNames = session?.speakerLabels?.items.orEmpty().mapIndexed { index, label -> label.name ?: label.displayName ?: appString(R.string.echo_notes_speaker_1_s, index + 1) }
     val citations = remember(document, speakerNames) { document?.let { Citations(it, speakerNames) } }
     val select: (String) -> Unit = { sourceId = it }
     val sources = note?.sources ?: session?.live?.transcription.orEmpty()
     Column(Modifier.fillMaxSize()) {
-        PageHeader("Rewinds", back = back, actions = {
-            GlassCircleButton(ImpoIcons.RefreshCw, "Refresh note", { vm.openEchoSession(id) })
+        PageHeader(appString(R.string.echo_notes_rewinds), back = back, actions = {
             note?.document?.let {
                 // A public link to this Note, through the system share sheet (contracts/shares.md). There is no Copy
                 // button: the Note's text is selectable.
-                GlassCircleButton(ImpoIcons.Share, "Share", {
+                GlassCircleButton(ImpoIcons.Share, appString(R.string.common_share), {
                     if (!sharing) {
                         sharing = true
                         scope.launch {
                             try { val link = vm.shareRewind(note.id); shareLink(context, link.url, link.title) }
                             catch (error: kotlinx.coroutines.CancellationException) { throw error }
-                            catch (_: Exception) { shareError = "Couldn't share this Rewind" }
+                            catch (_: Exception) { shareError = appString(R.string.echo_notes_couldnt_share_this_rewind) }
                             finally { sharing = false }
                         }
                     }
@@ -94,14 +126,21 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
             }
         })
         ErrorNotice(shareError)
-        BusyLine(session == null && "echoNote" in state.busy)
+        if ("echoNote" in state.busy && (session == null || session.noteId != null && note == null)) {
+            RewindLoading(id) { vm.openEchoSession(id) }
+        }
         ErrorNotice(state.errors["echoNote"], { vm.openEchoSession(id) })
         LazyColumn(Modifier.frostedScrollEdges().weight(1f).widthIn(max = 680.dp).fillMaxWidth().align(Alignment.CenterHorizontally).testTag("echo.note-reader"),
             contentPadding = PaddingValues(start = RewindInset, end = RewindInset, top = 18.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(RewindGap)) {
             if (session != null) {
                 item { EchoPeople(vm, state, session) }
-                item { NoteHeading(note?.title ?: session.title ?: "Rewind", note?.startedAt ?: session.startedAt, note?.endedAt, session.author) }
+                if (rewindCompletionMessages(session).isNotEmpty()) item { EchoTranscriptionStatus(session) }
+                item { NoteHeading(note?.title ?: session.title ?: appString(R.string.common_rewind), note?.startedAt ?: session.startedAt, note?.endedAt, session.author) }
+                item {
+                    StudyRow(appString(R.string.echo_notes_transcript), appString(R.string.echo_notes_read_the_full_conversation), ImpoIcons.FileText, Modifier.testTag("echo.open-transcript"), onClick = { go("echo-transcript/$id") })
+                }
                 if (note == null && rewindCompletionMessages(session).isEmpty()) item { StatusLine(rewindStatus(session), attention = session.status == "failed") }
+                if (rewindOffersRetry(session)) item { RewindRetry(vm, state, session) }
                 if (document != null && citations != null) {
                     item { EchoSpeakerQuestions(vm, state, session) }
                     // The Note's text is selectable (long press, then Copy), one block at a time.
@@ -131,7 +170,7 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
                     if (note == null && session.status == "recording") item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                            Text(if (document.chapters.isEmpty()) "Listening. The first notes appear after a couple of minutes of conversation." else "Still listening. New notes are added as the conversation goes on.", color = Muted, style = MaterialTheme.typography.labelMedium)
+                            Text(if (document.chapters.isEmpty()) appString(R.string.echo_notes_listening_the_first_notes_appear) else appString(R.string.echo_notes_still_listening_new_notes_are), color = Muted, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     itemsIndexed(document.sections, key = { index, section -> "section:$index:${section.heading}" }) { index, section ->
@@ -141,18 +180,11 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
                             section.table?.let { NoteTable(it, citations, select, Modifier.testTag("echo.note.table.$index")) }
                         } }
                     }
-                    note?.let { item { Text("From your Rewinds · Updated ${shortDate(it.updatedAt)}", color = Muted, style = MaterialTheme.typography.labelMedium) } }
-                }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HorizontalDivider(color = Border)
-                        EchoTranscriptionStatus(vm, state, session)
-                        StudyRow("Transcript", "Read the full conversation", ImpoIcons.FileText, Modifier.testTag("echo.open-transcript"), onClick = { go("echo-transcript/$id") })
-                    }
+                    note?.let { item { Text(appString(R.string.echo_notes_from_your_rewinds_updated_1, shortDate(it.updatedAt)), color = Muted, style = MaterialTheme.typography.labelMedium) } }
                 }
                 if (note != null) {
                     item { ErrorNotice(state.errors["echoQuestions"], { vm.refreshEchoQuestions(id) }) }
-                    if (state.echoQuestions.isNotEmpty()) item { Eyebrow("Conversations") }
+                    if (state.echoQuestions.isNotEmpty()) item { Eyebrow(appString(R.string.common_tasks)) }
                     items(state.echoQuestions, key = { it.taskId }) { question ->
                         StudyRow(question.title, icon = ImpoIcons.MessageCircle, onClick = { go("task/${question.taskId}") })
                     }
@@ -168,10 +200,10 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     CitationBadge(citations.number(source.id), 26.dp)
                     SpeakerBadge(speakerName(source, session))
-                    Text("${if (source.timePrecision == "utterance") "Around" else "Rewind"} · ${session?.let { elapsedTime(it.startedAt, source.startedAt) } ?: noteTime(source.startedAt)}", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    Text("${if (source.timePrecision == "utterance") stringResource(R.string.echo_note_source_time_around) else appString(R.string.common_rewind)} · ${session?.let { elapsedTime(it.startedAt, source.startedAt) } ?: noteTime(source.startedAt)}", color = Muted, style = MaterialTheme.typography.labelMedium)
                 }
                 SelectionContainer { Text(source.text, style = NoteBody, color = Ink) }
-                PrimaryCapsule("Open original Rewind", { sourceId = null; go("echo/${source.recordingId}") })
+                PrimaryCapsule(appString(R.string.echo_notes_open_original_rewind), { sourceId = null; go("echo/${source.recordingId}") })
             }
         }
     }
@@ -197,7 +229,7 @@ private class Citations(document: EchoNoteDocument, val speakers: List<String>) 
                 Row(Modifier.height(IntrinsicSize.Min)) {
                     row.forEachIndexed { index, cell ->
                         Box(Modifier.width(widths.getOrElse(index) { 132.dp }).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            if (cell.text.isEmpty()) Text("–", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { contentDescription = "Not said" })
+                            if (cell.text.isEmpty()) Text("–", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { contentDescription = appString(R.string.echo_notes_not_said) })
                             else CitedText(cell.text, null, cell.sourceIds, citations, if (index == 0) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.bodyMedium, select)
                         }
                     }
@@ -253,7 +285,7 @@ private const val MARKERS_SHOWN = 4
     val inline = labels.indices.associate { index ->
         val label = labels[index]
         "marker$index" to InlineTextContent(Placeholder((10 + 7 * label.length).sp, 18.sp, PlaceholderVerticalAlign.TextCenter)) {
-            val description = "Source ${citations.number(targets[index])}"
+            val description = appString(R.string.echo_notes_source_1_s, citations.number(targets[index]))
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).clickable { select(targets[index]) }.semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
                 if (index < numbers.size) CitationBadge(numbers[index])
                 else Text(label, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = Forest, maxLines = 1)
@@ -273,12 +305,12 @@ private val ChapterBody = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, l
     val start = runCatching { java.time.Instant.parse(startedAt).atZone(zone) }.getOrNull()
     val span = rewindHeaderLine(rewindSpan(startedAt, endedAt) ?: noteTime(startedAt), author)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (start != null) Eyebrow(start.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d")))
+        if (start != null) Eyebrow(start.format(localePattern("EEEEMMMMd")))
         SelectionContainer { Text(title, style = MaterialTheme.typography.headlineLarge, color = Ink, modifier = Modifier.semantics { heading() }) }
         Text(span, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp), color = Muted)
     }
 }
 
 private fun noteTime(value: String): String = runCatching {
-    java.time.Instant.parse(value).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MMM d · HH:mm:ss"))
+    java.time.Instant.parse(value).atZone(java.time.ZoneId.systemDefault()).format(localePattern("MMMdjms"))
 }.getOrDefault(value)

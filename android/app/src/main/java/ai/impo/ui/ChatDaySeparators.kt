@@ -1,75 +1,96 @@
 package ai.impo.ui
 
+import ai.impo.R
+import ai.impo.appString
+import ai.impo.interfaceLocale
+import ai.impo.localePattern
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.Alignment
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import ai.impo.client.ConversationMessage
-import ai.impo.client.ConversationRows
-import ai.impo.client.OutgoingMessage
+import ai.impo.client.ConversationRow
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import java.time.ZonedDateTime
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal data class ChatDayContext(val today: LocalDate, val zone: ZoneId) {
+internal data class ChatTimeContext(val today: LocalDate, val zone: ZoneId, val hour24: Boolean, val locale: java.util.Locale = java.util.Locale.US) {
     companion object {
-        fun current(now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()) =
-            ChatDayContext(now.atZone(zone).toLocalDate(), zone)
+        fun current(now: Instant, zone: ZoneId, hour24: Boolean, locale: java.util.Locale = java.util.Locale.US) =
+            ChatTimeContext(now.atZone(zone).toLocalDate(), zone, hour24, locale)
     }
 }
 
-private val chatDayFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
+private const val ChatTimeLabelGapSeconds = 300L
+
+internal class ChatRowKeys(rows: List<ConversationRow>) {
+    val keys: List<String> = rows.map { it.key }
+    private val keyById = rows.associate { it.message.id to it.key }
+    private val idByKey = rows.associate { it.key to it.message.id }
+
+    fun key(id: String) = keyById[id] ?: id
+    fun messageId(key: String) = idByKey[key] ?: key
+}
+
+internal fun chatTimeRows(rows: List<ConversationRow>): List<Pair<String, String?>> = rows.map { it.key to it.shownAt }
 
 /** Presentation only: keep the supplied message order, identities and timestamps intact. */
-internal fun chatDayLabels(messages: List<ConversationMessage>, context: ChatDayContext): Map<String, String> =
-    datedDayLabels(messages.map { it.id to it.createdAt }, context)
-
-internal fun outgoingRowKey(row: OutgoingMessage) = "outgoing:${row.delivery.clientId}"
-
-internal fun chatDayLabels(rows: ConversationRows, context: ChatDayContext): Map<String, String> =
-    datedDayLabels(rows.listed.map { it.id to it.createdAt } + rows.local.map { outgoingRowKey(it) to it.createdAt } +
-        rows.held.map { it.id to it.createdAt }, context)
-
-private fun datedDayLabels(rows: List<Pair<String, String?>>, context: ChatDayContext): Map<String, String> {
-    var previous: LocalDate? = null
+internal fun chatTimeLabels(rows: List<Pair<String, String?>>, context: ChatTimeContext): Map<String, String> {
+    var last: ZonedDateTime? = null
     return buildMap {
         for ((id, createdAt) in rows) {
             val timestamp = createdAt ?: continue
-            val day = runCatching { Instant.parse(timestamp).atZone(context.zone).toLocalDate() }.getOrNull() ?: continue
-            if (day != previous) put(id, when (day) {
-                context.today -> "Today"
-                context.today.minusDays(1) -> "Yesterday"
-                else -> chatDayFormat.format(day)
-            })
-            previous = day
+            val time = runCatching { Instant.parse(timestamp).atZone(context.zone) }.getOrNull() ?: continue
+            val previous = last
+            if (previous != null && time.toLocalDate() == previous.toLocalDate() &&
+                Duration.between(previous.toInstant(), time.toInstant()).seconds < ChatTimeLabelGapSeconds) continue
+            put(id, timeLabelText(time, context))
+            last = time
         }
+    }
+}
+
+internal fun chatTimeLabel(createdAt: String?, context: ChatTimeContext): String? =
+    createdAt?.let { runCatching { Instant.parse(it).atZone(context.zone) }.getOrNull() }?.let { timeLabelText(it, context) }
+
+private fun timeLabelText(time: ZonedDateTime, context: ChatTimeContext): String {
+    val day = time.toLocalDate()
+    val locale = context.locale
+    val clock = time.format(localePattern(if (context.hour24) "Hm" else "hm", locale))
+    val daysAgo = context.today.toEpochDay() - day.toEpochDay()
+    return when {
+        daysAgo <= 0 -> clock
+        daysAgo == 1L -> appString(R.string.chat_day_yesterday_time, clock)
+        daysAgo < 7 -> appString(R.string.chat_day_date_time, day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, locale), clock)
+        else -> appString(R.string.chat_day_date_time, day.format(localePattern(if (day.year == context.today.year) "Md" else "yMd", locale)), clock)
     }
 }
 
@@ -77,10 +98,11 @@ internal fun millisUntilNextChatDay(now: Instant, zone: ZoneId): Long =
     Duration.between(now, now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()).toMillis().coerceAtLeast(1)
 
 /** Observe civil-clock changes only while the screen is resumed; no background work is scheduled. */
-@Composable internal fun rememberChatDayContext(): ChatDayContext {
+@Composable internal fun rememberChatTimeContext(): ChatTimeContext {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val value by produceState(ChatDayContext.current(), context, lifecycle) {
+    val initial = remember(context) { ChatTimeContext.current(Instant.now(), ZoneId.systemDefault(), DateFormat.is24HourFormat(context), interfaceLocale()) }
+    val value by produceState(initial, context, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val changes = Channel<Unit>(Channel.CONFLATED)
             val receiver = object : BroadcastReceiver() {
@@ -95,7 +117,7 @@ internal fun millisUntilNextChatDay(now: Instant, zone: ZoneId): Long =
                 while (isActive) {
                     val now = Instant.now()
                     val zone = ZoneId.systemDefault()
-                    value = ChatDayContext.current(now, zone)
+                    value = ChatTimeContext.current(now, zone, DateFormat.is24HourFormat(context), interfaceLocale())
                     withTimeoutOrNull(millisUntilNextChatDay(now, zone)) { changes.receive() }
                 }
             } finally {
@@ -107,38 +129,46 @@ internal fun millisUntilNextChatDay(now: Instant, zone: ZoneId): Long =
     return value
 }
 
-@Composable internal fun ChatDaySeparator(label: String, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
-    Text(label, color = Muted, fontSize = 11.sp, lineHeight = 16.sp, textAlign = TextAlign.Center,
-        modifier = Modifier.background(LocalImpoColors.current.card, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() })
+@Composable internal fun ChatTimeLabel(label: String, modifier: Modifier = Modifier) {
+    // A small capsule in the card colour keeps the label readable on the frosted background (contracts/frosted-look.md).
+    Box(modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+        val colors = LocalImpoColors.current
+        Text(label, Modifier.background(colors.card, CircleShape).border(0.5.dp, colors.glassEdge, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp).semantics { heading() },
+            color = Muted, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
 
-internal class ChatDayPresentation {
-    var ids: List<String> = emptyList()
-    var labels: Map<String, String> = emptyMap()
-    val heights = mutableMapOf<String, Int>()
+internal const val ChatBottomKey = "chat:bottom"
+
+internal fun chatListKeys(messages: List<String>, older: Boolean, opening: Boolean, header: Boolean,
+    gaps: Map<Int, List<ai.impo.client.SyncGap>> = emptyMap()): List<String> = buildList {
+    add(ChatBottomKey)
+    for (index in messages.size downTo 0) {
+        if (index < messages.size) add(messages[index])
+        gaps[index]?.asReversed()?.forEach { add(chatGapKey(it)) }
+    }
+    if (older) add("older")
+    if (opening) add("opening")
+    if (header) add("header")
+}
+
+internal fun chatGapKey(gap: ai.impo.client.SyncGap) = "gap.${gap.beforeSequence}"
+
+internal class ChatViewport {
+    var keys: List<String> = emptyList()
+
+    fun preserveOnChange(next: List<String>, visible: List<Pair<Any, Int>>): ChatDayScrollAnchor? {
+        if (keys == next) return null
+        val (key, offset) = visible.firstOrNull { (key, _) ->
+            key is String && key != ChatBottomKey && key in next
+        } ?: return null
+        return ChatDayScrollAnchor(next.indexOfFirst { it == key }, -offset)
+    }
 }
 
 internal data class ChatDayScrollAnchor(val index: Int, val scrollOffset: Int)
 
-/** Rows above the first visible one at which reading upward loads the earlier page. */
 internal const val OlderAutoLoadRows = 3
 
-/**
- * Where the conversation list must scroll after an earlier page was prepended so that the first
- * visible message stays at the same screen offset. Null when nothing was prepended or no earlier
- * message row was visible. [visible] holds each visible row's key and offset, top first;
- * [leadingRows] counts the rows before the first message in the new list; [removedHeading] is the
- * height of a day heading the prepend removed from that message.
- */
-internal fun prependScrollAnchor(previousIds: List<String>, ids: List<String>, visible: List<Pair<Any, Int>>, leadingRows: Int,
-    removedHeading: (String) -> Int = { 0 }): ChatDayScrollAnchor? {
-    val previousFirst = previousIds.firstOrNull() ?: return null
-    if (ids.indexOf(previousFirst) <= 0) return null
-    val previous = previousIds.toHashSet()
-    val (key, offset) = visible.firstOrNull { (key, _) -> key is String && key in previous } ?: return null
-    val id = key as String
-    val index = ids.indexOf(id).takeIf { it >= 0 } ?: return null
-    return ChatDayScrollAnchor(index + leadingRows, -offset - removedHeading(id))
-}
+internal fun nearConversationStart(totalRows: Int, lastVisibleIndex: Int?) =
+    lastVisibleIndex != null && totalRows - 1 - lastVisibleIndex <= OlderAutoLoadRows

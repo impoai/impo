@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { LiveView } from "./GadgetLive";
 import { callReturnPath } from "./conversation-call";
@@ -13,11 +14,11 @@ export default function Call() {
   const returnPath = callReturnPath(taskId ?? null, params.get("gadget"), params.get("view"));
   return (
     <LiveView
-      title={`${name} · Call`}
+      title={t("call.nameCall", { name })}
       name={name}
       ticketPath="/calls"
       taskId={taskId}
-      doneLabel={taskId ? "Back to conversation" : "Back to chat"}
+      doneLabel={taskId ? t("call.backTask") : t("call.backChat")}
       onDone={() => navigate(returnPath, { state: location.state })}
     />
   );

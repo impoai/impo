@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useSyncExternalStore } from "react";
 
 // Auto read (contracts/message-actions.md, Auto read): Main Chat's speaker switch. It belongs to this
@@ -43,7 +44,7 @@ export function useAutoRead() {
 
 /** The brief notice after a tap on the switch. */
 export const autoReadNotice = (on: boolean) =>
-  on ? "Replies will be read aloud" : "Replies won't be read aloud";
+  on ? t("autoRead.enabled") : t("autoRead.disabled");
 
 /**
  * Whether a reply whose live stream just ended reads aloud on its own. Only a reply to a message this

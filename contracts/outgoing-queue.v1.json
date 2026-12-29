@@ -1,0 +1,589 @@
+{
+  "contract": "impo-outgoing-queue/v1",
+  "version": 1,
+  "description": "Several unsent messages per conversation (contracts/outgoing-delivery.md, Several unsent messages). entries are in row order. next is the message that may start now; canSend is whether Send accepts a new message. unconfirmedLimit defaults to 50.",
+  "events": {
+    "capture": "append a new preparing message unless the cap is reached or the clientId exists",
+    "start": "next only: preparing to sending",
+    "fail": "sending to failed; retryable defaults to true",
+    "accept": "sending or failed to accepted",
+    "retry": "a retryable failed message moves to the end as preparing",
+    "dismiss": "removes a failed message",
+    "restore": "preparing and sending become failed and retryable"
+  },
+  "cases": [
+    {
+      "id": "QUEUE-01-failed-does-not-block-send",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": true
+        }
+      ],
+      "actions": [
+        {
+          "type": "capture",
+          "clientId": "b"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "phases": {
+          "a": "failed",
+          "b": "preparing"
+        },
+        "next": "b",
+        "canSend": true,
+        "lastCaptureRefused": false
+      }
+    },
+    {
+      "id": "QUEUE-02-failed-stays-in-place",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": true
+        }
+      ],
+      "actions": [
+        {
+          "type": "capture",
+          "clientId": "b"
+        },
+        {
+          "type": "start",
+          "clientId": "b"
+        },
+        {
+          "type": "accept",
+          "clientId": "b"
+        },
+        {
+          "type": "capture",
+          "clientId": "c"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b",
+          "c"
+        ],
+        "phases": {
+          "a": "failed",
+          "b": "accepted",
+          "c": "preparing"
+        },
+        "next": "c",
+        "canSend": true,
+        "lastCaptureRefused": false
+      }
+    },
+    {
+      "id": "QUEUE-03-one-in-flight",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "sending"
+        }
+      ],
+      "actions": [
+        {
+          "type": "capture",
+          "clientId": "b"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "phases": {
+          "a": "sending",
+          "b": "preparing"
+        },
+        "next": null,
+        "canSend": true,
+        "lastCaptureRefused": false
+      }
+    },
+    {
+      "id": "QUEUE-04-next-after-accept",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "sending"
+        }
+      ],
+      "actions": [
+        {
+          "type": "capture",
+          "clientId": "b"
+        },
+        {
+          "type": "accept",
+          "clientId": "a"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "phases": {
+          "a": "accepted",
+          "b": "preparing"
+        },
+        "next": "b",
+        "canSend": true,
+        "lastCaptureRefused": false
+      }
+    },
+    {
+      "id": "QUEUE-05-next-after-failure",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "sending"
+        },
+        {
+          "clientId": "b",
+          "phase": "preparing"
+        }
+      ],
+      "actions": [
+        {
+          "type": "fail",
+          "clientId": "a"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "phases": {
+          "a": "failed",
+          "b": "preparing"
+        },
+        "next": "b",
+        "canSend": true
+      }
+    },
+    {
+      "id": "QUEUE-06-retry-moves-to-end",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": true
+        },
+        {
+          "clientId": "b",
+          "phase": "accepted"
+        }
+      ],
+      "actions": [
+        {
+          "type": "retry",
+          "clientId": "a"
+        }
+      ],
+      "expected": {
+        "order": [
+          "b",
+          "a"
+        ],
+        "phases": {
+          "b": "accepted",
+          "a": "preparing"
+        },
+        "next": "a",
+        "canSend": true
+      }
+    },
+    {
+      "id": "QUEUE-07-retry-waits-for-in-flight",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": true
+        },
+        {
+          "clientId": "b",
+          "phase": "sending"
+        }
+      ],
+      "actions": [
+        {
+          "type": "retry",
+          "clientId": "a"
+        }
+      ],
+      "expected": {
+        "order": [
+          "b",
+          "a"
+        ],
+        "phases": {
+          "b": "sending",
+          "a": "preparing"
+        },
+        "next": null,
+        "canSend": true
+      }
+    },
+    {
+      "id": "QUEUE-08-definitive-failure-has-no-retry",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": false
+        }
+      ],
+      "actions": [
+        {
+          "type": "retry",
+          "clientId": "a"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a"
+        ],
+        "phases": {
+          "a": "failed"
+        },
+        "next": null,
+        "canSend": true
+      }
+    },
+    {
+      "id": "QUEUE-09-dismiss-only-failed",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": true
+        },
+        {
+          "clientId": "b",
+          "phase": "preparing"
+        }
+      ],
+      "actions": [
+        {
+          "type": "dismiss",
+          "clientId": "a"
+        },
+        {
+          "type": "dismiss",
+          "clientId": "b"
+        }
+      ],
+      "expected": {
+        "order": [
+          "b"
+        ],
+        "phases": {
+          "b": "preparing"
+        },
+        "next": "b",
+        "canSend": true
+      }
+    },
+    {
+      "id": "QUEUE-10-several-failed",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": true
+        },
+        {
+          "clientId": "b",
+          "phase": "failed",
+          "retryable": true
+        }
+      ],
+      "actions": [
+        {
+          "type": "capture",
+          "clientId": "c"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b",
+          "c"
+        ],
+        "phases": {
+          "a": "failed",
+          "b": "failed",
+          "c": "preparing"
+        },
+        "next": "c",
+        "canSend": true,
+        "lastCaptureRefused": false
+      }
+    },
+    {
+      "id": "QUEUE-11-cap-refuses",
+      "unconfirmedLimit": 2,
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": true
+        },
+        {
+          "clientId": "b",
+          "phase": "failed",
+          "retryable": true
+        }
+      ],
+      "actions": [
+        {
+          "type": "capture",
+          "clientId": "c"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "phases": {
+          "a": "failed",
+          "b": "failed"
+        },
+        "next": null,
+        "canSend": false,
+        "lastCaptureRefused": true
+      }
+    },
+    {
+      "id": "QUEUE-12-accepted-do-not-count",
+      "unconfirmedLimit": 2,
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "accepted"
+        },
+        {
+          "clientId": "b",
+          "phase": "failed",
+          "retryable": true
+        }
+      ],
+      "actions": [
+        {
+          "type": "capture",
+          "clientId": "c"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b",
+          "c"
+        ],
+        "phases": {
+          "a": "accepted",
+          "b": "failed",
+          "c": "preparing"
+        },
+        "next": "c",
+        "canSend": false,
+        "lastCaptureRefused": false
+      }
+    },
+    {
+      "id": "QUEUE-13-dismiss-frees-cap",
+      "unconfirmedLimit": 2,
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": true
+        },
+        {
+          "clientId": "b",
+          "phase": "failed",
+          "retryable": true
+        }
+      ],
+      "actions": [
+        {
+          "type": "dismiss",
+          "clientId": "a"
+        },
+        {
+          "type": "capture",
+          "clientId": "c"
+        }
+      ],
+      "expected": {
+        "order": [
+          "b",
+          "c"
+        ],
+        "phases": {
+          "b": "failed",
+          "c": "preparing"
+        },
+        "next": "c",
+        "canSend": false,
+        "lastCaptureRefused": false
+      }
+    },
+    {
+      "id": "QUEUE-14-restore",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "sending"
+        },
+        {
+          "clientId": "b",
+          "phase": "preparing"
+        },
+        {
+          "clientId": "c",
+          "phase": "accepted"
+        }
+      ],
+      "actions": [
+        {
+          "type": "restore"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b",
+          "c"
+        ],
+        "phases": {
+          "a": "failed",
+          "b": "failed",
+          "c": "accepted"
+        },
+        "next": null,
+        "canSend": true
+      }
+    },
+    {
+      "id": "QUEUE-15-capture-order",
+      "entries": [],
+      "actions": [
+        {
+          "type": "capture",
+          "clientId": "a"
+        },
+        {
+          "type": "capture",
+          "clientId": "b"
+        },
+        {
+          "type": "capture",
+          "clientId": "c"
+        },
+        {
+          "type": "start",
+          "clientId": "a"
+        },
+        {
+          "type": "fail",
+          "clientId": "a"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b",
+          "c"
+        ],
+        "phases": {
+          "a": "failed",
+          "b": "preparing",
+          "c": "preparing"
+        },
+        "next": "b",
+        "canSend": true,
+        "lastCaptureRefused": false
+      }
+    },
+    {
+      "id": "QUEUE-16-late-acceptance-of-failed",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "failed",
+          "retryable": true
+        },
+        {
+          "clientId": "b",
+          "phase": "preparing"
+        }
+      ],
+      "actions": [
+        {
+          "type": "accept",
+          "clientId": "a"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "phases": {
+          "a": "accepted",
+          "b": "preparing"
+        },
+        "next": "b",
+        "canSend": true
+      }
+    },
+    {
+      "id": "QUEUE-17-start-only-next",
+      "entries": [
+        {
+          "clientId": "a",
+          "phase": "preparing"
+        },
+        {
+          "clientId": "b",
+          "phase": "preparing"
+        }
+      ],
+      "actions": [
+        {
+          "type": "start",
+          "clientId": "b"
+        }
+      ],
+      "expected": {
+        "order": [
+          "a",
+          "b"
+        ],
+        "phases": {
+          "a": "preparing",
+          "b": "preparing"
+        },
+        "next": "a",
+        "canSend": true
+      }
+    }
+  ]
+}

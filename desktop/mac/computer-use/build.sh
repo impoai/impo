@@ -69,6 +69,7 @@ sed -e "s/__VERSION__/$version/g" -e "s/__MIN__/$min/g" "$here/Info.plist" > "$a
 printf 'APPL????' > "$app/Contents/PkgInfo"
 # Use the same masked macOS artwork as the parent app.
 cp "$desktop/resources/app-icon.icns" "$app/Contents/Resources/AppIcon.icns"
+cp -R "$here"/locales/*.lproj "$app/Contents/Resources/"
 
 echo "== ad-hoc signature"
 # the microphone needs the audio-input entitlement under the hardened runtime (the release signs with it too)

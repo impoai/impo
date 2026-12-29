@@ -14,12 +14,14 @@ object ScheduleAction { const val RUN = "run"; const val NOTIFY = "notify" }
     val revision: String, val nextRunAt: String?, val createdAt: String, val updatedAt: String,
     /** Who created it, in a Family context only (contracts/family.md). */
     val author: MessageAuthor? = null,
+    /** When the newest occurrence did not run because the person was away; null from an older server. */
+    val missedAt: String? = null,
 ) {
     val input get() = ScheduledTaskInput(title, goal, action, schedule, enabled)
     val isReminder get() = action == ScheduleAction.NOTIFY
 }
 @Serializable data class ScheduledTasksResponse(val schedules: List<ScheduledTask>)
-/** `status` is `notified` for a reminder occurrence (no Task) and `skipped_overlap` for a skipped run. */
+/** `status` is `notified` for a reminder occurrence (no Task), `skipped_overlap` for a skipped run and `missed` for one that came due while the person was away. */
 @Serializable data class ScheduledTaskRun(val id: String, val taskId: String?, val scheduledAt: String, val createdAt: String, val status: String)
 @Serializable data class ScheduledTaskRunPage(val runs: List<ScheduledTaskRun>, val nextCursor: String?)
 @Serializable internal data class ScheduleDeletionReceipt(val deleted: Boolean)

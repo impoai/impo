@@ -1,0 +1,11 @@
+<resources>
+    <string name="starred_new">만들기</string>
+    <string name="starred_undo">되돌리기</string>
+    <string name="starred_empty_title">자주 보는 서클을 여기에</string>
+    <string name="starred_empty_detail">탭해서 고르기</string>
+    <string name="starred_detail">직접 고른 서클이 고른 순서대로 유지됩니다.</string>
+    <string name="starred_title">별표 표시한 서클</string>
+    <string name="starred_star">별표</string>
+    <string name="starred_remove">별표 해제</string>
+    <string name="starred_on">별표 표시됨</string>
+</resources>

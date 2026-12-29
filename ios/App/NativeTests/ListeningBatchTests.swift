@@ -19,7 +19,7 @@ final class ListeningBatchTests: XCTestCase {
         let store = try ListeningStore(scope:"batch-test",root:root)
         let origin = Date().addingTimeInterval(-4000)
         for index in 0..<20 {
-            let item = PendingRecording(id:UUID().uuidString.lowercased(),startedAt:origin.addingTimeInterval(Double(index)*30),endedAt:origin.addingTimeInterval(Double(index+1)*30),hasSpeech:true,ready:true)
+            let item = PendingRecording(id:UUID().uuidString.lowercased(),startedAt:origin.addingTimeInterval(Double(index)*30),endedAt:origin.addingTimeInterval(Double(index+1)*30),ready:true)
             try store.save(item); try Data(repeating:UInt8(index),count:4000).write(to:store.audioURL(item.id))
         }
         let queue = ListeningBatchStore(store:store)
@@ -33,7 +33,7 @@ final class ListeningBatchTests: XCTestCase {
         XCTAssertTrue(try recovered.seal().isEmpty)
         XCTAssertEqual(try Data(contentsOf:queue.payloadURL(original[0].batchId)),bytes)
         try recovered.removeConfirmed(original[0]); XCTAssertEqual(try store.recordings().count,10)
-        let next = PendingRecording(id:UUID().uuidString.lowercased(),startedAt:Date().addingTimeInterval(-2),endedAt:Date(),hasSpeech:true,ready:true)
+        let next = PendingRecording(id:UUID().uuidString.lowercased(),startedAt:Date().addingTimeInterval(-2),endedAt:Date(),ready:true)
         try store.save(next); try Data([1,2,3]).write(to:store.audioURL(next.id))
         XCTAssertEqual(try recovered.seal().first?.sequence,3)
         XCTAssertEqual(try recovered.batches().map(\.sequence),[2,3])
@@ -41,7 +41,7 @@ final class ListeningBatchTests: XCTestCase {
     func testActiveSessionNeverSealsAndIncorrectReceiptCannotDeleteAudio() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); defer { try? FileManager.default.removeItem(at:root) }
         let store = try ListeningStore(scope:"tail",root:root);let now = Date()
-        let item = PendingRecording(id:UUID().uuidString.lowercased(),startedAt:now.addingTimeInterval(-20),endedAt:now,hasSpeech:true,ready:true,listeningSessionId:UUID().uuidString.lowercased())
+        let item = PendingRecording(id:UUID().uuidString.lowercased(),startedAt:now.addingTimeInterval(-20),endedAt:now,ready:true,listeningSessionId:UUID().uuidString.lowercased())
         try store.save(item);try Data([1,2,3]).write(to:store.audioURL(item.id))
         let queue = ListeningBatchStore(store:store)
         XCTAssertTrue(try queue.seal(completedSessionIDs: []).isEmpty)
@@ -76,7 +76,7 @@ extension URLProtocol {
         else {
             body = ["session": ["id": payload["sessionId"] ?? (url.lastPathComponent == "end" ? url.deletingLastPathComponent().lastPathComponent : url.lastPathComponent),
                 "startedAt": payload["startedAt"] ?? "2026-10-01T00:00:00Z", "plannedEndAt": payload["plannedEndAt"] ?? "2026-10-01T01:00:00Z",
-                "status": "ended", "recordingCount": 0, "timeZone": "UTC"]]
+                "status": url.lastPathComponent == "sessions" ? "recording" : "ended", "recordingCount": 0, "timeZone": "UTC"]]
         }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: body)); client?.urlProtocolDidFinishLoading(self)

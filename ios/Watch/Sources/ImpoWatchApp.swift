@@ -4,8 +4,12 @@ import WidgetKit
 /// Independent Rewind recording and quick messages to Main Chat through the paired iPhone.
 @main
 struct ImpoWatchApp: App {
-    init() { WidgetCenter.shared.reloadAllTimelines() }
-    private let session = WatchSessionModel.shared
+    private let session: WatchSessionModel
+    init() {
+        ExtensionCrashReporting.start(surface: "watchos")
+        session = WatchSessionModel.shared
+        WidgetCenter.shared.reloadAllTimelines()
+    }
     var body: some Scene {
         WindowGroup {
             EchoWatchView().environment(session)
@@ -15,8 +19,7 @@ struct ImpoWatchApp: App {
                     else if let hours = EchoDeepLink.hours(from: url) { session.start(length: TimeInterval(hours * 3600)) }
                 }
         }
-        // Parts left on the watch after the app went to the background are uploaded at the next refresh the system grants.
-        .backgroundTask(.appRefresh) { _ in await session.drainInBackground() }
+        .backgroundTask(.appRefresh) { _ in await session.runBackgroundRefresh() }
     }
 }
 

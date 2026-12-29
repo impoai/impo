@@ -1,6 +1,6 @@
 {
   "name": "@impo/desktop",
-  "version": "0.1.155",
+  "version": "0.1.226",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "commonjs",
@@ -30,6 +30,7 @@
   "dependencies": {
     "@clerk/electron": "0.1.0",
     "@computer-use/nut-js": "4.2.0",
+    "@formatjs/intl": "3.1.8",
     "@sentry/electron": "8.3.0"
   },
   "optionalDependencies": {
@@ -53,6 +54,7 @@
       "build/desktop/src/**",
       "resources/**",
       "build/contracts/**",
+      "build/web/src/i18n/**",
       "LICENSE",
       "NOTICE",
       "licenses/**",
@@ -85,12 +87,32 @@
         {
           "from": "mac/locales/zh_TW.lproj/InfoPlist.strings",
           "to": "zh_TW.lproj/InfoPlist.strings"
+        },
+        {
+          "from": "mac/locales/ja.lproj/InfoPlist.strings",
+          "to": "ja.lproj/InfoPlist.strings"
+        },
+        {
+          "from": "mac/locales/ko.lproj/InfoPlist.strings",
+          "to": "ko.lproj/InfoPlist.strings"
+        },
+        {
+          "from": "mac/locales/es.lproj/InfoPlist.strings",
+          "to": "es.lproj/InfoPlist.strings"
+        },
+        {
+          "from": "../vendor/game-runtime/minigames/godot/NOTICES.txt",
+          "to": "web/licenses/godot-engine.txt"
+        },
+        {
+          "from": "../vendor/game-runtime/minigames/tracking/NOTICES.json",
+          "to": "web/licenses/game-tracking.json"
         }
       ],
       "extendInfo": {
         "NSAppleEventsUsageDescription": "Impo can control this computer when you allow a desktop action.",
-        "NSMicrophoneUsageDescription": "Impo uses your microphone for voice input when you hold or tap Hold to talk.",
-        "NSCameraUsageDescription": "Impo uses your camera when you choose to take a photo for a message.",
+        "NSMicrophoneUsageDescription": "Impo uses your microphone for voice input while you hold the Hold to talk button.",
+        "NSCameraUsageDescription": "Impo uses your camera when you take a photo for a message or let a game use it while you play.",
         "LSHasLocalizedDisplayName": true
       },
       "identity": "-",

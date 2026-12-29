@@ -21,18 +21,29 @@ public struct StaticInstantToken: InstantTokenProvider {
     public func token() async throws -> String { value }
 }
 
-public struct InstantAPIError: Error, Decodable, Equatable, Sendable {
+public struct InstantAPIError: LocalizedError, Decodable, Equatable, Sendable {
     public let statusCode: Int
     public let code: String
     public let message: String
     public let retryable: Bool
     public let requestId: String?
+
+    public var errorDescription: String? { message }
 }
 
-public enum InstantClientError: Error, Sendable {
+public enum InstantClientError: LocalizedError, Sendable {
     case invalidResponse
     case invalidIdentifier
     case unexpectedHTTPStatus(Int)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidResponse, .unexpectedHTTPStatus:
+            String(localized: "Impo couldn't complete the request. Try again.", bundle: .module)
+        case .invalidIdentifier:
+            String(localized: "Impo couldn't open this item.", bundle: .module)
+        }
+    }
 }
 
 /// Native background tasks may replace their Authorization header just before
@@ -51,13 +62,37 @@ public struct RegisteredDevice: Decodable, Sendable { public let deviceId: Strin
 public struct MessageReceipt: Codable, Equatable, Sendable {
     public let messageId: String
     public let submissionId: String
-    public init(messageId: String, submissionId: String) { self.messageId = messageId; self.submissionId = submissionId }
+    public let spentUsage: SpentUsage?
+    public init(messageId: String, submissionId: String, spentUsage: SpentUsage? = nil) {
+        self.messageId = messageId; self.submissionId = submissionId; self.spentUsage = spentUsage
+    }
+
+    private enum CodingKeys: String, CodingKey { case messageId, submissionId, spentUsage }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        messageId = try c.decode(String.self, forKey: .messageId)
+        submissionId = try c.decode(String.self, forKey: .submissionId)
+        spentUsage = (try? c.decodeIfPresent(SpentUsage.self, forKey: .spentUsage)) ?? nil
+    }
 }
 /// A voice message accepted after server transcription: the receipt plus the text it became.
 public struct VoiceMessageReceipt: Decodable, Equatable, Sendable {
     public let messageId: String
     public let submissionId: String
     public let text: String
+    public let spentUsage: SpentUsage?
+    public init(messageId: String, submissionId: String, text: String, spentUsage: SpentUsage? = nil) {
+        self.messageId = messageId; self.submissionId = submissionId; self.text = text; self.spentUsage = spentUsage
+    }
+
+    private enum CodingKeys: String, CodingKey { case messageId, submissionId, text, spentUsage }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        messageId = try c.decode(String.self, forKey: .messageId)
+        submissionId = try c.decode(String.self, forKey: .submissionId)
+        text = try c.decode(String.self, forKey: .text)
+        spentUsage = (try? c.decodeIfPresent(SpentUsage.self, forKey: .spentUsage)) ?? nil
+    }
 }
 /// A member message saved in the Family chat (contracts/family-main-chat.md). It starts no reply; `text` is what was
 /// saved, also the transcript of a voice message and the first text when a retry repeats the command.
@@ -86,6 +121,11 @@ public enum MainChatMentions {
     public static func mentionsAgent(_ text: String) -> Bool {
         let body = text.components(separatedBy: "\n").filter { !$0.hasPrefix(">") }.joined(separator: "\n")
         return agentPattern.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)) != nil
+    }
+
+    public static func startsWithAgentMention(_ text: String) -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return body.first == "@" && agentPattern.firstMatch(in: body, range: NSRange(body.startIndex..., in: body))?.range.location == 0
     }
 
     /// What follows the "@" the draft ends with, for the mention choices; nil when the draft does not end in a mention
@@ -125,7 +165,18 @@ public enum MainChatMentions {
 }
 /// Which Main Chat route a message takes (contracts/family-main-chat.md). `agent` is Main Chat's own route; in a Family
 /// in the preview, `members` saves it for the members only and `familyAgent` asks the agent.
-public enum MainChatRoute: String, Codable, Sendable { case agent, members, familyAgent }
+public enum MainChatRoute: String, Codable, Sendable {
+    case agent, members, familyAgent, familyAskAgent
+
+    public var addressedTo: String? { self == .familyAskAgent ? "agent" : nil }
+    var isFamilyAgent: Bool { self == .familyAgent || self == .familyAskAgent }
+
+    func messageBody(_ fields: [String: JSONValue]) -> JSONValue {
+        var body = fields
+        body["addressedTo"] = addressedTo.map(JSONValue.string)
+        return .object(body)
+    }
+}
 public struct Submission: Decodable, Sendable {
     public let submissionId: String
     public let messageId: String
@@ -133,6 +184,23 @@ public struct Submission: Decodable, Sendable {
     public let resultCount: Int
     public let subscriberCount: Int
 }
+public struct TaskResultLink: Hashable, Sendable {
+    public let taskId: String
+    public let title: String
+    public let scheduled: Bool
+    public let countsAsUnread: Bool
+
+    init?(_ part: JSONValue) {
+        guard part["type"]?.string == "data-impo-task-result", let data = part["data"],
+              let id = data["taskId"]?.string, UUID(uuidString: id) != nil,
+              let title = data["title"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
+        taskId = id
+        self.title = title
+        scheduled = data["scheduleId"]?.string.flatMap(UUID.init(uuidString:)) != nil
+        countsAsUnread = scheduled && data["followUp"] != .bool(true)
+    }
+}
+
 public struct ConversationMessage: Decodable, Sendable {
     public let id: String
     public let clientMessageId: String?
@@ -149,17 +217,34 @@ public struct ConversationMessage: Decodable, Sendable {
     public let products: [ProductSelection]
     /// What the reply's Turn used; present only when the read asked for it (Debug mode).
     public let usage: MessageUsage?
+    /// The run that wrote the reply; present only when the read asked for usage (Debug mode).
+    public let trace: MessageTrace?
     /// Where a gadget conversation message came from, from its `data-impo-gadget` part (contracts/gadget-conversation.md).
     public let gadget: GadgetOrigin?
     /// A finished Call in Main Chat, from a user message's `data-impo-call` part (contracts/client-protocol.md, Call).
     public let call: CallRecord?
     /// Who typed this user message in a shared gadget's conversation (contracts/gadget-sharing.md).
     public let author: MessageAuthor?
+    /// The catalog id of a Group member's sticker (contracts/stickers.md); `text` is then its emoji.
+    public let sticker: String?
+    /// The file in Files a member message points at, from its `data-impo-drive-file` part (contracts/group-drive.md).
+    public let driveFile: DriveFileReference?
+    public let voiceNote: VoiceNote?
+    public let miniGameMessage: MiniGameMessage?
+    public let miniGameTitle: String?
+    public var miniGame: MiniGameLink? { miniGameMessage?.link }
+    public let groupEvent: GroupEvent?
+    public let taskResult: TaskResultLink?
+    public let addressedTo: String?
+    public let mentions: [MessageMention]
+    public let spoken: Bool
+    public let bodyUnavailable: Bool
+    public let bodyRetryable: Bool
     /// Any part other than an empty text part, including parts this client does not show
     /// (contracts/message-store.md: a completed reply without content is recovered again).
     public let hasPartContent: Bool
 
-    private enum CodingKeys: String, CodingKey { case id, clientMessageId, role, sequence, text, status, replyError, createdAt, parts, usage, author }
+    private enum CodingKeys: String, CodingKey { case id, clientMessageId, role, sequence, text, status, replyError, createdAt, parts, usage, trace, author, sticker, addressedTo, mentions, spoken, body, retryable }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -172,7 +257,14 @@ public struct ConversationMessage: Decodable, Sendable {
         replyError = try container.decodeIfPresent(String.self, forKey: .replyError)
         createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt)
         usage = try? container.decodeIfPresent(MessageUsage.self, forKey: .usage)
-        author = role == "user" ? (try? container.decodeIfPresent(MessageAuthor.self, forKey: .author)) : nil
+        trace = (try? container.decodeIfPresent(MessageTrace.self, forKey: .trace)) ?? nil
+        author = role == "user" || role == "system" ? (try? container.decodeIfPresent(MessageAuthor.self, forKey: .author)) : nil
+        sticker = role == "user" ? (try? container.decodeIfPresent(String.self, forKey: .sticker)) ?? nil : nil
+        addressedTo = role == "user" ? try container.decodeIfPresent(String.self, forKey: .addressedTo) : nil
+        mentions = role == "user" ? (try? container.decodeIfPresent([MessageMention].self, forKey: .mentions)) ?? [] : []
+        spoken = try container.decodeIfPresent(Bool.self, forKey: .spoken) ?? false
+        bodyUnavailable = try container.decodeIfPresent(String.self, forKey: .body) == "unavailable"
+        bodyRetryable = bodyUnavailable && ((try? container.decode(Bool.self, forKey: .retryable)) == true)
         let parts = try container.decodeIfPresent([JSONValue].self, forKey: .parts) ?? []
         hasPartContent = parts.contains { $0["type"]?.string != "text" || !($0["text"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         var files: [DeliveredFile] = []
@@ -188,6 +280,15 @@ public struct ConversationMessage: Decodable, Sendable {
         let messageRole = role
         self.gadget = parts.lazy.filter { $0["type"]?.string == "data-impo-gadget" }.compactMap { GadgetOrigin($0["data"], role: messageRole) }.first
         self.call = role == "user" ? parts.lazy.filter { $0["type"]?.string == "data-impo-call" }.compactMap { CallRecord($0["data"]) }.first : nil
+        self.driveFile = role == "user" ? parts.lazy.filter { $0["type"]?.string == "data-impo-drive-file" }.compactMap { DriveFileReference($0["data"]) }.first : nil
+        self.voiceNote = role == "user" ? parts.lazy.filter { $0["type"]?.string == "data-impo-voice" }.compactMap { VoiceNote($0["data"]) }.first : nil
+        self.miniGameMessage = role == "user" && status == "completed" && !text.isEmpty && !bodyUnavailable &&
+            UUID(uuidString: id) != nil && gadget == nil && call == nil && sticker == nil && driveFile == nil &&
+            addressedTo == nil && files.isEmpty ? MiniGameMessage(parts: parts) : nil
+        self.miniGameTitle = miniGameMessage?.link?.kind == .score
+            ? parts.first { $0["type"]?.string == "data-impo-mini-game" }?["data"]?["title"]?.string : nil
+        self.groupEvent = role == "system" ? GroupEvent.from(parts: parts) : nil
+        taskResult = role == "assistant" && status == "completed" && !bodyUnavailable ? parts.lazy.compactMap(TaskResultLink.init).first : nil
     }
 }
 /// A reply's Turn usage on the Rebyte API (contracts/message-actions.md).
@@ -205,13 +306,22 @@ public struct MessageUsage: Codable, Sendable, Equatable {
         self.outputTokens = outputTokens; self.reasoningTokens = reasoningTokens; self.credits = credits; self.costUsd = costUsd
     }
 }
+/// A reply's run: the Rebyte Turn id, null until Rebyte accepts the input, and Impo's submission (contracts/message-actions.md).
+public struct MessageTrace: Codable, Sendable, Equatable {
+    public let turnId: String?
+    public let submissionId: String
+
+    public init(turnId: String?, submissionId: String) {
+        self.turnId = turnId; self.submissionId = submissionId
+    }
+}
 /// A short-lived link to a reply's speech; `url` is relative to the API origin.
 public struct MessageSpeech: Decodable, Sendable {
     public let url: String
     public let mimeType: String
     public let expiresAt: String
 }
-public struct ActiveSubmission: Decodable, Sendable {
+public struct ActiveSubmission: Codable, Sendable {
     public let submissionId: String
     public let messageId: String
     public let status: String
@@ -384,7 +494,7 @@ public struct Share: Decodable, Equatable, Identifiable, Sendable {
         self.id = id; self.url = url; self.kind = kind; self.title = title; self.createdAt = createdAt
     }
 }
-struct ShareResponse: Decodable, Sendable { let share: Share }
+struct ShareResponse: Decodable, Sendable { let share: Share; let omittedFiles: Int? }
 struct SharesResponse: Decodable, Sendable { let shares: [Share] }
 public struct PendingInvocation: Decodable, Sendable {
     public let invocationId: String
@@ -411,10 +521,14 @@ public struct MessageClientContext: Codable, Equatable, Sendable {
     public let language: String?
     public let country: String?
     public let currency: String?
-    public init(timeZone: String, currentDate: String, language: String? = nil, country: String? = nil, currency: String? = nil) {
+    /// The file in Files this message is asked from or comments on (contracts/group-drive.md, In the Group's chat).
+    public var file: DriveFileReference?
+    public init(timeZone: String, currentDate: String, language: String? = nil, country: String? = nil, currency: String? = nil,
+                file: DriveFileReference? = nil) {
         self.timeZone = timeZone
         self.currentDate = currentDate
         self.language = language; self.country = country; self.currency = currency
+        self.file = file
     }
     public static func current() -> Self {
         Self(timeZone: TimeZone.current.identifier, currentDate: ISO8601DateFormatter().string(from: Date()),
@@ -425,6 +539,7 @@ public struct MessageClientContext: Codable, Equatable, Sendable {
         if let language { values["language"] = .string(language) }
         if let country { values["country"] = .string(country) }
         if let currency { values["currency"] = .string(currency) }
+        if let file { values["file"] = file.json }
         return .object(values)
     }
 }
@@ -438,15 +553,17 @@ public struct MessageFeedbackResponse: Decodable, Sendable { public let feedback
 
 /// ICA commands and UI stream transport. No Rebyte organization key belongs here.
 public struct InstantClient: Sendable {
+    public typealias DownloadPublisher = @Sendable (URL, URL) async throws -> Void
     private let baseURL: URL
     private let tokenProvider: any InstantTokenProvider
+    private let localMainChat: Bool
     let session: URLSession
     /// The active context's owner, sent as `Impo-Owner` (contracts/family.md); nil acts in Personal, as before.
     public let ownerID: String?
 
     /// The same client acting in another owner's context; nil is Personal.
     public func owner(_ id: String?) -> InstantClient {
-        InstantClient(baseURL: baseURL, tokenProvider: tokenProvider, session: session, ownerID: id)
+        InstantClient(baseURL: baseURL, tokenProvider: tokenProvider, session: session, ownerID: id, localMainChat: localMainChat)
     }
 
     /// Starts a new conversation from a finished Main Chat reply (contracts/branches.md). A retried tap reuses its request ID.
@@ -458,9 +575,9 @@ public struct InstantClient: Sendable {
     }
 
     /// Makes the reply's public link, or returns the one it already has (contracts/shares.md).
-    public func shareReply(messageID: String) async throws -> Share {
+    public func shareReply(messageID: String) async throws -> (share: Share, omittedFiles: Int) {
         let response: ShareResponse = try await send("POST", ["messages", messageID, "share"], body: .object([:]))
-        return response.share
+        return (response.share, response.omittedFiles ?? 0)
     }
     /// Makes the Rewind Note's public link, or returns the one it already has. A Note's id is its session's id.
     public func shareRewind(noteID: String) async throws -> Share {
@@ -482,6 +599,10 @@ public struct InstantClient: Sendable {
         try await sendWithoutContent("DELETE", ["shares", id])
     }
 
+    public func deleteMessage(_ id: String) async throws {
+        try await sendWithoutContent("DELETE", ["messages", id])
+    }
+
     public func messageFeedback(messageID: String) async throws -> MessageFeedbackResponse {
         try await send("GET", ["messages", messageID, "feedback"])
     }
@@ -495,10 +616,19 @@ public struct InstantClient: Sendable {
     /// resolved URL with a plain GET, without the Authorization header.
     public func messageSpeech(messageID: String) async throws -> (speech: MessageSpeech, url: URL) {
         let speech: MessageSpeech = try await send("POST", ["messages", messageID, "speech"])
-        guard let url = URL(string: speech.url, relativeTo: baseURL)?.absoluteURL,
-              url.scheme == baseURL.scheme, url.host == baseURL.host else { throw InstantClientError.invalidResponse }
-        return (speech, url)
+        return (speech, try resolve(apiPath: speech.url))
     }
+
+    /// A link the API returned as a path on its own origin. A link to any other origin is refused.
+    func resolve(apiPath: String) throws -> URL {
+        guard let url = URL(string: apiPath, relativeTo: baseURL)?.absoluteURL,
+              url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port else { throw InstantClientError.invalidResponse }
+        return url
+    }
+
+    /// Whether the configured API base is plain HTTP, as a local fixture is. Only then may a link the API returned be
+    /// plain HTTP too.
+    public var usesPlainHTTP: Bool { baseURL.scheme?.lowercased() == "http" }
 
     public func shoppingProducts(messageId: String, selectionId: String, productId: String? = nil) async throws -> ShoppingProducts {
         var query = [URLQueryItem(name: "selectionId", value: selectionId)]
@@ -506,11 +636,12 @@ public struct InstantClient: Sendable {
         return try await send("GET", ["messages", messageId, "products"], query: query)
     }
 
-    public init(baseURL: URL, tokenProvider: any InstantTokenProvider, session: URLSession = .shared, ownerID: String? = nil) {
+    public init(baseURL: URL, tokenProvider: any InstantTokenProvider, session: URLSession = .shared, ownerID: String? = nil, localMainChat: Bool = false) {
         self.baseURL = baseURL
         self.tokenProvider = tokenProvider
         self.session = session
         self.ownerID = ownerID
+        self.localMainChat = localMainChat
     }
 
     public init(baseURL: URL, bearerToken: String, session: URLSession = .shared, ownerID: String? = nil) {
@@ -528,8 +659,9 @@ public struct InstantClient: Sendable {
     }
 
     public func sendMessage(clientMessageId: String, text: String, scenario: String? = nil, deviceId: String? = nil, clientContext: MessageClientContext? = nil, attachmentIds: [String] = [], steer: Bool = false,
-                            gadgetTarget: GadgetMentionTarget? = nil, route: MainChatRoute = .agent) async throws -> MessageReceipt {
+                            gadgetTarget: GadgetMentionTarget? = nil, route: MainChatRoute = .agent, mentions: [String] = []) async throws -> MessageReceipt {
         var body: [String: JSONValue] = ["clientMessageId": .string(clientMessageId), "text": .string(text)]
+        if route.isFamilyAgent, !mentions.isEmpty { body["mentions"] = .array(mentions.map(JSONValue.string)) }
         if !attachmentIds.isEmpty { body["attachmentIds"] = .array(attachmentIds.map(JSONValue.string)) }
         if let scenario { body["scenario"] = .string(scenario) }
         if steer { body["steer"] = .bool(true) }
@@ -538,22 +670,35 @@ public struct InstantClient: Sendable {
             body["clientContext"] = clientContext.json
         }
         if let gadgetTarget { body["gadgetTarget"] = gadgetTarget.json }
-        return try await send("POST", route == .familyAgent ? ["family", "main-chat", "agent"] : ["conversation", "messages"], body: .object(body))
+        return try await send("POST", route.isFamilyAgent ? ["family", "main-chat", "agent"] : ["conversation", "messages"], body: route.messageBody(body))
     }
 
     /// A member message in a Family in the preview (contracts/family-main-chat.md): saved for the members, no reply.
     /// Retrying the same `clientMessageId` returns the first receipt.
-    public func sendFamilyMessage(clientMessageId: String, text: String, attachmentIds: [String] = []) async throws -> FamilyChatReceipt {
-        var body: [String: JSONValue] = ["clientMessageId": .string(clientMessageId), "text": .string(text)]
-        if !attachmentIds.isEmpty { body["attachmentIds"] = .array(attachmentIds.map(JSONValue.string)) }
+    /// A `sticker` (contracts/stickers.md) is sent on its own: no text and no files; the receipt's `text` is its emoji.
+    /// `driveFile` points the message at a file in Files, as a comment on it does; never with a sticker.
+    public func sendFamilyMessage(clientMessageId: String, text: String, attachmentIds: [String] = [], sticker: String? = nil,
+                                  driveFile: DriveFileReference? = nil, mentions: [String] = []) async throws -> FamilyChatReceipt {
+        var body: [String: JSONValue] = ["clientMessageId": .string(clientMessageId)]
+        if let sticker { body["sticker"] = .string(sticker) } else { body["text"] = .string(text) }
+        if sticker == nil, !mentions.isEmpty { body["mentions"] = .array(mentions.map(JSONValue.string)) }
+        if sticker == nil, !attachmentIds.isEmpty { body["attachmentIds"] = .array(attachmentIds.map(JSONValue.string)) }
+        if sticker == nil, let driveFile { body["driveFile"] = driveFile.json }
         return try await send("POST", ["family", "main-chat", "messages"], body: .object(body))
     }
 
     /// A spoken member message: the server transcribes the clip and saves the words for the members. A retry with
     /// the same `clientMessageId` and clip returns the saved words without transcribing again.
-    public func sendFamilyVoiceMessage(clientMessageId: String, audio: Data, mimeType: String, attachmentIds: [String] = []) async throws -> FamilyChatReceipt {
+    public func sendFamilyVoiceMessage(clientMessageId: String, audio: Data, mimeType: String, attachmentIds: [String] = [],
+                                       driveFile: DriveFileReference? = nil, durationMs: Int? = nil, text: String? = nil) async throws -> FamilyChatReceipt {
         var body: [String: JSONValue] = ["clientMessageId": .string(clientMessageId), "audio": .string(audio.base64EncodedString()), "mimeType": .string(mimeType)]
+        if let durationMs {
+            body["keepAudio"] = .bool(true)
+            body["durationMs"] = .number(Double(durationMs))
+            if let text, !text.isEmpty { body["text"] = .string(text) }
+        }
         if !attachmentIds.isEmpty { body["attachmentIds"] = .array(attachmentIds.map(JSONValue.string)) }
+        if let driveFile { body["driveFile"] = driveFile.json }
         return try await send("POST", ["family", "main-chat", "voice-messages"], body: .object(body))
     }
 
@@ -568,7 +713,7 @@ public struct InstantClient: Sendable {
         if let clientContext {
             body["clientContext"] = clientContext.json
         }
-        return try await send("POST", route == .familyAgent ? ["family", "main-chat", "agent", "voice-messages"] : ["conversation", "voice-messages"], body: .object(body))
+        return try await send("POST", route.isFamilyAgent ? ["family", "main-chat", "agent", "voice-messages"] : ["conversation", "voice-messages"], body: route.messageBody(body))
     }
 
     /// Transcribe a clip without sending it anywhere.
@@ -616,10 +761,6 @@ public struct InstantClient: Sendable {
         let response: Response = try await send("GET", ["echo", "notes", id])
         return response.note
     }
-    public func retryEchoNote(_ id: String) async throws {
-        struct Response: Decodable { let status: String }
-        let _: Response = try await send("POST", ["echo", "notes", id, "retry"], body: .object([:]))
-    }
 
     public func listeningHistory(cursor: String? = nil, limit: Int = 30, before: Date? = nil, newer: Bool = false) async throws -> ListeningHistoryPage {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
@@ -651,9 +792,8 @@ public struct InstantClient: Sendable {
         return request
     }
 
-    public func uploadListeningBatch(_ payload: Data, allowsCellularAccess: Bool = true) async throws -> ListeningBatchReceipt {
+    public func uploadListeningBatch(_ payload: Data) async throws -> ListeningBatchReceipt {
         var request = try await listeningBatchUploadRequest(); request.httpBody = payload
-        request.allowsCellularAccess = allowsCellularAccess
         let (data, response) = try await authorizedData(for: request)
         guard let http = response as? HTTPURLResponse else { throw InstantClientError.invalidResponse }
         guard http.statusCode == 202 else { throw decodeError(data: data, statusCode: http.statusCode) }
@@ -680,22 +820,26 @@ public struct InstantClient: Sendable {
         return try await send("POST", ["attachments", "prepare"], body: .object(body))
     }
 
-    /// Completes an upload. An image names its finished `purpose: "preview"` upload (contracts/attachments.md, Images).
-    public func completeAttachment(_ id: String, preview: (id: String, width: Int, height: Int)? = nil) async throws -> UploadedAttachment {
+    /// Completes an upload. An image names its finished `purpose: "preview"` upload (contracts/attachments.md, Images); a
+    /// video also describes its duration and upright size (Videos).
+    public func completeAttachment(_ id: String, preview: (id: String, width: Int, height: Int)? = nil, video: AttachmentVideo? = nil) async throws -> UploadedAttachment {
         var body: [String: JSONValue] = [:]
         if let preview {
             body["preview"] = .object(["id": .string(preview.id), "width": .number(Double(preview.width)), "height": .number(Double(preview.height))])
         }
+        if let video {
+            body["video"] = .object(["durationMs": .number(Double(video.durationMs)), "width": .number(Double(video.width)), "height": .number(Double(video.height))])
+        }
         return try await send("POST", ["attachments", id, "complete"], body: .object(body))
+    }
+
+    /// A signed link to play an uploaded video from storage, valid about an hour (contracts/attachments.md, Videos).
+    public func videoStream(fileId: String) async throws -> VideoStreamLink {
+        try await send("GET", ["files", fileId, "stream"])
     }
 
     public func completeListeningUpload(_ batchId: String) async throws -> ListeningBatchReceipt {
         try await send("POST", ["listening", "uploads", batchId, "complete"], body: .object([:]))
-    }
-
-    public func retryListeningBatch(_ id: String) async throws {
-        struct Receipt: Decodable { let status: String }
-        let _: Receipt = try await send("POST", ["listening", "batches", id, "retry"])
     }
 
     public func setListeningLocationLabel(_ id: String, label: String?) async throws -> ListeningSegment {
@@ -732,8 +876,9 @@ public struct InstantClient: Sendable {
         if let enabled { body["enabled"] = .bool(enabled) }
         return try await send("PUT", ["today", "settings"], body: .object(body))
     }
-    /// The card shape this client renders: 5 adds `media` (contracts/moments.md, Card version 5).
-    public static let todayCardVersion = "5"
+    /// The card shape this client renders: 5 adds `media` (contracts/moments.md, Card version 5), 6 adds game cards
+    /// whose action is `open_game` (contracts/mini-games.md, Games in Moments).
+    public static let todayCardVersion = "6"
     public func todayBriefs(cursor: String? = nil, date: String? = nil) async throws -> TodayPage {
         var query = [URLQueryItem(name: "limit", value: "10"), URLQueryItem(name: "cardVersion", value: Self.todayCardVersion)]
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
@@ -833,8 +978,9 @@ public struct InstantClient: Sendable {
     /// `displayName` (at most 100 characters) travels with the links, because research reads it; `location` sets the city and `clearLocation` removes it.
     /// `aiConsent` true agrees to the AI data disclosure and false withdraws it (contracts/client-protocol.md, AI data consent).
     /// `photoConsent` true records that the person allowed Photo Recap (contracts/client-protocol.md, Photo Recap consent).
-    public func updateProfile(aiConsent: Bool? = nil, photoConsent: Bool? = nil, assistantName: String? = nil, avatarIndex: Int? = nil, onboarded: Bool? = nil, mode: String? = nil, model: String? = nil, clearModel: Bool = false, region: LanguageRegionUpdate? = nil, links: ProfileLinks? = nil, linksPrompted: Bool? = nil, customInstructions: String? = nil,
-                              displayName: String? = nil, location: TodayLocation? = nil, clearLocation: Bool = false, speechInput: String? = nil) async throws -> AccountProfile {
+    /// `rewindAudio` records whether new Rewinds keep their audio; it cannot be cleared.
+    public func updateProfile(aiConsent: Bool? = nil, photoConsent: Bool? = nil, onboarded: Bool? = nil, mode: String? = nil, model: String? = nil, clearModel: Bool = false, region: LanguageRegionUpdate? = nil, links: ProfileLinks? = nil, linksPrompted: Bool? = nil, customInstructions: String? = nil,
+                              displayName: String? = nil, location: TodayLocation? = nil, clearLocation: Bool = false, speechInput: String? = nil, rewindAudio: RewindAudioChoice? = nil) async throws -> AccountProfile {
         var body = region?.json ?? [:]
         if let aiConsent { body["aiConsent"] = .bool(aiConsent) }
         if let photoConsent { body["photoConsent"] = .bool(photoConsent) }
@@ -844,13 +990,12 @@ public struct InstantClient: Sendable {
         if let mode { body["mode"] = .string(mode) }
         if clearModel { body["model"] = .null }
         else if let model { body["model"] = .string(model) }
-        if let assistantName { body["assistantName"] = .string(assistantName) }
-        if let avatarIndex { body["avatarIndex"] = .number(Double(avatarIndex)) }
         if let onboarded { body["onboarded"] = .bool(onboarded) }
         if let links { body["links"] = links.json }
         if let linksPrompted { body["linksPrompted"] = .bool(linksPrompted) }
         if let customInstructions { body["customInstructions"] = .string(customInstructions) }
         if let speechInput { body["speechInput"] = .string(speechInput) }
+        if let rewindAudio { body["rewindAudio"] = .string(rewindAudio.rawValue) }
         return try await send("PATCH", ["profile"], body: .object(body))
     }
 
@@ -955,7 +1100,7 @@ public struct InstantClient: Sendable {
                     // request timeout can expire first while the agent is still working.
                     request.timeoutInterval = 60
                     let (bytes, response) = try await retryingAuthorization(for: request) { request in
-                        let (bytes, response) = try await session.bytes(for: request)
+                        let (bytes, response) = try await session.impoBytes(for: request)
                         if (response as? HTTPURLResponse)?.statusCode == 401 {
                             // Drain the small rejection before replacing this subscription.
                             var data = Data()
@@ -1000,8 +1145,9 @@ public struct InstantClient: Sendable {
         }
     }
 
-    func send<Response: Decodable>(_ method: String, _ path: [String], body: JSONValue? = nil, query: [URLQueryItem] = []) async throws -> Response {
+    func send<Response: Decodable>(_ method: String, _ path: [String], body: JSONValue? = nil, query: [URLQueryItem] = [], gameSDK: String? = nil) async throws -> Response {
         var request = try await makeRequest(method, path, query: query)
+        if let gameSDK { request.setValue(gameSDK, forHTTPHeaderField: "X-Toymix-SDK") }
         if let body { request.httpBody = try JSONEncoder().encode(body) }
         let (data, response) = try await authorizedData(for: request)
         guard let http = response as? HTTPURLResponse else { throw InstantClientError.invalidResponse }
@@ -1044,7 +1190,8 @@ public struct InstantClient: Sendable {
 
     func authorizedData(for request: URLRequest) async throws -> (Data, URLResponse) {
         try await retryingAuthorization(for: request) { request in
-            let (data, response) = try await session.data(for: request)
+            try Task.checkCancellation()
+            let (data, response) = try await session.impoData(for: request)
             if (response as? HTTPURLResponse)?.statusCode == 401 {
                 throw decodeError(data: data, statusCode: 401)
             }
@@ -1055,21 +1202,36 @@ public struct InstantClient: Sendable {
     /// Downloads a delivered file once into `directory/<fileId>/<name>` and returns its local URL.
     /// The caller owns the directory and clears it when the account changes.
     public func downloadFile(_ file: DeliveredFile, into directory: URL, validateAccount: @Sendable () async throws -> Void = {}) async throws -> URL {
-        guard (0...104_857_600).contains(file.sizeBytes) else { throw InstantClientError.invalidResponse }
-        return try await download(fileId: file.fileId, name: file.localName, sizeBytes: file.sizeBytes, into: directory, validateAccount: validateAccount)
+        try await downloadFile(file, into: directory, publish: nil, validateAccount: validateAccount)
+    }
+
+    public func downloadFile(_ file: DeliveredFile, into directory: URL, publish: DownloadPublisher?,
+                             validateAccount: @Sendable () async throws -> Void) async throws -> URL {
+        guard (0...(file.isVideo ? VideoSendRules.maxFileBytes : 104_857_600)).contains(file.sizeBytes) else { throw InstantClientError.invalidResponse }
+        return try await download(fileId: file.fileId, name: file.localName, sizeBytes: file.sizeBytes, into: directory, publish: publish, validateAccount: validateAccount)
     }
 
     /// Downloads a card's picture the way `downloadFile` downloads a delivered file, into the same directory. Its size
     /// is not in the card, so the copy must be complete, not empty, at most 100 MB, and as long as the response's
     /// `Content-Length` when the body is not re-encoded.
     public func downloadMedia(_ media: TodayMedia, into directory: URL, validateAccount: @Sendable () async throws -> Void = {}) async throws -> URL {
-        try await download(fileId: media.fileId, name: media.fileName, sizeBytes: media.sizeBytes, into: directory, validateAccount: validateAccount)
+        try await downloadMedia(media, into: directory, publish: nil, validateAccount: validateAccount)
+    }
+
+    public func downloadMedia(_ media: TodayMedia, into directory: URL, publish: DownloadPublisher?,
+                              validateAccount: @Sendable () async throws -> Void) async throws -> URL {
+        try await download(fileId: media.fileId, name: media.fileName, sizeBytes: media.sizeBytes, into: directory, publish: publish, validateAccount: validateAccount)
     }
 
     /// Downloads an uploaded image's preview into the same directory as its original. Its size is not in the part,
     /// so the copy must be complete, not empty, and as long as the response's `Content-Length`.
     public func downloadPreview(_ preview: AttachmentPreview, into directory: URL, validateAccount: @Sendable () async throws -> Void = {}) async throws -> URL {
-        try await download(fileId: preview.fileId, name: AttachmentPreview.localName, sizeBytes: nil, into: directory, validateAccount: validateAccount)
+        try await downloadPreview(preview, into: directory, publish: nil, validateAccount: validateAccount)
+    }
+
+    public func downloadPreview(_ preview: AttachmentPreview, into directory: URL, publish: DownloadPublisher?,
+                                validateAccount: @Sendable () async throws -> Void) async throws -> URL {
+        try await download(fileId: preview.fileId, name: AttachmentPreview.localName, sizeBytes: nil, into: directory, publish: publish, validateAccount: validateAccount)
     }
 
     /// Where the downloads above keep `fileId` in `directory`.
@@ -1087,12 +1249,37 @@ public struct InstantClient: Sendable {
         try data.write(to: destination, options: .atomic)
     }
 
-    private func download(fileId: String, name: String, sizeBytes: Int?, into directory: URL, validateAccount: @Sendable () async throws -> Void) async throws -> URL {
+    /// Keeps a copy of a local file the same way, without reading it into memory.
+    public static func keepDownload(copying source: URL, fileId: String, name: String, in directory: URL) throws {
+        guard fileId.range(of: "^[A-Za-z0-9_-]{1,256}$", options: .regularExpression) != nil else { throw InstantClientError.invalidIdentifier }
+        guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { throw InstantClientError.invalidResponse }
+        let destination = downloadLocation(in: directory, fileId: fileId, name: name)
+        let folder = destination.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let staged = folder.appendingPathComponent(".\(UUID().uuidString).part")
+        defer { try? FileManager.default.removeItem(at: staged) }
+        try FileManager.default.copyItem(at: source, to: staged)
+        try publishDownload(staged, to: destination)
+    }
+
+    public static func publishDownload(_ staged: URL, to destination: URL) throws {
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: destination.path) { try? FileManager.default.removeItem(at: staged); return }
+        try FileManager.default.moveItem(at: staged, to: destination)
+    }
+
+    private static func verifyDownload(_ local: URL, size: Int?, announced: Int?) throws {
+        let bytes = (try FileManager.default.attributesOfItem(atPath: local.path)[.size] as? NSNumber)?.intValue
+        if let expected = size ?? announced, bytes != expected { throw InstantClientError.invalidResponse }
+        if size == nil, !(bytes.map { (1...104_857_600).contains($0) } ?? false) { throw InstantClientError.invalidResponse }
+    }
+
+    private func download(fileId: String, name: String, sizeBytes: Int?, into directory: URL, publish: DownloadPublisher?,
+                          validateAccount: @Sendable () async throws -> Void) async throws -> URL {
         guard fileId.range(of: "^[A-Za-z0-9_-]{1,256}$", options: .regularExpression) != nil else { throw InstantClientError.invalidIdentifier }
         try Task.checkCancellation()
         try await validateAccount()
         let destination = Self.downloadLocation(in: directory, fileId: fileId, name: name)
-        let folder = destination.deletingLastPathComponent()
         func complete(_ bytes: Int?, expected: Int?) -> Bool {
             guard let bytes else { return false }
             if let expected { return bytes == expected }
@@ -1106,30 +1293,34 @@ public struct InstantClient: Sendable {
         var request = try await makeRequest("GET", ["files", fileId])
         request.timeoutInterval = 120
         request.setValue(nil, forHTTPHeaderField: "Content-Type")
-        let (downloaded, announced) = try await retryingAuthorization(for: request) { request in
-            let (location, response) = try await session.download(for: request)
+        let (downloaded, announced): (URL?, Int?) = try await retryingAuthorization(for: request) { request in
+            let (location, response) = try await session.impoDownload(for: request)
             guard let http = response as? HTTPURLResponse else { throw InstantClientError.invalidResponse }
             guard (200..<300).contains(http.statusCode) else {
                 let body = (try? Data(contentsOf: location)) ?? Data()
                 try? FileManager.default.removeItem(at: location)
                 throw decodeError(data: body, statusCode: http.statusCode)
             }
+            let plain = http.value(forHTTPHeaderField: "Content-Encoding").map { $0.isEmpty || $0.lowercased() == "identity" } ?? true
+            let length: Int? = plain && http.expectedContentLength >= 0 ? Int(http.expectedContentLength) : nil
+            if let publish {
+                defer { try? FileManager.default.removeItem(at: location) }
+                try Self.verifyDownload(location, size: sizeBytes, announced: length)
+                try Task.checkCancellation()
+                try await publish(location, destination)
+                return (nil, length)
+            }
             // The system deletes its temporary file when this closure returns.
             let staged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.moveItem(at: location, to: staged)
-            let plain = http.value(forHTTPHeaderField: "Content-Encoding").map { $0.isEmpty || $0.lowercased() == "identity" } ?? true
-            let length: Int? = plain && http.expectedContentLength >= 0 ? Int(http.expectedContentLength) : nil
             return (staged, length)
         }
+        guard let downloaded else { return destination }
         do {
             try Task.checkCancellation()
             try await validateAccount()
-            let bytes = try FileManager.default.attributesOfItem(atPath: downloaded.path)[.size] as? NSNumber
-            guard complete(bytes?.intValue, expected: sizeBytes ?? announced),
-                  sizeBytes != nil || complete(bytes?.intValue, expected: nil) else { throw InstantClientError.invalidResponse }
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: destination.path) { try? FileManager.default.removeItem(at: downloaded); return destination }
-            try FileManager.default.moveItem(at: downloaded, to: destination)
+            try Self.verifyDownload(downloaded, size: sizeBytes, announced: announced)
+            try Self.publishDownload(downloaded, to: destination)
         } catch {
             try? FileManager.default.removeItem(at: downloaded)
             throw error
@@ -1149,11 +1340,18 @@ public struct InstantClient: Sendable {
         guard let requestURL = components.url else { throw InstantClientError.invalidResponse }
         var request = URLRequest(url: requestURL)
         request.httpMethod = method
-        request.timeoutInterval = path.prefix(2) == ["connectors", "custom"] ? 160 : 15
+        request.timeoutInterval = path.prefix(2) == ["connectors", "custom"] ? 160 : path.first == "attachments" && path.last == "complete" ? 75 : 15
         let token = try await tokenProvider.token()
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(InterfaceLanguage.current, forHTTPHeaderField: InterfaceLanguage.header)
         request.setValue("1", forHTTPHeaderField: "Impo-Group-Chat")
+        request.setValue("2", forHTTPHeaderField: "Impo-AI-Disclosure")
+        if method == "GET", path == ["sync"] || (path == ["conversation"] && query.contains { $0.name == "authorSequences" })
+            || (localMainChat && [["contexts"], ["read-state"], ["events"], ["conversation"]].contains(path)) {
+            request.setValue("1", forHTTPHeaderField: "Impo-Message-Sync")
+            request.setValue("1", forHTTPHeaderField: "Impo-System-Messages")
+        }
         if let ownerID { request.setValue(ownerID, forHTTPHeaderField: "Impo-Owner") }
         return request
     }

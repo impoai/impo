@@ -16,7 +16,7 @@ test("existing conversation pages offer Call with their own binding", () => {
     assert.equal(query.get("taskId"), "task-1");
     assert.equal(query.get("name"), name);
   }
-  assert.equal(conversationCallTarget({ name: "New conversation" }), undefined);
+  assert.equal(conversationCallTarget({ name: "New task" }), undefined);
   assert.equal(
     conversationCallTarget({ name: "Gadget without conversation" }),
     undefined,

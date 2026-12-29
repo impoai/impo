@@ -6,7 +6,7 @@ extension EchoLocationSpan {
     var timeLabel: String {
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let start = formatter.date(from: from) ?? ISO8601DateFormatter().date(from: from),
-              let end = formatter.date(from: to) ?? ISO8601DateFormatter().date(from: to) else { return "Rewind time" }
+              let end = formatter.date(from: to) ?? ISO8601DateFormatter().date(from: to) else { return String(localized: "Rewind time") }
         let first = start.formatted(date: .omitted, time: .shortened), last = end.formatted(date: .omitted, time: .shortened)
         return first == last ? first : "\(first) – \(last)"
     }
@@ -17,8 +17,8 @@ extension EchoLocationContext {
     var displayLabel: String? {
         if let label, !label.isEmpty { return label }
         let places = Set(spans.map { $0.placeLabel + ", " + $0.country })
-        if places.count > 1 { return "Multiple locations" }
-        return spans.first.map { "Near \($0.placeLabel)" }
+        if places.count > 1 { return String(localized: "Multiple locations") }
+        return spans.first.map { String(localized: "Near \($0.placeLabel)") }
     }
     /// One entry per stay: consecutive samples of the same area merge even across pauses in speech.
     var displaySpans: [EchoLocationSpan] {
@@ -45,12 +45,12 @@ struct EchoLocationDetail: View {
                         .accessibilityIdentifier("echo.detail.location")
                 }
                 Spacer(minLength: 12)
-                Button(location?.label == nil ? (location?.displayLabel == nil ? "Add location" : "Add label") : "Edit label", action: edit)
+                Button(location?.label == nil ? (location?.displayLabel == nil ? String(localized: "Add location") : String(localized: "Add label")) : String(localized: "Edit label"), action: edit)
                     .font(AppFont.ui.weight(.medium)).foregroundStyle(InstantStyle.ink)
                     .padding(.horizontal, AppSpace.s3).frame(minHeight: 44).background(InstantStyle.secondary, in: Capsule())
                     .accessibilityIdentifier("echo.location.edit")
             }
-            if location?.label != nil { Text("Your label".uppercased()).font(AppFont.eyebrow).foregroundStyle(InstantStyle.muted).accessibilityLabel("Your label") }
+            if location?.label != nil { Text(String(localized: "Your label").uppercased()).font(AppFont.eyebrow).foregroundStyle(InstantStyle.muted).accessibilityLabel("Your label") }
             // A single place is already the heading; list stays only when there is more to tell.
             if let spans = location?.displaySpans, spans.count > 1 || (location?.label != nil && !spans.isEmpty) {
                 ForEach(Array(spans.enumerated()), id: \.offset) { _, span in
@@ -85,7 +85,7 @@ struct EchoLocationLabelEditor: View {
                         .font(AppFont.body).padding(.horizontal, AppSpace.s3).frame(minHeight: 44).fieldSurface()
                         .accessibilityIdentifier("echo.location.label")
                     HStack(spacing: AppSpace.s2) {
-                        ForEach(["Home", "Office"], id: \.self) { suggestion in
+                        ForEach([String(localized: "Home"), String(localized: "Office")], id: \.self) { suggestion in
                             Button(suggestion) { label = suggestion }.buttonStyle(ChoiceChipStyle(selected: label == suggestion))
                         }
                     }
@@ -98,7 +98,7 @@ struct EchoLocationLabelEditor: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(saving ? "Saving…" : "Save") {
+                        Button(saving ? String(localized: "Saving…") : String(localized: "Save")) {
                             saving = true; error = nil
                             Task {
                                 defer { saving = false }
@@ -107,7 +107,7 @@ struct EchoLocationLabelEditor: View {
                                     let updated = try await listening.labelLocation(segment, label: value.isEmpty ? nil : value)
                                     saved(updated); dismiss()
                                 } catch is CancellationError { dismiss() }
-                                catch { self.error = "Couldn't save this label. Please try again." }
+                                catch { self.error = String(localized: "Couldn't save this label. Please try again.") }
                             }
                         }.disabled(saving || label.utf16.count > 80 || label.rangeOfCharacter(from: .controlCharacters) != nil)
                             .accessibilityIdentifier("echo.location.save")

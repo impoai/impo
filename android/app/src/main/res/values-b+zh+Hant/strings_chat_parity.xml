@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_parity_ask_impo">問應諾</string>
+    <string name="chat_parity_capture_day">用回放記錄你的一天</string>
+    <string name="chat_parity_clear_gadget">移除選取的裝置</string>
+    <string name="chat_parity_delete_local_confirm">應諾可能已收到這則訊息。在這裡刪除不會取消伺服器上的工作。</string>
+    <string name="chat_parity_gadget_unavailable">此裝置無法使用。請重新選取裝置或移除已選取的裝置。</string>
+    <string name="chat_parity_join_code">用邀請碼加入</string>
+    <string name="chat_parity_no_speech">沒有檢測到說話聲。</string>
+    <string name="chat_parity_not_sent">未傳送</string>
+    <string name="chat_parity_quoted">引用：%1$s</string>
+    <string name="chat_parity_retry_earlier">重新載入較早的訊息</string>
+    <string name="chat_parity_size_b">%1$s B</string>
+    <string name="chat_parity_size_eb">%1$s EB</string>
+    <string name="chat_parity_size_gb">%1$s GB</string>
+    <string name="chat_parity_size_kb">%1$s kB</string>
+    <string name="chat_parity_size_mb">%1$s MB</string>
+    <string name="chat_parity_size_pb">%1$s PB</string>
+    <string name="chat_parity_size_tb">%1$s TB</string>
+    <string name="chat_parity_task_empty_detail">在下方輸入指示以繼續。</string>
+    <string name="chat_parity_task_empty_title">你想怎麼處理這項任務？</string>
+    <string name="chat_parity_unsaved_message">無法將訊息儲存在這部裝置上。</string>
+    <string name="chat_parity_waiting_device">正在等待手機讀取所需資料…</string>
+    <string name="device_read_calendar">正在讀取你的日曆…</string>
+    <string name="device_read_health">正在讀取你的健康資料…</string>
+    <string name="device_read_contacts">正在查詢你的聯絡人…</string>
+    <string name="chat_parity_not_sent_file_gone">未傳送。這部裝置已找不到這個檔案。</string>
+    <string name="chat_parity_delete_unsent_confirm">刪除這則尚未傳送的訊息？</string>
+    <string name="chat_parity_not_confirmed">無法確認此訊息是否已傳送。</string>
+    <string name="chat_parity_delete_unsent_body">這會從這臺裝置移除未傳送的訊息。</string>
+    <string name="chat_parity_gadget_named_unavailable">%1$s 已無法使用。請從 @ 清單重新選擇裝置，或刪除草稿裡的提及。</string>
+</resources>

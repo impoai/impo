@@ -184,21 +184,31 @@ class ConversationVoiceTest {
         }
     }
 
-    @Test fun offlineHistoryStillRestoresThePendingClipAndDoesNotAuthorizeReplacement() = runBlocking {
+    @Test fun offlineHistoryStillRestoresThePendingClipAndANewMessageLeavesWithoutReplacingIt() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         MockWebServer().use { server ->
             try {
+                val posts = CopyOnWriteArrayList<String>()
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        if (request.method == "POST") posts += "${request.path} ${request.body.readUtf8()}"
+                        return MockResponse().setResponseCode(503)
+                    }
+                }
                 val store = MemoryConversationOutboxStore()
                 val pending = OutboxEntry(voice = savedVoice())
                 store.save(pending)
-                server.enqueue(MockResponse().setResponseCode(503))
                 val session = ConversationSession(client(server), "alice", store = store, scope = scope)
                 session.refresh()
                 assertEquals(pending.clientMessageId, session.state.value.pendingVoice!!.clientMessageId)
                 assertFalse(session.state.value.pendingVoice!!.transcribing)
-                try { session.send("A new message"); fail("A saved clip must be retried first") } catch (_: IllegalStateException) { }
+                session.send("A new message")
+                assertEquals("only the new message is sent", 1, posts.size)
+                assertTrue(posts.single().startsWith("/api/v1/conversation/messages "))
+                assertTrue(posts.single().contains("A new message"))
                 assertEquals(pending, store.load("alice", null))
-                assertEquals(1, server.requestCount)
+                assertEquals(2, store.loadAll("alice", null).size)
+                assertEquals(pending.clientMessageId, session.state.value.pendingVoice!!.clientMessageId)
                 session.close()
             } finally { scope.cancel() }
         }
@@ -290,7 +300,9 @@ class ConversationVoiceTest {
                 val replacement = OutboxEntry(voice = savedVoice(command = savedVoiceCommand("replacement-voice")))
                 store.save(replacement)
                 try { sending.await(); fail("Old login should be fenced") } catch (_: AccountChangedException) { }
-                assertEquals(replacement, store.load("alice", null))
+                val saved = store.loadAll("alice", null)
+                assertEquals(replacement, saved.single { it.clientMessageId == replacement.clientMessageId })
+                assertTrue("the old login acknowledged nothing", saved.none { it.hasAdmission })
                 assertTrue(old.state.value.messages.isEmpty())
                 assertEquals(1, server.requestCount)
                 old.close()

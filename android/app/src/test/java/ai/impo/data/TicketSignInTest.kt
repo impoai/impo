@@ -6,6 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TicketSignInTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private class FakeTicketService(var result: SignIn) : TicketSignInService {
         val started = mutableListOf<String>()
         val activated = mutableListOf<String>()

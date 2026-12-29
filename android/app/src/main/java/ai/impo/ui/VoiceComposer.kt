@@ -1,12 +1,20 @@
 package ai.impo.ui
 
+import ai.impo.nativebridge.*
+import ai.impo.appString
+import ai.impo.interfaceInteger
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import ai.impo.R
 import android.Manifest
 import android.content.pm.PackageManager
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -26,15 +34,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -43,36 +56,32 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.core.view.HapticFeedbackConstantsCompat
-import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.impo.client.MainChatMentions
-import ai.impo.nativebridge.*
-import com.nomoat.voiceinput.VoiceMode
-import com.nomoat.voiceinput.VoiceStop
+import com.nomoat.voiceinput.MicrophoneCapture
 import com.nomoat.voiceinput.ui.VoiceEnvironment
 import com.nomoat.voiceinput.ui.VoiceInputConfig
-import com.nomoat.voiceinput.ui.VoiceLivePanel
 import com.nomoat.voiceinput.ui.VoicePanelColors
 import com.nomoat.voiceinput.ui.VoiceRecoveryBanner
-import com.nomoat.voiceinput.ui.VoiceTextInfo
-import com.nomoat.voiceinput.ui.awaitVoiceRelease
 import com.nomoat.voiceinput.ui.rememberVoiceInputController
-import com.nomoat.voiceinput.ui.trackVoicePress
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-@Composable fun VoiceComposer(
+@Composable internal fun VoiceComposer(
     value: String,
     onValueChange: (String) -> Unit,
     busy: Boolean,
@@ -82,31 +91,37 @@ import kotlinx.coroutines.flow.map
     prefix: String,
     sessionKey: Any?,
     voice: ComposerVoiceSetup?,
-    onVoiceSend: suspend (String, VoiceTextInfo) -> Boolean = { _, _ -> false },
+    onVoiceSend: (String) -> Boolean = { false },
+    clips: ComposerClips? = null,
     isCurrent: () -> Boolean = { true },
     allowVoice: Boolean = true,
     voicePending: Boolean = false,
     voiceNotice: String? = null,
     inputTag: String = "$prefix.input",
-    placeholder: String = "Chat or Hold to Speak",
-    assistantName: String = "Impo",
+    placeholder: String = stringResource(R.string.voice_composer_chat_or_hold_to_speak),
+    assistantName: String = stringResource(R.string.app_name),
     maxLength: Int = 32768,
     showSendControl: Boolean = true,
     hasAttachments: Boolean = false,
     uploading: Boolean = false,
+    uploadFailed: Boolean = false,
+    uploadLabel: String? = null,
     voiceEnvironment: VoiceEnvironment? = null,
     focusRequest: Int = 0,
     clearOnSend: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    afterField: (@Composable () -> Unit)? = null,
     panel: (@Composable () -> Unit)? = null,
     voiceMode: Boolean? = null,
     onVoiceModeChange: (Boolean) -> Unit = {},
     onInputFocused: () -> Unit = {},
-    agentMentionName: String? = null,
-    voiceToAgent: Boolean = false,
-    onVoiceAgentChange: (Boolean) -> Unit = {},
+    ask: ComposerAsk? = null,
+    onAskOnce: ((String) -> Unit)? = null,
     onMentionAnchor: ((Float?) -> Unit)? = null,
+    onDraftCursor: ((Int?) -> Unit)? = null,
+    requestedCursor: Int? = null,
+    sendLabel: String? = null,
 ) {
     val context = LocalContext.current
     var inputFocused by remember { mutableStateOf(false) }
@@ -120,94 +135,108 @@ import kotlinx.coroutines.flow.map
     val quoted = remember(value) { QuotedDraft(value) }
     val body = quoted.body
     var fieldValue by remember { mutableStateOf(TextFieldValue(body, TextRange(body.length))) }
+    val shownField = if (fieldValue.text == body) fieldValue else TextFieldValue(body, TextRange(body.length))
     val latestCurrent by rememberUpdatedState(isCurrent)
     var focusedRequest by remember(sessionKey) { mutableIntStateOf(0) }
     VisibleLaunchedEffect(sessionKey, focusRequest) {
-        if (focusRequest > focusedRequest && latestCurrent()) { focusedRequest = focusRequest; runCatching { focus.requestFocus() }; keyboard?.show() }
+        if (focusRequest > focusedRequest && latestCurrent()) {
+            focusedRequest = focusRequest
+            requestedCursor?.let { cursor -> fieldValue = TextFieldValue(body, TextRange(cursor.coerceIn(0, body.length))) }
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
     }
     // Switching to text focuses the field once it is composed again.
     var typeRequest by remember { mutableIntStateOf(0) }
     var focusedTypeRequest by remember { mutableIntStateOf(0) }
     VisibleLaunchedEffect(typeRequest) { if (typeRequest > focusedTypeRequest) { focusedTypeRequest = typeRequest; runCatching { focus.requestFocus() }; keyboard?.show() } }
-    val voiceBar = showsVoiceBar(voiceMode, allowVoice, value)
+    val typing = prefix == "chat" && (inputFocused || focusRequest > focusedRequest)
+    val voiceBar = showsVoiceBar(voiceMode, allowVoice, value) && !typing
+    val draftCursor = shownField.selection.start.takeIf { inputFocused && !voiceBar && shownField.selection.collapsed }
+    val reportDraftCursor by rememberUpdatedState(onDraftCursor)
+    LaunchedEffect(draftCursor, onDraftCursor != null) { reportDraftCursor?.invoke(draftCursor) }
     val fieldInset = with(LocalDensity.current) { 6.dp.toPx() }
-    val mentionAt = if (onMentionAnchor != null && !voiceBar && MainChatMentions.query(body) != null) body.lastIndexOf('@') else -1
+    val mentionAt = if (onMentionAnchor != null && draftCursor != null) MainChatMentions.queryAt(body, draftCursor)?.let { draftCursor - it.length - 1 } ?: -1 else -1
     val mentionX = fieldLayout?.takeIf { mentionAt in 0 until it.layoutInput.text.length }?.let { fieldLeft + fieldInset + it.getHorizontalPosition(mentionAt, true) }
     val reportMention by rememberUpdatedState(onMentionAnchor)
     LaunchedEffect(mentionX) { reportMention?.invoke(mentionX) }
     val latestValue by rememberUpdatedState(value)
     val latestCanRecord by rememberUpdatedState(voice != null && allowVoice && !voicePending && !uploading)
     val latestBusy by rememberUpdatedState(busy)
-    val latestHapticView by rememberUpdatedState(LocalView.current)
+    val rootView = LocalView.current.rootView
     val latestAssistant by rememberUpdatedState(assistantName)
     val latestChange by rememberUpdatedState(onValueChange)
     val latestModeChange by rememberUpdatedState(onVoiceModeChange)
-    val latestVoiceSend by rememberUpdatedState(onVoiceSend)
-    val latestAgent by rememberUpdatedState(agentMentionName?.takeIf { voiceToAgent })
-    val latestAgentChange by rememberUpdatedState(onVoiceAgentChange)
-    val latestMaxLength by rememberUpdatedState(maxLength)
     val haptics = rememberHaptics()
     var notice by remember(sessionKey) { mutableStateOf<String?>(null) }
-    var fieldSession by remember(sessionKey) { mutableStateOf<String?>(null) }
+    var externalNoticeDismissed by remember(sessionKey, voiceNotice) { mutableStateOf(false) }
     val configuration = LocalConfiguration.current
     val languages = remember(configuration) { ComposerVoice.languages(configuration.locales.toLanguageTags().split(',')) }
 
-    suspend fun deliverVoice(text: String, info: VoiceTextInfo) {
-        if (!latestCurrent()) throw IllegalStateException(ComposerVoice.CHANGED)
-        if (ComposerVoice.sends(info, fieldSession) && latestVoiceSend(text, info)) return
+    fun place(text: String) {
         val current = QuotedDraft(latestValue)
-        val agent = latestAgent?.takeIf { !MainChatMentions.mentionsAgent(current.body) }
-        val draft = ComposerVoice.draft(current.body, ComposerVoice.addressed(text, agent))
+        val draft = ComposerVoice.draft(current.body, text)
         latestChange(current.withBody(draft))
-        if (latestAgent != null) latestAgentChange(false)
         latestModeChange(false)
         typeRequest++
-        notice = if (current.prefix.length + draft.length > latestMaxLength) "Shorten this draft to $latestMaxLength characters before sending." else null
+        notice = null
     }
 
+    val tabVisible = LocalTabVisible.current
+    val scope = rememberCoroutineScope()
+    val hold = remember(sessionKey) { VoiceHold(scope) { notice = it } }
+    val microphone = if (voiceEnvironment != null) voiceEnvironment.capture else remember(context) { MicrophoneCapture.factory(context) }
+    val capture = remember(hold, microphone) { microphone?.let(hold.tape::tap) }
     val config = VoiceInputConfig(
         url = voice?.url.orEmpty(),
         languages = languages,
         target = voice?.target ?: prefix,
-        onText = { text, info -> deliverVoice(text, info) },
+        onText = { text, info -> hold.delivered(text, info.stoppedBy) },
         token = voice?.token,
         surface = prefix,
+        capture = capture,
+        socket = voiceEnvironment?.socket ?: ComposerVoice.socket,
         // Tests that bring their own socket run without a standby socket.
-        standbyAccount = voice?.account?.takeIf { voiceEnvironment == null },
+        standbyAccount = voice?.account?.takeIf { voiceEnvironment == null && tabVisible },
     )
     val controller = key(sessionKey) { rememberVoiceInputController(config, ComposerVoice.strings, voiceEnvironment) }
-    val voiceActive by remember(controller) { controller.view.map { it.active }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
-    val voiceOpen by remember(controller) { controller.view.map { it.open }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
+    val dictation = remember(controller) { ControllerDictation(controller) }
+    val holding by remember(hold) { hold.view.map { it.stage.covers }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
     val gate = remember(controller) {
         ComposerVoiceGate(blocked = {
             when {
-                !latestCurrent() -> "This conversation changed. Hold again to talk."
-                !latestCanRecord || latestValue.isNotEmpty() -> "Voice input is no longer available for this draft."
-                !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> "Open Impo to use voice input."
-                NativeBridge.recording.value.isRecording -> "Rewind is using the microphone. Stop Rewind to talk to $latestAssistant."
+                !latestCurrent() -> appString(R.string.voice_composer_this_conversation_changed_hold_again)
+                !latestCanRecord || latestValue.isNotEmpty() -> appString(R.string.voice_composer_voice_input_is_no_longer)
+                !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> appString(R.string.voice_composer_open_impo_to_use_voice)
+                NativeBridge.recording.value.isRecording -> appString(R.string.voice_composer_rewind_is_using_the_microphone, latestAssistant)
                 else -> null
             }
         }, beforeCapture = { ReplySpeech.stop() })
     }
-    LaunchedEffect(controller, gate) { controller.view.collect { if (!it.active) gate.close() } }
+    LaunchedEffect(controller, gate) {
+        combine(controller.view, hold.tape.running) { _, _ -> }.collect { if (!controller.active && !hold.tape.running.value) gate.close() }
+    }
     DisposableEffect(gate) { onDispose { gate.close() } }
     val echo by NativeBridge.recording.collectAsStateWithLifecycle()
     var permissionPending by remember(sessionKey) { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        context.noteDevicePermission(Manifest.permission.RECORD_AUDIO)
         if (permissionPending) {
             permissionPending = false
-            notice = if (granted) "You're all set. Hold the input field again to talk." else "Allow Microphone access in Android settings to talk to Impo."
+            notice = if (granted) appString(R.string.voice_composer_youre_all_set_hold_the) else appString(R.string.voice_composer_allow_microphone_access_in_android)
         }
     }
-    VisibleLaunchedEffect(controller, echo.isRecording, value, allowVoice, voicePending) {
-        if (controller.active && (echo.isRecording || value.isNotEmpty() || !allowVoice || voicePending)) {
-            controller.finish(VoiceStop.Interrupted)
-            if (echo.isRecording) notice = "Rewind is using the microphone. Stop Rewind to talk to $assistantName."
+    VisibleLaunchedEffect(hold, echo.isRecording, value, allowVoice, voicePending) {
+        if (hold.view.value.stage == HoldStage.Holding && (echo.isRecording || value.isNotEmpty() || !allowVoice || voicePending)) {
+            hold.interrupted()
+            if (echo.isRecording) notice = appString(R.string.voice_composer_rewind_is_using_the_microphone, assistantName)
         }
     }
-    BackHandler(voiceOpen) { if (controller.active) controller.finish(VoiceStop.Interrupted) else controller.close() }
-    fun begin(mode: VoiceMode, fromField: Boolean): Boolean {
-        if (!latestCurrent() || !latestCanRecord || latestValue.isNotEmpty() || controller.active) return false
+    LaunchedEffect(hold, tabVisible) { if (!tabVisible) hold.leave() }
+    DisposableEffect(hold) { onDispose { hold.leave() } }
+    var surface by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    fun begin(fromField: Boolean): Boolean {
+        if (!latestCurrent() || !latestCanRecord || latestValue.isNotEmpty() || hold.view.value.stage.covers) return false
         focusManager.clearFocus(); keyboard?.hide()
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             if (!permissionPending) {
@@ -216,55 +245,53 @@ import kotlinx.coroutines.flow.map
             }
             return false
         }
+        val clip = clips?.takeIf { it.holds && !fromField }?.let { it.capture() ?: return false }
         gate.open()?.let { notice = it; return false }
         notice = null
-        val before = controller.session
-        val started = controller.begin(mode) ?: return false
-        if (started !== before) fieldSession = if (fromField) started.id else null
-        return true
+        return hold.begin(HoldTarget(dictation, isCurrent, onVoiceSend, ::place, clip, inserts = fromField, frame = surface?.onScreen())).also { if (!it) gate.close() }
     }
-    fun submit() {
-        if ((value.isNotBlank() || hasAttachments) && value.length <= maxLength && allowSend && isCurrent()) { haptics.action(); onSend(value.trim()); if (clearOnSend) onValueChange("") }
-    }
-    fun mentionAgent(name: String) {
-        val draft = MainChatMentions.appendAgent(body, name)
-        fieldValue = TextFieldValue(draft, TextRange(draft.length))
-        onValueChange(quoted.withBody(draft))
-        onVoiceAgentChange(false)
+    fun submit(send: (String) -> Unit = onSend) {
+        if ((value.isNotBlank() || hasAttachments) && value.length <= maxLength && allowSend && isCurrent()) { haptics.action(); send(value.trim()); if (clearOnSend) onValueChange("") }
     }
     val holdEnabled = value.isEmpty() && allowVoice && !voicePending && !uploading && voice != null
-    val beginCurrent by rememberUpdatedState { mode: VoiceMode, fromField: Boolean -> begin(mode, fromField) }
+    val beginCurrent by rememberUpdatedState { fromField: Boolean -> begin(fromField) }
     val tapCurrent by rememberUpdatedState { if (!voiceBar) { runCatching { focus.requestFocus() }; keyboard?.show() } }
     val latestVoiceBar by rememberUpdatedState(voiceBar)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var rowBounds by remember { mutableStateOf<Rect?>(null) }
+    var barBounds by remember { mutableStateOf<Rect?>(null) }
     var leadingBounds by remember { mutableStateOf<Rect?>(null) }
     var trailingBounds by remember { mutableStateOf<Rect?>(null) }
-    var agentBounds by remember(agentMentionName) { mutableStateOf<Rect?>(null) }
+    var agentBounds by remember(ask != null) { mutableStateOf<Rect?>(null) }
+    var afterFieldBounds by remember { mutableStateOf<Rect?>(null) }
     var toggleBounds by remember { mutableStateOf<Rect?>(null) }
     var micBounds by remember { mutableStateOf<Rect?>(null) }
-    var cancelVoiceBounds by remember { mutableStateOf<Rect?>(null) }
     var cancelReplyBounds by remember { mutableStateOf<Rect?>(null) }
     var sendBounds by remember { mutableStateOf<Rect?>(null) }
+    var fit by remember { mutableStateOf(ComposerFit.All) }
+    val latestFit by rememberUpdatedState(fit)
     val movementSlop = with(LocalDensity.current) { 12.dp.toPx() }
-    val hold = if (!holdEnabled && !voiceActive) Modifier else Modifier.pointerInput(controller, movementSlop) {
+    val press = if (!holdEnabled && !holding) Modifier else Modifier.pointerInput(hold, movementSlop) {
         fun window(position: Offset) = coordinates?.takeIf { it.isAttached }?.localToWindow(position) ?: position
+        suspend fun AwaitPointerEventScope.record(id: PointerId, start: Offset, fromField: Boolean) {
+            if (!beginCurrent(fromField)) return
+            haptics.press()
+            followHold(hold, id, haptics) {
+                val at = window(it.position)
+                HoldRules.zone(at.x / density, at.y / density, start.y / density, rootView.width / density, rootView.height / density)
+            }
+        }
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val start = window(down.position)
-            val active = controller.view.value
+            val lane = if (latestVoiceBar) barBounds?.let { start.x in it.left..it.right } else rowBounds?.let { start.y in it.top..it.bottom }
+            if (lane == false) return@awaitEachGesture
             // A running reply remains independently cancellable, including during a voice hold.
-            if (leadingBounds?.contains(start) == true || trailingBounds?.contains(start) == true || agentBounds?.contains(start) == true || toggleBounds?.contains(start) == true || sendBounds?.contains(start) == true || (latestBusy && cancelReplyBounds?.contains(start) == true) ||
-                (active.active && cancelVoiceBounds?.contains(start) == true)) return@awaitEachGesture
+            if ((latestFit.leading && leadingBounds?.contains(start) == true) || trailingBounds?.contains(start) == true || (latestFit.agent && agentBounds?.contains(start) == true) || (afterField != null && latestFit.afterField && afterFieldBounds?.contains(start) == true) || toggleBounds?.contains(start) == true || sendBounds?.contains(start) == true || (latestBusy && cancelReplyBounds?.contains(start) == true)) return@awaitEachGesture
             down.consume()
-            if (active.active) {
-                if (awaitVoiceRelease(down.id, PointerEventPass.Initial) && active.state?.mode == VoiceMode.HandsFree) {
-                    controller.finish()
-                    ViewCompat.performHapticFeedback(latestHapticView, HapticFeedbackConstantsCompat.CONFIRM)
-                }
-                return@awaitEachGesture
-            }
+            if (hold.view.value.stage.covers) return@awaitEachGesture
             if (latestVoiceBar || micBounds?.contains(start) == true) {
-                if (beginCurrent(VoiceMode.Undecided, false)) trackVoicePress(controller, down, latestHapticView, pass = PointerEventPass.Initial) { window(it.position) }
+                record(down.id, start, fromField = false)
                 return@awaitEachGesture
             }
             var released = false
@@ -284,9 +311,7 @@ import kotlinx.coroutines.flow.map
             }
             if (quick == true) {
                 if (released && !movedBeforeHold && !cancelled) tapCurrent()
-            } else if (beginCurrent(VoiceMode.Hold, true)) {
-                trackVoicePress(controller, down, latestHapticView, hold = true, pass = PointerEventPass.Initial) { window(it.position) }
-            }
+            } else record(down.id, start, fromField = true)
         }
     }
     val colors = LocalImpoColors.current
@@ -295,82 +320,89 @@ import kotlinx.coroutines.flow.map
         background = RaisedPaper, content = Ink, muted = Muted, border = Border,
         accent = voiceColors.blue, danger = voiceColors.cancel, onDanger = voiceColors.onCancel,
     )
+    val agentButton: @Composable (ComposerAsk, Modifier) -> Unit = { switch, modifier ->
+        SummonControl(switch, enabled = !voicePending, modifier = modifier.testTag("$prefix.agent"))
+    }
+    val chatEm = with(LocalDensity.current) { ChatTextSp.sp.toDp().value }
+    val chatLine = with(LocalDensity.current) { ChatLineSp.sp.toDp() }
+    val lineInset = maxOf((44.dp - chatLine) / 2, 0.dp)
+    val lineLift = with(LocalDensity.current) { maxOf((chatLine - 44.dp) / 2, 0.dp).roundToPx() }
+    val lastLine = remember(lineLift) { object : Alignment.Vertical { override fun align(size: Int, space: Int) = maxOf(space - size - lineLift, 0) } }
+    val fieldText = remember { ChatText.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)) }
     Column(Modifier.fillMaxWidth().imePadding().frostedBackground(24.dp)) {
+        val over = value.length - maxLength
+        if (over > 0) ComposerNoticeCard(pluralStringResource(R.plurals.composer_over_limit, over, interfaceInteger(over)), Modifier.testTag("$prefix.overLimit"))
         // iOS composer notices: a paper card with a 12sp muted line, 16dp corners, above the input.
-        (notice ?: voiceNotice)?.let { ComposerNoticeCard(it, Modifier.testTag("$prefix.voice.notice")) }
-        if (voice != null && !voiceOpen) VoiceRecoveryBanner(voice.target, voice.url, { text, info -> deliverVoice(text, info) },
+        (notice ?: voiceNotice?.takeUnless { externalNoticeDismissed })?.let {
+            ComposerNoticeCard(it, Modifier.testTag("$prefix.voice.notice"), dismiss = {
+                if (notice != null) notice = null else externalNoticeDismissed = true
+            })
+        }
+        if (voice != null && !holding) VoiceRecoveryBanner(voice.target, voice.url, { text, _ -> check(latestCurrent()) { ComposerVoice.CHANGED }; place(text) },
             Modifier.padding(horizontal = 18.dp, vertical = 5.dp).testTag("$prefix.voice.recovery"), token = voice.token,
-            store = voiceEnvironment?.store, socket = voiceEnvironment?.socket, strings = ComposerVoice.strings, colors = panelColors,
-            exclude = controller.session?.id, refreshKey = voiceOpen)
-        if (voiceOpen) VoiceLivePanel(controller, Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 18.dp, vertical = 5.dp).testTag("$prefix.voice.panel"),
-            ComposerVoice.panelStrings(fieldSession != null), panelColors)
-        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 14.dp)
-            .impoGlass(colors, RoundedCornerShape(24.dp))
-            .padding(8.dp).testTag("$prefix.composer")) {
-        if (quoted.quote != null && !voiceActive) ComposerQuote(quoted.quote, prefix) { onValueChange(body) }
+            store = voiceEnvironment?.store, socket = voiceEnvironment?.socket ?: ComposerVoice.socket, strings = ComposerVoice.strings, colors = panelColors,
+            exclude = dictation.spent, refreshKey = holding)
+        if (tabVisible) VoiceHoldOverlay(hold, prefix)
+        val agentStyle = ask?.agentStyle == true
+        val speaks = agentStyle && voiceBar
+        val tool = if (speaks) colors.onForest.copy(alpha = .9f) else colors.icon
+        val pressed by animateFloatAsState(if (speaks && holding && motionEnabled()) .98f else 1f, tween(120), label = "$prefix.hold")
+        val showsIntro = ask?.acknowledgeIntro != null && !inputFocused && !holding
+        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 14.dp).onGloballyPositioned { surface = it }
+            .graphicsLayer { scaleX = pressed; scaleY = pressed }
+            .then(if (speaks) Modifier.impoForest(colors) else Modifier.impoGlass(colors, RoundedCornerShape(24.dp)))
+            .then(if (agentStyle && !speaks) Modifier.background(colors.accentMuted.copy(alpha = .7f), RoundedCornerShape(24.dp))
+                .border(1.5.dp, colors.forest.copy(alpha = .55f), RoundedCornerShape(24.dp)) else Modifier)
+            .padding(horizontal = 8.dp).testTag("$prefix.composer")) {
+        val headed = quoted.quote != null || showsIntro
+        if (headed) Spacer(Modifier.height(8.dp))
+        if (quoted.quote != null) ComposerQuote(quoted.quote, prefix) { onValueChange(body) }
+        ask?.acknowledgeIntro?.let { gotIt -> if (showsIntro) GroupAgentIntroCard(gotIt, Modifier.padding(bottom = 6.dp)) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val rowFit = ComposerFit.of(maxWidth.value, chatEm, leading != null, afterField != null, ask != null, trailing != null)
+        SideEffect { if (fit != rowFit) fit = rowFit }
         Row(Modifier.fillMaxWidth().onGloballyPositioned { coordinates = it }
-            .then(hold).semantics {
-                customActions = if (voiceActive) listOf(
-                    CustomAccessibilityAction("Finish voice input") { controller.finish(); true },
-                    CustomAccessibilityAction("Cancel voice input") { controller.cancel(); true },
-                ) else if (holdEnabled) listOf(CustomAccessibilityAction("Start voice input") { begin(VoiceMode.HandsFree, !voiceBar); true }) else emptyList()
-            }, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            if (leading != null && !voiceActive) Box(Modifier.onGloballyPositioned { leadingBounds = it.boundsInWindow() }) { leading() }
-            if (voiceBar) Box(Modifier.weight(1f).heightIn(min = 44.dp).padding(horizontal = 6.dp).testTag("$prefix.holdToTalk"), contentAlignment = Alignment.Center) {
-                val prompt = agentMentionName?.takeIf { voiceToAgent }?.let { "Hold to ask $it" } ?: "Hold to talk"
-                Text(if (voiceActive) "Listening…" else if (uploading) "Uploading…" else prompt, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                    color = if (voiceActive) voiceColors.blue else if (uploading) ChatTertiary else Ink, maxLines = 1)
-            } else BasicTextField(if (fieldValue.text == body) fieldValue else TextFieldValue(body, TextRange(body.length)), { next ->
-                val bodyLimit = (maxLength - quoted.prefix.length).coerceAtLeast(0)
-                val text = if (next.text.length <= bodyLimit || next.text.length < body.length) next.text
-                    else if (body.length <= bodyLimit) next.text.take(bodyLimit) else return@BasicTextField
-                fieldValue = if (text == next.text) next else TextFieldValue(text, TextRange(text.length))
-                onValueChange(quoted.withBody(text))
-            }, readOnly = voiceActive,
+            .then(press).semantics {
+                if (holdEnabled && !holding) customActions = listOf(CustomAccessibilityAction(appString(R.string.voice_composer_start_voice_input)) { begin(!voiceBar) })
+            }.padding(top = if (headed) 0.dp else 8.dp, bottom = 8.dp).onGloballyPositioned { rowBounds = it.boundsInWindow() }, verticalAlignment = if (voiceBar) Alignment.CenterVertically else lastLine, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (ask != null && rowFit.agent) agentButton(ask, Modifier.onGloballyPositioned { agentBounds = it.boundsInWindow() })
+            if (leading != null && rowFit.leading) Box(Modifier.onGloballyPositioned { leadingBounds = it.boundsInWindow() }) { leading() }
+            if (voiceBar) Box(Modifier.weight(1f).heightIn(min = 44.dp).onGloballyPositioned { barBounds = it.boundsInWindow() }.semantics(mergeDescendants = true) {
+                role = androidx.compose.ui.semantics.Role.Button
+                if (holdEnabled && !holding) onClick(appString(R.string.voice_composer_start_voice_input)) { begin(false) } else disabled()
+            }.testTag("$prefix.holdToTalk").padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                val prompt = if (agentStyle) appString(R.string.voice_composer_hold_to_ask_1_s) else appString(R.string.voice_composer_hold_to_talk)
+                val label = when {
+                    holding -> stringResource(R.string.voice_composer_listening)
+                    uploadLabel != null -> uploadLabel
+                    uploadFailed -> stringResource(R.string.attachment_picker_upload_failed)
+                    uploading -> stringResource(R.string.common_uploading)
+                    else -> prompt
+                }
+                HoldBarText(label, if (agentStyle) colors.onForest else if (holding) voiceColors.blue else if (uploading) ChatTertiary else Ink)
+            } else BasicTextField(shownField, { next ->
+                if (!draftHolds(next.text, body)) { notice = appString(R.string.composer_text_too_large); return@BasicTextField }
+                fieldValue = next
+                onValueChange(quoted.withBody(next.text))
+            }, readOnly = holding,
                 modifier = Modifier.weight(1f).padding(end = 6.dp).onGloballyPositioned { fieldLeft = it.positionInWindow().x }.focusRequester(focus).onFocusChanged { inputFocused = it.isFocused; if (it.isFocused) onInputFocused() }.testTag(inputTag), maxLines = 6,
                 onTextLayout = { fieldLayout = it },
-                // iOS input: 15sp text, a tertiary prompt and a forest caret.
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink), cursorBrush = SolidColor(colors.forest),
+                textStyle = fieldText.copy(color = Ink), cursorBrush = SolidColor(colors.forest),
                 decorationBox = { field ->
-                    Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
-                        if (body.isEmpty()) Text(if (voiceActive) "Listening…" else placeholder, style = MaterialTheme.typography.bodyMedium, color = if (voiceActive) voiceColors.blue else ChatTertiary, maxLines = 1)
+                    Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = lineInset), contentAlignment = Alignment.CenterStart) {
+                        if (body.isEmpty()) Text(if (holding) stringResource(R.string.voice_composer_listening) else ask?.let { stringResource(it.placeholder) } ?: placeholder, style = fieldText,
+                            color = if (holding) voiceColors.blue else if (agentStyle) colors.forest else ChatTertiary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         field()
                     }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { submit() }))
-            if (agentMentionName != null && !voiceActive) {
-                val agentSelected = voiceBar && voiceToAgent
-                IconButton(onClick = {
-                    haptics.action()
-                    if (voiceBar) onVoiceAgentChange(!voiceToAgent)
-                    else {
-                        mentionAgent(agentMentionName)
-                        typeRequest++
-                    }
-                }, enabled = !voicePending, modifier = Modifier.size(44.dp).onGloballyPositioned { agentBounds = it.boundsInWindow() }
-                    .testTag("$prefix.mentionAgent").semantics {
-                        contentDescription = when {
-                            agentSelected -> "Next voice message goes to $agentMentionName"
-                            voiceBar -> "Send the next voice message to $agentMentionName"
-                            else -> "Mention $agentMentionName"
-                        }
-                        if (voiceBar) selected = agentSelected
-                    }) {
-                    Box(Modifier.size(34.dp)
-                        .then(if (agentSelected) Modifier.border(2.dp, colors.forest, RoundedCornerShape(11.dp)) else Modifier)
-                        .clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                        AssistantAvatar(size = 28)
-                    }
-                }
-            }
-            val control = composerControl(voiceMode, value.isNotBlank() || (hasAttachments && !voiceBar), allowVoice, holdEnabled, showSendControl, busy)
-            if (voiceActive) FilledIconButton(onClick = { controller.cancel() },
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Sage, contentColor = colors.iconStrong),
-                modifier = Modifier.size(48.dp).onGloballyPositioned { cancelVoiceBounds = it.boundsInWindow() }.testTag("$prefix.voice.cancel")) {
-                Icon(ImpoIcons.X, "Cancel voice input")
+            if (afterField != null && rowFit.afterField) Box(Modifier.onGloballyPositioned { afterFieldBounds = it.boundsInWindow() }) { afterField() }
+            val control = composerControl(voiceMode, value.isNotBlank() || hasAttachments, allowVoice, holdEnabled, showSendControl, busy)
+            if (showsReplyCancel(busy, value, hasAttachments) && !holding) IconButton(onClick = { haptics.action(); onCancel() },
+                modifier = Modifier.size(44.dp).onGloballyPositioned { cancelReplyBounds = it.boundsInWindow() }.testTag("$prefix.cancel")) {
+                Icon(ImpoIcons.Square, stringResource(R.string.voice_composer_cancel_reply), Modifier.size(17.dp), tint = tool)
             } else if (control == ComposerControl.InputMode) IconButton(onClick = {
-                if (voiceMode == true) {
-                    if (voiceToAgent && agentMentionName != null) mentionAgent(agentMentionName)
+                if (voiceBar) {
                     onVoiceModeChange(false)
                     typeRequest++
                 } else {
@@ -379,25 +411,63 @@ import kotlinx.coroutines.flow.map
                     onVoiceModeChange(true)
                 }
             }, modifier = Modifier.size(44.dp).onGloballyPositioned { toggleBounds = it.boundsInWindow() }.testTag("$prefix.inputMode"),
-                colors = IconButtonDefaults.iconButtonColors(containerColor = Sage, contentColor = colors.iconStrong)) {
+                colors = IconButtonDefaults.iconButtonColors(containerColor = if (speaks) colors.onForest.copy(alpha = .12f) else Sage, contentColor = if (speaks) colors.onForest else colors.iconStrong)) {
                 // iOS mode control: a sage circle showing the mode a tap switches to.
-                Icon(if (voiceMode == true) ImpoIcons.Keyboard else ImpoIcons.AudioLines, if (voiceMode == true) "Use keyboard" else "Use voice", Modifier.size(20.dp))
+                Icon(if (voiceBar) ImpoIcons.Keyboard else ImpoIcons.AudioLines, if (voiceBar) stringResource(R.string.voice_composer_use_keyboard) else stringResource(R.string.voice_composer_use_voice), Modifier.size(20.dp))
             } else if (control == ComposerControl.Mic) Surface(Modifier.size(44.dp).onGloballyPositioned { micBounds = it.boundsInWindow() }.testTag("$prefix.voice"), shape = CircleShape, color = Sage, contentColor = colors.iconStrong) {
-                Box(contentAlignment = Alignment.Center) { Icon(ImpoIcons.Mic, "Tap or hold to talk", Modifier.size(20.dp)) }
-            } else if (control == ComposerControl.Send) FilledIconButton(onClick = { submit() }, enabled = (value.isNotBlank() || hasAttachments) && value.length <= maxLength && allowSend,
-                modifier = Modifier.size(44.dp).onGloballyPositioned { sendBounds = it.boundsInWindow() }.testTag("$prefix.send")) {
-                Icon(ImpoIcons.ArrowUp, "Send message", Modifier.size(20.dp))
-            }
-            if (busy && value.isBlank() && !hasAttachments) FilledIconButton(onClick = { haptics.action(); onCancel() },
-                modifier = Modifier.size(44.dp).onGloballyPositioned { cancelReplyBounds = it.boundsInWindow() }.testTag("$prefix.cancel")) {
-                Icon(ImpoIcons.Square, "Cancel reply", Modifier.size(18.dp))
-            }
-            if (trailing != null && !voiceActive) Box(Modifier.onGloballyPositioned { trailingBounds = it.boundsInWindow() }) { trailing() }
+                Box(contentAlignment = Alignment.Center) { Icon(ImpoIcons.Mic, stringResource(R.string.voice_composer_hold_to_talk), Modifier.size(20.dp)) }
+            } else if (control == ComposerControl.Send) SendButton(enabled = (value.isNotBlank() || hasAttachments) && value.length <= maxLength && allowSend,
+                label = sendLabel ?: stringResource(R.string.voice_composer_send_message),
+                onSend = { submit() }, onAskOnce = onAskOnce?.let { once -> { submit(once) } },
+                modifier = Modifier.onGloballyPositioned { sendBounds = it.boundsInWindow() }.testTag("$prefix.send"))
+            if (trailing != null) CompositionLocalProvider(LocalContentColor provides tool) { Box(Modifier.onGloballyPositioned { trailingBounds = it.boundsInWindow() }) { trailing() } }
         }
         }
-        if (panel != null && !voiceActive) panel()
+        }
+        if (panel != null && !holding) {
+            val foldedSticker = afterField != null && !fit.afterField
+            val foldedAgent = ask != null && !fit.agent
+            if (foldedSticker || foldedAgent) Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, bottom = 8.dp).testTag("$prefix.folded"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (foldedSticker) afterField?.invoke()
+                if (foldedAgent && ask != null) agentButton(ask, Modifier)
+            }
+            panel()
+        }
     }
 }
+
+internal suspend fun AwaitPointerEventScope.followHold(hold: VoiceHold, id: PointerId, haptics: Haptics, zone: (PointerInputChange) -> HoldZone) {
+    var ended = false
+    try {
+        while (!ended) {
+            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: continue
+            val clean = change.pressed || !change.isConsumed
+            change.consume()
+            if (clean && hold.move(zone(change))) haptics.tap()
+            if (change.pressed) continue
+            ended = true
+            if (clean) { haptics.action(); hold.release() } else hold.interrupted()
+        }
+    } finally {
+        if (!ended) hold.interrupted()
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable private fun SendButton(enabled: Boolean, label: String, onSend: () -> Unit, onAskOnce: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val colors = IconButtonDefaults.filledIconButtonColors()
+    val askLabel = stringResource(R.string.chat_ask_impo_once)
+    Box(modifier.size(44.dp).clip(CircleShape).background(if (enabled) colors.containerColor else colors.disabledContainerColor)
+        .combinedClickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label,
+            onLongClickLabel = if (onAskOnce != null) askLabel else null, onLongClick = onAskOnce, onClick = onSend)
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Icon(ImpoIcons.ArrowUp, null, Modifier.size(20.dp), tint = if (enabled) colors.contentColor else colors.disabledContentColor)
+    }
+}
+
+internal const val DRAFT_TEXT_LIMIT = 100_000
+internal fun draftHolds(next: String, current: String): Boolean = next.length <= DRAFT_TEXT_LIMIT || next.length < current.length
 
 /** In voice mode the field is a Hold to talk bar until there is text; attachments keep it (docs/composer.md). */
 internal fun showsVoiceBar(voiceMode: Boolean?, allowVoice: Boolean, value: String) =
@@ -418,13 +488,20 @@ internal fun composerControl(voiceMode: Boolean?, hasDraft: Boolean, allowVoice:
 }
 
 /** iOS ComposerNotice: a paper card, 16dp corners and a hairline, holding a 12sp muted line and an optional action. */
-@Composable internal fun ComposerNoticeCard(text: String, modifier: Modifier = Modifier, action: Pair<String, () -> Unit>? = null, actionTag: String? = null) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp)).background(RaisedPaper)
+@Composable internal fun ComposerNoticeCard(text: String, modifier: Modifier = Modifier, action: Pair<String, () -> Unit>? = null, actionTag: String? = null, dismiss: (() -> Unit)? = null,
+    inset: Dp = 18.dp) {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = inset, vertical = 5.dp)) {
+    val actionMax = maxWidth * NOTICE_ACTION_SHARE
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp)).background(RaisedPaper)
         .border(1.dp, Border, RoundedCornerShape(16.dp)).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = Muted, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
-        action?.let { (label, run) -> TextButton(onClick = run, modifier = Modifier.heightIn(min = 44.dp).then(if (actionTag != null) Modifier.testTag(actionTag) else Modifier),
-            colors = ButtonDefaults.textButtonColors(contentColor = Ink)) { Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) } }
+        action?.let { (label, run) -> TextButton(onClick = run, modifier = Modifier.widthIn(max = actionMax).heightIn(min = 44.dp).then(if (actionTag != null) Modifier.testTag(actionTag) else Modifier),
+            colors = ButtonDefaults.textButtonColors(contentColor = Ink)) { Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
+        if (dismiss != null) IconButton(onClick = dismiss, modifier = Modifier.size(44.dp).testTag("composer.voice.notice.close")) {
+            Icon(ImpoIcons.X, stringResource(R.string.common_dismiss), Modifier.size(16.dp), tint = QuietIcon)
+        }
+    }
     }
 }
 
@@ -444,6 +521,25 @@ internal fun composerControl(voiceMode: Boolean?, hasDraft: Boolean, allowVoice:
         Box(Modifier.width(3.dp).height(30.dp).background(Forest, RoundedCornerShape(2.dp)))
         Text(styled, Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall, color = Muted)
-        IconButton(onClick = remove, modifier = Modifier.size(48.dp).testTag("$prefix.quote.remove")) { Icon(ImpoIcons.X, "Remove quote", Modifier.size(16.dp), tint = QuietIcon) }
+        IconButton(onClick = remove, modifier = Modifier.size(48.dp).testTag("$prefix.quote.remove")) { Icon(ImpoIcons.X, stringResource(R.string.voice_composer_remove_quote), Modifier.size(16.dp), tint = QuietIcon) }
+    }
+}
+
+@Composable internal fun Modifier.closesComposerOnTap(close: () -> Unit): Modifier {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val latestClose by rememberUpdatedState(close)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var tap = true
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) tap = false
+                if (change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) tap = false
+                if (!change.pressed) break
+            }
+            if (tap) { focusManager.clearFocus(); keyboard?.hide(); latestClose() }
+        }
     }
 }

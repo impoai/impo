@@ -8,6 +8,7 @@ import XCTest
 final class ListeningInterruptionTests: XCTestCase {
     private var root: URL!
     private var model: ListeningModel!
+    private var http: URLSession!
     private var captures: [ControlledCapture] = []
     private var foreground = true
     private var blockNextStart = false
@@ -18,6 +19,8 @@ final class ListeningInterruptionTests: XCTestCase {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         captures = []; foreground = true; blockNextStart = false; failNextStart = false; failuresRemaining = 0
         for key in ["impo.echo.sessionLength.interruption-test", "impo.echo.pendingEnds.interruption-test"] { UserDefaults.standard.removeObject(forKey: key) }
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [InterruptionProtocol.self]
+        http = URLSession(configuration: config); InterruptionProtocol.reset()
         makeModel()
     }
 
@@ -36,7 +39,9 @@ final class ListeningInterruptionTests: XCTestCase {
         model.stop()
         for capture in captures { capture.releaseStart(); capture.releaseStop() }
         try await eventually { !self.model.isFinishing }
+        await model.drain()
         model = nil
+        http.invalidateAndCancel(); http = nil
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -134,8 +139,9 @@ final class ListeningInterruptionTests: XCTestCase {
         let id = model.listeningSessionID
         model.networkChanged(.wifi)
         model.networkChanged(.offline)
+        XCTAssertTrue(model.partsFailing, "The recording screen shows that the audio is waiting to sync")
         model.networkChanged(.cellular)
-        try await Task.sleep(for: .milliseconds(50))
+        try await eventually { !self.model.partsFailing }
         XCTAssertTrue(model.isRecording)
         XCTAssertEqual(model.listeningSessionID, id)
         XCTAssertEqual(captures.count, 1)
@@ -224,6 +230,27 @@ final class ListeningInterruptionTests: XCTestCase {
         XCTAssertEqual(captures.count, 2)
     }
 
+    func testManualPauseKeepsTheSessionAndIgnoresAutomaticResumeEvents() async throws {
+        try await begin()
+        let id = model.listeningSessionID
+        model.pauseRecording()
+        try await eventually { !self.model.isFinishing }
+        model.resumeOnForeground()
+        model.audioInterrupted()
+        model.audioInterruptionEnded(shouldResume: true)
+        model.audioServicesLost()
+        model.audioServicesReset()
+        XCTAssertEqual(model.listeningSessionID, id)
+        XCTAssertFalse(model.isRecording)
+        XCTAssertFalse(model.isStarting)
+        XCTAssertEqual(captures.count, 1)
+
+        model.resume()
+        try await eventually { self.model.isRecording }
+        XCTAssertEqual(model.listeningSessionID, id)
+        XCTAssertEqual(captures.count, 2)
+    }
+
     func testForegroundRecoversMissingEndNotificationAndFailedResumeStaysPaused() async throws {
         try await begin()
         model.audioInterrupted()
@@ -277,7 +304,7 @@ final class ListeningInterruptionTests: XCTestCase {
 
     func testStopDuringSlowInitialActivationNeverShowsRecording() async throws {
         blockNextStart = true
-        model.agreeAndStart()
+        model.start(length: 3600)
         try await eventually { self.captures.count == 1 && self.captures[0].isStartWaiting }
         model.stop()
         captures[0].releaseStart()
@@ -300,6 +327,7 @@ final class ListeningInterruptionTests: XCTestCase {
         XCTAssertEqual(captures.count, 1)
         let reopened = ListeningModel(storageRoot: root, observeAudio: false, observeNetwork: false)
         reopened.configure(scope: "interruption-test", client: client())
+        addTeardownBlock { await reopened.drain() }
         reopened.audioInterruptionEnded(shouldResume: true)
         reopened.resumeOnForeground()
         XCTAssertFalse(reopened.isListening)
@@ -307,8 +335,8 @@ final class ListeningInterruptionTests: XCTestCase {
     }
 
     private func begin() async throws {
-        model.agreeAndStart()
-        try await eventually { self.model.isRecording }
+        model.start(length: 3600)
+        try await eventually { self.model.isRecording && self.model.localSessions.first?.isRegistered == true }
     }
 
     func testPlannedEndFinalizesCaptureAndCannotBeResumed() async throws {
@@ -334,25 +362,24 @@ final class ListeningInterruptionTests: XCTestCase {
         XCTAssertEqual(model.lengthChoiceLabel(7200), "2 hours")
     }
 
-    func testSessionLengthIsTheDeadline_andTheEndIsKeptUntilSent() async throws {
+    func testSessionLengthIsTheDeadline_andTheEndSaysDuration() async throws {
         model.isPro = true
         model.start(length: 7200)
-        XCTAssertFalse(model.showLengthPicker); XCTAssertEqual(model.sessionLength, 7200)
-        try await eventually { self.model.isRecording }
+        XCTAssertFalse(model.showStartPage); XCTAssertEqual(model.sessionLength, 7200)
+        try await eventually { self.model.isRecording && self.model.localSessions.first?.isRegistered == true }
         let started = try XCTUnwrap(model.startedAt), planned = try XCTUnwrap(model.plannedEndAt), session = try XCTUnwrap(model.listeningSessionID)
         XCTAssertEqual(planned.timeIntervalSince(started), 7200, accuracy: 1)
         XCTAssertFalse(model.checkPlannedEnd(now: planned.addingTimeInterval(-1)))
         XCTAssertTrue(model.checkPlannedEnd(now: planned))
-        try await eventually { !self.model.isFinishing }
+        try await eventually { !self.model.isFinishing && self.model.endingSessionID == nil && !InterruptionProtocol.ends.isEmpty }
         XCTAssertEqual(model.notice, "Rewind stopped after 2 hours.")
-        // The completed session stays on disk until all audio and the end are acknowledged.
+        XCTAssertEqual(InterruptionProtocol.ends.map(\.session), [session.uuidString.lowercased()])
+        XCTAssertEqual(InterruptionProtocol.ends.map(\.reason), ["duration"])
         let store = try ListeningStore(scope: "interruption-test", root: root)
-        let entry = try XCTUnwrap(EchoSessionStore(store: store).sessions().first { $0.id == session.uuidString.lowercased() })
-        XCTAssertEqual(entry.reason, .duration)
-        XCTAssertNotNil(entry.endedAt)
-        XCTAssertFalse(entry.synced)
+        XCTAssertTrue(try EchoSessionStore(store: store).sessions().isEmpty, "Nothing of an ended Rewind stays on the iPhone")
         XCTAssertEqual(UserDefaults.standard.double(forKey: "impo.echo.sessionLength.interruption-test"), 7200)
-        model.toggle(); XCTAssertTrue(model.showLengthPicker); XCTAssertFalse(model.isStarting)
+        model.toggle(); XCTAssertTrue(model.showStartPage); XCTAssertFalse(model.isStarting)
+        XCTAssertEqual(model.startDefaults.length, 7200, "the page opens with the last length")
         model.start(length: 99); XCTAssertFalse(model.isStarting, "unknown lengths never start")
     }
 
@@ -371,7 +398,7 @@ final class ListeningInterruptionTests: XCTestCase {
     }
 
     func testPlannedEndWhileMicrophoneStartsDoesNotReviveLateCapture() async throws {
-        blockNextStart = true; model.agreeAndStart()
+        blockNextStart = true; model.start(length: 3600)
         try await eventually { self.captures.first?.isStartWaiting == true }
         XCTAssertTrue(model.checkPlannedEnd(now: try XCTUnwrap(model.plannedEndAt)))
         captures[0].releaseStart()
@@ -381,7 +408,7 @@ final class ListeningInterruptionTests: XCTestCase {
     }
 
     private func client() -> InstantClient {
-        InstantClient(baseURL: URL(string: "https://interruption.invalid")!, bearerToken: "test")
+        InstantClient(baseURL: URL(string: "https://interruption.invalid")!, bearerToken: "test", session: http)
     }
     private func eventually(_ predicate: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
         for _ in 0..<200 {
@@ -438,4 +465,22 @@ private final class ControlledCapture: ListeningCaptureSession, @unchecked Senda
         pending?.resume()
     }
     func emit(_ event: ListeningCapture.Update) { update(event) }
+}
+
+private final class InterruptionProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var ended: [(session: String, reason: String)] = []
+    static var ends: [(session: String, reason: String)] { lock.withLock { ended } }
+    static func reset() { lock.withLock { ended = [] } }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "interruption.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        if let url = request.url, request.httpMethod == "POST", url.lastPathComponent == "end" {
+            let reason = listeningTestRequestBody(request)["reason"] as? String ?? ""
+            Self.lock.withLock { Self.ended.append((url.deletingLastPathComponent().lastPathComponent, reason)) }
+        }
+        if replyEchoLifecycleIfNeeded() { return }
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+    override func stopLoading() {}
 }

@@ -1,0 +1,23 @@
+<resources>
+    <string name="parity_back_to_invite">Volver a la invitación</string>
+    <string name="parity_unsynced_group_work">Trabajo de grupo sin sincronizar</string>
+    <string name="parity_withdraw_invite">Retirar invitación</string>
+    <string name="parity_delete_group_owner">Transfiere la propiedad de %1$s o elimina el grupo antes de eliminar tu cuenta.</string>
+    <string name="parity_run_queued">En cola</string>
+    <string name="parity_run_started">Iniciada</string>
+    <string name="parity_run_running">En ejecución</string>
+    <string name="parity_run_waiting_device">Esperando tu dispositivo</string>
+    <string name="parity_run_failed">Con error</string>
+    <string name="parity_run_cancelled">Cancelada</string>
+    <string name="parity_run_unavailable">No disponible</string>
+    <string name="parity_schedule_managed_by">Administrado por %1$s</string>
+    <string name="parity_search_zones">Buscar zonas horarias</string>
+    <string name="parity_group_agent_name">Nombre del agente</string>
+    <string name="parity_load_more">Cargar más</string>
+    <string name="parity_app_store_qr">Código QR de Impo en la App Store</string>
+    <string name="parity_open_app_store">Abrir en la App Store</string>
+    <string name="parity_reply_table">Tabla, desplázate para ver más columnas</string>
+    <string name="parity_code">Código</string>
+    <string name="parity_copy_code">Copiar código</string>
+    <string name="parity_invitations">Invitaciones</string>
+</resources>

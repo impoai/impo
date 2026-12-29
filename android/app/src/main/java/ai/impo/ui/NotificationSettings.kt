@@ -1,5 +1,8 @@
 package ai.impo.ui
 
+import androidx.compose.ui.res.stringResource
+import ai.impo.R
+import ai.impo.title
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,7 +17,7 @@ import kotlinx.coroutines.launch
     LaunchedEffect(Unit) { vm.app.push.refreshSettings(); vm.app.push.refresh() }
     Column {
         BusyLine(push.busy || (!push.loaded && push.error == null))
-        FormSection("Notify me about", "These preferences sync across your devices. Conversation alerts stay quiet while you're using Impo; reminders and shared gadget alerts always show. Turning off Moments alerts keeps suggestions in Moments; only the push stops.") {
+        FormSection(stringResource(R.string.notification_settings_notify_me_about), stringResource(R.string.notification_settings_these_preferences_sync_across_your)) {
             val familyVisible by vm.state.collectAsStateWithLifecycle().let { state -> remember { derivedStateOf { state.value.familyVisible } } }
             // Family invites and joins (contracts/family.md, Notifications) only for an account that sees Family.
             val categories = settingsNotificationCategories(familyVisible)
@@ -23,7 +26,10 @@ import kotlinx.coroutines.launch
                 FormToggle(title, push.preferences.enabled(category), "notifications.$category", enabled = push.loaded && !push.busy) { vm.app.push.set(category, it) }
             }
             if (offNotice != null) { FormDivider(); offNotice() }
+            if (push.error != null) {
+                FormDivider()
+                ErrorNotice(push.error, { scope.launch { vm.app.push.refresh(); vm.app.push.refreshSettings() } })
+            }
         }
-        ErrorNotice(push.error, { scope.launch { vm.app.push.refresh(); vm.app.push.refreshSettings() } })
     }
 }

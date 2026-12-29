@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { ImpoClient } from "../src/api/client";
 import {
   SESSION_LIST_LIMIT,
   alertPath,
   alertSpace,
+  consumeAlert,
   firebaseWebConfig,
   launchTarget,
   nextRevision,
@@ -18,6 +20,7 @@ import {
   workerState,
   writeRegistration,
   type PushStorage,
+  type OpenAlertTarget,
 } from "../src/push-logic.ts";
 
 const REGISTRATION = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -38,28 +41,96 @@ function ids(...values: string[]) {
 
 test("an alert opens the destination of its category", () => {
   assert.equal(alertPath({ category: "chat", targetId: "c1" }), "/");
-  assert.equal(alertPath({ category: "tasks", targetId: "t1" }), "/tasks/t1");
+  assert.equal(alertPath({ category: "tasks", targetId: "t1" }), "/");
   assert.equal(
     alertPath({ category: "scheduledTasks", targetId: "t2" }),
-    "/tasks/t2",
+    "/",
   );
-  assert.equal(alertPath({ category: "reminders", targetId: "p1" }), "/triggers");
-  assert.equal(alertPath({ category: "brief", targetId: "b1" }), "/feed");
+  assert.equal(alertPath({ category: "reminders", targetId: "p1" }), "/triggers?reminder=p1");
+  assert.equal(alertPath({ category: "brief", targetId: "b1" }), "/feed?post=b1");
   assert.equal(alertPath({ category: "gadgets", targetId: "g1" }), "/gadgets");
   assert.equal(
-    alertPath({ category: "gadgets", targetId: "G1" }, ["g0", "g1"]),
+    alertPath({ category: "gadgets", targetId: "G1" }, [{ pairingId: "g0" }, { pairingId: "g1" }]),
     "/gadgets/g1",
   );
   assert.equal(
     alertPath({ category: "family", targetId: "f1" }),
-    "/settings#family",
+    "/settings?space=1#family",
   );
 });
 
-test("an alert opens in its Family, or in Personal for any other owner", () => {
-  assert.equal(alertSpace("FAM1", ["fam1", "fam2"]), "fam1");
-  assert.equal(alertSpace("me", ["fam1"]), undefined);
-  assert.equal(alertSpace("me", []), undefined);
+test("a task alert opens a known Gadget or the Main Chat for this space", () => {
+  const target = { category: "tasks", targetId: "TaskA" } as const;
+  const gadgets = [{ pairingId: "PairA", conversation: { taskId: "taska" } }];
+  assert.equal(alertPath(target, gadgets), "/gadgets/PairA");
+  assert.equal(alertPath(target, []), "/");
+});
+
+test("a Personal-addressed invite opens the exact invitation without leaving a Group-only space", () => {
+  const invite: OpenAlertTarget = { ownerId: "me", category: "family", targetId: "invite1" };
+  const input = { owner: "group1", account: "me", gate: true, contexts: [{ ownerId: "group2", kind: "family" }] };
+  const picked = consumeAlert(invite, { ...input, familyOnly: true });
+  assert.deepEqual(picked.open, { target: invite, space: "group1", receivedInvite: true });
+  assert.equal(alertPath(invite, [], picked.open?.receivedInvite), "/settings?received=1&invite=invite1&space=1#family");
+  assert.equal(consumeAlert(invite, input).open?.space, undefined);
+  assert.equal(consumeAlert({ ...invite, ownerId: "group2" }, { ...input, familyOnly: true }).open?.space, "group2");
+});
+
+test("an alert opens in the space GET /contexts lists for its owner, after this launch's reads", () => {
+  const contexts = [
+    { ownerId: "me", kind: "personal" },
+    { ownerId: "fam1", kind: "family" },
+    { ownerId: "fam2", kind: "family" },
+  ];
+  const open = (space: string | undefined) => ({ kind: "open", space });
+  assert.deepEqual(alertSpace("FAM1", { owner: undefined, gate: true, contexts }), open("fam1"));
+  assert.deepEqual(alertSpace("fam1", { owner: "fam2", gate: true, contexts }), open("fam1"));
+  assert.deepEqual(alertSpace("me", { owner: "fam1", gate: true, contexts }), open(undefined));
+  assert.deepEqual(alertSpace("me", { owner: undefined, gate: true, contexts }), open(undefined));
+  assert.deepEqual(alertSpace("FAM2", { owner: "fam2", gate: undefined, contexts: undefined }), open("fam2"));
+  assert.deepEqual(alertSpace("fam1", { owner: "fam2", gate: undefined, contexts: undefined }), { kind: "wait" });
+  assert.deepEqual(alertSpace("fam1", { owner: undefined, gate: true, contexts: undefined }), { kind: "wait" });
+  assert.deepEqual(alertSpace("me", { owner: undefined, gate: false, contexts: undefined }), open(undefined));
+  assert.deepEqual(alertSpace("me", { owner: "fam1", gate: false, contexts: undefined }), { kind: "wait" });
+  assert.deepEqual(alertSpace("gone", { owner: undefined, gate: true, contexts }), { kind: "drop" });
+});
+
+const keptFamilies = { fam1: { name: "The Lins", people: [] } };
+const groupAlert: OpenAlertTarget = { ownerId: "FAM1", category: "tasks", targetId: "task1" };
+
+test("a tap switches to a kept Group before the profile and contexts reads answer", () => {
+  const cold = { owner: "fam2", gate: undefined, contexts: undefined, keptFamilies };
+  assert.deepEqual(alertSpace(groupAlert.ownerId, cold), { kind: "open", space: "fam1" });
+  assert.deepEqual(alertSpace(groupAlert.ownerId, { ...cold, gate: true }), { kind: "open", space: "fam1" });
+  assert.deepEqual(alertSpace(groupAlert.ownerId, { ...cold, gate: true, contexts: [] }), { kind: "drop" });
+});
+
+test("an unknown Group alert stays pending until this launch's reads name it", () => {
+  const unknown = { ...groupAlert, ownerId: "new-group" };
+  const cold = { owner: undefined, gate: undefined, contexts: undefined, keptFamilies };
+  const contexts = [{ kind: "family", ownerId: "new-group" }];
+  assert.equal(consumeAlert(unknown, cold).pending, unknown);
+  assert.equal(consumeAlert(unknown, { ...cold, gate: true }).pending, unknown);
+  assert.equal(consumeAlert(unknown, { ...cold, contexts }).pending, unknown);
+  assert.deepEqual(consumeAlert(unknown, { ...cold, gate: true, contexts }), {
+    pending: undefined,
+    open: { target: unknown, space: "new-group" },
+  });
+});
+
+test("a tap is consumed before a kept Group refuses access, so Personal does not switch again", async () => {
+  const cold = { owner: undefined, gate: undefined, contexts: undefined, keptFamilies };
+  const next = consumeAlert(groupAlert, cold);
+  assert.deepEqual(next.open, { target: groupAlert, space: "fam1" });
+  let owner: string | undefined = next.open.space;
+  const api = new ImpoClient("person", async () => "test", async () =>
+    Response.json({ error: { code: "owner_unavailable" } }, { status: 403 }),
+  ).forOwner(owner);
+  api.onOwnerUnavailable = () => { owner = undefined; };
+  await assert.rejects(api.get("/profile"), { code: "owner_unavailable" });
+  assert.equal(owner, undefined);
+  const contexts = [{ kind: "family", ownerId: "fam1" }];
+  assert.deepEqual(consumeAlert(next.pending, { ...cold, owner, gate: true, contexts }), { pending: undefined });
 });
 
 test("a destination is read only when it is complete and safe to put in a path", () => {
@@ -207,31 +278,34 @@ test("the switch is on only with permission and the person's choice", () => {
   assert.equal(pushSwitch({ ...on, permission: undefined }), "unsupported");
 });
 
-test("the installation is written again only when the token or the permission changed", () => {
+test("the installation is written again when the token or the permission changed, or after seven days", () => {
   const registration = {
     account: "alice",
     registrationId: REGISTRATION,
     enabled: true,
     tokenDigest: "abc",
+    registeredAt: 1,
   };
+  const now = 2;
   assert.deepEqual(
-    pushSyncStep({ registration, permission: "granted", tokenDigest: "abc" }),
+    pushSyncStep({ now, registration, permission: "granted", tokenDigest: "abc" }),
     { kind: "none" },
   );
   assert.deepEqual(
-    pushSyncStep({ registration, permission: "granted", tokenDigest: "def" }),
+    pushSyncStep({ now, registration, permission: "granted", tokenDigest: "def" }),
     { kind: "register", tokenDigest: "def" },
   );
   assert.deepEqual(
-    pushSyncStep({ registration, permission: "granted", tokenDigest: undefined }),
+    pushSyncStep({ now, registration, permission: "granted", tokenDigest: undefined }),
     { kind: "none" },
   );
   assert.deepEqual(
-    pushSyncStep({ registration, permission: "denied", tokenDigest: undefined }),
+    pushSyncStep({ now, registration, permission: "denied", tokenDigest: undefined }),
     { kind: "disable" },
   );
   assert.deepEqual(
     pushSyncStep({
+      now,
       registration: { ...registration, enabled: false },
       permission: "denied",
       tokenDigest: undefined,
@@ -240,11 +314,20 @@ test("the installation is written again only when the token or the permission ch
   );
   assert.deepEqual(
     pushSyncStep({
+      now,
       registration: undefined,
       permission: "granted",
       tokenDigest: "abc",
     }),
     { kind: "none" },
+  );
+  assert.deepEqual(
+    pushSyncStep({ now: 1 + 7 * 86_400_000, registration, permission: "granted", tokenDigest: "abc" }),
+    { kind: "register", tokenDigest: "abc" },
+  );
+  assert.deepEqual(
+    pushSyncStep({ now, registration: { ...registration, registeredAt: undefined }, permission: "granted", tokenDigest: "abc" }),
+    { kind: "register", tokenDigest: "abc" },
   );
 });
 

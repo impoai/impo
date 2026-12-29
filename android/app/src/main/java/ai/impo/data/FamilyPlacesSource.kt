@@ -7,7 +7,10 @@ import ai.impo.client.FamilyLibraryPhoto
 import ai.impo.client.FamilyMemberLocation
 import ai.impo.client.FamilyTrail
 import ai.impo.client.FamilyTrailLink
+import ai.impo.client.GroupCoordinate
+import ai.impo.client.GroupLocationControl
 import ai.impo.client.ImpoClient
+import ai.impo.client.setFixedGroupLocation
 import ai.impo.client.familyLibrary
 import ai.impo.client.familyLocations
 import ai.impo.client.familyTrail
@@ -22,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -34,6 +38,7 @@ import kotlin.coroutines.resume
 internal interface FamilyPlacesSource {
     val scope: String
     suspend fun locations(): List<FamilyMemberLocation>
+    suspend fun setFixedLocation(point: GroupCoordinate): GroupLocationControl
     suspend fun trail(link: FamilyTrailLink): FamilyTrail
     suspend fun library(): FamilyLibraryPage
     suspend fun libraryPhotos(ids: List<String>): List<FamilyLibraryPhoto>
@@ -42,12 +47,13 @@ internal interface FamilyPlacesSource {
 }
 
 /** The server, on a client pinned to the open Family (`Impo-Owner`); in Personal, the person's Family. */
-private class ServerFamilyPlaces(override val scope: String, private val client: ImpoClient) : FamilyPlacesSource {
+internal class ServerFamilyPlaces(override val scope: String, private val client: ImpoClient, private val files: File? = null) : FamilyPlacesSource {
     override suspend fun locations() = client.familyLocations()
+    override suspend fun setFixedLocation(point: GroupCoordinate) = client.setFixedGroupLocation(point)
     override suspend fun trail(link: FamilyTrailLink) = client.familyTrail(link)
     override suspend fun library() = client.familyLibrary()
     override suspend fun libraryPhotos(ids: List<String>) = client.familyLibrary(ids)
-    override suspend fun file(fileId: String) = client.familyFile(fileId)
+    override suspend fun file(fileId: String) = DownloadedFiles.bytes(files, fileId) { client.familyFile(fileId) }
 }
 
 internal object FamilyPlaces {
@@ -61,18 +67,20 @@ internal object FamilyPlaces {
     val current = MutableStateFlow<FamilyPlacesSource?>(null)
 
     /** The source for this account and Family, or null without both. */
-    fun source(auth: AuthController, account: Account?, family: Family?): FamilyPlacesSource? {
+    fun source(auth: AuthController, account: Account?, family: Family?, downloads: DownloadedFiles? = null): FamilyPlacesSource? {
         fixture?.let { return it }
         if (account == null || family == null) return null
         val owner = account.context?.ownerId ?: family.id
         val client = runCatching { ApiTransport.client(account.baseUrl, auth.tokenProvider(account), owner = owner) }.getOrNull() ?: return null
-        return ServerFamilyPlaces("${account.contextScope}|$owner", client)
+        return ServerFamilyPlaces("${account.contextScope}|$owner", client, downloads?.folder(account, owner))
     }
 
     /** Thumbnails read this run, decoded no larger than asked; the bytes they take, at most 32 MB. */
     private val thumbnails = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
+
+    fun clearThumbnails() = thumbnails.evictAll()
 
     /** A Family thumbnail decoded to at most [maximumPixels] on its longer side, from memory when read before. */
     suspend fun thumbnail(source: FamilyPlacesSource, fileId: String, maximumPixels: Int): Bitmap {

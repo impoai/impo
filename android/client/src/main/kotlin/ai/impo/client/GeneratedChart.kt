@@ -10,8 +10,8 @@ data class GeneratedChart(val xAxis: List<String>? = null, val series: List<Seri
     @Serializable data class Point(val value: Double, val label: String? = null)
     @Serializable data class Series(val name: String? = null, val data: List<Point>)
     val count get() = series.firstOrNull()?.data?.size ?: 0
-    fun label(index: Int) = xAxis?.get(index) ?: series.firstOrNull()?.data?.get(index)?.label ?: "${index + 1}"
-    fun name(index: Int) = series[index].name?.takeIf { it.isNotEmpty() } ?: "Series ${index + 1}"
+    fun label(index: Int) = xAxis?.get(index) ?: series.firstOrNull()?.data?.get(index)?.label
+    fun name(index: Int) = series[index].name?.takeIf { it.isNotEmpty() }
     companion object {
         private val decoder = Json { ignoreUnknownKeys = true }
         fun parse(type: String, json: String): GeneratedChart? = runCatching {

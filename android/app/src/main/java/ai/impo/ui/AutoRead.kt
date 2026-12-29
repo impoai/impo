@@ -1,5 +1,8 @@
 package ai.impo.ui
 
+import ai.impo.R
+import ai.impo.appString
+import ai.impo.text
 import ai.impo.client.ConversationState
 import ai.impo.client.ReplyEnd
 import android.content.Context
@@ -31,8 +34,8 @@ internal class AutoReadSwitch(private val store: AutoReadStore) {
 
     companion object {
         const val Key = "chat.autoRead"
-        const val OnNotice = "Replies will be read aloud"
-        const val OffNotice = "Replies won't be read aloud"
+        val OnNotice get() = appString(R.string.auto_read_on)
+        val OffNotice get() = appString(R.string.auto_read_off)
         @Volatile private var device: AutoReadSwitch? = null
         /** The device's switch, shared by every Main Chat. */
         fun of(context: Context): AutoReadSwitch = device ?: synchronized(this) {

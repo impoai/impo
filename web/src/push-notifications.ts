@@ -1,4 +1,4 @@
-import { readNotifications } from "./push-logic";
+import { parseAlertTarget, readNotifications, type AlertCategory } from "./push-logic";
 
 export const PUSH_WORKER_URL = "/app/push-sw.js";
 export const PUSH_SCOPE = "/app/";
@@ -40,4 +40,13 @@ export async function closeReadPushNotifications(
   } catch {
     return;
   }
+}
+
+export async function closePushCategory(category: AlertCategory): Promise<void> {
+  const registration = await pushRegistration();
+  if (!registration || typeof registration.getNotifications !== "function") return;
+  try {
+    for (const notification of await registration.getNotifications())
+      if (parseAlertTarget(notification.data)?.category === category) notification.close();
+  } catch {}
 }

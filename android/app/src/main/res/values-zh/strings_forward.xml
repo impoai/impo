@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forward_action">转发</string>
+    <string name="forward_to">转发给</string>
+    <string name="forward_my_impo">我的应诺</string>
+    <string name="forward_selected_count">已选择 %1$d 条</string>
+    <string name="forward_message_count">%1$d 条消息</string>
+    <string name="forward_delete_title">删除 %1$d 条消息？</string>
+    <string name="forward_delete_one_title">删除这条消息？</string>
+    <string name="forward_delete_body">删除后所有人都看不到这些消息</string>
+    <string name="forward_failed">无法转发，请重试。</string>
+    <string name="forward_files_dropped">只添加了前 8 个文件。</string>
+    <string name="forward_limit">一次最多转发 30 条消息。</string>
+    <string name="forward_forwarding">正在转发…</string>
+    <string name="forward_opening">正在打开…</string>
+    <string name="forward_sent_to">已发送到 %1$s</string>
+    <string name="forward_continue_my_impo">在我的应诺中继续</string>
+    <string name="group_picture_title">圈子头像</string>
+    <string name="group_picture_faces">用成员头像</string>
+    <string name="group_picture_change">更换圈子头像</string>
+    <string name="group_picture_invalid">无法使用这张图片，请换一张。</string>
+    <string name="group_picture_files">浏览文件</string>
+</resources>

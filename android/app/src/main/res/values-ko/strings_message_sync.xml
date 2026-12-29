@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="message_sync_receiving">받는 중…</string>
+    <string name="message_sync_updating">메시지 받는 중</string>
+    <string name="message_unavailable">메시지를 표시할 수 없어요</string>
+</resources>

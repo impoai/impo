@@ -7,22 +7,22 @@ enum GadgetConversationText {
     /// The gadget whose conversation this is, or "your gadget" when it is not known here.
     static func name(_ gadgetName: String?) -> String {
         let name = gadgetName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? "your gadget" : name
+        return name.isEmpty ? String(localized: "your gadget") : name
     }
 
     /// The name at the start of a line: "Your gadget" for the fallback.
     static func speaker(_ gadgetName: String?) -> String {
-        let name = name(gadgetName)
-        return name == "your gadget" ? "Your gadget" : name
+        let name = gadgetName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? String(localized: "Your gadget") : name
     }
 
-    static func saidTo(_ gadgetName: String?) -> String { "Said to \(name(gadgetName))" }
-    static let spokenAloud = "Spoken aloud"
-    static func liveTitle(_ gadgetName: String?) -> String { "Live with \(name(gadgetName))" }
-    static func liveRow(minutes: Int) -> String { "Live · \(minutes) min" }
+    static func saidTo(_ gadgetName: String?) -> String { String(localized: "Said to \(String(describing: name(gadgetName)))") }
+    static let spokenAloud = String(localized: "Spoken aloud")
+    static func liveTitle(_ gadgetName: String?) -> String { String(localized: "Live with \(String(describing: name(gadgetName)))") }
+    static func liveRow(minutes: Int) -> String { String(localized: "Live · \(String(describing: minutes)) min") }
 
     static func transcriptLine(_ line: GadgetTranscriptLine, gadgetName: String?) -> String {
-        "\(line.fromGadget ? speaker(gadgetName) : "You"): \(line.text)"
+        "\(line.fromGadget ? speaker(gadgetName) : String(localized: "You")): \(line.text)"
     }
 
     /// A Live session's length in whole minutes, at least one.
@@ -48,7 +48,7 @@ enum ConversationRowRules {
     /// A finished reply with nothing to show is left out: the gadget chose to stay quiet.
     /// A reply still streaming, or one that failed or stopped, stays.
     static func visible(_ messages: [ChatMessage]) -> [ChatMessage] {
-        messages.filter { !($0.role == "assistant" && $0.status == "completed" && !$0.hasContent) }
+        messages.filter { !($0.role == "assistant" && $0.status == "completed" && !$0.hasContent && !$0.replyOpen) }
     }
 }
 

@@ -17,3 +17,12 @@ Original archive MD5: `95daf4df678e13b120e14211e6d89571`.
 This is a real environment recording, not a speech-free annotated dataset:
 retention measures are not labeled false-positive rates. Do not infer broad
 subway accuracy from one excerpt or from synthetic speech mixed into it.
+
+# MetricKit fixtures (test bundle only)
+
+`metrickit-diagnostic.json` and `metrickit-metric.json` are synthetic payloads
+written by hand in the shape of Apple's `MXDiagnosticPayload` and
+`MXMetricPayload` `jsonRepresentation()`. Key names were checked against the
+strings in the iOS 27.1 simulator MetricKit framework. The crash carries a made-up private
+Objective-C message and device fields so the tests can prove that
+`MetricKitReports` drops them. They are not from a real device.

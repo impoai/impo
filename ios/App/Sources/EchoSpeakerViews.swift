@@ -15,18 +15,18 @@ struct EchoSpeakerTranscript: View {
             if !segment.speakerIDs.isEmpty, segment.speakerReview != nil {
                 VStack(alignment: .leading, spacing: AppSpace.s2) {
                     HStack {
-                        Text(review.status == "confirmed" ? "Your voice is selected" : review.status == "not_present" ? "You are not in this Rewind" : "Which voice is yours?")
+                        Text(review.status == "confirmed" ? String(localized: "Your voice is selected") : review.status == "not_present" ? String(localized: "You are not in this Rewind") : String(localized: "Which voice is yours?"))
                             .font(AppFont.h3)
                         Spacer(minLength: 8)
-                        Button(review.status == "unconfirmed" ? "Choose" : "Change") { editing = true }
+                        Button(review.status == "unconfirmed" ? String(localized: "Choose") : String(localized: "Change")) { editing = true }
                             .font(AppFont.button).foregroundStyle(InstantStyle.onForest)
                             .padding(.horizontal, AppSpace.s4).frame(minHeight: 44)
                             .background(InstantStyle.forest, in: Capsule())
                             .accessibilityIdentifier("echo.speakers.edit")
                     }
                     Text(review.status == "confirmed"
-                         ? "Only your selected speech can be used in memories and Moments. You can exclude individual passages below."
-                         : "This Rewind is not used in memories or Moments until you confirm your voice.")
+                         ? String(localized: "Only your selected speech can be used in memories and Moments. You can exclude individual passages below.")
+                         : String(localized: "This Rewind is not used in memories or Moments until you confirm your voice."))
                         .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
                     Text("Speaker labels apply only to this Rewind. The full transcript stays in Rewind.")
                         .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
@@ -39,12 +39,12 @@ struct EchoSpeakerTranscript: View {
                     let included = review.includes(turn)
                     VStack(alignment: .leading, spacing: AppSpace.s2) {
                         HStack {
-                            EchoSpeakerBadge(label: segment.speakerLabel(turn.speaker) + (isSelf ? " · You" : ""))
+                            EchoSpeakerBadge(label: segment.speakerLabel(turn.speaker) + (isSelf ? String(localized: " · You") : ""))
                             Spacer(minLength: 8)
                             if isSelf {
-                                Button(included ? "Exclude" : "Include") { exclude(turn, included: included) }
+                                Button(included ? String(localized: "Exclude") : String(localized: "Include")) { exclude(turn, included: included) }
                                     .font(AppFont.meta.weight(.medium)).foregroundStyle(InstantStyle.forest).frame(minHeight: 44)
-                                    .accessibilityLabel("\(included ? "Exclude" : "Include") passage \(turn.id) in personal memories")
+                                    .accessibilityLabel("\(included ? String(localized: "Exclude") : String(localized: "Include")) passage \(turn.id) in personal memories")
                                     .accessibilityIdentifier("echo.speakers.\(turn.id).toggle")
                             }
                         }
@@ -56,8 +56,8 @@ struct EchoSpeakerTranscript: View {
                 Text(segment.displayTranscript).font(AppFont.body).lineSpacing(9).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("listening.full-transcript")
                 if segment.status == "transcribed", !segment.transcript.isEmpty {
-                    Text(segment.speakerReview == nil ? "Speaker labels are not available for this Rewind."
-                         : "Speaker labels are not available. This Rewind is not used in memories or Moments.")
+                    Text(segment.speakerReview == nil ? String(localized: "Speaker labels are not available for this Rewind.")
+                         : String(localized: "Speaker labels are not available. This Rewind is not used in memories or Moments."))
                         .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
                 }
             }
@@ -76,7 +76,7 @@ struct EchoSpeakerTranscript: View {
             catch is CancellationError { }
             catch {
                 await listening.refreshRecording(segment.id)
-                self.error = "Couldn't save this change. This Rewind has been refreshed; please try again."
+                self.error = String(localized: "Couldn't save this change. This Rewind has been refreshed; please try again.")
             }
         }
     }
@@ -116,7 +116,7 @@ struct EchoSpeakerEditor: View {
                                         .foregroundStyle(selected ? InstantStyle.forest : InstantStyle.icon)
                                     Text(segment.speakerLabel(speaker)).font(AppFont.h3)
                                     Spacer()
-                                    Text(selected ? "This is me" : "Select").font(AppFont.ui)
+                                    Text(selected ? String(localized: "This is me") : String(localized: "Select")).font(AppFont.ui)
                                         .foregroundStyle(selected ? InstantStyle.forest : InstantStyle.muted)
                                 }
                                 ForEach(Array((segment.utterances ?? []).filter { $0.speaker == speaker }.prefix(2))) { turn in
@@ -129,8 +129,8 @@ struct EchoSpeakerEditor: View {
                         }.buttonStyle(.plain).accessibilityIdentifier("echo.speakers.option.\(index)")
                             .accessibilityAddTraits(selected ? .isSelected : [])
                     }
-                    choice("Not sure", status: "unconfirmed", identifier: "unknown")
-                    choice("None of these is me", status: "not_present", identifier: "none")
+                    choice(String(localized: "Not sure"), status: "unconfirmed", identifier: "unknown")
+                    choice(String(localized: "None of these is me"), status: "not_present", identifier: "none")
                     Text("Only confirmed speech is eligible for personal memories and Moments. Changing your choice withdraws memories and Moments posts that relied on the previous choice. The full transcript remains in Rewind.")
                         .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                     if let error { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.accent).accessibilityIdentifier("echo.speakers.error") }
@@ -140,7 +140,7 @@ struct EchoSpeakerEditor: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(saving ? "Saving…" : "Save") {
+                        Button(saving ? String(localized: "Saving…") : String(localized: "Save")) {
                             saving = true; error = nil
                             Task {
                                 defer { saving = false }
@@ -149,7 +149,7 @@ struct EchoSpeakerEditor: View {
                                 catch {
                                     await listening.refreshRecording(segment.id)
                                     needsRefresh = true
-                                    self.error = "Couldn't save your choice. Close this sheet and try again with the refreshed Rewind."
+                                    self.error = String(localized: "Couldn't save your choice. Close this sheet and try again with the refreshed Rewind.")
                                 }
                             }
                         }.disabled(saving || needsRefresh).accessibilityIdentifier("echo.speakers.save")

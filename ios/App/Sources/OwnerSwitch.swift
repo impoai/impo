@@ -1,209 +1,65 @@
 import SwiftUI
 import InstantClient
 
-struct OwnerSwitch: View {
-    @Environment(AppModel.self) private var model
-    let onFamily: () -> Void
-    var onChoose: () -> Void = {}
-    var menuOpen: Binding<Bool>? = nil
-    /// The list of spaces is open.
-    @State private var ownOpen = false
-    private var open: Bool {
-        get { menuOpen?.wrappedValue ?? ownOpen }
-        nonmutating set { if let menuOpen { menuOpen.wrappedValue = newValue } else { ownOpen = newValue } }
-    }
-    /// What a row opens once the list has gone.
-    @State private var chosen: (() -> Void)?
+enum SpacePagePicture {
 
-    /// Someone in a Family (also while its list still loads), and someone who can start or join one; at a cold start,
-    /// whoever had the switch at the last launch until this launch's reads say otherwise (`SpaceLookRules.switchShown`).
-    static func shown(_ model: AppModel) -> Bool { model.ownerSwitchShown }
-
-    var body: some View {
-        Button { Haptics.tap(); open = true } label: { label }
-            .buttonStyle(PressStyle())
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityHint(familyOwners.isEmpty ? "Group" : model.familyOnly ? "Your group and your own Impo"
-                               : familyOwners.count > 1 ? "Switch between Personal and your groups" : "Switch between Personal and your group")
-            .accessibilityIdentifier("owner.switch")
-            .popover(isPresented: menuOpen ?? $ownOpen, arrowEdge: .top) {
-                menu.presentationCompactAdaptation(.popover)
-            }
+    enum Kind: Equatable {
+        case agent
+        case faces([LookPerson])
+        case sticker(GroupPicture)
+        case personalMark
+        case groupMark
     }
 
-    /// One row (contracts/family-everyday.md, The switch's layout): the open space's picture, its name and a chevron.
-    /// It draws only the open space's own look (`AppModel.switchLook`); what this device does not know yet stays empty.
-    private var label: some View {
-        // In a glass capsule, like Main Chat's other header controls.
-        SwitchRow(look: model.switchLook, family: model.isFamilyContext, chevron: true)
-            .padding(.leading, 8).padding(.trailing, 14)
-            .instantGlass(cornerRadius: 22)
-    }
-
-    /// The spaces, each ending with its unread and the open one's check (contracts/read-state.md, Spaces), then the row
-    /// about the Family's people. A system menu draws a row's one image beside the title and fits it into an icon's box,
-    /// so it cannot end a row with a count before a check; this list draws them itself, in the system menu's shape.
-    private var menu: some View {
-        let inFamily = !familyOwners.isEmpty
-        let familyRow = OwnerSwitchText.familyRow(inFamily: inFamily, invite: model.family.invites.first, canCreate: model.family.canCreate)
-        let createAnother = OwnerSwitchText.createAnother(inFamily: inFamily, canCreate: model.family.canCreate)
-        return VStack(alignment: .leading, spacing: 0) {
-            if !model.familyOnly {
-                spaceRow(FamilyText.personal, detail: OwnerSwitchText.onlyYou, selected: !model.isFamilyContext, unread: unread(nil)) { pick(nil) }
-                    .accessibilityIdentifier("owner.personal")
-            }
-            ForEach(familyOwners, id: \.id) { family in
-                spaceRow(family.name, detail: detail(family.id), selected: isActive(family.id), unread: unread(family.id)) { pick(family.id) }
-                    .accessibilityIdentifier(familyOwners.count > 1 ? "owner.family.\(family.id)" : "owner.family")
-            }
-            if model.familyOnly || familyRow != nil || createAnother {
-                Divider().padding(.vertical, AppSpace.s1)
-            }
-            if model.familyOnly {
-                actionRow(OwnerSwitchText.setUp, icon: "user") { setUp() }
-                    .accessibilityIdentifier("owner.setup")
-            }
-            if let familyRow {
-                actionRow(familyRow, icon: "users") { close(then: { model.family.createRequested = false; onFamily() }) }
-                    .accessibilityIdentifier("owner.familyPage")
-            }
-            if createAnother {
-                actionRow(OwnerSwitchText.create, icon: "plus") { close(then: { model.family.createRequested = true; onFamily() }) }
-                    .accessibilityIdentifier("owner.createFamily")
-            }
-        }
-        .padding(.vertical, AppSpace.s2)
-        .frame(width: Self.menuWidth)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        // What a row opens waits until the list has gone, so a sheet never meets the list on its way out.
-        .onDisappear { if let chosen { self.chosen = nil; chosen() } }
-    }
-
-    /// A space: its name, who it is for under it, then at the trailing end its unread chat count (or a dot for new Today
-    /// posts alone) and the open space's check. Every space row keeps the check's place, so the counts line up.
-    private func spaceRow(_ title: String, detail: String, selected: Bool, unread: SpaceReadState?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: AppSpace.s2) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(AppFont.scaled(17)).foregroundStyle(InstantStyle.ink).lineLimit(1).truncationMode(.tail)
-                    Text(detail).font(AppFont.ui).foregroundStyle(InstantStyle.muted).lineLimit(1).truncationMode(.tail)
-                }
-                Spacer(minLength: AppSpace.s2)
-                SpaceMenuMarkView(mark: ReadStateRules.spaceMark(unread))
-                ImpoIcon("check", size: 17).foregroundStyle(InstantStyle.ink).opacity(selected ? 1 : 0).accessibilityHidden(true)
-            }
-            .padding(.horizontal, AppSpace.s4).padding(.vertical, AppSpace.s2)
-            .frame(minHeight: 56).contentShape(Rectangle())
-        }
-        .buttonStyle(SpaceMenuRowStyle())
-        .accessibilityLabel(ReadStateRules.spaceLabel("\(title), \(detail)", unread))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// A row about the Family's people or the person's own Impo: an icon and its title.
-    private func actionRow(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: AppSpace.s3) {
-                ImpoIcon(icon, size: 20).foregroundStyle(InstantStyle.ink).accessibilityHidden(true)
-                Text(title).font(AppFont.scaled(17)).foregroundStyle(InstantStyle.ink).lineLimit(2)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, AppSpace.s4).frame(minHeight: 48).contentShape(Rectangle())
-        }
-        .buttonStyle(SpaceMenuRowStyle())
-    }
-
-    /// Who a Family is for: its own people, as this device knows them; "Family" while it knows none.
-    private func detail(_ owner: String) -> String {
-        model.familyPeopleCount(owner).map(OwnerSwitchText.people) ?? FamilyText.family
-    }
-
-    /// A space's unread as the last read said (nil is Personal).
-    private func unread(_ owner: String?) -> SpaceReadState? { ReadStateRules.space(model.readState.spaces, owner: owner) }
-
-    private static let menuWidth: CGFloat = 288
-
-    /// The Families to switch to: the listed contexts, else the Family read from `/family`, else (before this launch's
-    /// list answers) the ones listed last time, else the open one.
-    private var familyOwners: [(id: String, name: String)] { model.switchFamilies }
-
-    private func isActive(_ id: String) -> Bool { model.activeOwnerID?.lowercased() == id.lowercased() }
-
-    private var accessibilityLabel: String {
-        let look = model.switchLook
-        if model.isFamilyContext {
-            return [look.name ?? FamilyText.family, look.people.map(OwnerSwitchText.people)].compactMap { $0 }.joined(separator: ", ")
-        }
-        return look.name.map { "\(FamilyText.personal), only you, with \($0)" } ?? "\(FamilyText.personal), only you"
-    }
-
-    private func pick(_ owner: String?) {
-        open = false
-        model.switchContext(to: owner)
-        onChoose()
-    }
-
-    private func setUp() {
-        close(then: { model.startPersonalSetup(); onChoose() })
-    }
-
-    /// Closes the list and then does what the row opens.
-    private func close(then action: @escaping () -> Void) {
-        chosen = action
-        open = false
-    }
-}
-
-/// The switch's one row, in the centre of Main Chat's top bar and in the sidebar's header (contracts/family-everyday.md,
-/// The switch's layout): the picture, 8 pt, the name, 4 pt, the chevron. The name is the only part that gives way: it
-/// ends with "…" on one line in the top bar's title style and never shrinks; the picture, the chevron and the gaps keep
-/// their size. It carries no unread mark (contracts/family-everyday.md, No unread mark on the switch).
-struct SwitchRow: View {
-    let look: SwitchLook
-    /// A Family draws up to three 24 pt faces; Personal its agent in a 28 pt circle.
-    let family: Bool
-    var chevron = false
-
-    var body: some View {
-        HStack(spacing: 0) {
-            SwitchPicture(picture: look.picture, size: family ? Self.faceSize : Self.agentSize, faces: Self.faceLimit)
-                .fixedSize()
-            // An empty or unknown name leaves only the picture and the chevron.
-            if let name = look.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-                Text(name).font(AppFont.navigationTitle).foregroundStyle(InstantStyle.ink)
-                    .lineLimit(1).truncationMode(.tail)
-                    .padding(.leading, AppSpace.s2)
-                if chevron { chevronIcon.padding(.leading, AppSpace.s1) }
-            } else if chevron {
-                chevronIcon.padding(.leading, AppSpace.s2)
-            }
-        }
-        .frame(minHeight: 44).contentShape(Rectangle())
-    }
-
-    private var chevronIcon: some View {
-        ImpoIcon("chevron-down", size: 12).foregroundStyle(InstantStyle.icon).fixedSize().accessibilityHidden(true)
-    }
-
-    static let agentSize: CGFloat = 28
-    static let faceSize: CGFloat = 24
-    /// The look keeps up to four faces; the bar draws the first three.
-    static let faceLimit = 3
-}
-
-/// The switch's picture: the agent, the Family's faces, or an empty slot of the same size while this device knows none.
-struct SwitchPicture: View {
-    let picture: SwitchLook.Picture
-    var size: CGFloat = 28
-    /// How many faces a Family draws; each overlaps the one before by half.
-    var faces = 4
-    var body: some View {
+    static func kind(_ picture: SwitchLook.Picture, family: Bool) -> Kind {
         switch picture {
-        case .none: Color.clear.frame(width: size, height: size).accessibilityHidden(true)
-        case .agent(let index): AssistantAvatar(index: index, size: size)
-        case .faces(let people):
-            FacePile(names: people.map(\.name), images: people.map(\.imageUrl), size: size, limit: faces, overlap: 0.5)
+        case .agent: .agent
+        case .sticker(let picture) where family: .sticker(picture)
+        case .faces(let people) where family && !people.isEmpty: .faces(people)
+        default: family ? .groupMark : .personalMark
+        }
+    }
+}
+
+struct PersonalMark: View {
+    var size: CGFloat
+
+    var body: some View {
+        InstantStyle.secondary
+            .overlay { ImpoIcon("user", size: (size * 0.46).rounded()).foregroundStyle(InstantStyle.icon) }
+            .frame(width: size, height: size)
+            .agentPictureShape(size: size)
+            .accessibilityHidden(true)
+    }
+}
+
+struct GroupFaces: View {
+    let people: [LookPerson]
+    let size: CGFloat
+
+    var body: some View {
+        if people.count == 1, let person = people.first {
+            PersonAvatar(name: person.name, imageURL: person.imageUrl, size: size, isSelf: person.isSelf == true)
+        } else {
+            let columns = people.count <= 4 ? 2 : 3
+            let rows = (people.count + columns - 1) / columns
+            let gap = size / 36
+            let side = (size - gap * CGFloat(columns + 1)) / CGFloat(columns)
+            VStack(spacing: gap) {
+                ForEach(0..<rows, id: \.self) { row in
+                    let end = people.count - (rows - row - 1) * columns
+                    HStack(spacing: gap) {
+                        ForEach(max(0, end - columns)..<end, id: \.self) { index in
+                            let person = people[index]
+                            PersonAvatar(name: person.name, imageURL: person.imageUrl, size: side, isSelf: person.isSelf == true, tile: true)
+                        }
+                    }
+                }
+            }
+            .frame(width: size, height: size)
+            .background(InstantStyle.secondary)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous))
+            .accessibilityHidden(true)
         }
     }
 }
@@ -212,66 +68,45 @@ struct SwitchPicture: View {
 /// 99), or a red dot when nothing is unread in chat and Today has new posts (contracts/read-state.md, Spaces).
 struct SpaceMenuMarkView: View {
     let mark: ReadStateRules.SpaceMark
+    var muted = false
     var body: some View {
+        let fill = muted ? InstantStyle.muted : InstantStyle.unreadRed
         switch mark {
         case .none: EmptyView()
-        case .dot: Circle().fill(InstantStyle.unreadRed).frame(width: 8, height: 8).accessibilityHidden(true)
+        case .dot: Circle().fill(fill).frame(width: 8, height: 8).accessibilityHidden(true)
         case .count(let text):
             Text(text).font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.white)
                 .lineLimit(1).fixedSize()
                 .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
-                .background(Capsule().fill(InstantStyle.unreadRed))
+                .background(Capsule().fill(fill))
                 .accessibilityHidden(true)
         }
     }
 }
 
-/// A menu row's press: the row's background shows while it is held, as in a system menu.
-struct SpaceMenuRowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? InstantStyle.hover : Color.clear).contentShape(.interaction, Rectangle())
+struct GroupInvitationDot: View {
+    static func label(_ count: Int) -> String {
+        count > 0 ? String(localized: "Invitations") + " " + String(count) : ""
     }
-}
-
-struct GroupSettingsButton: View {
-    @Environment(AppModel.self) private var model
-    let onFamily: () -> Void
 
     var body: some View {
-        CircleButton(symbol: "settings", label: OwnerSwitchText.groupSettings) {
-            Haptics.tap()
-            model.family.createRequested = false
-            onFamily()
-        }
-        .accessibilityIdentifier("owner.settings")
+        Circle().fill(InstantStyle.unreadRed).frame(width: 10, height: 10)
+            .padding(2).background(InstantStyle.paper, in: Circle())
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
 enum OwnerSwitchText {
-    static let onlyYou = "Only you"
-    static let setUp = "Set up your own Impo"
-    static let create = "Create a group"
-    static let groupSettings = "Group settings"
-    static func people(_ count: Int) -> String {
-        switch count {
-        case 0: return "Everyone in it"
-        case 1: return "1 person"
-        default: return "\(count) people"
-        }
-    }
+    static let join = String(localized: "Join with invite code")
+    static let setUp = String(localized: "Set up your own Impo")
+    static let create = String(localized: "Create a Circle")
+    static let groupSettings = String(localized: "Group settings")
     static func familyRow(inFamily: Bool, invite: FamilyInvite?, canCreate: Bool) -> String? {
         if inFamily { return nil }
         if let invite { return FamilyText.invitedBy(invite) }
         return canCreate ? create : nil
     }
-    /// A second row to create another Family: a super admin who is in one already (in none, `familyRow` creates).
     static func createAnother(inFamily: Bool, canCreate: Bool) -> Bool { inFamily && canCreate }
-    static func groupSettingsShown(activeOwner: String?, contexts: [OwnerContext]?, keptRole: String?, read: Family?) -> Bool {
-        guard let owner = activeOwner?.lowercased() else { return false }
-        let listed: String? = if let contexts { contexts.first { $0.isFamily && $0.ownerId.lowercased() == owner }?.role } else { keptRole }
-        let readRole = read?.id.lowercased() == owner ? read?.role : nil
-        return (listed ?? readRole)?.lowercased() == "owner"
-    }
 }
 
 /// Someone with only a Family while it loads, or with a way to try again when it didn't.
@@ -333,30 +168,41 @@ struct ShareSpacePicker: View {
 
     private func row(_ space: ShareSpaceRules.Space) -> some View {
         let look = model.spaceLook(space.ownerId)
-        let subtitle = detail(space)
+        let access = model.groupWorkAccess(for: space.ownerId)
+        let needsPersonal = space.ownerId == nil && model.familyOnly
+        let reason = needsPersonal ? OwnerSwitchText.setUp : access.errorDescription
+        let unread = ReadStateRules.space(model.readState.spaces, owner: space.ownerId)
         return Button { Haptics.action(); choose(space) } label: {
             HStack(spacing: AppSpace.s3) {
-                SwitchPicture(picture: look.picture, size: space.ownerId == nil ? SwitchRow.agentSize : SwitchRow.faceSize, faces: SwitchRow.faceLimit)
-                    .frame(width: Self.pictureWidth, alignment: .leading)
+                Group {
+                    if Self.showsPersonalMark(space, look: look) {
+                        PersonalMark(size: 28)
+                    } else {
+                        GroupListPicture(picture: look.picture, personal: space.ownerId == nil, size: space.ownerId == nil ? 28 : 40)
+                    }
+                }
+                .frame(width: Self.pictureWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(space.name).font(AppFont.scaled(17)).foregroundStyle(InstantStyle.ink).lineLimit(1).truncationMode(.tail)
-                    Text(subtitle).font(AppFont.ui).foregroundStyle(InstantStyle.muted).lineLimit(1).truncationMode(.tail)
+                    if let reason { Text(reason).font(AppFont.ui).foregroundStyle(InstantStyle.muted).lineLimit(2) }
                 }
                 Spacer(minLength: AppSpace.s2)
-                ImpoIcon("check", size: 17).foregroundStyle(InstantStyle.ink).opacity(space.active ? 1 : 0).accessibilityHidden(true)
+                SpaceMenuMarkView(mark: ReadStateRules.spaceMark(unread), muted: unread?.muted == true)
             }
             .padding(.horizontal, AppSpace.s3).frame(minHeight: 64).contentShape(Rectangle())
         }
-        .buttonStyle(RowPressStyle())
-        .accessibilityLabel("\(space.name), \(subtitle)")
+        .buttonStyle(RowPressStyle(cornerRadius: AppRadii.lg))
+        .background(space.active ? InstantStyle.hover : .clear, in: RoundedRectangle(cornerRadius: AppRadii.lg))
+        .disabled(needsPersonal || !access.allowsWork)
+        .accessibilityLabel(ReadStateRules.spaceLabel(space.name, unread))
+        .accessibilityHint(reason ?? "")
         .accessibilityAddTraits(space.active ? .isSelected : [])
         .accessibilityIdentifier(space.ownerId.map { "share.space.\($0.lowercased())" } ?? "share.space.personal")
     }
 
-    private func detail(_ space: ShareSpaceRules.Space) -> String {
-        guard let owner = space.ownerId else { return OwnerSwitchText.onlyYou }
-        return model.familyPeopleCount(owner).map(OwnerSwitchText.people) ?? FamilyText.family
+    static func showsPersonalMark(_ space: ShareSpaceRules.Space, look: SwitchLook) -> Bool {
+        space.ownerId == nil && SpacePagePicture.kind(look.picture, family: false) == .personalMark
     }
 
-    private static let pictureWidth = SwitchRow.faceSize * 2
+    private static let pictureWidth: CGFloat = 48
 }

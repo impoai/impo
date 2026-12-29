@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="more_group_info">グループ情報</string>
+    <string name="more_group_agent_settings">グループのエージェント設定</string>
+    <string name="more_agent_picture">エージェントの画像</string>
+    <string name="more_network">ネットワーク</string>
+    <string name="more_reset">リセット</string>
+    <string name="more_since_reset">リセット後</string>
+    <string name="more_requests">リクエスト</string>
+    <string name="more_per_minute">1分あたり</string>
+    <string name="more_received">受信</string>
+    <string name="more_sent">送信</string>
+    <string name="more_cancelled">キャンセル済み</string>
+</resources>

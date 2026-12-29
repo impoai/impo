@@ -81,6 +81,8 @@ site/app/
 site/docs/
 site/sitemap.xml
 site/robots.txt
+site/stickers/v1/catalog.json
+site/gadgets/shop/v1.json
 
 # Pinned AGenUI SDK fetched by setup:agenui
 ios/Vendor/AGenUI/
@@ -104,3 +106,6 @@ server/models/*.onnx
 # scripts/fetch-photo-intelligence-server.mjs; git keeps its version, source and sha256 (server/external/)
 server/external/*.tgz
 __pycache__/
+
+# The Godot engine compressed for the Web build
+web/.godot/

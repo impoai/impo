@@ -9,6 +9,7 @@ import { ImpoClient } from "../src/api/client.ts";
 import { markdownURL, remarkReplyParts, replyLinksAsLabels } from "../src/reply-parts.ts";
 import {
   ago,
+  canRemoveSharedPhoto,
   circleRing,
   distance,
   familyLibraryPhotos,
@@ -30,6 +31,8 @@ import {
   photosOf,
   photosSummary,
   setLocationSharing,
+  reportGroupLocation,
+  removeSharedPhoto,
   sharingLine,
   trailNote,
   trailStops,
@@ -46,6 +49,21 @@ const P2 = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const now = Date.parse("2026-11-18T12:00:00Z");
 const person = (userId: string, name: string, self = false) => ({ userId, name, imageUrl: null, self });
 const mia = person("u-mia", "Mia", true), leo = person("u-leo", "Leo");
+
+test("only the reader's chosen photos can be removed from a Group", async () => {
+  assert.equal(canRemoveSharedPhoto({ person: mia }, "chosen"), true);
+  assert.equal(canRemoveSharedPhoto({ person: leo }, "chosen"), false);
+  assert.equal(canRemoveSharedPhoto({ person: mia }, "recent"), false);
+  assert.equal(canRemoveSharedPhoto({ person: mia }), false);
+
+  const api = new ImpoClient("alice", async () => "session", async (url, options) => {
+    assert.equal(url, `/api/v1/family/library/${P1}`);
+    assert.equal(options?.method, "DELETE");
+    assert.equal(new Headers(options?.headers).get("Impo-Owner"), "group");
+    return Response.json({ removed: 1 });
+  }).forOwner("group");
+  assert.deepEqual(await removeSharedPhoto(api, P1), { removed: 1 });
+});
 
 test("how long ago a point was measured follows iOS FamilyGeo.ago", () => {
   const at = (seconds: number) => new Date(now - seconds * 1000).toISOString();
@@ -216,7 +234,7 @@ test("shared photos group by member, newest first, and a member who stops sharin
   assert.equal(keptMember(photos, "u-gone"), undefined);
   assert.match(photoCaption(photos[0], "en-US"), /^Leo · Nov 17, 2026.* · Olympic Park$/);
   assert.equal(photoCaption(photos[1], "en-US").startsWith("You · "), true);
-  assert.equal(photosSummary(photos, "en-US"), "Shared by Leo, you and Kai · Nov 15, 2026 – Nov 17, 2026");
+  assert.equal(photosSummary(photos, "en-US"), "Shared by Leo, you, and Kai · Nov 15, 2026 – Nov 17, 2026");
   assert.equal(photosSummary([photos[2]], "en-US"), "Shared by Leo");
   // A photo link's answer comes back newest first; the card keeps the model's order and drops the missing.
   assert.deepEqual(inLinkOrder([P2, "gone", P1], [photos[0], photos[1]]).map((p) => p.id), [P2, P1]);
@@ -224,10 +242,10 @@ test("shared photos group by member, newest first, and a member who stops sharin
 
 test("the sharing card says sharing starts on iPhone, or what the iPhone shares now", () => {
   assert.equal(sharingLine("off", "The Lins").title, "Share your photos with The Lins");
-  assert.match(sharingLine(undefined, "The Lins").body, /starts in Impo on iPhone/);
+  assert.equal(sharingLine(undefined, "The Lins").detail, "Manage sharing in Impo on your phone.");
   assert.equal(sharingLine("recent", "The Lins").title, "Shared with The Lins");
-  assert.match(sharingLine("year", "The Lins").body, /from the last year/);
-  assert.match(sharingLine("chosen", "The Lins").body, /the photos you chose, and no others/);
+  assert.equal(sharingLine("year", "The Lins").detail, "Sharing photos from the last year");
+  assert.equal(sharingLine("chosen", "The Lins").detail, "Sharing selected photos");
 });
 
 /** A client whose requests are answered by `answer`, recording what was asked. */
@@ -246,17 +264,30 @@ test("a gadget row says online or offline and no placeholder location", () => {
   assert.equal(gadgetStatus(false), "Offline");
 });
 
-test("the routes carry the Family, the trail's range and the photo ids; older answers default to sharing", async () => {
+test("the manual location control survives a read with sharing off, while the public point stays hidden", async () => {
+  const locationControl = { point: { latitude: 0, longitude: -73.1 } };
+  const { api } = client(() => ({ members: [
+    { person: mia, role: "owner", sharing: false, locationControl, location: location(4) },
+    { person: leo, role: "member", sharing: false },
+  ] }));
+  const members = await familyLocations(api);
+  assert.deepEqual(members[0].locationControl, locationControl);
+  assert.equal(members[0].location, null);
+  assert.equal(members[1].locationControl, undefined);
+});
+
+test("the routes carry the Family, the trail's range and the photo ids; missing sharing stays private", async () => {
   const { api, asked } = client((path) => {
-    if (path === "/family/locations") return { members: [{ person: leo, role: "member", location: null }] };
-    if (path.startsWith("/family/locations/trail")) return { trail: { person: leo, from: "a", to: "b", points: [] } };
+    if (path === "/family/locations") return { members: [{ person: leo, role: "member", location: location(4) }] };
+    if (path.startsWith("/family/locations/trail")) return { trail: { person: leo, from: "a", to: "b", points: [location(4)] } };
     if (path === "/family/locations/sharing") return { sharing: false };
     return { photos: [photo(P1, leo, null)] };
   });
-  assert.deepEqual(await familyLocations(api), [{ person: leo, role: "member", sharing: true, location: null }]);
+  assert.deepEqual(await familyLocations(api), [{ person: leo, role: "member", sharing: false, location: null }]);
   const link = parseTrailLink(`ai.impo://family/trail/${MEMBER}?from=2026-11-18T15:00:00+08:00&to=2026-11-18T17:00:00+08:00`)!;
   const read = await familyTrail(api, link);
-  assert.equal(read.sharing, true);
+  assert.equal(read.sharing, false);
+  assert.deepEqual(read.points, []);
   assert.equal(read.truncated, false);
   assert.equal(await setLocationSharing(api, false), false);
   assert.deepEqual((await familyLibraryPhotos(api, [P2, P1])).map((p) => p.id), [P1]);
@@ -267,4 +298,18 @@ test("the routes carry the Family, the trail's range and the photo ids; older an
     ["GET", `/family/library?ids=${P2},${P1}`, "fam_1"],
   ]);
   assert.equal(asked[2].body, JSON.stringify({ sharing: false }));
+});
+
+test("a browser location report uses the active group and sends the measured point", async () => {
+  const { api, asked } = client(() => ({ stored: 1 }));
+  await reportGroupLocation(api, {
+    coords: { latitude: 34, longitude: 114, accuracy: 20 },
+    timestamp: Date.parse("2026-12-03T12:00:00Z"),
+  } as GeolocationPosition, new AbortController().signal);
+  assert.equal(asked[0].owner, "fam_1");
+  assert.equal(asked[0].path, "/family/locations");
+  assert.equal(asked[0].method, "POST");
+  const [{ id, ...point }] = JSON.parse(asked[0].body!).points;
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(point, { latitude: 34, longitude: 114, accuracy: 20, at: "2026-12-03T12:00:00.000Z" });
 });

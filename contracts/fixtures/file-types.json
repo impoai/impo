@@ -1,0 +1,30 @@
+{
+  "description": "Cases every client's file-type lookup must pass. name + mediaType -> type id.",
+  "cases": [
+    { "name": "Report.PDF", "mediaType": "application/octet-stream", "type": "pdf" },
+    { "name": "plan.docx", "mediaType": "", "type": "document" },
+    { "name": "budget.xlsx", "mediaType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "type": "spreadsheet" },
+    { "name": "data.csv", "mediaType": "text/plain", "type": "spreadsheet" },
+    { "name": "deck.key", "mediaType": "", "type": "presentation" },
+    { "name": "photo.HEIC", "mediaType": "", "type": "image" },
+    { "name": "clip", "mediaType": "video/quicktime", "type": "video" },
+    { "name": "voice.m4a", "mediaType": "audio/mp4", "type": "audio" },
+    { "name": "backup.tar.gz", "mediaType": "", "type": "archive" },
+    { "name": "main.swift", "mediaType": "text/plain", "type": "code" },
+    { "name": "Story.md", "mediaType": "text/markdown; charset=utf-8", "type": "text" },
+    { "name": "notes", "mediaType": "text/plain", "type": "text" },
+    { "name": "script", "mediaType": "text/x-python", "type": "code" },
+    { "name": "letter", "mediaType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "type": "document" },
+    { "name": ".env", "mediaType": "", "type": "other" },
+    { "name": "archive.unknownext", "mediaType": "application/zip", "type": "archive" },
+    { "name": "mystery.bin", "mediaType": "application/octet-stream", "type": "other" },
+    { "name": "README", "mediaType": "", "type": "other" }
+  ],
+  "chatSizeCases": [
+    { "bytes": 999, "en-US": "999 B" },
+    { "bytes": 1000, "en-US": "1.0 kB" },
+    { "bytes": 1024, "en-US": "1.0 kB" },
+    { "bytes": 9949, "en-US": "9.9 kB" },
+    { "bytes": 10000, "en-US": "10 kB" }
+  ]
+}

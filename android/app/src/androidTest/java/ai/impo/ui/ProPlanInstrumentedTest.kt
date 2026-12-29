@@ -16,12 +16,14 @@ import ai.impo.data.AppState
 import ai.impo.data.Appearance
 import ai.impo.data.UserSettings
 import org.junit.Assert.*
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class) class ProPlanInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private fun capture(name: String) {
         compose.waitForIdle()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()

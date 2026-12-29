@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gadget_shop_official">公式ガジェット</string>
+    <string name="gadget_shop_build_your_own">ガジェットを自作する</string>
+    <string name="gadget_shop_offer">ガジェットを購入できます</string>
+    <string name="gadget_shop_offer_1">%1$sを購入できます</string>
+</resources>

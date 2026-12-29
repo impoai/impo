@@ -1,0 +1,621 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "CFBundleDisplayName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        }
+      }
+    },
+    "CFBundleName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        }
+      }
+    },
+    "NSBluetoothAlwaysUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo uses Bluetooth to find and set up your gadgets."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺使用蓝牙查找和设置你的小设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾會使用藍牙尋找及設定你的小裝置。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impoは、ガジェットを見つけてセットアップするためにBluetoothを使います。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo가 Bluetooth를 사용해 가젯을 찾고 설정해요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo usa Bluetooth para encontrar y configurar tus gadgets."
+          }
+        }
+      }
+    },
+    "NSCalendarsFullAccessUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you ask about your schedule, Impo reads matching events. The matching event details are sent to the Impo server and its AI services to answer you. Impo does not change your calendars."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你询问日程时，应诺会读取相关活动，并把活动详情发给应诺服务器及相关 AI 服务来回答你。应诺不会更改你的日历。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你詢問行程時，應諾會讀取相關行程，並把詳細資料傳給應諾伺服器及相關 AI 服務來回答你。應諾不會更改你的行事曆。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "予定について尋ねると、Impoは一致するイベントを読み取ります。一致したイベントの詳細は、回答のためにImpoのサーバーとそのAIサービスに送信されます。Impoがカレンダーを変更することはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일정에 대해 물으면 Impo가 일치하는 일정을 읽어요. 일치하는 일정의 세부 정보는 답변을 위해 Impo 서버와 AI 서비스로 전송돼요. Impo는 캘린더를 변경하지 않아요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando preguntas por tu agenda, Impo lee los eventos que coinciden. Los detalles de esos eventos se envían al servidor de Impo y a sus servicios de IA para responderte. Impo no modifica tus calendarios."
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you tap the camera in the message composer, Impo takes a photo or records a video and attaches it to your message. Nothing is sent until you send the message. When a game asks for the camera and you agree, the game sees the picture only on this device while you play. That picture is not saved or sent."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你轻点消息编辑区的相机时，应诺会拍照或录制视频，并将其添加到消息中。照片和视频会在你发送消息时一并发送。游戏请求使用相机并得到你的同意后，只会在你玩的时候在这台设备上使用画面，不会保存或发送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你點一下訊息編輯區的相機時，應諾會拍照或錄製影片，並將其加到訊息裡。照片和影片會在你傳送訊息時一併傳送。遊戲要求使用相機並得到你的同意後，只會在你玩的時候在這部裝置上使用畫面，不會儲存或傳送。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージ入力欄のカメラをタップすると、Impoが写真や動画を撮影してメッセージに添付します。メッセージを送信するまで、何も送信されません。ゲームがカメラの使用を求めてあなたが同意した場合、映像はプレイ中にこの端末の中だけで使われ、保存や送信はされません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지 입력창에서 카메라를 누르면 Impo가 사진이나 동영상을 찍어 메시지에 첨부해요. 메시지를 보내기 전까지는 아무것도 전송되지 않아요. 게임이 카메라를 요청하고 동의하면, 플레이하는 동안 이 기기 안에서만 화면을 사용하며 저장하거나 보내지 않아요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando tocas la cámara en el campo de mensaje, Impo toma una foto o graba un video y lo adjunta a tu mensaje. No se envía nada hasta que envías el mensaje. Cuando un juego pide la cámara y aceptas, usa la imagen solo en este dispositivo mientras juegas. Esa imagen no se guarda ni se envía."
+          }
+        }
+      }
+    },
+    "NSContactsUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo reads your contacts on this phone so you can invite people and ask about them. When you invite someone, only their phone number or email is sent to the Impo server. When you ask about someone, the matching contact details are sent to the Impo server and its AI services to answer you. Impo does not change your contacts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺会读取这部手机上的通讯录，方便你邀请别人，也方便你问起某个人。邀请时，只有对方的电话号码或邮箱会发给应诺服务器。问起某个人时，找到的联系人详情会发给应诺服务器及相关 AI 服务来回答你。应诺不会更改你的通讯录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾會讀取這支手機上的聯絡人，方便你邀請別人，也方便你問起某個人。邀請時，只有對方的電話號碼或電子郵件會傳給應諾伺服器。問起某個人時，找到的聯絡人詳細資料會傳給應諾伺服器及相關 AI 服務來回答你。應諾不會更改你的聯絡人。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impoはこの端末の連絡先を読み取り、招待したり、誰かについて尋ねたりできるようにします。招待するときは、相手の電話番号またはメールアドレスだけがImpoのサーバーに送信されます。誰かについて尋ねると、一致した連絡先の詳細が回答のためにImpoのサーバーとそのAIサービスに送信されます。Impoが連絡先を変更することはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo는 이 휴대폰의 연락처를 읽어 사람을 초대하거나 누군가에 대해 물을 수 있게 해요. 초대할 때는 상대방의 전화번호나 이메일만 Impo 서버로 전송돼요. 누군가에 대해 물으면 일치하는 연락처의 세부 정보가 답변을 위해 Impo 서버와 AI 서비스로 전송돼요. Impo는 연락처를 변경하지 않아요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo lee los contactos de este teléfono para que puedas invitar a personas y preguntar por ellas. Cuando invitas a alguien, solo su teléfono o correo se envía al servidor de Impo. Cuando preguntas por alguien, los datos de contacto que coinciden se envían al servidor de Impo y a sus servicios de IA para responderte. Impo no modifica tus contactos."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo uses your local network to connect to your private agent server."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺使用本地网络连接你的私人智能体服务器。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾會使用區域網路連線到你的私人智慧體伺服器。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impoは、ローカルネットワークを使ってプライベートなエージェントサーバーに接続します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo가 로컬 네트워크를 사용해 비공개 에이전트 서버에 연결해요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo usa tu red local para conectarse a tu servidor de agente privado."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you ask something that depends on where you are, such as places near you, Impo reads your location once and sends it with the place name to Impo and its AI services to answer you. Impo also keeps your city for Moments; for that, only the city name is sent. When you turn on Share my location, Impo sends your location while you have the group open so its members can see you on the map."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你问到与所在位置有关的问题，例如附近有哪些地方，应诺会读取一次你的位置，并连同地名发给应诺和相关 AI 服务来回答你。应诺还会为动态保存你所在的城市，这时只发送城市名称。开启「共享我的位置」后，应诺会在你打开群时发送你的位置，让群成员在地图上看到你。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你問到與所在位置有關的問題，例如附近有哪些地方，應諾會讀取一次你的位置，並連同地名傳給應諾和相關 AI 服務來回答你。應諾也會為動態儲存你所在的城市，這時只傳送城市名稱。開啟「分享我的位置」後，應諾會在你開啟群時傳送你的位置，讓群成員在地圖上看到你。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "近くの場所など、現在地に関わることを尋ねると、Impoは現在地を1回読み取り、場所の名前とともにImpoとそのAIサービスに送信して回答します。Impoはモーメント用に都市も保存します。その場合、送信されるのは都市名だけです。「現在地を共有」をオンにすると、グループを開いている間、メンバーが地図であなたを見られるように、Impoは現在地を送信します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "주변 장소 등 현재 위치가 필요한 질문을 하면 Impo가 위치를 한 번 읽고 장소 이름과 함께 Impo 및 AI 서비스로 보내 답변에 사용해요. 모먼트에 필요한 도시도 저장하며, 이때는 도시 이름만 보내요. ‘내 위치 공유’를 켜면 그룹을 열어 둔 동안 Impo가 위치를 보내 멤버가 지도에서 볼 수 있어요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando preguntas algo que depende de dónde estás, como lugares cercanos, Impo lee tu ubicación una vez y la envía junto con el nombre del lugar a Impo y a sus servicios de IA para responderte. Impo también guarda tu ciudad para Momentos; para eso, solo se envía el nombre de la ciudad. Si activas Compartir mi ubicación, Impo envía tu ubicación mientras tienes el grupo abierto para que sus miembros puedan verte en el mapa."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you hold or tap Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. When you tap Rewind, Impo captures audio, including while your iPhone is locked, and sends it to Impo and Google Gemini to create transcripts in Rewind. Tap Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; tap End to stop. When you record a video with the camera in the message composer, its sound is recorded with it and sent only when you send the message."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你按住或轻点「按住说话」时，应诺会传送你的语音，并请你选择的 Google Gemini 或字节跳动豆包实时转成文字。开启回放时，即使 iPhone 锁屏，应诺也会录音，并把音频发给应诺和 Google Gemini，在回放中生成文字。轻点「停止」结束回放。与小设备实时通话或呼叫智能体时，应诺会把你的语音发给应诺和 Google Gemini，让你收到实时回答。轻点「结束」即可停止。用消息编辑区的相机录制视频时，声音会一起录下，并且只在你发送消息时发送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你按住或點一下「按住說話」時，應諾會傳送你的語音，並請你選擇的 Google Gemini 或字節跳動豆包即時轉成文字。開啟回放時，即使 iPhone 鎖定，應諾也會錄音，並把音訊傳給應諾和 Google Gemini，在回放中產生文字。點一下「停止」即可結束回放。與小裝置即時通話或呼叫智慧體時，應諾會把你的語音傳給應諾和 Google Gemini，讓你收到即時回答。點一下「結束」即可停止。用訊息編輯區的相機錄製影片時，聲音會一起錄下，並且只在你傳送訊息時傳送。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「長押しして話す」を長押しまたはタップすると、Impoは音声をImpoに送り続け、話している間に、選択したGoogle GeminiまたはByteDance Doubaoがテキストに変換します。Rewindをタップすると、iPhoneがロックされている間も含め、Impoは音声を取得し、Rewindで文字起こしを作成するためにImpoとGoogle Geminiに送信します。「停止」をタップするとRewindが終了します。ガジェットとLiveを開始したりエージェントに通話したりすると、リアルタイムで応答できるように、音声をImpoとGoogle Geminiに送り続けます。「終了」をタップすると停止します。メッセージ入力欄のカメラで動画を撮影すると、音声も一緒に録音され、メッセージを送信したときにだけ送信されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘길게 눌러 말하기’를 길게 누르거나 누르면 Impo가 음성을 Impo로 스트리밍하고, 내가 선택한 Google Gemini 또는 ByteDance Doubao가 말하는 즉시 텍스트로 변환해요. Rewind를 누르면 iPhone이 잠겨 있을 때도 Impo가 오디오를 캡처해 Impo와 Google Gemini로 보내 Rewind에서 녹취록을 만들어요. Rewind를 끝내려면 ‘중지’를 누르세요. 가젯과 Live를 시작하거나 에이전트와 통화하면 Impo가 음성을 Impo와 Google Gemini로 스트리밍해 실시간으로 답해요. 중지하려면 ‘종료’를 누르세요. 메시지 입력창의 카메라로 동영상을 찍으면 소리도 함께 녹음되고, 메시지를 보낼 때만 전송돼요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando mantienes presionado o tocas Mantén presionado para hablar, Impo transmite tu voz a Impo, que usa Google Gemini o ByteDance Doubao, el que elijas, para convertirla en texto mientras hablas. Cuando tocas Rewind, Impo captura audio, incluso mientras tu iPhone está bloqueado, y lo envía a Impo y a Google Gemini para crear transcripciones en Rewind. Toca Detener para terminar un Rewind. Cuando inicias Live con un gadget o llamas a tu agente, Impo transmite tu voz a Impo y a Google Gemini para poder responderte en tiempo real; toca Finalizar para detenerlo. Cuando grabas un video con la cámara del campo de mensaje, su sonido se graba con él y solo se envía cuando envías el mensaje."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription~ipad": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you hold or tap Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. When you tap Rewind, Impo captures audio, including while your iPad is locked, and sends it to Impo and Google Gemini to create transcripts in Rewind. Tap Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; tap End to stop. When you record a video with the camera in the message composer, its sound is recorded with it and sent only when you send the message."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你按住或轻点「按住说话」时，应诺会传送你的语音，并请你选择的 Google Gemini 或字节跳动豆包实时转成文字。开启回放时，即使 iPad 锁屏，应诺也会录音，并把音频发给应诺和 Google Gemini，在回放中生成文字。轻点「停止」结束回放。与小设备实时通话或呼叫智能体时，应诺会把你的语音发给应诺和 Google Gemini，让你收到实时回答。轻点「结束」即可停止。用消息编辑区的相机录制视频时，声音会一起录下，并且只在你发送消息时发送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你按住或點一下「按住說話」時，應諾會傳送你的語音，並請你選擇的 Google Gemini 或字節跳動豆包即時轉成文字。開啟回放時，即使 iPad 鎖定，應諾也會錄音，並把音訊傳給應諾和 Google Gemini，在回放中產生文字。點一下「停止」即可結束回放。與小裝置即時通話或呼叫智慧體時，應諾會把你的語音傳給應諾和 Google Gemini，讓你收到即時回答。點一下「結束」即可停止。用訊息編輯區的相機錄製影片時，聲音會一起錄下，並且只在你傳送訊息時傳送。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「長押しして話す」を長押しまたはタップすると、Impoは音声をImpoに送り続け、話している間に、選択したGoogle GeminiまたはByteDance Doubaoがテキストに変換します。Rewindをタップすると、iPadがロックされている間も含め、Impoは音声を取得し、Rewindで文字起こしを作成するためにImpoとGoogle Geminiに送信します。「停止」をタップするとRewindが終了します。ガジェットとLiveを開始したりエージェントに通話したりすると、リアルタイムで応答できるように、音声をImpoとGoogle Geminiに送り続けます。「終了」をタップすると停止します。メッセージ入力欄のカメラで動画を撮影すると、音声も一緒に録音され、メッセージを送信したときにだけ送信されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘길게 눌러 말하기’를 길게 누르거나 누르면 Impo가 음성을 Impo로 스트리밍하고, 내가 선택한 Google Gemini 또는 ByteDance Doubao가 말하는 즉시 텍스트로 변환해요. Rewind를 누르면 iPad가 잠겨 있을 때도 Impo가 오디오를 캡처해 Impo와 Google Gemini로 보내 Rewind에서 녹취록을 만들어요. Rewind를 끝내려면 ‘중지’를 누르세요. 가젯과 Live를 시작하거나 에이전트와 통화하면 Impo가 음성을 Impo와 Google Gemini로 스트리밍해 실시간으로 답해요. 중지하려면 ‘종료’를 누르세요. 메시지 입력창의 카메라로 동영상을 찍으면 소리도 함께 녹음되고, 메시지를 보낼 때만 전송돼요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando mantienes presionado o tocas Mantén presionado para hablar, Impo transmite tu voz a Impo, que usa Google Gemini o ByteDance Doubao, el que elijas, para convertirla en texto mientras hablas. Cuando tocas Rewind, Impo captura audio, incluso mientras tu iPad está bloqueado, y lo envía a Impo y a Google Gemini para crear transcripciones en Rewind. Toca Detener para terminar un Rewind. Cuando inicias Live con un gadget o llamas a tu agente, Impo transmite tu voz a Impo y a Google Gemini para poder responderte en tiempo real; toca Finalizar para detenerlo. Cuando grabas un video con la cámara del campo de mensaje, su sonido se graba con él y solo se envía cuando envías el mensaje."
+          }
+        }
+      }
+    },
+    "NSMotionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you play a game that you control by tilting your iPhone, the game uses how the iPhone moves. The movement stays on this iPhone and is not saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你玩需要倾斜 iPhone 来操作的游戏时，游戏会使用 iPhone 的移动数据。这些数据只留在这部 iPhone 上，不会保存。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你玩需要傾斜 iPhone 來操作的遊戲時，遊戲會使用 iPhone 的移動資料。這些資料只留在這部 iPhone 上，不會儲存。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhoneを傾けて操作するゲームで遊ぶとき、ゲームはiPhoneの動きを使います。動きのデータはこのiPhoneの中だけで使われ、保存されません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone을 기울여 조작하는 게임을 할 때 게임이 iPhone의 움직임을 사용해요. 움직임 데이터는 이 iPhone에만 머물고 저장되지 않아요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando juegas a un juego que se controla inclinando el iPhone, el juego usa el movimiento del iPhone. El movimiento se queda en este iPhone y no se guarda."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo saves an image or video to Photos when you choose to save it, such as a group invite image or a photo or video from a chat."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你选择保存图片或视频时，应诺会把它存入「照片」，例如群邀请图片或聊天中的照片和视频。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你選擇儲存圖片或影片時，應諾會把它儲存到「照片」，例如群邀請圖片或聊天中的照片和影片。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グループの招待画像やチャットの写真・動画など、保存を選んだ画像や動画を、Impoが写真に保存します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그룹 초대 이미지나 채팅의 사진, 동영상처럼 이미지나 동영상을 저장하면 Impo가 사진 앱에 저장해요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo guarda una imagen o un video en Fotos cuando eliges guardarlo, como la imagen de invitación a un grupo o una foto o un video de un chat."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo shows the photos on this iPhone in Photo Recap and in the message composer, so you can choose ones to share with your group or attach to a message. Only the photos you choose are uploaded, unless you share your photos with your group in its Photo Recap page: then Impo uploads a small copy of each photo you pick there, or of each photo from the time you choose, with when and where it was taken, for your group to see, and the originals stay on this iPhone. If you turn on photo search in Photo Recap, Impo analyzes your photos on this iPhone to find and organize them; the photos and the search index stay on this iPhone. If you have agreed to AI processing and ask your Impo agent about your photos, it gets text answers from the index, never the photos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺会在照片回顾和消息编辑区显示这台 iPhone 中的照片，方便你选择要分享给群或随消息发送的照片。一般只上传你选中的照片。如果你在群的照片回顾中分享照片，应诺会上传你选中的照片或选定时段内每张照片的小尺寸副本，以及拍摄时间和地点，供群成员查看。原图仍保留在这台 iPhone。启用照片搜索后，应诺会在这台 iPhone 上分析照片，以便查找和整理。照片和搜索索引都留在这台 iPhone。如果你已同意 AI 处理，并向应诺智能体询问照片，它只会收到索引提供的文字答案。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾會在照片回顧和訊息編輯區顯示這台 iPhone 裡的照片，方便你選擇要分享給群或隨訊息傳送的照片。一般只上傳你選取的照片。如果你在群的照片回顧中分享照片，應諾會上傳你選取的照片或選定時段內每張照片的小尺寸副本，以及拍攝時間和地點，供群成員查看。原始照片仍保留在這台 iPhone。啟用照片搜尋後，應諾會在這台 iPhone 上分析照片，以便搜尋和整理。照片和搜尋索引都留在這台 iPhone。如果你已同意 AI 處理，並向應諾智慧體詢問照片，它只會收到索引提供的文字答案。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impoは、グループと共有する写真やメッセージに添付する写真を選べるように、写真のふりかえりとメッセージ入力欄に、このiPhoneの写真を表示します。アップロードされるのは選択した写真だけです。ただし、グループの写真のふりかえりのページで写真をグループと共有する場合は、そこで選んだ各写真、または選んだ時期以降の各写真の縮小コピーが、撮影した日時と場所とともにアップロードされ、グループのメンバーが見られます。元の写真はこのiPhoneに残ります。写真のふりかえりで写真検索をオンにすると、ImpoはこのiPhone上で写真を解析して、探したり整理したりします。写真と検索インデックスはこのiPhoneに残ります。AI処理に同意したうえでImpoエージェントに写真について尋ねると、エージェントはインデックスからテキストの回答を受け取り、写真そのものは受け取りません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo는 이 iPhone의 사진을 사진 돌아보기와 메시지 입력창에 보여줘서, 그룹에 공유하거나 메시지에 첨부할 사진을 고를 수 있게 해요. 직접 고른 사진만 업로드돼요. 단, 그룹의 사진 돌아보기 페이지에서 사진을 그룹과 공유하는 경우는 예외예요. 이때 Impo는 거기서 고른 사진마다, 또는 선택한 시점부터의 사진마다 작은 사본을 촬영 시간 및 장소와 함께 업로드해 그룹이 볼 수 있게 하고, 원본은 이 iPhone에 남아요. 사진 돌아보기에서 사진 검색을 켜면 Impo가 이 iPhone에서 사진을 분석해 찾고 정리해요. 사진과 검색 색인은 이 iPhone에 남아요. AI 처리에 동의하고 Impo 에이전트에게 사진에 대해 물으면, 에이전트는 사진이 아니라 색인에서 가져온 텍스트 답변만 받아요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo muestra las fotos de este iPhone en Resumen de fotos y en el campo de mensaje, para que elijas cuáles compartir con tu grupo o adjuntar a un mensaje. Solo se suben las fotos que elijas, salvo que compartas tus fotos con tu grupo en su página Resumen de fotos: en ese caso, Impo sube una copia reducida de cada foto que elijas ahí, o de cada foto desde el momento que elijas, con la fecha y el lugar en que se tomó, para que tu grupo la vea; las originales se quedan en este iPhone. Si activas la búsqueda de fotos en Resumen de fotos, Impo analiza tus fotos en este iPhone para encontrarlas y organizarlas; las fotos y el índice de búsqueda se quedan en este iPhone. Si aceptaste el procesamiento con IA y le preguntas a tu agente de Impo por tus fotos, este recibe respuestas en texto del índice, nunca las fotos."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription~ipad": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo shows the photos on this iPad in Photo Recap and in the message composer, so you can choose ones to share with your group or attach to a message. Only the photos you choose are uploaded, unless you share your photos with your group in its Photo Recap page: then Impo uploads a small copy of each photo you pick there, or of each photo from the time you choose, with when and where it was taken, for your group to see, and the originals stay on this iPad. If you turn on photo search in Photo Recap, Impo analyzes your photos on this iPad to find and organize them; the photos and the search index stay on this iPad. If you have agreed to AI processing and ask your Impo agent about your photos, it gets text answers from the index, never the photos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺会在照片回顾和消息编辑区显示这台 iPad 中的照片，方便你选择要分享给群或随消息发送的照片。一般只上传你选中的照片。如果你在群的照片回顾中分享照片，应诺会上传你选中的照片或选定时段内每张照片的小尺寸副本，以及拍摄时间和地点，供群成员查看。原图仍保留在这台 iPad。启用照片搜索后，应诺会在这台 iPad 上分析照片，以便查找和整理。照片和搜索索引都留在这台 iPad。如果你已同意 AI 处理，并向应诺智能体询问照片，它只会收到索引提供的文字答案。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾會在照片回顧和訊息編輯區顯示這台 iPad 裡的照片，方便你選擇要分享給群或隨訊息傳送的照片。一般只上傳你選取的照片。如果你在群的照片回顧中分享照片，應諾會上傳你選取的照片或選定時段內每張照片的小尺寸副本，以及拍攝時間和地點，供群成員查看。原始照片仍保留在這台 iPad。啟用照片搜尋後，應諾會在這台 iPad 上分析照片，以便搜尋和整理。照片和搜尋索引都留在這台 iPad。如果你已同意 AI 處理，並向應諾智慧體詢問照片，它只會收到索引提供的文字答案。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impoは、グループと共有する写真やメッセージに添付する写真を選べるように、写真のふりかえりとメッセージ入力欄に、このiPadの写真を表示します。アップロードされるのは選択した写真だけです。ただし、グループの写真のふりかえりのページで写真をグループと共有する場合は、そこで選んだ各写真、または選んだ時期以降の各写真の縮小コピーが、撮影した日時と場所とともにアップロードされ、グループのメンバーが見られます。元の写真はこのiPadに残ります。写真のふりかえりで写真検索をオンにすると、ImpoはこのiPad上で写真を解析して、探したり整理したりします。写真と検索インデックスはこのiPadに残ります。AI処理に同意したうえでImpoエージェントに写真について尋ねると、エージェントはインデックスからテキストの回答を受け取り、写真そのものは受け取りません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo는 이 iPad의 사진을 사진 돌아보기와 메시지 입력창에 보여줘서, 그룹에 공유하거나 메시지에 첨부할 사진을 고를 수 있게 해요. 직접 고른 사진만 업로드돼요. 단, 그룹의 사진 돌아보기 페이지에서 사진을 그룹과 공유하는 경우는 예외예요. 이때 Impo는 거기서 고른 사진마다, 또는 선택한 시점부터의 사진마다 작은 사본을 촬영 시간 및 장소와 함께 업로드해 그룹이 볼 수 있게 하고, 원본은 이 iPad에 남아요. 사진 돌아보기에서 사진 검색을 켜면 Impo가 이 iPad에서 사진을 분석해 찾고 정리해요. 사진과 검색 색인은 이 iPad에 남아요. AI 처리에 동의하고 Impo 에이전트에게 사진에 대해 물으면, 에이전트는 사진이 아니라 색인에서 가져온 텍스트 답변만 받아요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo muestra las fotos de este iPad en Resumen de fotos y en el campo de mensaje, para que elijas cuáles compartir con tu grupo o adjuntar a un mensaje. Solo se suben las fotos que elijas, salvo que compartas tus fotos con tu grupo en su página Resumen de fotos: en ese caso, Impo sube una copia reducida de cada foto que elijas ahí, o de cada foto desde el momento que elijas, con la fecha y el lugar en que se tomó, para que tu grupo la vea; las originales se quedan en este iPad. Si activas la búsqueda de fotos en Resumen de fotos, Impo analiza tus fotos en este iPad para encontrarlas y organizarlas; las fotos y el índice de búsqueda se quedan en este iPad. Si aceptaste el procesamiento con IA y le preguntas a tu agente de Impo por tus fotos, este recibe respuestas en texto del índice, nunca las fotos."
+          }
+        }
+      }
+    },
+    "NSRemindersFullAccessUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you ask, Impo reads your reminders and adds the reminders you request. Relevant reminders are sent to the Impo server and its AI services to answer you."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺会按你的要求读取或添加提醒事项，并把相关提醒事项发给应诺服务器及相关 AI 服务来回答你。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾會依你的要求讀取或加入提醒事項，並把相關提醒事項傳給應諾伺服器及相關 AI 服務來回答你。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依頼すると、Impoはリマインダーを読み取り、依頼されたリマインダーを追加します。関連するリマインダーは、回答のためにImpoのサーバーとそのAIサービスに送信されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "요청하면 Impo가 미리 알림을 읽고, 요청한 리마인더를 추가해요. 관련 리마인더는 답변을 위해 Impo 서버와 AI 서비스로 전송돼요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando lo pides, Impo lee tus recordatorios y agrega los que le solicitas. Los recordatorios relevantes se envían al servidor de Impo y a sus servicios de IA para responderte."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

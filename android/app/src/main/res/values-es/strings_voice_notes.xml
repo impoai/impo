@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_hold_too_short">Mensaje demasiado corto</string>
+    <string name="voice_hold_release_cancel">Suelta para cancelar</string>
+    <string name="voice_hold_to_text">A texto</string>
+    <string name="voice_hold_release_edit">Suelta para editar el texto</string>
+    <string name="voice_hold_release_send">Suelta para enviar</string>
+    <string name="voice_hold_release_insert">Suelta para insertar</string>
+    <string name="voice_hold_countdown">La grabación termina en %1$d s</string>
+    <string name="voice_hold_no_words">No se reconocieron palabras</string>
+    <string name="voice_hold_send_original">Enviar la voz original</string>
+    <string name="voice_note_text">Text</string>
+    <string name="voice_hold_unsaved">Esta grabación no se ha guardado. Libera espacio y reinténtalo antes de cerrar Impo.</string>
+    <string name="voice_hold_not_prepared">No se pudo preparar la grabación. Inténtalo de nuevo.</string>
+    <string name="voice_note_label">Mensaje de voz, %1$d segundos</string>
+    <string name="voice_note_unplayed">Sin escuchar</string>
+    <string name="voice_note_unsaved">Aún sin guardar</string>
+    <string name="voice_note_failed">No se pudo reproducir este mensaje de voz.</string>
+    <string name="voice_note_to_text">Convertir a texto</string>
+    <string name="voice_note_hide_text">Ocultar el texto</string>
+</resources>

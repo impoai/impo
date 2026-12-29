@@ -1,11 +1,11 @@
 package ai.impo.nativebridge
 
-import ai.impo.client.MainChatMentions
-import com.nomoat.voiceinput.VoiceMode
+import ai.impo.appString
+import ai.impo.AppLocale
+import com.nomoat.voiceinput.OkHttpVoiceSocket
+import ai.impo.R
 import com.nomoat.voiceinput.joinText
 import com.nomoat.voiceinput.ui.VoiceStrings
-import com.nomoat.voiceinput.ui.VoiceTextInfo
-import com.nomoat.voiceinput.ui.englishVoiceStrings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,27 +48,53 @@ class ComposerVoiceGate(private val blocked: () -> String?, private val beforeCa
     }
 
     companion object {
-        const val MICROPHONE_BUSY = "Another voice input is using the microphone."
+        val MICROPHONE_BUSY get() = appString(R.string.voice_input_controller_another_voice_input_is_using)
     }
 }
 
 object ComposerVoice {
-    const val EMPTY = "Didn’t catch that."
-    const val CHANGED = "This conversation changed. Your dictation is saved on this device."
+    val EMPTY get() = appString(R.string.voice_input_controller_didnt_catch_that)
+    val CHANGED get() = appString(R.string.voice_input_controller_this_conversation_changed_your_dictation)
 
-    val strings: VoiceStrings = englishVoiceStrings.copy(
-        holdHint = "Release to send · Slide up to cancel",
-        tapHint = "Tap Done when you finish",
-        emptyResult = EMPTY,
+    val socket: com.nomoat.voiceinput.VoiceSocketFactory = MeteredVoiceSockets(OkHttpVoiceSocket.Factory(headers = { mapOf("Accept-Language" to AppLocale.language()) }))
+    val strings: VoiceStrings get() = VoiceStrings(
+        voiceInput = appString(R.string.settings_voice_input),
+        buttonHint = appString(R.string.voice_panel_button_hint),
+        stop = appString(R.string.voice_panel_stop),
+        listening = appString(R.string.voice_panel_listening),
+        connecting = appString(R.string.notification_native_waiting_to_connect),
+        offline = appString(R.string.voice_panel_offline),
+        paused = appString(R.string.voice_panel_paused),
+        finishing = appString(R.string.voice_panel_finishing),
+        tidying = appString(R.string.voice_panel_tidying),
+        holdHint = appString(R.string.voice_input_controller_release_to_send_slide_up),
+        releaseToCancel = appString(R.string.voice_panel_release_to_cancel),
+        tapHint = appString(R.string.voice_input_controller_tap_done_when_you_finish),
+        done = appString(R.string.common_done),
+        cancel = appString(R.string.common_cancel),
+        close = appString(R.string.common_close),
+        latest = appString(R.string.voice_panel_latest),
+        stillListening = appString(R.string.voice_panel_still_listening),
+        minuteLeft = appString(R.string.voice_panel_minute_left),
+        stoppedAtLimit = appString(R.string.voice_panel_stopped_at_limit),
+        stoppedBySilence = appString(R.string.voice_panel_stopped_by_silence),
+        savedOffline = appString(R.string.voice_panel_saved_offline),
+        microphoneDenied = appString(R.string.voice_panel_microphone_denied),
+        signInAgain = appString(R.string.voice_panel_sign_in_again),
+        rejected = appString(R.string.voice_panel_rejected),
+        emptyResult = appString(R.string.voice_input_controller_didnt_catch_that),
+        restore = appString(R.string.voice_panel_restore),
+        insert = appString(R.string.voice_panel_insert),
+        discard = appString(R.string.voice_panel_discard),
+        showOriginal = appString(R.string.voice_panel_show_original),
+        showTidied = appString(R.string.voice_panel_show_tidied),
+        unfinished = { appString(R.string.voice_panel_unfinished, it) },
     )
-    val fieldStrings: VoiceStrings = strings.copy(holdHint = englishVoiceStrings.holdHint)
-
-    fun panelStrings(fromField: Boolean): VoiceStrings = if (fromField) fieldStrings else strings
 
     private val extension = Regex("-[A-Za-z0-9](-.*)?$")
     private val language = Regex("^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
 
-    fun streamUrl(baseUrl: String): String? {
+    fun streamUrl(baseUrl: String, owner: String? = null): String? {
         val base = baseUrl.trim().trimEnd('/')
         val scheme = when {
             base.startsWith("https://", ignoreCase = true) -> "wss://"
@@ -77,7 +103,7 @@ object ComposerVoice {
         }
         val rest = base.substringAfter("://")
         if (rest.isEmpty() || rest.startsWith("/")) return null
-        return "$scheme$rest/api/v1/voice/stream"
+        return "$scheme$rest/api/v1/voice/stream" + (owner?.let { "?owner=${java.net.URLEncoder.encode(it, "UTF-8")}" } ?: "")
     }
 
     fun languages(tags: List<String>): List<String> = tags.asSequence()
@@ -93,12 +119,6 @@ object ComposerVoice {
     fun conversation(taskId: String?): String = taskId ?: MAIN_CHAT
 
     fun target(dataKey: String, prefix: String, key: String): String = "$dataKey/$prefix/$key"
-
-    fun sends(info: VoiceTextInfo, fieldSession: String?): Boolean =
-        info.session != fieldSession && info.mode == VoiceMode.Hold && info.stoppedBy == null
-
-    fun addressed(text: String, agent: String?): String =
-        if (agent != null && !MainChatMentions.mentionsAgent(text)) "@$agent $text" else text
 
     fun draft(current: String, spoken: String): String = joinText(current.trimEnd(), spoken.trim())
 }

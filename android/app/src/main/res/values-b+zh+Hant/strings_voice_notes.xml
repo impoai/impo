@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_hold_too_short">說話時間太短</string>
+    <string name="voice_hold_release_cancel">放開即可取消</string>
+    <string name="voice_hold_to_text">滑到這裡 轉文字</string>
+    <string name="voice_hold_release_edit">放開 轉文字</string>
+    <string name="voice_hold_release_send">放開 傳送</string>
+    <string name="voice_hold_release_insert">放開 填入輸入框</string>
+    <string name="voice_hold_countdown">%1$d 秒後停止錄音</string>
+    <string name="voice_hold_no_words">沒有辨識到文字</string>
+    <string name="voice_hold_send_original">傳送原語音</string>
+    <string name="voice_note_text">Text</string>
+    <string name="voice_hold_unsaved">這則錄音還沒儲存。請先騰出儲存空間並重試，再關閉應諾。</string>
+    <string name="voice_hold_not_prepared">錄音處理失敗，請再試一次。</string>
+    <string name="voice_note_label">語音訊息，%1$d 秒</string>
+    <string name="voice_note_unplayed">未聽</string>
+    <string name="voice_note_unsaved">還沒儲存</string>
+    <string name="voice_note_failed">這則語音無法播放。</string>
+    <string name="voice_note_to_text">轉文字</string>
+    <string name="voice_note_hide_text">收起文字</string>
+</resources>

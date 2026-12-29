@@ -67,7 +67,7 @@ public struct TodayCard: Codable, Equatable, Sendable {
     public let sourceIds: [String]
     public let links: [TodayLink]
     var mediaList: TodayMediaList? = nil
-    /// The card's pictures (`cardVersion` 5, contracts/moments.md, The post): at most four images, empty when the
+    /// The card's pictures (`cardVersion` 5, contracts/moments.md): up to nine images, empty when the
     /// server sent none. A malformed item is left out instead of failing the post.
     public var media: [TodayMedia] { mediaList?.items ?? [] }
 
@@ -107,7 +107,7 @@ public struct TodayMedia: Codable, Equatable, Hashable, Sendable, Identifiable {
         let mediaType = try c.decode(String.self, forKey: .mediaType)
         guard fileId.range(of: "^[A-Za-z0-9_-]{1,256}$", options: .regularExpression) != nil,
               mediaType.lowercased().hasPrefix("image/") else {
-            throw DecodingError.dataCorruptedError(forKey: .fileId, in: c, debugDescription: "Not an image file")
+            throw DecodingError.dataCorruptedError(forKey: .fileId, in: c, debugDescription: String(localized: "Not an image file", bundle: .module))
         }
         self.init(fileId: fileId, mediaType: mediaType, alt: (try? c.decodeIfPresent(String.self, forKey: .alt)) ?? "",
                   width: try? c.decodeIfPresent(Double.self, forKey: .width), height: try? c.decodeIfPresent(Double.self, forKey: .height),
@@ -125,12 +125,12 @@ public struct TodayMedia: Codable, Equatable, Hashable, Sendable, Identifiable {
         let type = mediaType.split(separator: ";", omittingEmptySubsequences: false)[0].trimmingCharacters(in: .whitespaces).lowercased()
         let known = ["image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
                      "image/heic": "heic", "image/heif": "heif", "image/avif": "avif"]
-        return "Impo Moments.\(known[type] ?? "png")"
+        return String(localized: "Impo Moments.\(String(describing: known[type] ?? "png"))", bundle: .module)
     }
 }
 
 /// A card's `media` list, kept lenient: an item that is not a valid image, or a value that is not a list, is
-/// dropped, and only the first four items are kept.
+/// dropped, and only the first nine unique images are kept.
 struct TodayMediaList: Codable, Equatable, Sendable {
     var items: [TodayMedia]
     init(items: [TodayMedia]) { self.items = items }
@@ -139,13 +139,15 @@ struct TodayMediaList: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         var items: [TodayMedia] = []
+        var seen = Set<String>()
         if var list = try? decoder.unkeyedContainer() {
-            while !list.isAtEnd {
-                if let item = try? list.decode(TodayMedia.self) { items.append(item) }
-                else if (try? list.decode(Skipped.self)) == nil { break }
+            while !list.isAtEnd && items.count < 9 {
+                if let item = try? list.decode(TodayMedia.self) {
+                    if seen.insert(item.fileId).inserted { items.append(item) }
+                } else if (try? list.decode(Skipped.self)) == nil { break }
             }
         }
-        self.items = Array(items.prefix(4))
+        self.items = items
     }
 
     func encode(to encoder: Encoder) throws {

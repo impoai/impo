@@ -21,7 +21,7 @@ private func conversationMessage(role: String, parts: String) throws -> Conversa
 
 @Test func callTicketBuildsTheSocketURL() throws {
     let ticket = try JSONDecoder().decode(CallTicket.self, from: Data(#"{"url":"wss://gadgets.impo.ai/v1/live","ticket":"t+1","expiresIn":60,"call":{"startedAt":"2026-10-25T08:00:00Z","apps":1}}"#.utf8))
-    #expect(ticket.socketURL?.absoluteString == "wss://gadgets.impo.ai/v1/live?ticket=t+1")
+    #expect(ticket.socketURL(client: "c1")?.absoluteString == "wss://gadgets.impo.ai/v1/live?ticket=t+1&client=c1")
     #expect(ticket.call?.apps == 1)
     let fresh = try JSONDecoder().decode(CallTicket.self, from: Data(#"{"url":"wss://g/v1/live","ticket":"t","expiresIn":60,"call":null}"#.utf8))
     #expect(fresh.call == nil)
@@ -56,7 +56,7 @@ private func conversationMessage(role: String, parts: String) throws -> Conversa
         #expect(target?.taskId == "task-1")
         #expect(target?.name == name)
     }
-    #expect(ConversationCallTarget.page(name: "New conversation") == nil)
+    #expect(ConversationCallTarget.page(name: "New task") == nil)
     #expect(ConversationCallTarget.page(name: "Unconnected gadget") == nil)
     #expect(ConversationCallTarget.page(mainChat: true, name: "Family", family: true) == nil)
     #expect(ConversationCallTarget.page(taskId: "task-1", name: "Family task", family: true) == nil)

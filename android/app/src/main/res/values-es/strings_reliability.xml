@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="composer_over_limit">
+        <item quantity="one">Este mensaje tiene %1$s carácter de más. Acórtalo para enviarlo.</item>
+        <item quantity="other">Este mensaje tiene %1$s caracteres de más. Acórtalo para enviarlo.</item>
+    </plurals>
+    <string name="composer_text_too_large">Este texto es demasiado largo para un mensaje, así que no se añadió. Envíalo como archivo.</string>
+    <string name="live_reconnecting">Reconectando…</string>
+    <string name="live_service_channel">Llamadas</string>
+    <string name="live_service_channel_description">Se muestra mientras una llamada usa el micrófono.</string>
+    <string name="live_service_title">En llamada con %1$s</string>
+    <string name="live_service_text">El micrófono está activado. Toca para volver.</string>
+    <string name="group_picture_not_saved">Tu círculo está listo, pero su imagen no se guardó. Vuelve a añadirla en los ajustes del círculo.</string>
+    <string name="rewind_stop_while_waiting">Parte del audio aún no ha llegado a Impo. Se queda en este dispositivo y se sincroniza cuando vuelvas a tener conexión.</string>
+    <plurals name="rewind_unsaved_seconds">
+        <item quantity="one">%1$d segundo de audio no llegó a Impo y no se guardó.</item>
+        <item quantity="other">%1$d segundos de audio no llegaron a Impo y no se guardaron.</item>
+    </plurals>
+    <plurals name="rewind_unsaved_minutes">
+        <item quantity="one">Aproximadamente %1$d minuto de audio no llegó a Impo y no se guardó.</item>
+        <item quantity="other">Aproximadamente %1$d minutos de audio no llegaron a Impo y no se guardaron.</item>
+    </plurals>
+    <string name="schedule_missed">No se ejecutó · %1$s</string>
+    <string name="schedule_run_missed">No se ejecutó: Impo estuvo en pausa mientras no estabas</string>
+    <string name="rewind_retry_failed">No se pudo reiniciar. Inténtalo más tarde.</string>
+    <string name="share_files_left_out_title">Algunos archivos no están en este enlace</string>
+    <plurals name="share_files_left_out">
+        <item quantity="one">%1$d archivo no está en este enlace. Es demasiado grande, hay demasiados archivos o no se pudo copiar.</item>
+        <item quantity="other">%1$d archivos no están en este enlace. Son demasiado grandes, hay demasiados archivos o no se pudieron copiar.</item>
+    </plurals>
+    <plurals name="browser_ends_soon">
+        <item quantity="one">Esta sesión del navegador termina en menos de %1$d minuto. Termina lo que estás haciendo.</item>
+        <item quantity="other">Esta sesión del navegador termina en menos de %1$d minutos. Termina lo que estás haciendo.</item>
+    </plurals>
+    <string name="gadgets_incomplete">No se pudieron cargar algunos gadgets, así que esta lista puede estar incompleta.</string>
+    <string name="oauth_sign_up_needs_more_details">El registro necesita más datos. Continúa con tu número de teléfono.</string>
+    <string name="schedule_reminder_missed">No se entregó: ningún dispositivo pudo recibir el recordatorio</string>
+    <plurals name="connector_tools_skipped">
+        <item quantity="one">%1$d herramienta no se puede usar: %2$s</item>
+        <item quantity="other">%1$d herramientas no se pueden usar: %2$s</item>
+    </plurals>
+    <string name="attachment_photo_not_loaded">No se pudo cargar esa foto. Intenta elegirla de nuevo.</string>
+    <plurals name="attachment_photos_not_loaded">
+        <item quantity="one">No se pudieron cargar %1$d fotos. Vuelve a elegirlas.</item>
+        <item quantity="other">No se pudieron cargar %1$d fotos. Vuelve a elegirlas.</item>
+    </plurals>
+    <string name="live_microphone_taken">Otro dispositivo está usando el micrófono.</string>
+    <string name="live_microphone_stopped">El micrófono se detuvo.</string>
+    <string name="live_not_listening">No está escuchando</string>
+    <string name="goals_not_saved">No se pudo guardar. Revisa tu conexión e intenta de nuevo.</string>
+    <string name="goals_not_removed">No se pudo quitar. Revisa tu conexión e intenta de nuevo.</string>
+</resources>

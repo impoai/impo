@@ -1,5 +1,8 @@
 package ai.impo.photos
 
+import ai.impo.appQuantity
+import ai.impo.appString
+import ai.impo.R
 import ai.impo.client.PhotoLifeCoverage
 import ai.impo.client.MessageCommand
 import java.time.Instant
@@ -44,10 +47,10 @@ sealed class PhotoProgress {
         }
 
         private fun waiting(reason: WaitingReason?): String? = when (reason) {
-            WaitingReason.coolingDown -> "Waiting for the phone to cool down"
-            WaitingReason.lowMemory -> "Waiting for free memory"
-            WaitingReason.network -> "Waiting for a connection"
-            WaitingReason.foreground -> "Continues when Impo is open"
+            WaitingReason.coolingDown -> appString(R.string.photo_text_waiting_for_the_phone_to)
+            WaitingReason.lowMemory -> appString(R.string.photo_text_waiting_for_free_memory)
+            WaitingReason.network -> appString(R.string.photo_text_waiting_for_a_connection)
+            WaitingReason.foreground -> appString(R.string.photo_text_continues_when_impo_is_open)
             null -> null
         }
     }
@@ -62,19 +65,19 @@ data class PhotoFailureNotice(val title: String, val detail: String, val offersC
         fun of(failure: IndexFailure?): PhotoFailureNotice {
             val code = failure?.code
             return when (failure?.kind) {
-                IndexFailure.Kind.cellularNotAllowed -> PhotoFailureNotice("Waiting for Wi‑Fi",
-                    "The photo models are about 160 MB, and this phone is on mobile data or a metered network. Connect to Wi‑Fi and try again, or download with mobile data. What is downloaded stays.", true, code)
-                IndexFailure.Kind.offline -> PhotoFailureNotice("This phone is offline", "Connect to the internet, then try again. What is downloaded stays.", code = code)
-                IndexFailure.Kind.network -> PhotoFailureNotice("The connection failed", "Downloading the photo models stopped. What is downloaded stays; try again.", code = code)
-                IndexFailure.Kind.server -> PhotoFailureNotice(if (code?.startsWith("server.5") == true) "Photo models aren't available right now" else "Impo's server refused the download",
-                    "Impo's server couldn't send the photo models. Try again in a few minutes.", code = code)
-                IndexFailure.Kind.attestation -> PhotoFailureNotice("This phone couldn't be verified",
-                    "Impo sends its photo models only to a genuine copy of the app on a phone with hardware key attestation, and that check didn't pass. Try again; if it keeps failing, update Impo.", code = code)
-                IndexFailure.Kind.verification -> PhotoFailureNotice("The download didn't verify",
-                    "A photo model file was damaged or isn't the one Impo signed, so it was thrown away. Try again.", code = code)
-                IndexFailure.Kind.storage -> PhotoFailureNotice("Not enough space", "The photo models couldn't be saved. Free some space on this phone, then try again.", code = code)
-                IndexFailure.Kind.models -> PhotoFailureNotice("The photo models didn't load", "Try again. What was read stays usable.", code = code)
-                IndexFailure.Kind.other, null -> PhotoFailureNotice("Couldn't finish", "Reading your photos failed. What was read stays usable.", code = code)
+                IndexFailure.Kind.cellularNotAllowed -> PhotoFailureNotice(appString(R.string.photo_text_waiting_for_wi_fi),
+                    appString(R.string.photo_text_the_photo_models_are_about), true, code)
+                IndexFailure.Kind.offline -> PhotoFailureNotice(appString(R.string.photo_text_this_phone_is_offline), appString(R.string.photo_text_connect_to_the_internet_then), code = code)
+                IndexFailure.Kind.network -> PhotoFailureNotice(appString(R.string.photo_text_the_connection_failed), appString(R.string.photo_text_downloading_the_photo_models_stopped), code = code)
+                IndexFailure.Kind.server -> PhotoFailureNotice(if (code?.startsWith("server.5") == true) appString(R.string.photo_text_photo_models_arent_available_right) else appString(R.string.photo_text_impos_server_refused_the_download),
+                    appString(R.string.photo_text_impos_server_couldnt_send_the), code = code)
+                IndexFailure.Kind.attestation -> PhotoFailureNotice(appString(R.string.photo_text_this_phone_couldnt_be_verified),
+                    appString(R.string.photo_text_impo_sends_its_photo_models), code = code)
+                IndexFailure.Kind.verification -> PhotoFailureNotice(appString(R.string.photo_text_the_download_didnt_verify),
+                    appString(R.string.photo_text_a_photo_model_file_was), code = code)
+                IndexFailure.Kind.storage -> PhotoFailureNotice(appString(R.string.photo_text_not_enough_space), appString(R.string.photo_text_the_photo_models_couldnt_be), code = code)
+                IndexFailure.Kind.models -> PhotoFailureNotice(appString(R.string.photo_text_the_photo_models_didnt_load), appString(R.string.photo_text_try_again_what_was_read), code = code)
+                IndexFailure.Kind.other, null -> PhotoFailureNotice(appString(R.string.photo_text_couldnt_finish), appString(R.string.photo_text_reading_your_photos_failed_what), code = code)
             }
         }
     }
@@ -85,11 +88,11 @@ object PhotoLifeProfileLine {
     fun text(status: String, stale: Boolean, hasContent: Boolean, hidden: Int, pending: String?): String? {
         if (pending != null) return pending
         return when (status) {
-            "pending", "running" -> if (hasContent) "Updating with your newer photos…" else "Writing your profile…"
-            "failed" -> if (hasContent) "Couldn't update. What you see is from before." else "Couldn't write your profile."
+            "pending", "running" -> if (hasContent) appString(R.string.photo_text_updating_with_your_newer_photos) else appString(R.string.photo_text_writing_your_profile)
+            "failed" -> if (hasContent) appString(R.string.photo_text_couldnt_update_what_you_see) else appString(R.string.photo_text_couldnt_write_your_profile)
             else -> when {
-                stale -> "Your photos changed. An update is on its way."
-                hidden > 0 -> "$hidden ${if (hidden == 1) "statement is" else "statements are"} hidden because the photos behind ${if (hidden == 1) "it" else "them"} changed."
+                stale -> appString(R.string.photo_text_your_photos_changed_an_update)
+                hidden > 0 -> appQuantity(R.plurals.photo_remaining_statements, hidden, hidden)
                 else -> null
             }
         }
@@ -98,20 +101,20 @@ object PhotoLifeProfileLine {
     /** "Based on 1,840 photos on this phone · 3,560 not read yet". */
     fun coverage(coverage: PhotoLifeCoverage?, indexedNow: Int?): String? {
         coverage ?: return null
-        val parts = mutableListOf("Based on ${PhotoCount.text(coverage.indexed)} on this phone")
+        val parts = mutableListOf(appString(R.string.photo_text_based_on_1_s_on, PhotoCount.text(coverage.indexed)))
         val total = coverage.total
-        if (indexedNow != null && indexedNow > coverage.indexed) parts.add("${indexedNow - coverage.indexed} newer not included yet")
-        else if (total != null && total > coverage.indexed) parts.add("${total - coverage.indexed} not read yet")
-        if (coverage.scope == "recent") parts.add("recent photos only")
-        if (coverage.scope == "chosen") parts.add("only the photos you chose")
-        if (coverage.access == "limited") parts.add("only the photos you selected")
+        if (indexedNow != null && indexedNow > coverage.indexed) parts.add(appString(R.string.photo_text_1_s_newer_not_included, indexedNow - coverage.indexed))
+        else if (total != null && total > coverage.indexed) parts.add(appString(R.string.photo_text_1_s_not_read_yet, total - coverage.indexed))
+        if (coverage.scope == "recent") parts.add(appString(R.string.photo_text_recent_photos_only))
+        if (coverage.scope == "chosen") parts.add(appString(R.string.photo_text_only_the_photos_you_chose))
+        if (coverage.access == "limited") parts.add(appString(R.string.photo_text_only_the_photos_you_selected))
         return parts.joinToString(" · ")
     }
 }
 
 /** "1 photo", "12 photos". */
 object PhotoCount {
-    fun text(count: Int): String = if (count == 1) "1 photo" else "${"%,d".format(count)} photos"
+    fun text(count: Int): String = appQuantity(R.plurals.photo_count, count, count)
 }
 
 /**
@@ -119,21 +122,21 @@ object PhotoCount {
  * asked until the person allows, never again after the server has it.
  */
 object PhotoRecapConsent {
-    const val TITLE = "Allow Photo Recap?"
-    const val TEXT = "Impo analyzes your photos on this phone. Your photos never leave it: Impo receives only a text description of them, such as dates and rough places."
+    val TITLE get() = appString(R.string.photo_text_allow_photo_recap_question)
+    val TEXT get() = appString(R.string.photo_text_impo_analyzes_your_photos_on)
 }
 
 object MyPhotosText {
     /** The start shows only the feature (contracts/photo-life.md, Flow): what is processed where is said in [PhotoRecapConsent]. */
-    const val INTRO = "Impo learns where you go, what you do and what you like from your photos. Search them by what's in them and ask about your life."
+    val INTRO get() = appString(R.string.photo_text_impo_learns_where_you_go)
     /** The profile card while the profile is off, before its Turn on. */
-    const val PROFILE_OFF = "Impo isn't learning from these photos now."
+    val PROFILE_OFF get() = appString(R.string.photo_text_impo_isnt_learning_from_these)
 
     fun rangeDetail(range: MyPhotosRange): String = when (range) {
-        MyPhotosRange.chosen -> "Only the photos and videos you pick."
-        MyPhotosRange.recent -> "Photos from the last 3 months, then every new photo. The fastest start."
-        MyPhotosRange.year -> "Photos from the last year, then every new photo."
-        MyPhotosRange.all -> "Every photo Impo may read. The most complete picture; a large library takes a while, best while charging."
+        MyPhotosRange.chosen -> appString(R.string.photo_text_only_the_photos_and_videos)
+        MyPhotosRange.recent -> appString(R.string.photo_text_photos_from_the_last_3)
+        MyPhotosRange.year -> appString(R.string.photo_text_photos_from_the_last_year)
+        MyPhotosRange.all -> appString(R.string.photo_text_every_photo_impo_may_read)
     }
 }
 

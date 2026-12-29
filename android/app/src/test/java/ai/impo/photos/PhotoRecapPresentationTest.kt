@@ -7,6 +7,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhotoRecapPresentationTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private fun group(id: String, kind: LifeGroup.Kind = LifeGroup.Kind.year, date: String? = null) =
         LifeGroup(id, kind, id, 20, 4, lastDay = date, facts = emptyMap(), sampleAssetIDs = listOf("a", "a", "b", "c", "d"), membersFingerprint = "f")
 
@@ -55,7 +56,7 @@ class PhotoRecapPresentationTest {
     }
     @Test fun readingUsesOnlyIndexedFieldsOfTheExactPhoto() {
         val result = Json.parseToJsonElement("""{"photos":[{"asset_id":"a","date":"2026-03-14 20:12","places":["Ramen shop"],"location":{"city":"Tokyo","country":"JP","neighborhood":"Shinjuku"},"labels":[{"label":"noodles","probability":0.95}],"food":{"dishes":["ramen"],"ingredients":["egg"]},"text":"private OCR"}]}""")
-        assertEquals(listOf("PLACE", "WHEN", "SEES", "FOOD"), PhotoRecapPresentation.reading(result, "a")!!.lines.map { it.label })
+        assertEquals(listOf(PhotoRecapPresentation.Field.Place, PhotoRecapPresentation.Field.When, PhotoRecapPresentation.Field.Shows, PhotoRecapPresentation.Field.Food), PhotoRecapPresentation.reading(result, "a")!!.lines.map { it.field })
         assertEquals("Ramen shop · Tokyo · JP", PhotoRecapPresentation.reading(result, "a")!!.lines.first().value)
         assertFalse(PhotoRecapPresentation.reading(result, "a").toString().contains("private OCR"))
         assertNull(PhotoRecapPresentation.reading(result, "other"))
@@ -63,7 +64,7 @@ class PhotoRecapPresentationTest {
     @Test fun readingNamesOnlyAKnownTripThatContainsThisPhoto() {
         val result = Json.parseToJsonElement("""{"photos":[{"asset_id":"a"}]}""")
         val trip = group("trip:tokyo", LifeGroup.Kind.trip, "2026-03-14")
-        assertEquals("TRIP", PhotoRecapPresentation.reading(result, "a", listOf(trip))!!.lines.single().label)
+        assertEquals(PhotoRecapPresentation.Field.Trip, PhotoRecapPresentation.reading(result, "a", listOf(trip))!!.lines.single().field)
         assertTrue(PhotoRecapPresentation.reading(result, "a", listOf(trip.copy(sampleAssetIDs = listOf("other"))))!!.lines.isEmpty())
     }
     @Test fun missingReadingFieldsStayAbsent() {

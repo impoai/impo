@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gadget_shop_official">官方小设备</string>
+    <string name="gadget_shop_build_your_own">自己动手做小设备</string>
+    <string name="gadget_shop_offer">你可以买一台小设备</string>
+    <string name="gadget_shop_offer_1">你可以买到%1$s</string>
+</resources>

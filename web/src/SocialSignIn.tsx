@@ -1,5 +1,8 @@
+import { t } from "./i18n/runtime";
 import { useState } from "react";
 import { useClerk } from "@clerk/react";
+import { chineseInterface } from "./i18n/languages";
+import { useInterfaceLanguage } from "./i18n/react";
 import { Button, VStack } from "./ui";
 import { clerkMessage } from "./PhoneBinding";
 import { socialMessage } from "./social-sign-in";
@@ -17,6 +20,7 @@ export const ssoCallbackPath = "/sso-callback";
  */
 export function SocialSignIn() {
   const clerk = useClerk();
+  const chinese = chineseInterface(useInterfaceLanguage().language);
   const [pending, setPending] = useState<SocialStrategy>();
   const [error, setError] = useState<string>();
   async function start(strategy: SocialStrategy) {
@@ -39,23 +43,26 @@ export function SocialSignIn() {
   return (
     <VStack gap={3} width="100%">
       <Button
-        label="Continue with Google"
+        label={pending === "oauth_apple" ? t("app.openingSign") : t("socialSignIn.continueWithApple")}
         variant="secondary"
-        width="100%"
-        icon={<GoogleMark />}
-        isLoading={pending === "oauth_google"}
-        isDisabled={!!pending && pending !== "oauth_google"}
-        onClick={() => void start("oauth_google")}
-      />
-      <Button
-        label="Continue with Apple"
-        variant="secondary"
+        className="apple-sign-in"
         width="100%"
         icon={<AppleMark />}
         isLoading={pending === "oauth_apple"}
         isDisabled={!!pending && pending !== "oauth_apple"}
         onClick={() => void start("oauth_apple")}
       />
+      {!chinese && (
+        <Button
+          label={pending === "oauth_google" ? t("app.openingSign") : t("socialSignIn.continueWithGoogle")}
+          variant="secondary"
+          width="100%"
+          icon={<GoogleMark />}
+          isLoading={pending === "oauth_google"}
+          isDisabled={!!pending && pending !== "oauth_google"}
+          onClick={() => void start("oauth_google")}
+        />
+      )}
       {error && (
         <p className="error" role="alert">
           {error}

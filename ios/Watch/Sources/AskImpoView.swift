@@ -21,8 +21,10 @@ struct AskImpoView: View {
                     Text("Listening…").font(.headline)
                         .accessibilityIdentifier("watch.question.recording")
                     Button { session.finishQuestion() } label: {
-                        Label("Send", systemImage: "stop.fill").frame(maxWidth: .infinity)
+                        Label("Send", systemImage: "arrow.up").frame(maxWidth: .infinity)
                     }.accessibilityIdentifier("watch.question.send")
+                    Button("Cancel", role: .cancel) { session.cancelQuestion() }
+                        .accessibilityIdentifier("watch.question.cancel")
                 } else if session.questionStarting {
                     ProgressView("Starting microphone…")
                 } else {
@@ -36,6 +38,15 @@ struct AskImpoView: View {
                     Text(session.questionStatusTitle)
                         .font(.headline).multilineTextAlignment(.center)
                         .accessibilityIdentifier("watch.question.status." + (record?.id ?? "empty"))
+                    if sent, let record, let credential = session.conversationCredential, record.question.owner == credential.owner {
+                        WatchQuestionReply(questionID: record.id, credential: credential).id(record.id)
+                        NavigationLink {
+                            WatchConversationReader(conversation: .main, credential: credential)
+                        } label: {
+                            Text("View conversation")
+                        }
+                            .accessibilityIdentifier("watch.question.view-conversation")
+                    }
                     if record?.isPending == true {
                         Text(session.questionStatusDetail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         if session.canRetryQuestion {
@@ -51,10 +62,11 @@ struct AskImpoView: View {
                     Text(error).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 if session.active == nil {
-                    Text(session.questionRecording != nil ? "Up to 2 minutes. Tap Send when done." : "Only your latest unsent voice message is kept.")
+                    Text(session.questionRecording != nil ? "Sends when you stop talking." : "Only your latest unsent voice message is kept.")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
             }.padding(.horizontal, 4)
+                .buttonBorderShape(.roundedRectangle(radius: 20))
         }
         .containerBackground(for: .navigation) { WatchFrostedBackground() }
         .navigationTitle("Ask Impo")

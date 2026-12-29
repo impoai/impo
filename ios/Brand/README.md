@@ -24,7 +24,11 @@ The Watch app refreshes widget timelines on launch so existing face
 placements receive the renamed configuration and artwork. App Shortcuts require
 a system glyph: Start Rewind uses backward.fill, while Ask Impo uses mic.fill.
 
-Ask Impo retains the original full-color in-app Impo mark. The iPhone, iPad and Watch launcher icons use the Icon Composer files in `App/Resources/AppIcon.icon` and `Watch/AppIcon.icon`; `scripts/frosted-art.py --icon` generates both. The default agent look (stored value 3) uses the separate `AvatarImpo` asset from the same tile. The plain mark and Rewind artwork are unchanged.
+Ask Impo uses the smiling chat mark. `npm run brand:assets` renders the iPhone and iPad
+Icon Composer layers, the opaque Watch tile and the two appearances of the default
+agent look (stored value 3). The Watch uses a tall transparent image for Ask Impo
+and the original square for Rewind. Cache each mark separately at its display size
+so both fit WidgetKit's image limits and keep their proportions.
 Brand images must never inherit a button's foreground tint. Android's system
 notification small icon uses the Rewind artwork's alpha silhouette.
 

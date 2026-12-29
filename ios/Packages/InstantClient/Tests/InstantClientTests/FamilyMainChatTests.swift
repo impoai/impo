@@ -25,7 +25,7 @@ final class FamilyMainChatTests: XCTestCase {
         XCTAssertEqual(MainChatMentions.completing("no mention", with: "impo"), "no mention")
     }
 
-    func testAgentButtonAppendsOneMentionWithoutChangingTheDraft() {
+    func testLegacyMentionInsertionPreservesTheDraft() {
         for (draft, name, expected) in [
             ("", "impo", "@impo "),
             ("Dinner at seven", "impo", "Dinner at seven @impo "),
@@ -44,6 +44,15 @@ final class FamilyMainChatTests: XCTestCase {
             XCTAssertTrue(MainChatMentions.mentionsAgent(result))
             XCTAssertEqual(MainChatMentions.appendingAgent(to: result, name: name), result)
         }
+    }
+
+    func testExplicitGroupAgentRoutePersistsAndPreservesTheText() throws {
+        let route = try JSONDecoder().decode(MainChatRoute.self, from: JSONEncoder().encode(MainChatRoute.familyAskAgent))
+        let fields: [String: JSONValue] = ["text": .string("Can you check Friday?")]
+        XCTAssertTrue(route.isFamilyAgent)
+        XCTAssertEqual(route.messageBody(fields), .object(fields.merging(["addressedTo": .string("agent")]) { _, value in value }))
+        XCTAssertEqual(MainChatRoute.familyAgent.messageBody(fields), .object(fields))
+        XCTAssertEqual(MainChatRoute.agent.messageBody(fields), .object(fields))
     }
 
     func testProfileCarriesThePreviewOnlyWhenTheServerSaysSo() throws {

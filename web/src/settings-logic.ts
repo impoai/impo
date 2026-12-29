@@ -1,10 +1,13 @@
+import { interfaceLanguage, t } from "./i18n/runtime";
 import { languageName } from "./language-region";
-import { familyText } from "./family";
-import type { SpeechInput } from "./api/types";
+import type { Plan, SpeechInput } from "./api/types";
+import { planOtherStores } from "./billing";
 
 export const spacePanels = [
   "agent",
+  "instructions",
   "model",
+  "boost",
   "usage",
   "language",
   "today",
@@ -14,13 +17,18 @@ export const spacePanels = [
 ] as const;
 export const settingsPanels = [
   "account",
+  "plan",
+  "plan-usage",
   ...spacePanels,
   "notifications",
   "privacy",
   "voice",
   "family",
   "appearance",
+  "device-language",
   "computer",
+  "storage",
+  "app-updates",
   "debug",
   "support",
   "about",
@@ -30,9 +38,12 @@ export type SettingsPanel = (typeof settingsPanels)[number];
 export function settingsPanel(
   hash: string,
   desktop: boolean,
-  debug: boolean,
+  search = "",
 ): SettingsPanel | "" {
   const raw = hash.replace(/^#/, "");
+  const billing = new URLSearchParams(search).get("billing");
+  if ((!raw || raw === "account") && (billing === "success" || billing === "canceled" || billing === "returned"))
+    return "plan";
   const aliases: Record<string, string> = {
     "about-you": "memory",
     general: "appearance",
@@ -40,45 +51,78 @@ export function settingsPanel(
   };
   const id = aliases[raw] ?? raw;
   return settingsPanels.includes(id as SettingsPanel) &&
-    (id !== "computer" || desktop) &&
-    (id !== "debug" || debug)
+    (desktop || (id !== "computer" && id !== "app-updates"))
     ? (id as SettingsPanel)
     : "";
 }
+
+export function settingsParent(panel: SettingsPanel | "", _group: boolean): SettingsPanel | "" {
+  if (panel === "plan-usage") return "plan";
+  if (panel === "boost") return "family";
+  if (panel === "debug") return "about";
+  if (panel === "language" || panel === "instructions") return "agent";
+  return "";
+}
+
+export function planTierLabel(plan: Plan | undefined): string | undefined {
+  if (plan?.tier === "pro") return t("settings.planPro");
+  if (plan?.tier === "free") return t("settings.free");
+  return undefined;
+}
+
+export function planSummary(plan: Plan): string | undefined {
+  if (plan.tier === "free") return t("settings.freeProAddsPowerMode");
+  if (!plan.expiresAt) return undefined;
+  const date = new Date(plan.expiresAt);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return t("settings.planRenewal", { renewal: plan.willRenew === false ? "ends" : "renews", date });
+}
+
+export function planBillingProvider(plan: Plan): string | undefined {
+  return plan.tier === "pro" && plan.store ? t("settings.planBillingProvider", { store: plan.store }) : undefined;
+}
+export function planDuplicateNotice(plan: Plan | undefined): string | undefined {
+  const others = planOtherStores(plan);
+  if (!others) return undefined;
+  if (!others.length) return t("settings.planDuplicate");
+  const places = new Intl.ListFormat(interfaceLanguage(), { type: "conjunction" })
+    .format(others.map((store) => t("settings.planPlace", { store })));
+  return t("settings.planDuplicateOn", { places });
+}
+export function deletionSubscriptionTexts(plan: Plan | undefined, loaded: boolean): string[] {
+  if (!loaded) return [t("settings.deletionSubscriptionUnknown")];
+  if (plan?.tier !== "pro") return [];
+  const texts = [plan.store, ...(planOtherStores(plan) ?? [])].flatMap((store) =>
+    store === "apple"
+      ? [t("settings.deletionSubscriptionApple")]
+      : store === "google"
+        ? [t("settings.deletionSubscriptionGoogle")]
+        : store === "stripe"
+          ? [t("settings.deletionSubscriptionWebsite")]
+          : [],
+  );
+  return texts.length ? [...new Set(texts)] : [t("settings.deletionSubscriptionUnknown")];
+}
 export function spaceHeading(family?: string): string {
-  return family ? `Group space · ${family}` : "Your space";
-}
-export function spaceFooter(family?: string, members?: number): string {
-  return family
-    ? `Everyone in ${family}${members === undefined ? "" : ` (${members} people)`} sees and changes these.`
-    : "Only you see and change these. Switch spaces in the sidebar.";
-}
-export function countSummary(
-  count: number | undefined,
-  memories = false,
-): string {
-  if (count === undefined) return "Loading…";
-  if (count === 0) return memories ? "No memories" : "None";
-  return memories
-    ? `${count} ${count === 1 ? "memory" : "memories"}`
-    : String(count);
+  return family ? t("settingsLogic.groupSpaceFamily", { family }) : t("settingsLogic.yourSpace");
 }
 export const speechInputChoices: readonly { value: SpeechInput; label: string }[] = [
-  { value: "doubao", label: "Doubao (ByteDance)" },
-  { value: "gemini", label: "Gemini (Google)" },
+  { value: "doubao", get label() { return t("settingsLogic.doubaoBytedance"); } },
+  { value: "gemini", get label() { return t("settingsLogic.geminiGoogle"); } },
 ];
-export const speechInputFooter = "Doubao is best for Chinese. Gemini is best for other languages.";
+export const speechInputFooter = () =>
+  t(interfaceLanguage().startsWith("zh") ? "settingsLogic.voiceInputChinese" : "settingsLogic.voiceInputChoose");
 export function speechInputSummary(value: SpeechInput | undefined): string | undefined {
   return speechInputChoices.find((choice) => choice.value === value)?.label;
 }
 export function languageSummary(languages?: string[]): string {
-  return languages?.length ? languages.map(languageName).join(", ") : "Not set";
+  return languages?.length ? new Intl.ListFormat(interfaceLanguage(), { type: "unit" }).format(languages.map(languageName)) : t("settingsLogic.notSet");
 }
 export function notificationSummary(
   settings: Record<string, boolean> | undefined,
   familyShown: boolean,
 ): string {
-  if (!settings) return "Loading…";
+  if (!settings) return t("settings.loading");
   const keys = [
     "chat",
     "tasks",
@@ -91,41 +135,31 @@ export function notificationSummary(
   const values = keys
     .map((key) => settings[key])
     .filter((value) => typeof value === "boolean");
-  if (!values.length) return "Unavailable";
+  if (!values.length) return t("settings.unavailable");
   return values.every(Boolean)
-    ? "All on"
+    ? t("settingsLogic.all")
     : values.some(Boolean)
-      ? "Some off"
-      : "All off";
+      ? t("settingsLogic.someOff")
+      : t("settingsLogic.allOff");
 }
-export function usageSummary(
-  percent: number | undefined,
-  failed: boolean,
-): string {
-  if (percent !== undefined) return `${percent}% used`;
-  return failed ? "Unavailable" : "Loading…";
+export function weekdayTime(at: string, locale?: string, timeZone?: string) {
+  const date = new Date(at);
+  return {
+    weekday: date.toLocaleDateString(locale ?? interfaceLanguage(), { weekday: "long", timeZone }),
+    time: date.toLocaleTimeString(locale ?? interfaceLanguage(), { hour: "numeric", minute: "2-digit", timeZone }),
+  };
 }
 export function usageResets(
   resetsAt: string,
   locale?: string,
   timeZone?: string,
 ): string {
-  const at = new Date(resetsAt);
-  const weekday = at.toLocaleDateString(locale, { weekday: "long", timeZone });
-  const time = at.toLocaleTimeString(locale, {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone,
-  });
-  return `Resets ${weekday} ${time}`;
+  return t("settingsLogic.resetsWeekdayTime", weekdayTime(resetsAt, locale, timeZone));
 }
-export function usageSpent(percent: number, group = false): string | undefined {
-  if (percent < 100) return undefined;
-  return group ? "The group owner's weekly allowance is used up. Impo uses a lighter model until it resets."
-    : "This week's usage is used up. Impo uses a lighter model until it resets.";
+export function usageSpent(percent: number): string | undefined {
+  return percent < 100 ? undefined : t("settingsLogic.thisWeekSUsageUsed");
 }
 
-export function usageFooter(pro: boolean, group = false): string {
-  if (group) return "The group owner's Personal space and all their groups share this subscription and weekly allowance.";
-  return `${familyText.sharedBilling}${pro ? "" : " Impo Pro includes more every week."}`;
+export function usageFooter(group = false): string {
+  return t(group ? "usageSettings.groupFooter" : "usageSettings.personalFooter");
 }

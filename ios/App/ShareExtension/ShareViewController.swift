@@ -8,9 +8,10 @@ final class ShareViewController: UIViewController {
     private let status = UILabel()
 
     override func viewDidLoad() {
+        ExtensionCrashReporting.start(surface: "ios_share")
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        status.text = "Sending to Impo…"
+        status.text = String(localized: "Sending to Impo…")
         status.font = .preferredFont(forTextStyle: .headline)
         status.textAlignment = .center
         status.numberOfLines = 0
@@ -31,28 +32,28 @@ final class ShareViewController: UIViewController {
 
     private func collect(_ providers: [NSItemProvider]) async {
         let id = UUID().uuidString.lowercased()
-        guard let folder = SharedInbox.folder(for: id) else { return fail("Impo couldn't receive this share. Open Impo and attach it from the composer.") }
+        guard let folder = SharedInbox.folder(for: id) else { return fail(String(localized: "Impo couldn't receive this share. Open Impo and attach it from the composer.")) }
         var texts: [String] = []
         var files: [SharedInbox.Item.File] = []
         var problem: String?
         for provider in providers {
             do {
                 if let file = try await copyFile(provider, into: folder, index: files.count) {
-                    guard files.count < SharedInbox.maxFiles else { problem = "Impo sends up to eight files at a time. The first eight were sent."; continue }
+                    guard files.count < SharedInbox.maxFiles else { problem = String(localized: "Impo sends up to eight files at a time. The first eight were sent."); continue }
                     files.append(file)
                 } else if let text = try await loadText(provider), !text.isEmpty, !texts.contains(text) {
                     texts.append(text)
                 }
             } catch let error as ShareError { problem = error.message }
-              catch { problem = "Couldn't open a shared file. Save it to your iPhone and share it again." }
+              catch { problem = String(localized: "Couldn't open a shared file. Save it to your iPhone and share it again.") }
         }
-        let text = String(texts.joined(separator: "\n").prefix(32_768))
+        let text = texts.joined(separator: "\n")
         guard !text.isEmpty || !files.isEmpty else {
             SharedInbox.remove(id)
-            return fail(problem ?? "There was nothing Impo could send in that share.")
+            return fail(problem ?? String(localized: "There was nothing Impo could send in that share."))
         }
         do { try SharedInbox.save(.init(text: text, files: files, problem: problem, createdAt: Date()), id: id) }
-        catch { SharedInbox.remove(id); return fail("Impo couldn't receive this share. Open Impo and attach it from the composer.") }
+        catch { SharedInbox.remove(id); return fail(String(localized: "Impo couldn't receive this share. Open Impo and attach it from the composer.")) }
         open(SharedInbox.openURL(id))
         extensionContext?.completeRequest(returningItems: nil)
     }
@@ -70,7 +71,7 @@ final class ShareViewController: UIViewController {
             if imageData == nil { imageData = try? await provider.data(type: .image) }
         }
         if let image = imageType, let data = imageData, !data.isEmpty {
-            guard data.count <= SharedInbox.maxBytes else { throw ShareError("Impo accepts files up to 10 MB.") }
+            guard data.count <= SharedInbox.maxImageBytes else { throw ShareError(String(localized: "Impo accepts files up to 10 MB.")) }
             let name = "\(suggested.map { ($0 as NSString).deletingPathExtension } ?? "Photo-\(UUID().uuidString.prefix(8))").\(image.preferredFilenameExtension ?? "jpg")"
             let target = folder.appendingPathComponent("\(index)-\(name)")
             try data.write(to: target)
@@ -83,8 +84,10 @@ final class ShareViewController: UIViewController {
         var name = (suggested ?? copied).replacingOccurrences(of: "/", with: "-")
         if (name as NSString).pathExtension.isEmpty, let ext = document.preferredFilenameExtension { name += ".\(ext)" }
         let size = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size > 0, size <= SharedInbox.maxBytes else { throw ShareError("Impo accepts files up to 10 MB.") }
-        return .init(name: name, mediaType: SharedInbox.mediaType(document), path: target.lastPathComponent)
+        let mediaType = SharedInbox.mediaType(document, fileName: name)
+        guard size > 0 else { throw CocoaError(.fileReadCorruptFile) }
+        guard size <= SharedInbox.maxBytes || SharedInbox.isVideo(mediaType) || mediaType.lowercased().hasPrefix("image/") && size <= SharedInbox.maxImageBytes else { throw ShareError(String(localized: "Impo accepts files up to 10 MB.")) }
+        return .init(name: name, mediaType: mediaType, path: target.lastPathComponent)
     }
 
     private func loadText(_ provider: NSItemProvider) async throws -> String? {

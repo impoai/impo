@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_hold_too_short">Message too short</string>
+    <string name="voice_hold_release_cancel">Release to cancel</string>
+    <string name="voice_hold_to_text">To text</string>
+    <string name="voice_hold_release_edit">Release to edit the text</string>
+    <string name="voice_hold_release_send">Release to send</string>
+    <string name="voice_hold_release_insert">Release to insert</string>
+    <string name="voice_hold_countdown">Recording ends in %1$d s</string>
+    <string name="voice_hold_no_words">No words recognized</string>
+    <string name="voice_hold_send_original">Send original voice</string>
+    <string name="voice_note_text">Text</string>
+    <string name="voice_hold_unsaved">This recording is not saved. Free up space and retry before you close Impo.</string>
+    <string name="voice_hold_not_prepared">Couldn\'t prepare this recording. Try again.</string>
+    <string name="voice_note_label">Voice message, %1$d seconds</string>
+    <string name="voice_note_unplayed">Not played</string>
+    <string name="voice_note_unsaved">Not saved yet</string>
+    <string name="voice_note_failed">Couldn\'t play this voice message.</string>
+    <string name="voice_note_to_text">Convert to text</string>
+    <string name="voice_note_hide_text">Hide text</string>
+</resources>

@@ -1,19 +1,43 @@
 import type { FeedCard, FeedMedia } from "./api/types";
 import { isDeliveredImage } from "./delivered-images";
+import { interfaceLanguage, t } from "./i18n/runtime";
 
-export const MOMENTS_CARD_VERSION = 5;
-const MEDIA_LIMIT = 4;
+export const MOMENTS_CARD_VERSION = 6;
+const MEDIA_LIMIT = 9;
+
+export function momentGame(card: Pick<FeedCard, "action">): string | undefined {
+  const target = card.action?.kind === "open_game" ? card.action.target : undefined;
+  return target && /^[a-z][a-z0-9-]{0,39}$/.test(target) && !target.startsWith("u-") ? target : undefined;
+}
 
 export function briefListPath(options: {
   limit: number;
   cursor?: string;
+  date?: string;
 }): string {
   const query = new URLSearchParams({
     limit: String(options.limit),
     cardVersion: String(MOMENTS_CARD_VERSION),
   });
   if (options.cursor) query.set("cursor", options.cursor);
+  if (options.date) query.set("date", options.date);
   return `/today/briefs?${query}`;
+}
+
+export function printMomentPost(feed: HTMLElement, postIds: string | readonly string[]) {
+  const view = feed.ownerDocument.defaultView;
+  const wanted = new Set(typeof postIds === "string" ? [postIds] : postIds);
+  const children = Array.from(feed.children);
+  const posts = children.filter((child) => wanted.has(child.getAttribute("data-moment-post-id") ?? ""));
+  if (!view || !posts.length) return;
+
+  for (const child of children) child.toggleAttribute("data-print-excluded", !posts.includes(child));
+  for (const post of posts) post.setAttribute("data-print-selected-post", "");
+  view.addEventListener("afterprint", () => {
+    for (const child of children) child.removeAttribute("data-print-excluded");
+    for (const post of posts) post.removeAttribute("data-print-selected-post");
+  }, { once: true });
+  view.print();
 }
 
 const positive = (value: unknown): value is number =>
@@ -30,7 +54,7 @@ export function cardMedia(
       if (!item || typeof item !== "object") return [];
       const { fileId, mediaType, alt, width, height } =
         item as Partial<FeedMedia>;
-      if (typeof fileId !== "string" || !/^[^/]{1,256}$/.test(fileId))
+      if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(fileId))
         return [];
       if (
         typeof mediaType !== "string" ||
@@ -99,7 +123,7 @@ function zonedDay(date: Date, timeZone?: string) {
 export function momentTimeLabel(
   value: string,
   now: number | Date = Date.now(),
-  locale?: string,
+  locale: string = interfaceLanguage(),
   timeZone?: string,
 ): string {
   const at = new Date(value);
@@ -124,7 +148,7 @@ export function momentTimeLabel(
       minute: "2-digit",
       timeZone: zone,
     });
-  if (same(posted, yesterday)) return "Yesterday";
+  if (same(posted, yesterday)) return t("messageTime.yesterday");
   return at.toLocaleDateString(locale, {
     month: "short",
     day: "numeric",

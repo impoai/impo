@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { descendantSelectors } from "./descendant-selectors";
 
 // Settings names the Web package version and the commit it was built from.
 const webVersion = JSON.parse(
@@ -25,6 +26,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    descendantSelectors(),
     {
       name: "impo-app-redirect",
       configureServer(server) {

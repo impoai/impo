@@ -4,37 +4,108 @@ export interface CursorWrite {
   coversNewest: boolean;
 }
 
-export interface CursorReporterOptions {
-  send: (write: CursorWrite) => Promise<number>;
-  visible: () => boolean;
-  delayMs?: number;
-  setTimer?: (run: () => void, ms: number) => unknown;
-  clearTimer?: (timer: unknown) => void;
+export interface PendingReadStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
 }
-
-export const CURSOR_REPORT_DELAY_MS = 1000;
 
 const key = (sessionId: string) => sessionId.toLowerCase();
 
-export class CursorReporter {
-  private known = new Map<string, number>();
-  private pending = new Map<string, CursorWrite>();
-  private timers = new Map<string, unknown>();
-  private writing = new Set<string>();
-  private leaving = new Set<string>();
-  private readonly delayMs: number;
-  private readonly setTimer: (run: () => void, ms: number) => unknown;
-  private readonly clearTimer: (timer: unknown) => void;
-  constructor(private readonly options: CursorReporterOptions) {
-    this.delayMs = options.delayMs ?? CURSOR_REPORT_DELAY_MS;
-    this.setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms));
-    this.clearTimer =
-      options.clearTimer ??
-      ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
+export class PendingReads {
+  private entries: Readonly<Record<string, number>>;
+  private answered: Readonly<Record<string, number>> = {};
+  private held: Readonly<Record<string, number>>;
+  private listeners = new Set<() => void>();
+  constructor(
+    private readonly storage: PendingReadStorage | undefined,
+    private readonly storageKey: string,
+  ) {
+    this.entries = this.load();
+    this.held = this.entries;
   }
 
+  snapshot = (): Readonly<Record<string, number>> => this.entries;
+
+  positions = (): Readonly<Record<string, number>> => this.held;
+
+  get(sessionId: string): number | undefined {
+    return this.entries[key(sessionId)];
+  }
+
+  add(sessionId: string, seq: number) {
+    const id = key(sessionId);
+    if ((this.entries[id] ?? -1) >= seq) return;
+    this.change({ ...this.entries, [id]: seq });
+  }
+
+  settle(sessionId: string, seq: number, stored = seq) {
+    const id = key(sessionId);
+    if (Number.isSafeInteger(stored) && stored > (this.answered[id] ?? -1))
+      this.answered = { ...this.answered, [id]: stored };
+    const entry = this.entries[id];
+    if (entry === undefined || entry > seq) return;
+    const { [id]: _settled, ...rest } = this.entries;
+    this.change(rest);
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private change(next: Record<string, number>) {
+    this.entries = next;
+    const held = { ...this.answered };
+    for (const [id, seq] of Object.entries(next)) held[id] = Math.max(held[id] ?? -1, seq);
+    this.held = held;
+    try {
+      this.storage?.setItem(this.storageKey, JSON.stringify(next));
+    } catch {}
+    this.listeners.forEach((listener) => listener());
+  }
+
+  private load(): Record<string, number> {
+    try {
+      const raw = JSON.parse(this.storage?.getItem(this.storageKey) ?? "{}") as unknown;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+      return Object.fromEntries(Object.entries(raw).filter(([, seq]) =>
+        typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0));
+    } catch {
+      return {};
+    }
+  }
+}
+
+const stores = new Map<string, PendingReads>();
+export function pendingReadsFor(account: string, storage: PendingReadStorage | undefined): PendingReads {
+  const storageKey = `impo.pendingReads:${account}`;
+  let store = stores.get(storageKey);
+  if (!store) {
+    store = new PendingReads(storage, storageKey);
+    stores.set(storageKey, store);
+  }
+  return store;
+}
+
+export interface CursorReporterOptions {
+  send: (write: CursorWrite) => Promise<number>;
+  visible: () => boolean;
+  pending: PendingReads;
+}
+
+export class CursorReporter {
+  private known = new Map<string, number>();
+  private writing = new Set<string>();
+  private covering = new Map<string, boolean>();
+  private closed = false;
+  constructor(private readonly options: CursorReporterOptions) {}
+
   cursor(sessionId: string): number | undefined {
-    return this.known.get(key(sessionId));
+    const known = this.known.get(key(sessionId));
+    const pending = this.options.pending.get(sessionId);
+    return known === undefined ? pending : pending === undefined ? known : Math.max(known, pending);
   }
 
   learn(sessionId: string, seq: number) {
@@ -44,75 +115,43 @@ export class CursorReporter {
   }
 
   report(sessionId: string, seq: number, coversNewest: boolean) {
-    if (!Number.isSafeInteger(seq) || seq < 0 || this.covers(sessionId, seq))
-      return;
+    if (!Number.isSafeInteger(seq) || seq < 0 || this.closed) return;
+    const cursor = this.cursor(sessionId);
+    if (cursor !== undefined && seq <= cursor) return;
     if (!this.options.visible()) return;
-    const id = key(sessionId);
-    const waiting = this.pending.get(id);
-    if (!waiting || seq >= waiting.seq)
-      this.pending.set(id, { sessionId, seq, coversNewest });
-    this.cancelTimer(id);
-    this.timers.set(
-      id,
-      this.setTimer(() => {
-        this.timers.delete(id);
-        void this.write(id, true);
-      }, this.delayMs),
-    );
+    this.learn(sessionId, seq);
+    this.covering.set(key(sessionId), coversNewest);
+    this.options.pending.add(sessionId, seq);
+    void this.write(sessionId);
   }
 
-  leave(sessionId: string) {
-    const id = key(sessionId);
-    if (!this.timers.has(id)) return;
-    this.cancelTimer(id);
-    if (this.writing.has(id)) this.leaving.add(id);
-    else void this.write(id, false);
+  flush() {
+    if (this.closed) return;
+    for (const sessionId of Object.keys(this.options.pending.snapshot()))
+      void this.write(sessionId);
   }
 
   close() {
-    for (const id of [...this.timers.keys()]) this.cancelTimer(id);
-    this.pending.clear();
+    this.closed = true;
   }
 
-  private covers(sessionId: string, seq: number) {
-    const known = this.known.get(key(sessionId));
-    return known !== undefined && seq <= known;
-  }
-
-  private cancelTimer(id: string) {
-    const timer = this.timers.get(id);
-    if (timer === undefined) return;
-    this.clearTimer(timer);
-    this.timers.delete(id);
-  }
-
-  private async write(id: string, onScreen: boolean) {
-    const write = this.pending.get(id);
-    if (!write || this.writing.has(id)) return;
-    if (this.covers(id, write.seq)) {
-      this.pending.delete(id);
-      return;
-    }
-    if (onScreen && !this.options.visible()) return;
-    this.pending.delete(id);
+  private async write(sessionId: string) {
+    const id = key(sessionId);
+    const seq = this.options.pending.get(id);
+    if (seq === undefined || this.writing.has(id) || this.closed) return;
     this.writing.add(id);
-    const before = this.known.get(id);
-    this.known.set(id, write.seq);
+    let answered = false;
     try {
-      const stored = await this.options.send(write);
-      if (!Number.isSafeInteger(stored) || stored < 0) return;
-      if (stored < write.seq && this.known.get(id) === write.seq)
-        this.known.set(id, stored);
+      const stored = await this.options.send({ sessionId, seq, coversNewest: this.covering.get(id) ?? false });
+      answered = true;
+      this.options.pending.settle(id, seq, stored);
+      if (Number.isSafeInteger(stored) && stored >= 0 && stored < seq && this.known.get(id) === seq) this.known.set(id, stored);
       else this.learn(id, stored);
     } catch {
-      if (this.known.get(id) !== write.seq) return;
-      if (before === undefined) this.known.delete(id);
-      else this.known.set(id, before);
+      answered = false;
     } finally {
       this.writing.delete(id);
-      const left = this.leaving.delete(id);
-      if (this.pending.has(id) && !this.timers.has(id))
-        void this.write(id, onScreen && !left);
+      if (answered && (this.options.pending.get(id) ?? -1) > seq) void this.write(sessionId);
     }
   }
 }

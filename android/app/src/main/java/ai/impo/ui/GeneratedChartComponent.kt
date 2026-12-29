@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import ai.impo.appString
+import ai.impo.R
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Canvas
@@ -88,14 +90,14 @@ class GeneratedChartComponent(id: String) : A2UIComponent(id, "Chart"), OnChartV
         val status = TextView(context).apply { setTextColor(text); textSize = 12f; maxLines = 2 }
         detail = status
         fun empty(message: String) { status.text = message; host.addView(status) }
-        val data = model ?: return empty("Chart data is unavailable.")
-        if (data.count == 0) return empty("No chart data.")
+        val data = model ?: return empty(appString(R.string.generated_chart_component_chart_data_is_unavailable))
+        if (data.count == 0) return empty(appString(R.string.generated_chart_component_no_chart_data))
         val circular = kind == "pie" || kind == "donut"
-        if (circular && data.series[0].data.all { it.value == 0.0 }) return empty("No positive values to display.")
+        if (circular && data.series[0].data.all { it.value == 0.0 }) return empty(appString(R.string.generated_chart_component_no_positive_values_to_display))
         val colors = (1..8).map { color("chart-series-$it-color", Color.BLUE) }
         val chart: Chart<*> = if (circular) {
             PieChart(context).apply {
-                val entries = data.series[0].data.mapIndexed { i, point -> PieEntry(point.value.toFloat(), data.label(i)) }
+                val entries = data.series[0].data.mapIndexed { i, point -> PieEntry(point.value.toFloat(), data.displayLabel(i)) }
                 val set = PieDataSet(entries, "").apply { setColors(colors); setDrawValues(false); sliceSpace = 2f }
                 this.data = PieData(set)
                 isDrawHoleEnabled = kind == "donut"; holeRadius = 58f; setHoleColor(Color.TRANSPARENT)
@@ -106,7 +108,7 @@ class GeneratedChartComponent(id: String) : A2UIComponent(id, "Chart"), OnChartV
                 BarChart(context).apply {
                     val width = 0.8f / data.series.size
                     val sets = data.series.mapIndexed { index, series ->
-                        BarDataSet(series.data.mapIndexed { i, point -> BarEntry(i - 0.4f + (index + 0.5f) * width, point.value.toFloat()) }, data.name(index)).apply {
+                        BarDataSet(series.data.mapIndexed { i, point -> BarEntry(i - 0.4f + (index + 0.5f) * width, point.value.toFloat()) }, data.displayName(index)).apply {
                             color = colors[index]; setDrawValues(false)
                         }
                     }
@@ -115,7 +117,7 @@ class GeneratedChartComponent(id: String) : A2UIComponent(id, "Chart"), OnChartV
             } else {
                 LineChart(context).apply {
                     val sets = data.series.mapIndexed { index, series ->
-                        LineDataSet(series.data.mapIndexed { i, point -> Entry(i.toFloat(), point.value.toFloat()) }, data.name(index)).apply {
+                        LineDataSet(series.data.mapIndexed { i, point -> Entry(i.toFloat(), point.value.toFloat()) }, data.displayName(index)).apply {
                             color = colors[index]; setCircleColor(colors[index]); lineWidth = 2f; circleRadius = 3f
                             setDrawCircleHole(false); setDrawValues(false)
                         }
@@ -129,7 +131,7 @@ class GeneratedChartComponent(id: String) : A2UIComponent(id, "Chart"), OnChartV
                     position = XAxis.XAxisPosition.BOTTOM; granularity = 1f
                     axisMinimum = -0.5f; axisMaximum = data.count - 0.5f
                     valueFormatter = object : ValueFormatter() {
-                        override fun getFormattedValue(value: Float): String = value.roundToInt().let { if (it in 0 until data.count) data.label(it) else "" }
+                        override fun getFormattedValue(value: Float): String = value.roundToInt().let { if (it in 0 until data.count) data.displayLabel(it) else "" }
                     }
                     setLabelCount(minOf(5, data.count), false)
                     textColor = text; axisLineColor = grid; setDrawGridLines(false)
@@ -164,10 +166,10 @@ class GeneratedChartComponent(id: String) : A2UIComponent(id, "Chart"), OnChartV
             description.isEnabled = false
             legend.textColor = text; legend.isWordWrapEnabled = true; legend.setDrawInside(false)
             legend.isEnabled = !circular || data.count <= 8
-            setNoDataText("No chart data."); setNoDataTextColor(text); setBackgroundColor(Color.TRANSPARENT)
+            setNoDataText(appString(R.string.generated_chart_component_no_chart_data)); setNoDataTextColor(text); setBackgroundColor(Color.TRANSPARENT)
             setOnChartValueSelectedListener(this@GeneratedChartComponent)
-            contentDescription = ((properties["accessibility"] as? Map<*, *>)?.get("label") as? String ?: "$kind chart") + ". " +
-                data.series.mapIndexed { index, series -> data.name(index) + ": " + series.data.mapIndexed { i, point -> "${data.label(i)} ${number.format(point.value)}" }.joinToString(", ") }.joinToString(". ")
+            contentDescription = ((properties["accessibility"] as? Map<*, *>)?.get("label") as? String ?: appString(R.string.generated_chart_component_1_s_chart, kind)) + ". " +
+                data.series.mapIndexed { index, series -> data.displayName(index) + ": " + series.data.mapIndexed { i, point -> appString(R.string.generated_chart_component_1_s_2_s, data.displayLabel(i), number.format(point.value)) }.joinToString(", ") }.joinToString(". ")
         }
         val density = context.resources.displayMetrics.density
         val height = maxOf(host.layoutParams?.height ?: 0, (160 * density).toInt())
@@ -179,8 +181,8 @@ class GeneratedChartComponent(id: String) : A2UIComponent(id, "Chart"), OnChartV
         val data = model
         val (series, point) = selected ?: (-1 to -1)
         detail?.text = if (data != null && series in data.series.indices && point in data.series[series].data.indices)
-            "${data.name(series)} · ${data.label(point)}: ${number.format(data.series[series].data[point].value)}"
-        else "Tap a point to inspect its value."
+            appString(R.string.generated_chart_component_1_s_2_s_3, data.displayName(series), data.displayLabel(point), number.format(data.series[series].data[point].value))
+        else appString(R.string.generated_chart_component_tap_a_point_to_inspect)
     }
     override fun onValueSelected(entry: Entry?, highlight: Highlight?) {
         highlight ?: return
@@ -188,3 +190,8 @@ class GeneratedChartComponent(id: String) : A2UIComponent(id, "Chart"), OnChartV
     }
     override fun onNothingSelected() { selected = null; updateDetail() }
 }
+
+
+private fun GeneratedChart.displayLabel(index: Int): String = label(index) ?: ai.impo.interfaceInteger(index + 1)
+
+private fun GeneratedChart.displayName(index: Int): String = name(index) ?: appString(R.string.chart_series_number, index + 1)

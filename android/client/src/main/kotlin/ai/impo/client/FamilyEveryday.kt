@@ -1,5 +1,6 @@
 package ai.impo.client
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -20,22 +21,21 @@ import java.time.Instant
 @Serializable data class CodeInvite(
     val family: CodeInviteFamily,
     val from: FamilyPerson,
-    /** The address an email invite went to; null for a code invite. A client never needs it to join. */
-    val email: String? = null,
-    val contact: String? = null,
-    val expiresAt: String = "",
+    val expiresAt: String,
 )
-@Serializable data class CodeInviteFamily(val name: String, val people: List<CodeInvitePerson> = emptyList())
+@Serializable data class CodeInviteFamily(val name: String, val people: List<CodeInvitePerson> = emptyList(), val ownerId: String? = null)
 @Serializable data class CodeInvitePerson(val name: String, val imageUrl: String? = null)
 
-/** A new invite's code, shown once. */
-@Serializable data class InviteCode(val value: String, val expiresAt: String = "")
+@Serializable data class GroupCode(val value: String, val link: String, val expiresAt: String) {
+    fun isCurrent(now: Instant = Instant.now()): Boolean =
+        FamilyEverydayRules.normalizedCode(value) == value && link == "https://impo.ai/join/$value" &&
+            familyInstant(expiresAt)?.isAfter(now) == true
+}
 
 fun familyInstant(value: String?): Instant? = value?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
-/** `POST /family/members`: the invite, and its code when it is new (a lost answer's retry has none). */
-@Serializable data class FamilyMemberWithCode(val member: FamilyMember, val code: InviteCode? = null)
-@Serializable internal data class InviteCodeResponse(val code: InviteCode)
+@Serializable internal data class ActiveGroupCodeResponse(val code: GroupCode?)
+@Serializable internal data class GroupCodeResponse(val code: GroupCode)
 @Serializable internal data class CodeInviteResponse(val invite: CodeInvite)
 @Serializable internal data class JoinedFamilyResponse(val family: Family)
 
@@ -78,8 +78,6 @@ object FamilyEverydayRules {
     fun codeIn(text: String): String? =
         Regex("(?i)\\b([A-HJ-KM-NP-Z2-9]{4})[\\s-]?([A-HJ-KM-NP-Z2-9]{4})\\b").find(text)?.value?.let(::normalizedCode)
 
-    /** The invite link for a code (contracts/family-everyday.md, Invite links). */
-    fun inviteLink(code: String): String = "https://impo.ai/join/${normalizedCode(code) ?: code}"
     /** The code in an invite link: `https://impo.ai/join/ABCD-EF23`, or the join page's `ai.impo://join?code=ABCD-EF23`. */
     fun inviteCode(link: String): String? {
         val uri = runCatching { URI(link.trim()) }.getOrNull() ?: return null
@@ -110,46 +108,63 @@ object FamilyEverydayRules {
         if (values.size != 1) null else normalizedCode(java.net.URLDecoder.decode(values.single()[1], "UTF-8"))
     }.getOrNull()
 
-    /** The person-facing message for a code error, else the Family one ([hasPersonal] as in [familyError]). */
-    fun message(error: Throwable, hasPersonal: Boolean): String = when ((error as? ApiException)?.code) {
-        "invalid_code" -> "That isn't an invite code. It has 8 letters and numbers, like ABCD-EF23."
-        "code_not_found" -> "That code doesn't match an invite. Check it against your invite."
-        "code_expired" -> "This code has expired. Ask the person who invited you for a new one."
-        "code_used" -> "This code was already used. If you joined before, sign in with the same email."
-        "already_in_this_family" -> "You're already in this group."
-        "rate_limited" -> "Too many tries. Wait a few minutes, then try again."
-        else -> familyError(error, hasPersonal)
-    }
+
 }
 
 /** Checks a code before anyone signs in: no account and no token are sent. */
-suspend fun checkInviteCode(baseUrl: String, code: String, http: okhttp3.OkHttpClient = okhttp3.OkHttpClient()): CodeInvite =
+suspend fun checkInviteCode(baseUrl: String, code: String, http: okhttp3.OkHttpClient = NetworkTraffic.shared.okHttp, language: String = "en-US"): CodeInvite =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         require(apiBaseUrlAllowed(baseUrl, allowLocalHttp = true))
         val url = baseUrl.trimEnd('/') + "/api/v1/family/codes/check"
         val body = buildJsonObject { put("code", code) }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-        val request = okhttp3.Request.Builder().url(url).post(body).build()
+        val request = okhttp3.Request.Builder().url(url).post(body).interfaceLanguage(language).build()
         http.newBuilder().followRedirects(false).build().newCall(request).awaitResponse().use { response ->
             val raw = response.body?.string().orEmpty()
             if (response.code != 200) {
                 val error = runCatching { ProtocolJson.parseToJsonElement(raw) as JsonObject }.getOrNull()?.get("error") as? JsonObject
+                val message = (error?.get("message") as? JsonPrimitive)?.content
                 throw ApiException(response.code, (error?.get("code") as? JsonPrimitive)?.content ?: "http_error",
-                    (error?.get("message") as? JsonPrimitive)?.content ?: "Request failed (HTTP ${response.code})")
+                    message ?: "HTTP ${response.code}", serverMessage = message)
             }
             ProtocolJson.decodeFromString<CodeInviteResponse>(raw).invite
         }
     }
 
-/** First focus is the only automatic clipboard opportunity. Persist consumed before reading, including no invite. */
-sealed interface WelcomeInviteAction {
-    data object Skip : WelcomeInviteAction
-    data object Referrer : WelcomeInviteAction
-    data object Clipboard : WelcomeInviteAction
-    data class Open(val code: String) : WelcomeInviteAction
+suspend fun checkedCopiedInvite(
+    check: suspend () -> CodeInvite,
+    contexts: (suspend () -> List<OwnerContext>)? = null,
+): CodeInvite? {
+    try {
+        val invite = check()
+        if (contexts != null) {
+            val owner = invite.family.ownerId?.takeIf { it.isNotBlank() } ?: return null
+            if (contexts().any { it.isFamily && it.ownerId.equals(owner, ignoreCase = true) }) return null
+        }
+        return invite
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        return null
+    }
 }
-fun welcomeInviteAction(focused: Boolean, consumed: Boolean, referrerChecked: Boolean, referrer: String?): WelcomeInviteAction = when {
-    !focused || consumed -> WelcomeInviteAction.Skip
-    !referrerChecked -> WelcomeInviteAction.Referrer
-    referrer != null -> WelcomeInviteAction.Open(referrer)
-    else -> WelcomeInviteAction.Clipboard
+
+/**
+ * What the app does each time its window gets focus (contracts/family-everyday.md, Copied invites). The Play install
+ * referrer is checked once per installation and its code waits until a join, link or typed code uses it up ([referrer]
+ * is null then). Otherwise each clipboard copy, known by its [clipStamp] (`ClipDescription.getTimestamp`), is read at
+ * most once: persist [clipStamp] as seen before reading, also when the text is no invite. [seenStamp] also holds copies
+ * the app made itself.
+ */
+sealed interface CopiedInviteAction {
+    data object Skip : CopiedInviteAction
+    data object Referrer : CopiedInviteAction
+    data class Clipboard(val stamp: Long) : CopiedInviteAction
+    data class Open(val code: String) : CopiedInviteAction
+}
+fun copiedInviteAction(focused: Boolean, referrerChecked: Boolean, referrer: String?, clipStamp: Long?, seenStamp: Long?): CopiedInviteAction = when {
+    !focused -> CopiedInviteAction.Skip
+    !referrerChecked -> CopiedInviteAction.Referrer
+    referrer != null -> CopiedInviteAction.Open(referrer)
+    clipStamp != null && clipStamp != seenStamp -> CopiedInviteAction.Clipboard(clipStamp)
+    else -> CopiedInviteAction.Skip
 }

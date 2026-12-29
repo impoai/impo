@@ -24,7 +24,7 @@ struct DeviceRecoveryFixture: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s4) {
-            Text("Main Chat").font(AppFont.h2).padding(.horizontal, AppSpace.s4)
+            Text("Chat").font(AppFont.h2).padding(.horizontal, AppSpace.s4)
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpace.s4) {
                     Text("What was on my calendar yesterday?").font(AppFont.body)

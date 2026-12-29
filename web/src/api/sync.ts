@@ -1,3 +1,6 @@
+import { messageSyncHeaders } from "./message-sync-types";
+import { isMeteredResponse } from "../../../contracts/network-meter";
+import { networkMeter } from "../network-debug";
 import type { ImpoClient } from "./client";
 import {
   NoticeBatch,
@@ -21,9 +24,11 @@ export interface SyncStreamOptions {
   /** Each notice as received; for tests and diagnostics. */
   onNotice?: (notice: Notice) => void;
   onConnected?: (connected: boolean) => void;
+  onMessageSync?: () => void;
   device?: string;
   client?: StreamClient;
   onPersonEvent?: (event: PersonEvent) => void;
+  lastVersion?: number;
 }
 
 const waitFor = (ms: number, signal: AbortSignal) =>
@@ -47,19 +52,25 @@ const waitFor = (ms: number, signal: AbortSignal) =>
 export class SyncStream {
   private abort = new AbortController();
   private last?: number;
+  private applied?: number;
   private batch: NoticeBatch;
   private started = false;
   constructor(
     private api: ImpoClient,
-    refetch: (refetch: Refetch) => void,
+    refetch: (refetch: Refetch, named: ReadonlySet<string>) => void,
     private options: SyncStreamOptions = {},
   ) {
-    this.batch = new NoticeBatch(refetch, options.coalesceMs ?? 250);
+    this.last = this.applied = options.lastVersion;
+    this.batch = new NoticeBatch((changes, named) => {
+      refetch(changes, named);
+      this.applied = this.last;
+    }, options.coalesceMs ?? 250);
   }
   /** The version this client applied last; undefined before the first connection. */
   get version() {
     return this.last;
   }
+  get appliedVersion() { return this.applied; }
   start() {
     if (this.started) return;
     this.started = true;
@@ -99,7 +110,7 @@ export class SyncStream {
   private async connect(signal: AbortSignal, connected: () => void) {
     const response = await this.api.response(
       eventsPath(this.options.device, this.options.client ?? "web"),
-      { headers: { Accept: "text/event-stream" }, signal },
+      { headers: { Accept: "text/event-stream", ...(this.options.onMessageSync ? messageSyncHeaders : {}) }, signal },
     );
     if (
       !response.headers.get("content-type")?.includes("text/event-stream") ||
@@ -117,8 +128,14 @@ export class SyncStream {
     try {
       while (!signal.aborted) {
         const chunk = await reader.read();
+        if (chunk.value && networkMeter.enabled && !isMeteredResponse(response))
+          networkMeter.streamBytes("/events", chunk.value.byteLength);
         const text = decoder.decode(chunk.value, { stream: !chunk.done });
         for (const event of parser.push(text)) {
+          if (!first && event.event === "messageSync" && this.options.onMessageSync) {
+            this.options.onMessageSync();
+            continue;
+          }
           const person = parsePersonEvent(event);
           if (person) {
             if (first) continue;
@@ -143,6 +160,7 @@ export class SyncStream {
           this.last = step.last;
           this.options.onNotice?.(notice);
           if (step.refetch) this.batch.add(step.refetch);
+          else if (!this.batch.waiting) this.applied = this.last;
         }
         if (chunk.done) break;
       }

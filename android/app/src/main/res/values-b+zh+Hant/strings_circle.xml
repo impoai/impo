@@ -1,0 +1,36 @@
+<resources>
+    <string name="circle_title">圈子</string>
+    <string name="circle_together">在一起，更有意思</string>
+    <string name="circle_guide">每個圈子都有自己的智慧體。你和朋友可以讓應諾在旅行圈裡排行程，在遊戲圈裡當出題人。</string>
+    <string name="circle_create">建立圈子</string>
+    <string name="circle_join">用邀請碼加入</string>
+    <string name="circle_members">成員</string>
+    <string name="circle_agent">智慧體</string>
+    <string name="circle_location">成員位置</string>
+    <string name="circle_location_hint">分享位置的成員會顯示在這裡。</string>
+    <string name="circle_working">正在處理…</string>
+    <string name="circle_online">線上</string>
+    <string name="circle_offline">未連結</string>
+    <string name="circle_connecting">正在連線…</string>
+    <string name="circle_invite">邀請成員</string>
+    <string name="circle_back">返回聊天</string>
+    <string name="circle_settings">設定</string>
+    <string name="circle_open_boost">開啟助力</string>
+    <string name="circle_tasks">任務</string>
+    <string name="circle_files">檔案</string>
+    <string name="circle_photos">照片回顧</string>
+    <string name="circle_links">已分享的連結</string>
+    <string name="circle_rewind">回放</string>
+    <string name="circle_gadgets">小裝置</string>
+    <string name="circle_toymix">Toymix</string>
+    <string name="circle_none">還沒有人分享遊戲</string>
+    <string name="circle_share">在圈子裡分享 Toymix 連結、戰績或對戰邀請，遊戲就會自動出現在這裡。</string>
+    <string name="circle_game_open">在 Toymix 中開啟</string>
+    <string name="circle_game_loading">正在載入之前分享的遊戲…</string>
+    <string name="circle_unavailable">這個遊戲連結已失效。</string>
+    <string name="circle_older">在更早的訊息中尋找遊戲</string>
+    <string name="circle_game_error">無法載入遊戲列表。</string>
+    <string name="circle_five">五子棋</string>
+    <string name="circle_draw">你畫我猜</string>
+    <string name="settings_toymix_runtime">Toymix 執行環境版本</string>
+</resources>

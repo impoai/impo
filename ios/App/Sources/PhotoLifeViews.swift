@@ -17,17 +17,17 @@ enum PhotoLifeProgress: Equatable {
     case upToDate(count: Int)
     case failed
 
-    init(_ state: IndexingState) {
+    init(_ state: IndexingState, device: String) {
         switch state {
         case .notConfigured: self = .off
         case .needsPhotoAccess: self = .needsAccess
         case .downloadingAssets(let fraction): self = .downloading(percent: Int((fraction * 100).rounded()))
         case .preparing(let progress), .indexing(let progress):
             let waiting: String? = switch progress.waitingFor {
-            case .coolingDown: "Waiting for the iPhone to cool down"
-            case .lowMemory: "Waiting for free memory"
-            case .network: "Waiting for a connection"
-            case .foreground: "Continues when Impo is open"
+            case .coolingDown: String(localized: "Waiting for the \(device) to cool down")
+            case .lowMemory: String(localized: "Waiting for free memory")
+            case .network: String(localized: "Waiting for a connection")
+            case .foreground: String(localized: "Continues when Impo is open")
             case nil: nil
             }
             self = .reading(done: progress.completed, total: progress.total, waiting: waiting)
@@ -58,37 +58,37 @@ struct PhotoFailureNotice: Equatable {
     /// `IndexFailure.code`.
     var code: String?
 
-    init(_ failure: IndexFailure?) {
+    init(_ failure: IndexFailure?, device: String) {
         code = failure?.code
         switch failure?.kind {
         case .cellularNotAllowed:
-            title = "Waiting for Wi‑Fi"
-            detail = "The photo models are about 160 MB, and this iPhone is on cellular data or a personal hotspot. Connect to Wi‑Fi and try again, or download with cellular data. What is downloaded stays."
+            title = String(localized: "Waiting for Wi‑Fi")
+            detail = String(localized: "The photo models are about 160 MB, and this \(device) is on cellular data or a personal hotspot. Connect to Wi‑Fi and try again, or download with cellular data. What is downloaded stays.")
             offersCellular = true
         case .offline:
-            title = "This iPhone is offline"
-            detail = "Connect to the internet, then try again. What is downloaded stays."
+            title = String(localized: "This \(device) is offline")
+            detail = String(localized: "Connect to the internet, then try again. What is downloaded stays.")
         case .network:
-            title = "The connection failed"
-            detail = "Downloading the photo models stopped. What is downloaded stays; try again."
+            title = String(localized: "The connection failed")
+            detail = String(localized: "Downloading the photo models stopped. What is downloaded stays; try again.")
         case .server:
-            title = failure?.code.hasPrefix("server.5") == true ? "Photo models aren't available right now" : "Impo's server refused the download"
-            detail = "Impo's server couldn't send the photo models. Try again in a few minutes."
+            title = failure?.code.hasPrefix("server.5") == true ? String(localized: "Photo models aren't available right now") : String(localized: "Impo's server refused the download")
+            detail = String(localized: "Impo's server couldn't send the photo models. Try again in a few minutes.")
         case .attestation:
-            title = "This iPhone couldn't be verified"
-            detail = "Impo sends its photo models only to a genuine copy of the app on an iPhone, and that check didn't pass. Try again; if it keeps failing, update Impo."
+            title = String(localized: "This \(device) couldn't be verified")
+            detail = String(localized: "Impo sends its photo models only to a genuine copy of the app, and this \(device) didn't pass that check. Try again; if it keeps failing, update Impo.")
         case .verification:
-            title = "The download didn't verify"
-            detail = "A photo model file was damaged or isn't the one Impo signed, so it was thrown away. Try again."
+            title = String(localized: "The download didn't verify")
+            detail = String(localized: "A photo model file was damaged or isn't the one Impo signed, so it was thrown away. Try again.")
         case .storage:
-            title = "Not enough space"
-            detail = "The photo models couldn't be saved. Free some space on this iPhone, then try again."
+            title = String(localized: "Not enough space")
+            detail = String(localized: "The photo models couldn't be saved. Free some space on this \(device), then try again.")
         case .models:
-            title = "The photo models didn't load"
-            detail = "Try again. What was read stays usable."
+            title = String(localized: "The photo models didn't load")
+            detail = String(localized: "Try again. What was read stays usable.")
         case .other, nil:
-            title = "Couldn't finish"
-            detail = "Reading your photos failed. What was read stays usable."
+            title = String(localized: "Couldn't finish")
+            detail = String(localized: "Reading your photos failed. What was read stays usable.")
         }
     }
 }
@@ -98,24 +98,24 @@ enum PhotoLifeProfileLine {
     static func text(status: String, stale: Bool, hasContent: Bool, hidden: Int, pending: String?) -> String? {
         if let pending { return pending }
         switch status {
-        case "pending", "running": return hasContent ? "Updating with your newer photos…" : "Writing your profile…"
-        case "failed": return hasContent ? "Couldn't update. What you see is from before." : "Couldn't write your profile."
+        case "pending", "running": return hasContent ? String(localized: "Updating with your newer photos…") : String(localized: "Writing your profile…")
+        case "failed": return hasContent ? String(localized: "Couldn't update. What you see is from before.") : String(localized: "Couldn't write your profile.")
         default:
-            if stale { return "Your photos changed. An update is on its way." }
-            if hidden > 0 { return "\(hidden) \(hidden == 1 ? "statement is" : "statements are") hidden because the photos behind \(hidden == 1 ? "it" : "them") changed." }
+            if stale { return String(localized: "Your photos changed. An update is on its way.") }
+            if hidden > 0 { return String(localized: "\(hidden) statements are hidden because the photos behind them changed.") }
             return nil
         }
     }
 
     /// "Based on 1,840 photos on this iPhone · 3,560 more not included yet".
-    static func coverage(_ coverage: PhotoLife.Coverage?, indexedNow: Int?) -> String? {
+    static func coverage(_ coverage: PhotoLife.Coverage?, indexedNow: Int?, device: String) -> String? {
         guard let coverage else { return nil }
-        var parts = ["Based on \(PhotoCount.text(coverage.indexed)) on this iPhone"]
-        if let indexedNow, indexedNow > coverage.indexed { parts.append("\(indexedNow - coverage.indexed) newer not included yet") }
-        else if let total = coverage.total, total > coverage.indexed { parts.append("\(total - coverage.indexed) not read yet") }
-        if coverage.scope == "recent" { parts.append("recent photos only") }
-        if coverage.scope == "chosen" { parts.append("only the photos you chose") }
-        if coverage.access == "limited" { parts.append("only the photos you selected") }
+        var parts = [String(localized: "Based on \(String(describing: PhotoCount.text(coverage.indexed))) on this \(device)")]
+        if let indexedNow, indexedNow > coverage.indexed { parts.append(String(localized: "\(String(describing: indexedNow - coverage.indexed)) newer not included yet")) }
+        else if let total = coverage.total, total > coverage.indexed { parts.append(String(localized: "\(String(describing: total - coverage.indexed)) not read yet")) }
+        if coverage.scope == "recent" { parts.append(String(localized: "recent photos only")) }
+        if coverage.scope == "chosen" { parts.append(String(localized: "only the photos you chose")) }
+        if coverage.access == "limited" { parts.append(String(localized: "only the photos you selected")) }
         return parts.joined(separator: " · ")
     }
 }
@@ -162,6 +162,11 @@ struct MyPhotosView: View {
     private enum Field { case ask, search }
     @FocusState private var focused: Field?
     private var life: PhotoLifeModel { photoLife ?? model.photoLife }
+    private var reviewProfileError: String? {
+        if case .failed(let message) = life.phase { return message }
+        return life.view?.profile.status == "failed" ? "photoProfile" : nil
+    }
+    private var device: String { PhotoRecapPresentation.currentDevice }
     private var askContext: PhotoRecapAskContext { .init(account: model.accountScope, owner: model.activeOwnerID, generation: index.generation) }
     private var usesPhotoLibrary: Bool {
         #if DEBUG
@@ -171,7 +176,7 @@ struct MyPhotosView: View {
         #endif
     }
     private var canRead: Bool { !usesPhotoLibrary || library.access == .limited || library.access == .full }
-    private var progress: PhotoLifeProgress { canRead || !index.isEnabled ? PhotoLifeProgress(index.state) : .needsAccess }
+    private var progress: PhotoLifeProgress { canRead || !index.isEnabled ? PhotoLifeProgress(index.state, device: device) : .needsAccess }
 
     private func showsSection(_ name: String) -> Bool {
         #if DEBUG
@@ -209,7 +214,7 @@ struct MyPhotosView: View {
             Button("Allow") { Task { await allow(step) } }
             Button("Not now", role: .cancel) { consentFailed = false }
         } message: { _ in
-            Text(consentFailed ? PhotoRecapText.consentMessage + "\n\nCouldn't save. Try again." : PhotoRecapText.consentMessage)
+            Text(PhotoRecapText.consentMessage(device: device) + (consentFailed ? String(localized: "\n\nCouldn't save. Try again.") : ""))
         }
         .onAppear {
             isVisible = true
@@ -239,7 +244,21 @@ struct MyPhotosView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active { index.libraryChanged(); life.refresh() } }
         // Each part of a run makes more usable: the groups read again; evidence follows the doubling rule.
         .onChange(of: index.batchCount) { _, _ in if canRead { screen.load(index); life.loadSummary() } }
+        .appReview(model.appReview, on: askContext, moments: [.photoRecap],
+                   busy: focused != nil || turningOn || checking || shown != nil || confirmDelete
+                       || placeNotice || picking != nil || consentStep != nil,
+                   errors: [groupFailure, progress == .failed ? "photoRecap" : nil,
+                            reviewProfileError, life.asked?.failed, life.questionRecovery])
+        .onChange(of: life.view?.profile) { old, new in
+            if isVisible, let old, let new, ["pending", "running"].contains(old.status), new.status == "ready",
+               !new.stale, let generatedAt = new.generatedAt, generatedAt != old.generatedAt {
+                model.appReview.completed(.photoRecap)
+            }
+        }
         .onChange(of: progress) { old, new in
+            if isVisible, canRead, case .reading = old, case .upToDate(let count) = new, count > 0 {
+                model.appReview.completed(.photoRecap)
+            }
             if case .needsAccess = new { screen.denied(); shown = nil }
             if new.usable, !old.usable, canRead { screen.load(index); life.loadSummary() }
         }
@@ -256,18 +275,18 @@ struct MyPhotosView: View {
             Text(PhotoRecapText.title).font(AppFont.h2).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Text(PhotoRecapText.intro).font(AppFont.body).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
             if model.photoModelsAvailable {
-                Text("Which photos").font(AppFont.rowTitle)
+                Text(String(localized: "photoRecap.whichPhotos", defaultValue: "Which photos")).font(AppFont.rowTitle)
                 choices
                 peopleToggle
-                Text("Next, iOS asks which photos Impo may read: the ones you select, or all of them. Impo downloads any models this iPhone still needs, about 160 MB on the first download. On cellular data it asks you first.")
+                Text("Next, iOS asks which photos Impo may read: the ones you select, or all of them. Impo downloads any models this \(device) still needs, about 160 MB on the first download. On cellular data it asks you first.")
                     .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
-                Button(turningOn ? "Starting…" : index.options.range == .chosen ? "Choose photos" : "Continue") {
+                Button(turningOn ? String(localized: "Starting…") : index.options.range == .chosen ? String(localized: "Choose photos") : String(localized: "Continue")) {
                     if model.photoConsent == true { start() } else { consentStep = .start }
                 }.buttonStyle(PrimaryButtonStyle()).disabled(turningOn).accessibilityIdentifier("mine.connect")
             } else {
                 Text("Photo models aren't available from this server yet, so nothing can be indexed.")
                     .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("mine.unavailable")
-                Button(checking ? "Checking…" : "Check again") { Task { checking = true; await model.recheckPhotoModels(); checking = false } }
+                Button(checking ? String(localized: "Checking…") : String(localized: "Check again")) { Task { checking = true; await model.recheckPhotoModels(); checking = false } }
                     .buttonStyle(TextButtonStyle(fills: false)).fixedSize().disabled(checking).accessibilityIdentifier("mine.unavailable.check")
             }
         }
@@ -308,8 +327,8 @@ struct MyPhotosView: View {
         PhotoChoicePicker(selection: index.options.range, onSelect: { range in
             if range == .chosen, index.isEnabled, index.options.range != .chosen { picking = ChosenPhotosRequest(preselected: index.options.chosen); return }
             var next = index.options; next.range = range; Task { await index.setOptions(next) }
-        }, chosenDetail: "Only the photos and videos you pick. New photos aren't added, and Impo reads nothing else.",
-           automaticTitle: "Or read automatically", detail: Self.rangeDetail,
+        }, chosenDetail: String(localized: "Only the photos and videos you pick. New photos aren't added, and Impo reads nothing else."),
+           automaticTitle: String(localized: "Or read automatically"), detail: Self.rangeDetail,
            chosenLine: index.isEnabled && index.options.range == .chosen ? PhotoCount.text(index.options.chosen.count) + " chosen" : nil,
            onChange: index.isEnabled && index.options.range == .chosen ? { picking = ChosenPhotosRequest(preselected: index.options.chosen) } : nil)
     }
@@ -324,10 +343,10 @@ struct MyPhotosView: View {
 
     static func rangeDetail(_ range: MyPhotosRange) -> String {
         switch range {
-        case .chosen: return "Only the photos and videos you pick."
-        case .recent: return "Photos from the last 3 months, then every new photo. The fastest start."
-        case .year: return "Photos from the last year, then every new photo."
-        case .all: return "Every photo Impo may read. The most complete picture; a large library takes a while, best while charging."
+        case .chosen: return String(localized: "Only the photos and videos you pick.")
+        case .recent: return String(localized: "Photos from the last 3 months, then every new photo. The fastest start.")
+        case .year: return String(localized: "Photos from the last year, then every new photo.")
+        case .all: return String(localized: "Every photo Impo may read. The most complete picture; a large library takes a while, best while charging.")
         }
     }
 
@@ -338,7 +357,7 @@ struct MyPhotosView: View {
         })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Group people").font(AppFont.body)
-                Text("Impo recognizes faces on this iPhone to group photos of the same person. It downloads face models if needed (about 11 MB) and reads your photos again. Faces stay on this iPhone. Your profile gets only the number of photos that show people.")
+                Text("Impo recognizes faces on this \(device) to group photos of the same person. It downloads face models if needed (about 11 MB) and reads your photos again. Faces stay on this \(device). Your profile gets only the number of photos that show people.")
                     .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
             }
         }.accessibilityIdentifier("mine.people")
@@ -350,15 +369,15 @@ struct MyPhotosView: View {
             switch progress {
             case .off: EmptyView()
             case .needsAccess:
-                line("Impo can't read your photos.", detail: life.pending == .withdrawal
-                     ? "Allow access in Settings to continue. What Impo wrote about your photos is hidden here, and is deleted from Impo as soon as this iPhone is online."
-                     : "Allow access in Settings to continue. What Impo wrote about your photos is withdrawn until then.")
+                line(String(localized: "Impo can't read your photos."), detail: life.pending == .withdrawal
+                     ? String(localized: "Allow access in Settings to continue. What Impo wrote about your photos is hidden here, and is deleted from Impo as soon as this \(device) is online.")
+                     : String(localized: "Allow access in Settings to continue. What Impo wrote about your photos is withdrawn until then."))
                 Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }.buttonStyle(TextButtonStyle(fills: false)).fixedSize()
             case .downloading(let percent):
-                bar("Downloading photo models", detail: "\(percent)%", fraction: Double(percent) / 100)
+                bar(String(localized: "Downloading photo models"), detail: "\(percent)%", fraction: Double(percent) / 100)
             case .reading(let done, let total, let waiting):
                 PhotoRecapReadingCard(photo: screen.readingPhoto)
-                Text(total > 0 ? "\(done.formatted()) of \(total.formatted()) read" : "Getting ready").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
+                Text(total > 0 ? String(localized: "\(done.formatted()) of \(total.formatted()) read") : String(localized: "Getting ready")).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                 if let waiting { Text(waiting).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
                 HStack {
                     if done > 0 { Text("You can already search and ask about what's read so far.").font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true) }
@@ -366,16 +385,16 @@ struct MyPhotosView: View {
                     Button("Pause") { Task { await index.pause() } }.buttonStyle(TextButtonStyle(fills: false)).fixedSize().accessibilityIdentifier("mine.pause")
                 }
             case .paused(let count):
-                line("Paused", detail: "\(PhotoCount.text(count)) read so far. New photos aren't read while paused.")
+                line(String(localized: "Paused"), detail: String(localized: "\(String(describing: PhotoCount.text(count))) read so far. New photos aren't read while paused."))
                 Button("Resume") { Task { await index.resume() } }.buttonStyle(TextButtonStyle(fills: false)).fixedSize().accessibilityIdentifier("mine.resume")
             case .unfinished(let count):
-                line("Not finished", detail: "\(PhotoCount.text(count)) read so far. Reading stopped when Impo left the screen; it continues while Impo is open.")
+                line(String(localized: "Not finished"), detail: String(localized: "\(String(describing: PhotoCount.text(count))) read so far. Reading stopped when Impo left the screen; it continues while Impo is open."))
                 Button("Continue") { Task { await index.continueIfNeeded() } }.buttonStyle(TextButtonStyle(fills: false)).fixedSize().accessibilityIdentifier("mine.continue")
             case .upToDate(let count):
-                if screen.summary == nil { line("\(PhotoCount.text(count)) read on this iPhone", detail: coverage) }
+                if screen.summary == nil { line(PhotoRecapPresentation.readCount(count, device: device), detail: coverage) }
             case .failed:
                 // Every failure says what it is and what helps; the code is for support.
-                let notice = PhotoFailureNotice(index.failure)
+                let notice = PhotoFailureNotice(index.failure, device: device)
                 line(notice.title, detail: notice.detail)
                 if let code = notice.code {
                     Text("Code: \(code)").font(AppFont.meta).foregroundStyle(InstantStyle.muted).textSelection(.enabled).accessibilityIdentifier("mine.failure.code")
@@ -399,9 +418,9 @@ struct MyPhotosView: View {
     /// "Aug 2024 to Nov 2026 · from 3 months back, then every new photo": what the index covers.
     private var coverage: String? {
         let span: String? = switch index.options.range {
-        case .chosen: "only the photos you chose"; case .recent: "from 3 months back, then every new photo"; case .year: "from 1 year back, then every new photo"; case .all: nil }
+        case .chosen: String(localized: "only the photos you chose"); case .recent: String(localized: "from 3 months back, then every new photo"); case .year: String(localized: "from 1 year back, then every new photo"); case .all: nil }
         guard let library = life.summary?.library, let first = library.firstDay, let last = library.lastDay else { return span.map { $0.prefix(1).uppercased() + $0.dropFirst() + "." } }
-        return [first == last ? first : "\(first) to \(last)", span].compactMap { $0 }.joined(separator: " · ")
+        return [first == last ? first : String(localized: "\(first) to \(last)"), span].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func line(_ title: String, detail: String?) -> some View {
@@ -431,12 +450,12 @@ struct MyPhotosView: View {
             Text("About you, from your photos").font(AppFont.h3)
             if !life.profileOn {
                 Text("Impo isn't learning from these photos now.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted)
-                Button(life.phase == .working ? "Turning on…" : life.checking ? "Checking your account…" : "Turn on") {
+                Button(life.phase == .working ? String(localized: "Turning on…") : life.checking ? String(localized: "Checking your account…") : String(localized: "Turn on")) {
                     if model.photoConsent == true { Task { await life.prepare(); life.turnOn() } } else { consentStep = .profile }
                 }.buttonStyle(PrimaryButtonStyle()).disabled(life.phase == .working || life.checking).accessibilityIdentifier("mine.profile.on")
             } else if statements.isEmpty {
-                Text(PhotoLifeProfileLine.text(status: life.view?.profile.status ?? "none", stale: false, hasContent: false, hidden: visible.hidden, pending: life.pending?.text)
-                     ?? "Your profile will appear as your photos are read.").font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
+                Text(PhotoLifeProfileLine.text(status: life.view?.profile.status ?? "none", stale: false, hasContent: false, hidden: visible.hidden, pending: life.pending?.text(device: device))
+                     ?? String(localized: "Your profile will appear as your photos are read.")).font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                 if life.view?.profile.status == "failed" {
                     Button("Try again") { life.requestProfile() }.buttonStyle(TextButtonStyle(fills: false)).fixedSize()
                 }
@@ -445,7 +464,7 @@ struct MyPhotosView: View {
                     statement(item)
                 }
                 if statements.count > 5 {
-                    Button(profileExpanded ? "Show less" : "Show all \(statements.count) statements") { profileExpanded.toggle() }
+                    Button(profileExpanded ? String(localized: "Show less") : String(localized: "Show all \(String(describing: statements.count)) statements")) { profileExpanded.toggle() }
                         .buttonStyle(TextButtonStyle(fills: false)).fixedSize().accessibilityIdentifier("mine.profile.expand")
                 }
                 Text("Written by AI from evidence; tap a line to see its photos.").font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
@@ -465,7 +484,7 @@ struct MyPhotosView: View {
     /// One statement; a tap shows the evidence it rests on and, on this iPhone, the photos behind it.
     private func statement(_ item: PhotoLife.Statement) -> some View {
         PhotoRecapStatementRow(text: item.text, ids: life.photos(for: item)) {
-            shown = PhotoSheet(title: item.text, lines: life.evidenceText(for: item), ids: life.photos(for: item), note: life.photos(for: item).isEmpty ? "The photos behind this are on another iPhone." : nil)
+            shown = PhotoSheet(title: item.text, lines: life.evidenceText(for: item), ids: life.photos(for: item), note: life.photos(for: item).isEmpty ? String(localized: "The photos behind this are on another device.") : nil)
         }
     }
 
@@ -487,12 +506,12 @@ struct MyPhotosView: View {
                 VStack(alignment: .leading, spacing: AppSpace.s2) {
                     Text(asked.question).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                     if !asked.answer.isEmpty { Text(.init(asked.answer)).font(AppFont.bodySmall).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
-                    if asked.working { HStack(spacing: AppSpace.s2) { ProgressView().controlSize(.mini); Text(asked.status ?? "Thinking…").font(AppFont.meta).foregroundStyle(InstantStyle.muted) } }
+                    if asked.working { HStack(spacing: AppSpace.s2) { ProgressView().controlSize(.mini); Text(asked.status ?? String(localized: "Thinking…")).font(AppFont.meta).foregroundStyle(InstantStyle.muted) } }
                     if let failed = asked.failed {
                         HStack {
                             Text(failed).font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("mine.ask.failed")
                             Spacer()
-                            Button(life.outgoingMessage?.delivery?.phase == .accepted ? "Reload reply" : "Retry message") { _ = life.retryAsk() }.buttonStyle(TextButtonStyle(fills: false)).fixedSize().disabled(life.checking).accessibilityIdentifier("mine.ask.retry")
+                            Button(life.outgoingMessage?.delivery?.phase == .accepted ? String(localized: "Reload reply") : String(localized: "Retry message")) { _ = life.retryAsk() }.buttonStyle(TextButtonStyle(fills: false)).fixedSize().disabled(life.checking).accessibilityIdentifier("mine.ask.retry")
                         }
                     }
                     ForEach(asked.photos) { link in
@@ -506,7 +525,7 @@ struct MyPhotosView: View {
                     if asked.answered { Text("Written by AI in your own chat with Impo. The answer is there too.").font(AppFont.meta).foregroundStyle(InstantStyle.muted).accessibilityIdentifier("mine.ask.inChat") }
                 }.accessibilityIdentifier("mine.ask.answer")
             } else {
-                Text("The answer points to your photos in Main Chat.").font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
+                Text("The answer links to your photos in your Personal chat.").font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading).paperSurface(cornerRadius: AppRadii.lg)
@@ -523,7 +542,10 @@ struct MyPhotosView: View {
             await life.prepare()
             guard context.allowsNavigation(current: askContext, visible: isVisible) else { return }
             submittedContext = context
-            if life.ask(text), revision == questionRevision { question = ""; questionRevision += 1 }
+            if life.ask(text) {
+                model.appReview.sent()
+                if revision == questionRevision { question = ""; questionRevision += 1 }
+            }
         }
     }
 
@@ -531,11 +553,11 @@ struct MyPhotosView: View {
     @ViewBuilder private var groups: some View {
         if let summary = screen.summary {
             let sections: [(String, [LifeGroup])] = [
-                ("Trips", PhotoRecapPresentation.trips(summary.groups)),
-                ("What you do", summary.groups.filter { $0.kind == .interest }),
-                ("Where", summary.groups.filter { $0.kind == .city || $0.kind == .country || $0.kind == .place }),
-                ("Food", summary.groups.filter { $0.kind == .food || $0.kind == .cuisine }),
-                ("In your photos", summary.groups.filter { $0.kind == .label }),
+                (String(localized: "Trips"), PhotoRecapPresentation.trips(summary.groups)),
+                (String(localized: "What you do"), summary.groups.filter { $0.kind == .interest }),
+                (String(localized: "Where"), summary.groups.filter { $0.kind == .city || $0.kind == .country || $0.kind == .place }),
+                (String(localized: "Food"), summary.groups.filter { $0.kind == .food || $0.kind == .cuisine }),
+                (String(localized: "In your photos"), summary.groups.filter { $0.kind == .label }),
             ].filter { !$0.1.isEmpty }
             if !sections.isEmpty || !screen.people.isEmpty {
                 VStack(alignment: .leading, spacing: AppSpace.s3) {
@@ -549,7 +571,7 @@ struct MyPhotosView: View {
                         }
                     }
                     if !screen.people.isEmpty { people }
-                    Text("From the index on this iPhone. Places are cities, countries and the kinds of place you went to.").font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
+                    Text("From the index on this \(device). Places are cities, countries and the kinds of place you went to.").font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading).paperSurface(cornerRadius: AppRadii.lg)
                 .accessibilityIdentifier("mine.groups")
@@ -567,7 +589,7 @@ struct MyPhotosView: View {
                 guard generation == index.generation, version == index.libraryVersion, openingGroup == group.id else { return }
                 openingGroup = nil
                 guard let current = summary.groups.first(where: { $0.id == group.id }) else {
-                    groupFailure = "These photos changed. Open the group again after it refreshes."; screen.load(index); return
+                    groupFailure = String(localized: "These photos changed. Open the group again after it refreshes."); screen.load(index); return
                 }
                 let ids = PhotoRecapPresentation.distinct(current.sampleAssetIDs, limit: 64)
                 shown = PhotoSheet(title: current.title, lines: [], ids: ids,
@@ -575,7 +597,7 @@ struct MyPhotosView: View {
             } catch {
                 guard generation == index.generation, version == index.libraryVersion, openingGroup == group.id else { return }
                 openingGroup = nil
-                groupFailure = "Couldn't read this group. Tap it to try again."
+                groupFailure = String(localized: "Couldn't read this group. Tap it to try again.")
             }
         }
     }
@@ -586,16 +608,16 @@ struct MyPhotosView: View {
             ScrollView(.horizontal) {
                 HStack(spacing: AppSpace.s3) {
                     ForEach(Array(screen.people.enumerated()), id: \.element.id) { number, person in
-                        Button { screen.search("", people: [person.id], title: "Person \(number + 1)", in: index) } label: {
+                        Button { screen.search("", people: [person.id], title: String(localized: "Person \(String(describing: number + 1))"), in: index) } label: {
                             VStack(spacing: 4) {
                                 AssetThumbnail(id: person.bestFace?.assetID).frame(width: 56, height: 56).clipShape(Circle())
                                 Text("\(person.photoCount)").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                             }
-                        }.buttonStyle(PressStyle()).accessibilityLabel("Person \(number + 1), \(PhotoCount.text(person.photoCount))")
+                        }.buttonStyle(PressStyle()).accessibilityLabel("Person \(String(describing: number + 1)), \(String(describing: PhotoCount.text(person.photoCount)))")
                     }
                 }
             }.scrollIndicators(.hidden)
-            Text("Grouped on this iPhone. Impo doesn't know who they are and sends no faces.").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
+            Text("Grouped on this \(device). Impo doesn't know who they are and sends no faces.").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
         }
     }
 
@@ -615,12 +637,12 @@ struct MyPhotosView: View {
             if screen.searching, screen.matches == nil { ProgressView().controlSize(.mini) }
             if let note = screen.note { Text(note).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
             if let matches = screen.matches, !matches.isEmpty {
-                Text(["\(matches.count == screen.total ? "" : "\(matches.count) of ")\(PhotoCount.text(screen.total)) for “\(screen.title)”", screen.reading.map { "read as \($0)" }].compactMap { $0 }.joined(separator: " · "))
+                Text(["\(matches.count == screen.total ? "" : String(localized: "\(String(describing: matches.count)) of "))\(PhotoCount.text(screen.total)) for “\(screen.title)”", screen.reading.map { String(localized: "read as \($0)") }].compactMap { $0 }.joined(separator: " · "))
                     .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("mine.search.count")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 3)], spacing: 3) {
                     ForEach(matches) { match in
                         Button {
-                            shown = PhotoSheet(title: screen.title, lines: [match.reason, match.duplicates > 0 ? "\(match.duplicates) more of the same moment" : nil].compactMap { $0 },
+                            shown = PhotoSheet(title: screen.title, lines: [match.reason, match.duplicates > 0 ? String(localized: "\(match.duplicates) more of the same moment") : nil].compactMap { $0 },
                                                ids: matches.map(\.id), note: nil, start: match.id)
                         } label: {
                             AssetThumbnail(id: match.id, side: 120).aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: AppRadii.sm, style: .continuous))
@@ -630,7 +652,7 @@ struct MyPhotosView: View {
                                             .frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.45))
                                     }
                                 }.clipShape(RoundedRectangle(cornerRadius: AppRadii.sm, style: .continuous))
-                        }.buttonStyle(PressStyle()).accessibilityLabel(match.reason ?? "Photo")
+                        }.buttonStyle(PressStyle()).accessibilityLabel(match.reason ?? String(localized: "Photo"))
                     }
                 }
                 if screen.canLoadMore { Button("Show more") { screen.more(in: index) }.buttonStyle(TextButtonStyle(fills: false)).fixedSize().accessibilityIdentifier("mine.search.more") }
@@ -646,30 +668,30 @@ struct MyPhotosView: View {
                     }
                 }.scrollIndicators(.hidden)
             }
-            Text("Search runs on this iPhone and sends nothing.").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
+            Text("Search runs on this \(device) and sends nothing.").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
         }
         .padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading).paperSurface(cornerRadius: AppRadii.lg)
     }
 
     private var profileSettings: some View {
         VStack(alignment: .leading, spacing: AppSpace.s2) {
-            if let pending = life.pending { Text(pending.text).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
+            if let pending = life.pending { Text(pending.text(device: device)).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
             if let text = PhotoLifeProfileLine.text(status: life.view?.profile.status ?? "none", stale: life.view?.profile.stale ?? false,
                                                    hasContent: !life.statements.fields.isEmpty, hidden: life.statements.hidden, pending: nil) {
                 Text(text).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
             }
             if life.suspended { Text("Your photos changed. Checking what still stands…").font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
-            if let coverage = PhotoLifeProfileLine.coverage(life.source?.coverage, indexedNow: screen.summary?.library.indexed) {
+            if let coverage = PhotoLifeProfileLine.coverage(life.source?.coverage, indexedNow: screen.summary?.library.indexed, device: device) {
                 Text(coverage).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
             }
             if case .failed(let message) = life.phase { Text(message).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
             ForEach(otherSources) { source in
-                Text("Another iPhone contributed" + (source.syncedAt.flatMap(Self.day).map { ", last synced \($0)" } ?? "") + ". It may have changed since.")
+                Text(String(localized: "Another device contributed") + (source.syncedAt.flatMap(Self.day).map { String(localized: ", last synced \($0)") } ?? "") + String(localized: ". It may have changed since."))
                     .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
             }
             if life.profileOn {
                 HStack {
-                    Button(life.view?.profile.status == "failed" ? "Try again" : "Update profile") { life.requestProfile() }
+                    Button(life.view?.profile.status == "failed" ? String(localized: "Try again") : String(localized: "Update profile")) { life.requestProfile() }
                         .buttonStyle(TextButtonStyle(fills: false)).fixedSize().disabled(life.view?.profile.isWriting == true).accessibilityIdentifier("mine.profile.update")
                     Spacer()
                     Button("Delete profile") { confirmDelete = true }.buttonStyle(TextButtonStyle(fills: false)).fixedSize().accessibilityIdentifier("mine.profile.delete")
@@ -680,7 +702,7 @@ struct MyPhotosView: View {
 
 
     private var settings: some View {
-        DisclosureGroup("Photo settings") {
+        DisclosureGroup(String(localized: "Photo settings")) {
             VStack(alignment: .leading, spacing: AppSpace.s3) {
                 profileSettings
                 if library.access == .limited {
@@ -695,12 +717,12 @@ struct MyPhotosView: View {
                 }
                 Button("Turn off and stop reading photos") { life.indexUnavailable(); Task { await index.disable() } }
                     .buttonStyle(TextButtonStyle(fills: false)).fixedSize().accessibilityIdentifier("mine.disable")
-                Text("Turning off stops reading and deletes the profile Impo wrote. The index stays on this iPhone until you sign out.").font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
+                Text("Turning off stops reading and deletes the profile Impo wrote. The index stays on this \(device) until you sign out.").font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
             }.padding(.top, AppSpace.s2)
         }
         .confirmationDialog("Delete the profile Impo wrote from your photos?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete profile", role: .destructive) { otherSources.isEmpty ? life.turnOff() : life.eraseEverywhere() }
-        } message: { Text("The profile and contributed text are erased from Impo. Your photos and the index on this iPhone stay.") }
+        } message: { Text("The profile and contributed text are erased from Impo. Your photos and the index on this \(device) stay.") }
         .font(AppFont.bodySmall).tint(InstantStyle.ink).accessibilityIdentifier("mine.settings")
         .padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading).paperSurface(cornerRadius: AppRadii.lg)
     }
@@ -709,10 +731,12 @@ struct MyPhotosView: View {
 /// What Photo Recap shows (contracts/photo-life.md, Flow) and its consent prompt (contracts/client-protocol.md,
 /// Photo Recap consent), word for word.
 enum PhotoRecapText {
-    static let title = "Photo Recap"
-    static let intro = "Impo learns where you go, what you do and what you like from your photos. Search them by what's in them and ask about your life."
-    static let consentTitle = "Allow Photo Recap?"
-    static let consentMessage = "Impo analyzes your photos on this iPhone. Your photos never leave it: Impo receives only a text description of them, such as dates and rough places."
+    static let title = String(localized: "Photo Recap")
+    static let intro = String(localized: "Impo learns where you go, what you do and what you like from your photos. Search them by what's in them and ask about your life.")
+    static let consentTitle = String(localized: "Allow Photo Recap?")
+    static func consentMessage(device: String) -> String {
+        String(localized: "Impo analyzes your photos on this \(device). Your photos never leave it: Impo receives only a text description of them, such as dates and rough places.")
+    }
 }
 
 /// Which photos: only the ones the person picks (a fixed choice: it changes only when they add or remove photos), or
@@ -733,7 +757,7 @@ struct PhotoChoicePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s3) {
-            option(selected: selection == .chosen, title: "Choose photos", detail: chosenDetail, id: "\(identifier).chosen") { onSelect(.chosen) }
+            option(selected: selection == .chosen, title: String(localized: "Choose photos"), detail: chosenDetail, id: "\(identifier).chosen") { onSelect(.chosen) }
             if selection == .chosen, chosenLine != nil || onChange != nil {
                 // The count and the button share a line when both fit on one line each, else the button goes below.
                 ViewThatFits(in: .horizontal) {
@@ -857,7 +881,7 @@ struct PhotoEvidenceSheet: View {
         ZStack {
             InstantBackground()
             VStack(spacing: 0) {
-                BackHeader(title: "Photo Recap", onBack: { dismiss() }).frame(height: AppLayout.headerHeight)
+                BackHeader(title: String(localized: "Photo Recap"), onBack: { dismiss() }, wrapsTitle: true)
                 ScrollView {
                     VStack(alignment: .leading, spacing: AppSpace.s3) {
                         Text(sheet.title).font(AppFont.h3).fixedSize(horizontal: false, vertical: true)
@@ -871,7 +895,7 @@ struct PhotoEvidenceSheet: View {
                             if let date = assets.first(where: { $0.localIdentifier == selected })?.creationDate { Text(date.formatted(date: .long, time: .shortened)).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
                         }
                         if photoIDs.isEmpty {
-                            Text(sheet.ids.isEmpty ? (sheet.note ?? "No photos to show.") : "These photos are no longer on this iPhone, or Impo may no longer read them.")
+                            Text(sheet.ids.isEmpty ? (sheet.note ?? String(localized: "No photos to show.")) : String(localized: "These photos are no longer on this \(PhotoRecapPresentation.currentDevice), or Impo may no longer read them."))
                                 .font(AppFont.bodySmall).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("evidence.empty")
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 3)], spacing: 3) {
@@ -879,7 +903,7 @@ struct PhotoEvidenceSheet: View {
                                     Button { selected = id } label: {
                                         AssetThumbnail(id: id, side: 100).aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: AppRadii.sm))
                                             .overlay { if selected == id { RoundedRectangle(cornerRadius: AppRadii.sm).strokeBorder(InstantStyle.forest, lineWidth: 2) } }
-                                    }.buttonStyle(PressStyle()).accessibilityLabel(assets.first(where: { $0.localIdentifier == id })?.creationDate.map { "Photo, \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Photo")
+                                    }.buttonStyle(PressStyle()).accessibilityLabel(assets.first(where: { $0.localIdentifier == id })?.creationDate.map { "Photo, \($0.formatted(date: .abbreviated, time: .shortened))" } ?? String(localized: "Photo"))
                                 }
                             }
                         }
@@ -912,7 +936,7 @@ struct PhotoEvidenceSheet: View {
 
 /// "1 photo", "12 photos".
 enum PhotoCount {
-    static func text(_ count: Int) -> String { count == 1 ? "1 photo" : "\(count) photos" }
+    static func text(_ count: Int) -> String { String(localized: "\(count) photos") }
 }
 
 /// The attribution, the changes and the licence of the place data (Resources/PlaceDataLicenses.txt): Foursquare OS
@@ -920,7 +944,7 @@ enum PhotoCount {
 struct PlaceDataNoticeSheet: View {
     @Environment(\.dismiss) private var dismiss
     private let text = Bundle.main.url(forResource: "PlaceDataLicenses", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-        ?? "Places: Foursquare OS Places, Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0)."
+        ?? String(localized: "Places: Foursquare OS Places, Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0).")
 
     var body: some View {
         NavigationStack {

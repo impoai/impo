@@ -1,77 +1,5 @@
-import AVFoundation
 import Foundation
 import OnnxRuntimeBindings
-
-/// Persist only detection statistics, never PCM samples or model tensors.
-struct ListeningSpeechAnalysis: Codable, Equatable, Sendable {
-    var version: String
-    var hasSpeech: Bool
-    var analyzedSeconds: Double
-    var speechSeconds: Double
-    var processingSeconds: Double
-}
-
-/// A single off-main actor owns the native ONNX/C++ session. No audio leaves
-/// the device during this step. State/context are reset for every file so a
-/// previous account or recording cannot affect the next decision.
-actor ListeningVAD {
-    static let version = "silero-6.2.3-gate-1"
-    private var engine: SileroEngine?
-
-    func analyze(url: URL) throws -> ListeningSpeechAnalysis {
-        try Task.checkCancellation()
-        let started = Date()
-        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-        // The recorder produces mono 16 kHz AAC. Reject unexpected/corrupt
-        // formats instead of classifying an incorrectly sampled file as silence.
-        guard file.processingFormat.sampleRate == 16_000,
-              file.processingFormat.channelCount == 1,
-              file.length > 0, file.length <= 16_000 * 600 else {
-            throw ListeningVADError.invalidAudio
-        }
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 512) else {
-            throw ListeningVADError.invalidAudio
-        }
-        if engine == nil { engine = try SileroEngine() }
-        guard let engine else { throw ListeningVADError.missingModel }
-        engine.reset()
-        var gate = ListeningSpeechGate()
-        var count = 0
-        while file.framePosition < file.length {
-            try Task.checkCancellation()
-            // Reads may return less than the requested capacity; continue to
-            // EOF rather than treating the first short read as the whole file.
-            try file.read(into: buffer, frameCount: AVAudioFrameCount(min(512, file.length - file.framePosition)))
-            let frames = Int(buffer.frameLength)
-            guard frames > 0 else { throw ListeningVADError.invalidAudio }
-            guard let samples = buffer.floatChannelData?[0] else { throw ListeningVADError.invalidAudio }
-            count += frames
-            guard count <= 16_000 * 600 else { throw ListeningVADError.invalidAudio }
-            let probability = try engine.predict(samples: samples, count: frames)
-            gate.sample(probability: probability, frames: frames)
-        }
-        guard count > 0 else { throw ListeningVADError.invalidAudio }
-        return ListeningSpeechAnalysis(version: Self.version, hasSpeech: gate.hasSpeech,
-            analyzedSeconds: Double(count) / 16_000, speechSeconds: Double(gate.speechFrames) / 16_000,
-            processingSeconds: Date().timeIntervalSince(started))
-    }
-}
-
-/// Conservative whole-file gate: 96 ms of consecutive speech probability >=0.5.
-/// A short transient cannot trigger it. Once accepted, the entire file is kept
-/// to preserve quiet words, phrase boundaries and pauses. This is not denoising.
-struct ListeningSpeechGate {
-    private(set) var hasSpeech = false
-    private(set) var speechFrames = 0
-    private var consecutiveFrames = 0
-
-    mutating func sample(probability: Float, frames: Int) {
-        guard probability.isFinite, probability >= 0.5 else { consecutiveFrames = 0; return }
-        speechFrames += frames
-        consecutiveFrames += frames
-        if consecutiveFrames >= 1_536 { hasSpeech = true }
-    }
-}
 
 enum ListeningVADError: Error {
     case missingModel, invalidAudio, invalidPrediction
@@ -94,11 +22,6 @@ final class SileroEngine {
         try options.setGraphOptimizationLevel(.all)
         try options.addConfigEntry(withKey: "session.intra_op.allow_spinning", value: "0")
         session = try ORTSession(env: environment, modelPath: model.path, sessionOptions: options)
-    }
-
-    func reset() {
-        state = [Float](repeating: 0, count: 256)
-        context = [Float](repeating: 0, count: 64)
     }
 
     func predict(samples: UnsafePointer<Float>, count: Int) throws -> Float {

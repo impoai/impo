@@ -46,7 +46,7 @@ final class GeneratedDateTimeComponent: Component {
         enableTime = properties["enableTime"] as? Bool ?? false
         enableDate = properties["enableDate"] as? Bool ?? !enableTime
         if !enableDate && !enableTime { enableDate = true }
-        label.text = properties["label"] as? String ?? (enableDate ? "Date" : "Time")
+        label.text = properties["label"] as? String ?? (enableDate ? String(localized: "Date") : String(localized: "Time"))
         picker.accessibilityLabel = label.text
         button.accessibilityLabel = label.text
         picker.datePickerMode = enableDate && enableTime ? .dateAndTime : enableTime ? .time : .date
@@ -57,7 +57,7 @@ final class GeneratedDateTimeComponent: Component {
             picker.setDate(date, animated: false)
             button.setTitle(GeneratedUIDate.format(date, date: enableDate, time: enableTime), for: .normal)
         } else {
-            button.setTitle(enableDate ? "Choose date" : "Choose time", for: .normal)
+            button.setTitle(enableDate ? String(localized: "Choose date") : String(localized: "Choose time"), for: .normal)
         }
         setNeedsLayout()
     }
@@ -90,7 +90,7 @@ final class GeneratedDateTimeComponent: Component {
                 commit(GeneratedUIDate.format(picker.date, date: enableDate, time: enableTime))
                 controller?.dismiss(animated: true)
             }),
-            UIBarButtonItem(title: "Clear", primaryAction: UIAction { [weak self, weak controller] _ in self?.commit(""); controller?.dismiss(animated: true) })
+            UIBarButtonItem(title: String(localized: "Clear"), primaryAction: UIAction { [weak self, weak controller] _ in self?.commit(""); controller?.dismiss(animated: true) })
         ]
         let navigation = UINavigationController(rootViewController: controller)
         navigation.modalPresentationStyle = .pageSheet

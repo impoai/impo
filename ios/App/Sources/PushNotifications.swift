@@ -6,6 +6,17 @@ import FirebaseCore
 import InstantClient
 import CryptoKit
 
+struct PushSignOutRegistration: Codable, Equatable {
+    let installationID: String
+    let registrationID: String
+    let revision: Int
+
+    static func accepts(_ registration: String?, current: String?, suspended: Bool) -> Bool {
+        guard !suspended, let registration, let current else { return false }
+        return registration.caseInsensitiveCompare(current) == .orderedSame
+    }
+}
+
 @MainActor @Observable final class PushNotifications: NSObject {
     static let shared = PushNotifications()
     var preferences = NotificationPreferences()
@@ -14,8 +25,12 @@ import CryptoKit
     var saving = false
     var permissionAllowed = false
     var pendingRoute: PushRoute?
+    var watchMessage: WatchMessageHandoff?
+    @ObservationIgnored var switchedRoute: String?
     /// Counts pushes that reached the app, so read state is read again (contracts/read-state.md).
     var received = 0
+    var receivedFamily = 0
+    @ObservationIgnored var syncMessages: (@MainActor () async -> Bool)?
     private(set) var registrationId: String?
     private(set) var configured = false
     @ObservationIgnored private var client: InstantClient?
@@ -25,13 +40,18 @@ import CryptoKit
     @ObservationIgnored private var syncing = false
     @ObservationIgnored private var syncAgain = false
     @ObservationIgnored private var syncAgainPreferences = false
-    /// The registration the server last accepted: token, permission and enabled state are sent only when they change.
-    @ObservationIgnored private var registered: (registrationId: String, token: String?, enabled: Bool)?
+    @ObservationIgnored private var deletingToken: Task<Void, Never>?
+    @ObservationIgnored private var registered: (registrationId: String, token: String?, enabled: Bool, language: String)?
     @ObservationIgnored private var syncWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var pending: [String: Bool] = [:]
     @ObservationIgnored private let defaults = UserDefaults.standard
+    private static let signedOutKey = "impo.push.signedOut"
     private var installationId: String { persistentID("installation") }
     var presenceDevice: String? { scope != nil && registrationId != nil ? installationId : nil }
+
+    func watchRegistration(for account: String) -> String? {
+        scope == account ? registrationId : nil
+    }
     @ObservationIgnored var alerts = SessionAlertClearer(center: SystemAlertCenter())
     private var installationSecret: String { persistentID("secret") }
     private func persistentID(_ key: String) -> String {
@@ -51,6 +71,7 @@ import CryptoKit
         configured = true
         Messaging.messaging().delegate = self
         UNUserNotificationCenter.current().delegate = self
+        if suspendedForSignOut || OfflineSignOut.shared.localCleanup != nil { stopReceipts() }
     }
     func configure(scope: String?, client: InstantClient?) {
         self.client = client
@@ -104,6 +125,17 @@ import CryptoKit
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             guard self.scope == scope, self.registrationId == registrationId else { return }
             permissionAllowed = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
+            let language = InterfaceLanguage.current
+            if suspendedForSignOut {
+                let revision = nextRevision()
+                _ = try await client.registerPush(installationId: installationId, installationSecret: installationSecret,
+                    revision: revision, registrationId: registrationId, token: nil, enabled: false, language: language)
+                OfflineSignOut.shared.replacedPush(installationID: installationId, scope: scope, revision: revision)
+                await deletingToken?.value
+                guard self.scope == scope, self.registrationId == registrationId else { return }
+                registered = (registrationId, nil, false, language)
+                defaults.removeObject(forKey: Self.signedOutKey)
+            }
             if configured && permissionAllowed {
                 Messaging.messaging().isAutoInitEnabled = true
                 if !requestedAPNS { requestedAPNS = true; UIApplication.shared.registerForRemoteNotifications() }
@@ -112,11 +144,13 @@ import CryptoKit
             guard self.scope == scope, self.registrationId == registrationId else { return }
             // Register first, even if permission is off. Revisions fence a slow older transition.
             let sentToken = permissionAllowed ? token : nil, enabled = permissionAllowed && configured
-            if registered?.registrationId != registrationId || registered?.token != sentToken || registered?.enabled != enabled {
-                _ = try await client.registerPush(installationId: installationId, installationSecret: installationSecret, revision: nextRevision(), registrationId: registrationId,
-                    token: sentToken, enabled: enabled)
+            if registered?.registrationId != registrationId || registered?.token != sentToken || registered?.enabled != enabled || registered?.language != language {
+                let revision = nextRevision()
+                _ = try await client.registerPush(installationId: installationId, installationSecret: installationSecret, revision: revision, registrationId: registrationId,
+                    token: sentToken, enabled: enabled, language: language)
+                OfflineSignOut.shared.replacedPush(installationID: installationId, scope: scope, revision: revision)
                 guard self.scope == scope, self.registrationId == registrationId else { return }
-                registered = (registrationId, sentToken, enabled)
+                registered = (registrationId, sentToken, enabled, language)
             }
             for (key, enabled) in pending {
                 guard let category = NotificationCategory(rawValue: key) else { continue }
@@ -133,25 +167,65 @@ import CryptoKit
             loaded = true; error = nil; persist()
         } catch {
             guard self.scope == scope, self.registrationId == registrationId else { return }
-            self.error = "Notification settings couldn't sync. We'll retry when you're connected."
+            self.error = String(localized: "Notification settings couldn't sync. We'll retry when you're connected.")
         }
     }
-    func revokeBeforeSignOut() async throws {
-        guard let client, let registrationId else { return }
-        // Invalidate first: a completing heartbeat cannot restore this registration.
-        let revision = nextRevision()
-        self.registrationId = nil; registered = nil
-        do { try await client.revokePush(installationId: installationId, installationSecret: installationSecret, revision: revision, registrationId: registrationId) }
-        catch { if (error as? InstantAPIError)?.statusCode != 404 { self.registrationId = registrationId; throw error } }
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications(); AppBadge.set(0)
+    var suspendedForSignOut: Bool { defaults.bool(forKey: Self.signedOutKey) }
+
+    func signOutRegistration(scope: String?) -> PushSignOutRegistration? {
+        guard let scope, defaults.string(forKey: "impo.push.scope") == scope,
+              let id = registrationId ?? defaults.string(forKey: "impo.push.registration") else { return nil }
+        return PushSignOutRegistration(installationID: installationId, registrationID: id, revision: nextRevision())
+    }
+
+    func endLocalRegistration() {
+        defaults.set(true, forKey: Self.signedOutKey)
+        configure(scope: nil, client: nil)
         defaults.removeObject(forKey: "impo.push.scope"); defaults.removeObject(forKey: "impo.push.registration")
+        pendingRoute = nil; registrationId = nil; switchedRoute = nil
+        stopReceipts()
+    }
+
+    func revoke(_ registration: PushSignOutRegistration, using client: InstantClient) async throws {
+        do {
+            try await client.revokePush(installationId: registration.installationID, installationSecret: installationSecret,
+                                       revision: registration.revision, registrationId: registration.registrationID)
+        } catch let error as InstantAPIError where error.statusCode == 404 || error.code == "registration_conflict" {}
+    }
+
+    func acceptsRemote(_ registration: String?) -> Bool {
+        PushSignOutRegistration.accepts(registration, current: registrationId ?? defaults.string(forKey: "impo.push.registration"),
+                                       suspended: suspendedForSignOut)
+    }
+
+    private func stopReceipts() {
         token = nil
-        if configured { Messaging.messaging().isAutoInitEnabled = false; try? await Messaging.messaging().deleteToken() }
+        requestedAPNS = false
+        UIApplication.shared.unregisterForRemoteNotifications()
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+        AppBadge.set(0)
+        if configured {
+            Messaging.messaging().isAutoInitEnabled = false
+            if deletingToken == nil {
+                deletingToken = Task {
+                    try? await Messaging.messaging().deleteToken()
+                    deletingToken = nil
+                }
+            }
+        }
     }
     func receivedAPNSToken(_ data: Data) {
-        guard configured else { return }
+        guard configured, scope != nil, !suspendedForSignOut else { return }
         Messaging.messaging().apnsToken = data
-        Task { token = try? await Messaging.messaging().token(); await refresh(preferences: false) }
+        let registration = registrationId
+        Task {
+            let fetched = try? await Messaging.messaging().token()
+            guard registrationId == registration, !suspendedForSignOut else { return }
+            token = fetched
+            await refresh(preferences: false)
+        }
     }
     func failedAPNSRegistration() { requestedAPNS = false }
     private func removeDelivered(_ category: NotificationCategory) {
@@ -202,7 +276,11 @@ struct SystemAlertCenter: DeliveredAlertCenter {
 
 extension PushNotifications: MessagingDelegate {
     nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
-        Task { @MainActor in self.token = fcmToken; await self.refresh(preferences: false) }
+        Task { @MainActor in
+            guard self.scope != nil, !self.suspendedForSignOut else { return }
+            self.token = fcmToken
+            await self.refresh(preferences: false)
+        }
     }
 }
 extension PushNotifications: UNUserNotificationCenterDelegate {
@@ -211,20 +289,35 @@ extension PushNotifications: UNUserNotificationCenterDelegate {
         // Reminders, sharing alerts and a Rewind's end alert show even while Impo is open; other alerts stay quiet here.
         let info = notification.request.content.userInfo
         // A Rewind's end alert is posted only while Impo is not active, so it shows when it arrives.
-        let shows = (info["category"] as? String).flatMap(NotificationCategory.init(rawValue:))?.showsInForeground ?? false || info["localAlert"] != nil
+        let category = (info["category"] as? String).flatMap(NotificationCategory.init(rawValue:))
+        let registration = info["registrationId"] as? String, local = info["localAlert"] != nil
+        let shows = category?.showsInForeground ?? false || local
         let completion = UncheckedSendable(value: completionHandler)
-        Task { @MainActor in self.received += 1; completion.value(shows ? [.banner, .list, .sound] : []) }
+        Task { @MainActor in
+            guard local ? !self.suspendedForSignOut : self.acceptsRemote(registration) else { completion.value([]); return }
+            self.received += 1
+            if category == .family { self.receivedFamily += 1 }
+            completion.value(shows ? [.banner, .list, .sound] : [])
+        }
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let data = response.notification.request.content.userInfo.reduce(into: [String: String]()) { if let key = $1.key as? String, let value = $1.value as? String { $0[key] = value } }
         let route = PushRoute(data: data)
+        let watchMessage = (response.notification.request.content.userInfo[WatchMessageHandoff.messageKey] as? [String: Any])
+            .flatMap(WatchMessageHandoff.init(payload:))
         // UIKit updates its scene snapshot in this completion. The async delegate
         // thunk can call it on a cooperative executor, which trips UIKit's main-thread assertion.
         let completion = UncheckedSendable(value: completionHandler)
         Task { @MainActor in
+            if let watchMessage {
+                if !self.suspendedForSignOut { self.watchMessage = watchMessage }
+                completion.value(); return
+            }
+            guard self.acceptsRemote(data["registrationId"]) else { completion.value(); return }
             if let route { self.pendingRoute = route }
             self.received += 1
+            if route?.category == .family { self.receivedFamily += 1 }
             completion.value()
         }
     }

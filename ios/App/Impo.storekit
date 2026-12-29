@@ -11,7 +11,9 @@
     {
       "id" : "22483020",
       "localizations" : [
-        { "description" : "", "displayName" : "Impo Pro", "locale" : "en_US" }
+        { "description" : "", "displayName" : "Impo Pro", "locale" : "en_US" },
+        { "description" : "", "displayName" : "应诺 Pro", "locale" : "zh_Hans" },
+        { "description" : "", "displayName" : "應諾 Pro", "locale" : "zh_Hant" }
       ],
       "name" : "Impo Pro",
       "subscriptions" : [
@@ -24,7 +26,9 @@
           "internalID" : "6823380547",
           "introductoryOffer" : null,
           "localizations" : [
-            { "description" : "Power model mode and Rewinds up to 8 hours.", "displayName" : "Impo Pro", "locale" : "en_US" }
+            { "description" : "Power model mode and Rewinds up to 8 hours.", "displayName" : "Impo Pro", "locale" : "en_US" },
+            { "description" : "支持强力模型和最长 8 小时的回放。", "displayName" : "应诺 Pro", "locale" : "zh_Hans" },
+            { "description" : "支援強力模型和最長 8 小時的回放。", "displayName" : "應諾 Pro", "locale" : "zh_Hant" }
           ],
           "productID" : "ai.impo.pro.monthly",
           "recurringSubscriptionPeriod" : "P1M",

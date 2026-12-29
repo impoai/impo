@@ -48,11 +48,16 @@ import {
   prependItems,
   replaceItems,
   replaceMappedItems,
+  resumeMessageList,
   setAtBottom,
   type MessageListState,
+  type VisibleMessage,
 } from "./messageListLogic";
 import { VStack } from "../ui";
 import { usePageFrame, usePageWork } from "../page-activity";
+import { pauseProgrammaticScroll } from "../history-selection";
+import { followsAfterScroll, measuredBottomScroll, scrollsUp } from "../history-bottom";
+import { handlesArrowKeys, scrollStep } from "../list-keys";
 
 // ─── Public types (mirror @virtuoso.dev/message-list) ────────────────────
 
@@ -127,16 +132,13 @@ export interface VirtuosoMessageListMethods<D, _C = unknown> {
   data: VirtuosoMessageListData<D>;
   scrollToItem: (location: ScrollLocationWithAlign) => void;
   getScrollLocation: () => ListScrollLocation;
+  setSelectionPaused: (selecting: boolean) => void;
+  resumeAfterSelection: (items: D[]) => void;
 }
 
 export interface ItemContentProps<D, C> {
   data: D;
-  /** Invalidates grouping derived from non-adjacent items after a data change. */
-  dataVersion: number;
   context: C;
-  prevData: D | null;
-  nextData: D | null;
-  index: number;
 }
 
 export interface VirtuosoMessageListProps<D, C> {
@@ -153,6 +155,7 @@ export interface VirtuosoMessageListProps<D, C> {
   itemIdentity?: (item: D) => string;
   /** Preserve this content's viewport position when prepending changes a row header. */
   itemAnchorSelector?: string;
+  estimateHeight?: (item: D) => number;
   ItemContent: ComponentType<ItemContentProps<D, C>>;
   StickyHeader?: ComponentType<{ context: C }>;
   StickyFooter?: ComponentType<{ context: C }>;
@@ -172,8 +175,10 @@ export interface VirtuosoMessageListProps<D, C> {
   increaseViewportBy?: number;
   /** Force bottom anchoring across item updates, not only item appends. */
   stickToBottom?: boolean;
+  followMeasuredBottom?: boolean;
   /** A retained tab return preserves its viewport until the reader explicitly resumes following. */
   preserveScrollPosition?: boolean;
+  selectionPaused?: boolean;
   shortSizeAlign?: "top" | "bottom";
   enforceStickyFooterAtBottom?: boolean;
   className?: string;
@@ -187,6 +192,37 @@ const VirtuosoMethodsContext = createContext<VirtuosoMessageListMethods<
   unknown
 > | null>(null);
 const VirtuosoLocationContext = createContext<ListScrollLocation | null>(null);
+const READER_INPUT = ["wheel", "keydown", "touchstart", "touchmove", "pointerdown"] as const;
+const FIRST_FRAME_ITEMS = 24;
+const FIRST_FRAME_STEP = 4;
+
+function FirstFrame({ total, from, renderRow, footer }: {
+  total: number;
+  from?: number;
+  renderRow: (position: number) => ReactNode;
+  footer: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [count, setCount] = useState(FIRST_FRAME_STEP);
+  const fromTop = from !== undefined;
+  const start = fromTop ? Math.min(Math.max(0, from), total - 1) : Math.max(0, total - count);
+  const end = fromTop ? Math.min(total, start + count) : total;
+  const available = Math.min(FIRST_FRAME_ITEMS, fromTop ? total - start : total);
+  useLayoutEffect(() => {
+    const element = box.current;
+    const first = element?.firstElementChild;
+    const last = element?.lastElementChild;
+    if (!element || !first || !last || count >= available) return;
+    const drawn = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
+    if (drawn < element.clientHeight) setCount(count + FIRST_FRAME_STEP);
+  }, [count, available]);
+  return (
+    <div ref={box} className="cml-first-frame" data-align={fromTop ? "start" : "end"} aria-hidden="true">
+      {Array.from({ length: end - start }, (_, offset) => renderRow(start + offset))}
+      {footer}
+    </div>
+  );
+}
 
 export function useVirtuosoMethods<
   D,
@@ -278,7 +314,9 @@ function VirtuosoMessageListInner<D, C>(
     data: dataProp,
     context,
     computeItemKey,
+    itemIdentity,
     itemAnchorSelector,
+    estimateHeight,
     ItemContent,
     StickyHeader,
     StickyFooter,
@@ -292,7 +330,9 @@ function VirtuosoMessageListInner<D, C>(
     onScrollElementChange,
     increaseViewportBy = 200,
     stickToBottom = false,
+    followMeasuredBottom = false,
     preserveScrollPosition = false,
+    selectionPaused = false,
     enforceStickyFooterAtBottom = false,
     className,
     style,
@@ -311,9 +351,6 @@ function VirtuosoMessageListInner<D, C>(
     createInitialState<D>,
   );
   const stateRef = useRef(state);
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
 
   useEffect(() => {
     onUnreadCountChange?.(state.unreadCount);
@@ -347,9 +384,14 @@ function VirtuosoMessageListInner<D, C>(
   const locationRef = useRef<ListScrollLocation>(EMPTY_LOCATION);
   const locationFrame = usePageFrame();
   const pageWork = usePageWork();
+  const pausedForSelection = useRef(false);
   const savedScroll = useRef<{ top: number; left: number } | null>(null);
+  const measuredBottom = useRef(false);
+  const readerMovedUp = useRef(false);
+  const measureBottomEnabled = useRef(false);
+  measureBottomEnabled.current = followMeasuredBottom && !preserveScrollPosition && !selectionPaused;
   useLayoutEffect(() => {
-    if (!preserveScrollPosition || !scrollerEl || !savedScroll.current) return;
+    if (!preserveScrollPosition || !scrollerEl || !savedScroll.current || pausedForSelection.current) return;
     scrollerEl.scrollTop = savedScroll.current.top;
     scrollerEl.scrollLeft = savedScroll.current.left;
   }, [preserveScrollPosition, scrollerEl]);
@@ -374,14 +416,38 @@ function VirtuosoMessageListInner<D, C>(
   // pair up). It reads the latest refreshLocation through a ref.
   const refreshLocationRef = useRef(refreshLocation);
   refreshLocationRef.current = refreshLocation;
-  const scrollListenerRef = useRef(() => refreshLocationRef.current());
+  const scrollListenerRef = useRef(() => {
+    const scroller = scrollerElRef.current;
+    if (scroller?.clientHeight) {
+      const distance = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+      measuredBottom.current = followsAfterScroll(measuredBottom.current, distance, readerMovedUp.current);
+      if (isAtConversationBottom(distance)) readerMovedUp.current = false;
+    }
+    refreshLocationRef.current();
+  });
+  const touchY = useRef<number | undefined>(undefined);
+  const readerInputRef = useRef((event: Event) => {
+    if (event.type === "wheel") {
+      if ((event as WheelEvent).deltaY < 0) readerMovedUp.current = true;
+    } else if (event.type === "keydown") {
+      if (scrollsUp((event as KeyboardEvent).key, event.target)) readerMovedUp.current = true;
+    } else if (event.type === "touchstart" || event.type === "touchmove") {
+      const y = (event as TouchEvent).touches[0]?.clientY;
+      if (event.type === "touchmove" && y !== undefined && touchY.current !== undefined && y > touchY.current)
+        readerMovedUp.current = true;
+      touchY.current = y;
+    } else if (event.target === scrollerElRef.current) readerMovedUp.current = true;
+  });
 
   // Virtuoso hands us its scroller element here (and null on unmount). Attach the
   // scroll listener to it — this is the element that actually scrolls.
   const handleScrollerRef = useCallback(
     (el: HTMLElement | Window | null) => {
       const prev = scrollerElRef.current;
-      if (prev) prev.removeEventListener("scroll", scrollListenerRef.current);
+      if (prev) {
+        prev.removeEventListener("scroll", scrollListenerRef.current);
+        for (const type of READER_INPUT) prev.removeEventListener(type, readerInputRef.current, { capture: true });
+      }
       const node = el instanceof HTMLElement ? el : null;
       scrollerElRef.current = node;
       setScrollerEl(node);
@@ -390,6 +456,9 @@ function VirtuosoMessageListInner<D, C>(
         node.addEventListener("scroll", scrollListenerRef.current, {
           passive: true,
         });
+        for (const type of READER_INPUT)
+          node.addEventListener(type, readerInputRef.current, { passive: true, capture: true });
+        if (!node.hasAttribute("tabindex")) node.tabIndex = -1;
         queueMicrotask(() => refreshLocationRef.current());
       }
     },
@@ -409,11 +478,16 @@ function VirtuosoMessageListInner<D, C>(
 
   const scrollToItem = useCallback(
     ({ index, align = "start", behavior, offset }: ScrollLocationWithAlign) => {
-      if (!pageWork()()) return;
+      if (!pageWork()() || pausedForSelection.current) return;
       const resolved =
         index === "LAST"
           ? Math.max(0, stateRef.current.items.length - 1)
           : index;
+      if (measureBottomEnabled.current) {
+        const bottom = index === "LAST" && align === "end";
+        measuredBottom.current = bottom;
+        if (bottom) readerMovedUp.current = false;
+      }
       virtuosoRef.current?.scrollToIndex({
         index: resolved,
         align,
@@ -425,9 +499,35 @@ function VirtuosoMessageListInner<D, C>(
     [pageWork, locationFrame],
   );
 
+  const pinMeasuredBottom = useCallback(() => {
+    const scroller = scrollerElRef.current;
+    if (!scroller || !measureBottomEnabled.current || pausedForSelection.current || !pageWork()()) return;
+    const bottom = measuredBottomScroll(scroller, measuredBottom.current);
+    if (bottom !== undefined) scroller.scrollTop = bottom;
+  }, [pageWork]);
+
+  useLayoutEffect(pinMeasuredBottom, [pinMeasuredBottom, state.dataVersion]);
+  useLayoutEffect(() => {
+    if (!followMeasuredBottom || !scrollerEl || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(pinMeasuredBottom);
+    observer.observe(scrollerEl);
+    let observedList: Element | null = null;
+    const observeList = () => {
+      const list = scrollerEl.querySelector("[data-testid='virtuoso-item-list']");
+      if (list === observedList) return;
+      if (observedList) observer.unobserve(observedList);
+      observedList = list;
+      if (list) observer.observe(list);
+    };
+    observeList();
+    const mutations = new MutationObserver(observeList);
+    mutations.observe(scrollerEl, { childList: true, subtree: true });
+    return () => { observer.disconnect(); mutations.disconnect(); };
+  }, [followMeasuredBottom, scrollerEl, pinMeasuredBottom]);
+
   const stickToBottomFrame = usePageFrame();
   const stickToBottomRef = useRef(stickToBottom);
-  stickToBottomRef.current = stickToBottom && !preserveScrollPosition;
+  stickToBottomRef.current = stickToBottom && !preserveScrollPosition && !selectionPaused;
   const scheduleStickToBottom = useCallback(() => {
     if (!stickToBottomRef.current) return;
     stickToBottomFrame(() => {
@@ -505,7 +605,59 @@ function VirtuosoMessageListInner<D, C>(
   const pendingContentAnchorRef = useRef<{
     index: number;
     viewportOffset: number;
+    restoreInPlace?: boolean;
   } | null>(null);
+  const selectionRows = useRef<VisibleMessage[]>([]);
+  const resumeNativeScroll = useRef<() => void>(undefined);
+  useLayoutEffect(() => {
+    if (scrollerEl && pausedForSelection.current && !resumeNativeScroll.current)
+      resumeNativeScroll.current = pauseProgrammaticScroll(scrollerEl);
+    return () => {
+      resumeNativeScroll.current?.();
+      resumeNativeScroll.current = undefined;
+    };
+  }, [scrollerEl]);
+  const setSelectionPaused = useCallback((selecting: boolean) => {
+    const scroller = scrollerElRef.current;
+    if (selecting) {
+      pausedForSelection.current = true;
+      pendingScrollRef.current = null;
+      pendingContentAnchorRef.current = null;
+      stopAnchorCorrectionRef.current();
+      resumeNativeScroll.current?.();
+      scroller?.scrollTo?.({ top: scroller.scrollTop, behavior: "instant" });
+      resumeNativeScroll.current = scroller ? pauseProgrammaticScroll(scroller) : undefined;
+      return;
+    }
+    selectionRows.current = [];
+    if (!scroller) return;
+    const viewport = scroller.getBoundingClientRect();
+    for (const row of scroller.querySelectorAll<HTMLElement>("[data-item-index]")) {
+      const bounds = row.getBoundingClientRect();
+      if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) continue;
+      const content = itemAnchorSelector ? row.querySelector(itemAnchorSelector) : null;
+      const contentTop = content?.getBoundingClientRect().top ?? bounds.top;
+      selectionRows.current.push({
+        index: Number(row.dataset.itemIndex) - stateRef.current.firstItemIndex,
+        viewportOffset: contentTop - viewport.top,
+        rowOffset: bounds.top - viewport.top,
+      });
+    }
+  }, [itemAnchorSelector]);
+  const resumeAfterSelection = useCallback((items: D[]) => {
+    const identify = itemIdentity ?? ((item: D) => String(computeItemKey({ data: item, context, index: 0 })));
+    const next = resumeMessageList(stateRef.current, items, selectionRows.current, identify, countsAsUnread);
+    selectionRows.current = [];
+    const { anchor } = next;
+    if (anchor) {
+      pendingScrollRef.current = { index: anchor.index, align: "start", behavior: "auto", offset: -anchor.rowOffset };
+      pendingContentAnchorRef.current = { index: anchor.index, viewportOffset: anchor.viewportOffset, restoreInPlace: true };
+    }
+    pausedForSelection.current = false;
+    resumeNativeScroll.current?.();
+    resumeNativeScroll.current = undefined;
+    dispatch({ type: "commit", state: next.state });
+  }, [computeItemKey, context, countsAsUnread, dispatch, itemIdentity]);
 
   const resolveAutoScroll = useCallback(
     (
@@ -532,7 +684,8 @@ function VirtuosoMessageListInner<D, C>(
   // Apply the pending scroll after each data version bump. react-virtuoso's
   // scrollToIndex schedules itself and retries internally until the target item
   // is measured, so a single call after the data commits is enough.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (pausedForSelection.current) return;
     const target = pendingScrollRef.current;
     if (!target) return;
     pendingScrollRef.current = null;
@@ -546,11 +699,13 @@ function VirtuosoMessageListInner<D, C>(
           `[data-item-index="${state.firstItemIndex + (anchor?.index ?? 0)}"]`,
         )
         ?.querySelector<HTMLElement>(itemAnchorSelector ?? "");
-    if (anchor && itemAnchorSelector && target.index === anchor.index) {
+    const content = anchorContent();
+    if (anchor?.restoreInPlace && content && scroller) {
+      scroller.scrollTop += content.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.viewportOffset;
+    } else if (anchor && itemAnchorSelector && target.index === anchor.index) {
       const row = scroller?.querySelector<HTMLElement>(
         `[data-item-index="${state.firstItemIndex + anchor.index}"]`,
       );
-      const content = row?.querySelector<HTMLElement>(itemAnchorSelector);
       if (row && content) {
         target.offset =
           content.getBoundingClientRect().top -
@@ -558,7 +713,11 @@ function VirtuosoMessageListInner<D, C>(
           anchor.viewportOffset;
       }
     }
-    scrollToItem(target);
+    if (measureBottomEnabled.current && !anchor && target.index === "LAST" && target.behavior === "instant") {
+      measuredBottom.current = true;
+      readerMovedUp.current = false;
+      pinMeasuredBottom();
+    } else if (!anchor?.restoreInPlace || !content) scrollToItem(target);
     if (!anchor || !itemAnchorSelector || !scroller) return;
     stopAnchorCorrectionRef.current();
     // Virtuoso positions the row from estimated sizes of the page above it,
@@ -574,6 +733,7 @@ function VirtuosoMessageListInner<D, C>(
       scroller.removeEventListener("keydown", stop);
     };
     const correct = () => {
+      if (pausedForSelection.current) { stop(); return; }
       const content = anchorContent();
       if (content) {
         const delta =
@@ -598,6 +758,7 @@ function VirtuosoMessageListInner<D, C>(
     state.firstItemIndex,
     itemAnchorSelector,
     scrollToItem,
+    pinMeasuredBottom,
     preserveScrollPosition,
   ]);
 
@@ -639,7 +800,7 @@ function VirtuosoMessageListInner<D, C>(
         });
         const itemsAfter = [...stateRef.current.items, ...items];
         const target = resolveAutoScroll(autoScroll, itemsAfter);
-        if (target || pendingScrollRef.current?.offset === undefined)
+        if (target || (!followMeasuredBottom && pendingScrollRef.current?.offset === undefined))
           pendingScrollRef.current = target;
         dispatch({ type: "append", items, countsAsUnread });
       },
@@ -655,7 +816,7 @@ function VirtuosoMessageListInner<D, C>(
           ...stateRef.current.items.slice(clamped),
         ];
         const target = resolveAutoScroll(autoScroll, itemsAfter);
-        if (target || pendingScrollRef.current?.offset === undefined)
+        if (target || (!followMeasuredBottom && pendingScrollRef.current?.offset === undefined))
           pendingScrollRef.current = target;
         dispatch({ type: "insert", items, index });
       },
@@ -664,7 +825,7 @@ function VirtuosoMessageListInner<D, C>(
         // Preserve the visible item, not an estimate of the new page's height.
         // Mixed Markdown rows can differ greatly from the initial size probe.
         const scroller = scrollerElRef.current;
-        if (scroller) {
+        if (scroller && !(measureBottomEnabled.current && computeLocation().isAtBottom)) {
           const top = scroller.getBoundingClientRect().top;
           const anchor = Array.from(
             scroller.querySelectorAll<HTMLElement>("[data-item-index]"),
@@ -701,14 +862,19 @@ function VirtuosoMessageListInner<D, C>(
       data,
       scrollToItem,
       getScrollLocation: () => locationRef.current,
+      setSelectionPaused,
+      resumeAfterSelection,
     };
   }, [
     computeLocation,
     countsAsUnread,
     dispatch,
+    followMeasuredBottom,
     itemAnchorSelector,
     resolveAutoScroll,
+    resumeAfterSelection,
     scrollToItem,
+    setSelectionPaused,
   ]);
 
   useImperativeHandle(forwardedRef, () => methods, [methods]);
@@ -731,19 +897,44 @@ function VirtuosoMessageListInner<D, C>(
   // rather than Virtuoso's initialTopMostItemIndex, which mis-resolves against
   // a large firstItemIndex and can hand an out-of-range item to itemContent.
   const didInitialScrollRef = useRef(false);
+  const [placing, setPlacing] = useState(true);
+  const [averageHeight] = useState(() => estimateHeight && state.items.length
+    ? Math.round(state.items.reduce((total, item) => total + estimateHeight(item), 0) / state.items.length)
+    : undefined);
+  const placingFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(placingFrame.current), []);
   useEffect(() => {
     if (didInitialScrollRef.current || state.items.length === 0) return;
     didInitialScrollRef.current = true;
     // History first arriving while hidden must not leave a deferred first-open
     // jump that overrides the reader's next wheel/key interaction.
-    if (preserveScrollPosition) return;
-    scrollToItem(
-      dataProp?.scrollModifier?.location ?? {
-        index: "LAST",
-        align: "end",
-        behavior: "auto",
-      },
-    );
+    if (preserveScrollPosition) {
+      setPlacing(false);
+      return;
+    }
+    const target = dataProp?.scrollModifier?.location ?? {
+      index: "LAST",
+      align: "end",
+      behavior: "auto",
+    };
+    scrollToItem(target);
+    let frames = 0;
+    let still = 0;
+    let last = -1;
+    const settle = () => {
+      const scroller = scrollerElRef.current;
+      frames++;
+      const top = scroller?.scrollTop ?? 0;
+      still = top === last ? still + 1 : 0;
+      last = top;
+      const rendered = !!scroller?.querySelector("[data-item-index]");
+      const settled = !scroller || (rendered && (target.index === "LAST"
+        ? scroller.scrollHeight - top - scroller.clientHeight <= BOTTOM_ROUNDING_TOLERANCE + 1
+        : still >= 2));
+      if (settled || frames >= 30) setPlacing(false);
+      else placingFrame.current = requestAnimationFrame(settle);
+    };
+    placingFrame.current = requestAnimationFrame(settle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.items.length, preserveScrollPosition]);
 
@@ -786,23 +977,8 @@ function VirtuosoMessageListInner<D, C>(
   );
 
   const renderItem = useCallback(
-    (virtuosoIndex: number, item: D) => {
-      const rel = toRelative(virtuosoIndex);
-      const items = stateRef.current.items;
-      const prevData = rel > 0 ? items[rel - 1] : null;
-      const nextData = rel < items.length - 1 ? items[rel + 1] : null;
-      return (
-        <ItemContent
-          data={item}
-          dataVersion={stateRef.current.dataVersion}
-          context={context}
-          prevData={prevData ?? null}
-          nextData={nextData ?? null}
-          index={rel}
-        />
-      );
-    },
-    [ItemContent, context, toRelative, state.dataVersion],
+    (_virtuosoIndex: number, item: D) => <ItemContent data={item} context={context} />,
+    [ItemContent, context],
   );
 
   const renderKey = useCallback(
@@ -816,14 +992,29 @@ function VirtuosoMessageListInner<D, C>(
     [Header, Footer],
   );
 
+  const overscan = useMemo(() => ({ top: increaseViewportBy, bottom: increaseViewportBy }), [increaseViewportBy]);
+
   const isEmpty = state.items.length === 0;
+  const firstIndex = dataProp?.scrollModifier?.location.index;
+  const fromTop = typeof firstIndex === "number";
+  const showsFirstFrame = placing && !preserveScrollPosition && !isEmpty;
 
   return (
     <VirtuosoMethodsContext.Provider
       value={methods as unknown as VirtuosoMessageListMethods<unknown, unknown>}
     >
       <VirtuosoLocationContext.Provider value={location}>
-        <VStack gap={0} className="cml-root" style={style}>
+        <VStack gap={0} className="cml-root" style={style} onKeyDown={(event) => {
+          const scroller = scrollerElRef.current;
+          if (!scroller || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (event.nativeEvent.isComposing || handlesArrowKeys(event.target)) return;
+          const step = scrollStep(event.key, scroller.clientHeight);
+          if (step === undefined) return;
+          event.preventDefault();
+          if (step === "end") scrollToItem({ index: "LAST", align: "end", behavior: "auto" });
+          else if (step === "start") scroller.scrollTop = 0;
+          else scroller.scrollBy({ top: step });
+        }}>
           {StickyHeader ? (
             <VStack gap={0} className="cml-sticky-overlay cml-sticky-top">
               <StickyHeader context={context} />
@@ -843,7 +1034,7 @@ function VirtuosoMessageListInner<D, C>(
               ref={virtuosoRef}
               scrollerRef={handleScrollerRef}
               className={className}
-              style={{ height: "100%", ...style }}
+              style={{ height: "100%", ...style, ...(placing && state.items.length ? { visibility: "hidden" } : {}) }}
               data={state.items}
               firstItemIndex={state.firstItemIndex}
               computeItemKey={renderKey}
@@ -851,21 +1042,30 @@ function VirtuosoMessageListInner<D, C>(
               rangeChanged={handleRangeChanged}
               // Default chat behavior follows only when already at the bottom;
               // callers can force bottom anchoring while live content streams.
-              followOutput={(isAtBottom) =>
-                !preserveScrollPosition && (stickToBottom || isAtBottom)
-                  ? "auto"
-                  : false
-              }
+              followOutput={followMeasuredBottom || selectionPaused || preserveScrollPosition ? false : (isAtBottom) =>
+                !pausedForSelection.current && (stickToBottom || isAtBottom) ? "auto" : false}
+              skipAnimationFrameInResizeObserver={followMeasuredBottom}
               atBottomStateChange={handleAtBottomStateChange}
               atBottomThreshold={BOTTOM_ROUNDING_TOLERANCE}
-              increaseViewportBy={{
-                top: increaseViewportBy,
-                bottom: increaseViewportBy,
-              }}
+              {...(averageHeight ? { defaultItemHeight: averageHeight } : {})}
+              increaseViewportBy={overscan}
               components={components}
               alignToBottom
             />
           )}
+
+          {showsFirstFrame ? (
+            <FirstFrame
+              total={state.items.length}
+              from={fromTop ? firstIndex : undefined}
+              renderRow={(position) => {
+                const item = state.items[position];
+                const index = state.firstItemIndex + position;
+                return <div key={renderKey(index, item)}>{renderItem(index, item)}</div>;
+              }}
+              footer={!fromTop && Footer ? <Footer /> : null}
+            />
+          ) : null}
 
           {StickyFooter ? (
             <VStack

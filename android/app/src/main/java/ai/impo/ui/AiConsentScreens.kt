@@ -1,5 +1,11 @@
 package ai.impo.ui
 
+import ai.impo.appString
+import androidx.activity.compose.BackHandler
+import ai.impo.chineseInterface
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import ai.impo.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,29 +31,44 @@ import ai.impo.data.AppViewModel
  * 5.1.1(i) and 5.1.2(i), shared by every client). The copy is the contract's `aiDisclosure`, word for word.
  */
 internal object AiDisclosure {
-    const val TITLE = "Allow AI processing?"
-    const val INTRO = "Impo is an AI agent. To answer you and to write your Moments posts, Rewind notes and memories, Impo sends your data to the AI services below. Nothing is sent until you allow it."
-    val sent = listOf(
-        "Your messages, voice messages, photos and files",
-        "Rewind recordings, their transcripts and places",
-        "Your location, when a question depends on where you are",
-        "Data you ask about from your connections, such as calendar events, Health records, reminders, contacts and email",
-        "For Moments, about every four hours during the day: new email, events and other changes in the online apps you connect, such as Gmail and Google Calendar",
-        "Your profile: name, languages, city, time zone, links and memories",
-        "If you turn on Photo Recap: a text summary of what your photos show (counts, dates, cities, kinds of place, labels), never the photos",
-        "In a group: your shared location and trail, and copies of the photos you share there, when someone in the group asks the group's agent",
+    val TITLE get() = appString(R.string.ai_consent_allow_ai_processing_question)
+    val INTRO get() = appString(R.string.ai_consent_impo_is_an_ai_agent)
+    val sent get() = listOf(
+        appString(R.string.ai_consent_your_messages_voice_messages_photos),
+        appString(R.string.ai_consent_rewind_recordings_their_transcripts_and),
+        appString(R.string.ai_consent_your_location_when_a_question),
+        appString(R.string.ai_consent_data_you_ask_about_from),
+        appString(R.string.ai_consent_for_moments_about_every_four),
+        appString(R.string.ai_consent_your_profile_name_languages_city),
+        appString(R.string.ai_consent_if_you_turn_on_photo),
+        appString(R.string.ai_consent_in_a_group_your_shared),
     )
-    val recipients = listOf(
-        "Rebyte" to "runs Impo's agent and passes each request to the model that answers it.",
-        "DeepSeek" to "answers and writes your Moments posts and memories in Balanced mode.",
-        "Anthropic (Claude)" to "does the same in Power mode.",
-        "Google (Gemini)" to "turns voice and Rewinds into text, talks with you in Calls and Gadget Live, writes Rewind notes, makes images on Impo Pro, reads replies aloud and indexes memories for search.",
-        "ByteDance (Seedream)" to "makes images on the Free plan, through Rebyte.",
-        "ByteDance (Doubao)" to "turns voice into text when it is your voice input service (the default for Chinese).",
-        "Other models" to "only when an Impo Pro owner picks one in Power mode: OpenAI (GPT), Google (Gemini), xAI (Grok), Zhipu (GLM), Alibaba (Qwen) or Moonshot (Kimi), through Rebyte.",
-    )
-    const val CLOSING = "Impo shares your data with them only to provide these features. You can withdraw in Settings > Privacy & AI data at any time; Impo then stops sending data."
+    val recipients get() = AiRecipient.shown().map { appString(it.provider) to appString(it.role) }
+    val CLOSING get() = appString(R.string.ai_consent_impo_shares_your_data_with)
     const val PRIVACY_URL = "https://impo.ai/privacy/#ai"
+}
+
+internal enum class AiRecipient(@StringRes val provider: Int, @StringRes val role: Int) {
+    Rebyte(R.string.ai_consent_provider_rebyte, R.string.ai_consent_runs_impos_agent_and_passes),
+    DeepSeek(R.string.ai_consent_provider_deepseek, R.string.ai_consent_answers_and_writes_your_moments),
+    Muse(R.string.ai_consent_provider_muse, R.string.ai_consent_muse_video),
+    ClaudePower(R.string.ai_consent_provider_anthropic, R.string.ai_consent_claude_power),
+    OpenAIPro(R.string.ai_consent_provider_openai, R.string.ai_consent_pro_openai),
+    Seedream(R.string.ai_consent_provider_seedream, R.string.ai_consent_makes_images_on_the_free),
+    Doubao(R.string.ai_consent_provider_doubao, R.string.ai_consent_turns_voice_into_text_when),
+    DoubaoJobs(R.string.ai_consent_provider_doubao, R.string.ai_consent_chinese_doubao),
+    OtherModels(R.string.ai_consent_other_models, R.string.ai_consent_other_models_gpt_gemini_grok),
+    GeminiJobs(R.string.ai_consent_provider_google, R.string.ai_consent_chinese_google),
+    GeminiOther(R.string.ai_consent_provider_google, R.string.ai_consent_other_google),
+    OpenAIJobs(R.string.ai_consent_provider_openai, R.string.ai_consent_chinese_openai),
+    ClaudeCalls(R.string.ai_consent_provider_anthropic, R.string.ai_consent_chinese_anthropic);
+
+    companion object {
+        private val chinese = listOf(Rebyte, DeepSeek, Muse, GeminiJobs, Seedream, DoubaoJobs, OpenAIPro, ClaudeCalls)
+        private val other = listOf(Rebyte, DeepSeek, Muse, ClaudePower, GeminiOther, Seedream, Doubao, OpenAIJobs, OtherModels)
+
+        fun shown(): List<AiRecipient> = if (chineseInterface()) chinese else other
+    }
 }
 
 @Composable internal fun AiDisclosureText() {
@@ -56,15 +77,15 @@ internal object AiDisclosure {
         Icon(ImpoIcons.ShieldCheck, null, Modifier.size(24.dp), tint = LocalImpoColors.current.iconStrong)
         Text(AiDisclosure.TITLE, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
         Text(AiDisclosure.INTRO, style = MaterialTheme.typography.bodyLarge)
-        Text("What is sent", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        Text(stringResource(R.string.ai_consent_what_is_sent), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         AiDisclosure.sent.forEach { Bullet(buildAnnotatedString { append(it) }) }
-        Text("Who receives it", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        Text(stringResource(R.string.ai_consent_who_receives_it), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         AiDisclosure.recipients.forEach { (name, role) ->
             Bullet(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }; append(" "); append(role) })
         }
         Text(AiDisclosure.CLOSING, color = Muted, style = MaterialTheme.typography.bodyMedium)
         TextButton(onClick = { openWeb(context, AiDisclosure.PRIVACY_URL) }, colors = ButtonDefaults.textButtonColors(contentColor = Ink),
-            contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("aiConsent.privacy")) { Text("Read the privacy policy") }
+            contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("aiConsent.privacy")) { Text(stringResource(R.string.ai_consent_read_the_privacy_policy)) }
     }
 }
 
@@ -80,14 +101,42 @@ internal object AiDisclosure {
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 22.dp).padding(top = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) { PaperCard { AiDisclosureText() } }
         if (error != null) Text(error, color = LocalImpoColors.current.destructive, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("aiConsent.error"))
-        PrimaryCapsule(if (saving) "Saving…" else "Allow", allow, Modifier.testTag("onboarding.agree"), enabled = !saving)
-        QuietCapsule("Not now", notNow, Modifier.testTag("aiConsent.notNow"), enabled = !saving)
+        PrimaryCapsule(if (saving) stringResource(R.string.common_saving) else stringResource(R.string.common_allow), allow, Modifier.testTag("onboarding.agree"), enabled = !saving)
+        QuietCapsule(stringResource(R.string.common_not_now), notNow, Modifier.testTag("aiConsent.notNow"), enabled = !saving)
     }
 }
 
 /** In place of the app while the account has not agreed: the disclosure first, then what is off and why. */
-@Composable internal fun AiConsentGate(vm: AppViewModel, state: AppState) {
-    var reviewing by rememberSaveable { mutableStateOf(true) }
+@Composable internal fun AiConsentGate(vm: AppViewModel, state: AppState, startReviewing: Boolean = true) {
+    var reviewing by rememberSaveable { mutableStateOf(startReviewing) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    val settingsPage = "settings"
+    val back: () -> Unit = { page = if (page == settingsPage) null else settingsPage }
+    val showGroup: (ai.impo.client.OwnerContext) -> Unit = { target ->
+        vm.switchContext(target)
+        page = "family/${target.ownerId}"
+    }
+    BackHandler(enabled = page != null, onBack = back)
+    if (page != null) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            when (page) {
+                "plan" -> PlanScreen(vm, state, back)
+                "plan/power" -> PlanScreen(vm, state, back, "power")
+                "notifications" -> SettingsScreen(vm, state, { }, back, section = "notifications", aiOff = true)
+                "settings" -> SettingsScreen(vm, state, { target -> page = target }, back, aiOff = true, openDeletionGroup = showGroup)
+                else -> if (page == "family/${state.activeFamily?.ownerId}") {
+                    GroupInfoScreen(vm, state, back, {})
+                } else {
+                    Column {
+                        PageHeader(stringResource(R.string.group_info_title), back = back)
+                        ContextNotice(vm)
+                        ImpoLoadingIndicator()
+                    }
+                }
+            }
+        }
+        return
+    }
     var deletion by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val error = state.errors["profile"]?.takeIf { !saving }
@@ -95,15 +144,16 @@ internal object AiDisclosure {
     else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 22.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.weight(1f))
         ImpoBrandMark(Modifier.size(40.dp))
-        Text("AI is off", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 29.sp), modifier = Modifier.semantics { heading() })
-        Text("Impo's chat, Rewind, Moments and memories need AI services to work, so they stay off until you allow AI processing. Your account and data are kept. You can also sign out or delete your account.",
+        Text(stringResource(R.string.ai_consent_ai_is_off), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 29.sp), modifier = Modifier.semantics { heading() })
+        Text(stringResource(R.string.ai_consent_impos_chat_rewind_moments_and),
             color = Muted, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
         Spacer(Modifier.weight(1f))
-        PrimaryCapsule("Review", { reviewing = true }, Modifier.testTag("aiConsent.review"))
-        SecondaryCapsule("Sign out", vm::signOut, Modifier.testTag("aiConsent.signOut"))
-        QuietCapsule("Delete account", { deletion = true }, Modifier.testTag("aiConsent.deleteAccount"), color = LocalImpoColors.current.destructive)
+        PrimaryCapsule(stringResource(R.string.ai_consent_review), { reviewing = true }, Modifier.testTag("aiConsent.review"))
+        SecondaryCapsule(stringResource(R.string.common_settings), { page = settingsPage }, Modifier.testTag("aiConsent.settings"))
+        QuietCapsule(stringResource(R.string.common_sign_out), vm::signOut, Modifier.testTag("aiConsent.signOut"))
+        QuietCapsule(stringResource(R.string.ai_consent_delete_account), { deletion = true }, Modifier.testTag("aiConsent.deleteAccount"), color = LocalImpoColors.current.destructive)
     }
-    if (deletion) DeleteAccountDialog(vm) { deletion = false }
+    if (deletion) DeleteAccountDialog(vm, openFamily = showGroup) { deletion = false }
 }
 
 /** Settings > Privacy & AI data: the account's choice, the disclosure, and Allow or Withdraw. */
@@ -112,16 +162,18 @@ internal object AiDisclosure {
     val saving = "profile" in state.busy
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         BusyLine(saving)
-        Text(if (state.profile.aiConsent == true) "Allowed. Impo sends your data to the AI services below to provide its features."
-            else "Not allowed. Impo sends nothing to AI services, and its AI features are off.",
+        Text(if (state.profile.aiConsent == true) stringResource(R.string.ai_consent_allowed_impo_sends_your_data)
+            else stringResource(R.string.ai_consent_not_allowed_impo_sends_nothing),
             style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("aiConsent.state"))
         PaperCard { AiDisclosureText() }
-        if (state.profile.aiConsent == true) SecondaryCapsule("Withdraw", { confirmWithdraw = true }, Modifier.testTag("aiConsent.withdraw"), enabled = !saving)
-        else PrimaryCapsule(if (saving) "Saving…" else "Allow", { vm.setAiConsent(true) }, Modifier.testTag("aiConsent.allow"), enabled = !saving)
+        val context = androidx.compose.ui.platform.LocalContext.current
+        SettingsLink(stringResource(R.string.settings_privacy_policy), null, ImpoIcons.ShieldCheck, external = true) { openWeb(context, "https://impo.ai/privacy/") }
+        if (state.profile.aiConsent == true) SecondaryCapsule(stringResource(R.string.ai_consent_withdraw), { confirmWithdraw = true }, Modifier.testTag("aiConsent.withdraw"), enabled = !saving)
+        else PrimaryCapsule(if (saving) stringResource(R.string.common_saving) else stringResource(R.string.common_allow), { vm.setAiConsent(true) }, Modifier.testTag("aiConsent.allow"), enabled = !saving)
         ErrorNotice(state.errors["profile"])
     }
-    if (confirmWithdraw) AlertDialog(onDismissRequest = { confirmWithdraw = false }, title = { Text("Withdraw AI processing?") },
-        text = { Text("Impo stops sending your data to AI services. Chat, Rewind, Moments and memories turn off, and an active Rewind stops. Your account and data are kept.") },
-        confirmButton = { TextButton(onClick = { confirmWithdraw = false; vm.setAiConsent(false) }, Modifier.testTag("aiConsent.withdraw.confirm")) { Text("Withdraw", color = LocalImpoColors.current.destructive) } },
-        dismissButton = { TextButton(onClick = { confirmWithdraw = false }) { Text("Cancel") } })
+    if (confirmWithdraw) AlertDialog(onDismissRequest = { confirmWithdraw = false }, title = { Text(stringResource(R.string.ai_consent_withdraw_ai_processing_question)) },
+        text = { Text(stringResource(R.string.ai_consent_impo_stops_sending_your_data)) },
+        confirmButton = { TextButton(onClick = { confirmWithdraw = false; vm.setAiConsent(false) }, Modifier.testTag("aiConsent.withdraw.confirm")) { Text(stringResource(R.string.ai_consent_withdraw), color = LocalImpoColors.current.destructive) } },
+        dismissButton = { TextButton(onClick = { confirmWithdraw = false }) { Text(stringResource(R.string.common_cancel)) } })
 }

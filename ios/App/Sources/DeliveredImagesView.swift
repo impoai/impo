@@ -7,24 +7,78 @@ import InstantClient
 struct DeliveredImagesView: View {
     let files: [DeliveredFile]
     var trailing = false
-    var sending = false
+    var mark: OutgoingDelivery.Presentation = .none
+    var messageID: String? = nil
+    var loading: String? = nil
+    var imageActions: ((DeliveredFile) -> MessageMenu.ImageActions)? = nil
+    var videoActions: ((DeliveredFile) -> MessageMenu.VideoActions)? = nil
+    @Environment(AppModel.self) private var model
+    @Environment(ChatImageRoute.self) private var chatImages: ChatImageRoute?
     @State private var selected: DeliveredFile?
 
     var body: some View {
         if !files.isEmpty {
             WrappingFlow(spacing: 8, trailing: trailing) {
                 ForEach(Array(files.enumerated()), id: \.element.fileId) { index, file in
-                    Button { selected = file } label: { DeliveredImageThumbnail(file: file) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open image \(index + 1) of \(files.count): \(file.name)")
-                        .accessibilityIdentifier("message.image")
-                        .sendingIndicator(sending && index == 0)
+                    DeliveredImageTile(file: file, index: index, count: files.count, mark: index == 0 ? mark : .none,
+                                       loading: loading == file.fileId, imageActions: imageActions, videoActions: videoActions) { open(file) }
                 }
             }
             .fullScreenCover(item: $selected) { file in
                 DeliveredImageViewer(images: files.map(ViewedImage.delivered), selected: .delivered(file))
             }
         }
+    }
+
+    private func open(_ file: DeliveredFile) {
+        if let chatImages, let messageID {
+            chatImages.open(messageID: messageID, fileID: file.fileId, scope: model.listeningScope, items: model.chatImageItems())
+        } else {
+            selected = file
+        }
+    }
+}
+
+private struct DeliveredImageTile: View {
+    let file: DeliveredFile
+    let index: Int
+    let count: Int
+    let mark: OutgoingDelivery.Presentation
+    let loading: Bool
+    let imageActions: ((DeliveredFile) -> MessageMenu.ImageActions)?
+    var videoActions: ((DeliveredFile) -> MessageMenu.VideoActions)? = nil
+    let open: () -> Void
+    @Environment(\.messageMenu) private var messageMenu
+
+    private var menu: MessageMenu? {
+        if file.isVideo {
+            guard var menu = messageMenu, let videoActions else { return messageMenu }
+            menu.video = videoActions(file)
+            return menu
+        }
+        guard var menu = messageMenu, let imageActions else { return messageMenu }
+        menu.image = imageActions(file)
+        return menu
+    }
+
+    var body: some View {
+        Button(action: open) {
+            DeliveredImageThumbnail(file: file, scansCodes: imageActions != nil && !file.isVideo).id(file.fileId).overlay {
+                if file.isVideo, !loading { VideoMark(durationMs: file.video?.durationMs) }
+                if loading {
+                    ZStack {
+                        Color.black.opacity(0.38)
+                        ProgressView().progressViewStyle(.circular).tint(.white)
+                    }.clipShape(RoundedRectangle(cornerRadius: DeliveredImageThumbnail.radius))
+                }
+            }
+        }
+            .buttonStyle(.plain)
+            .messageMenu(menu, in: RoundedRectangle(cornerRadius: DeliveredImageThumbnail.radius))
+            .accessibilityLabel(file.isVideo ? Text(VideoMark.label(index: index, count: count, file: file))
+                                : Text("Open image \(String(describing: index + 1)) of \(String(describing: count)): \(file.name)"))
+            .accessibilityIdentifier(file.isVideo ? "message.video" : "message.image")
+            .deliveryMark(mark)
     }
 }
 
@@ -57,6 +111,7 @@ extension AppModel {
 
 struct CardPictureView: View {
     let media: TodayMedia
+    var square = false
     @Environment(AppModel.self) private var model
     @State private var visible = false
     @State private var image: UIImage?
@@ -70,13 +125,16 @@ struct CardPictureView: View {
     }
 
     var body: some View {
-        ZStack {
-            InstantStyle.secondary
-            if let image { Image(uiImage: image).resizable().scaledToFit() }
-            else if failed { ImpoIcon("photo", size: 28).foregroundStyle(InstantStyle.muted) }
-            else { ProgressView().controlSize(.small) }
+        InstantStyle.secondary.aspectRatio(square ? 1 : aspectRatio, contentMode: .fit)
+        .overlay {
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: square ? .fill : .fit)
+            } else if failed {
+                ImpoIcon("photo", size: 28).foregroundStyle(InstantStyle.muted)
+            } else {
+                ProgressView().controlSize(.small)
+            }
         }
-        .aspectRatio(aspectRatio, contentMode: .fit)
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: AppRadii.lg, style: .continuous))
         .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
@@ -84,7 +142,7 @@ struct CardPictureView: View {
             guard visible, image == nil, !failed else { return }
             do {
                 let url = try await model.downloadMedia(media)
-                let decoded = try await DeliveredImageDecoder.load(url, maximumPixels: 1200)
+                let decoded = try await DeliveredImageDecoder.load(url, maximumPixels: square ? 480 : 1200)
                 try Task.checkCancellation()
                 image = decoded
             } catch is CancellationError { }
@@ -94,7 +152,9 @@ struct CardPictureView: View {
 }
 
 private struct DeliveredImageThumbnail: View {
+    static let radius: CGFloat = 12
     let file: DeliveredFile
+    var scansCodes = false
     @Environment(AppModel.self) private var model
     @State private var image: UIImage?
     @State private var failed = false
@@ -103,18 +163,20 @@ private struct DeliveredImageThumbnail: View {
         ZStack {
             InstantStyle.secondary
             if let image { Image(uiImage: image).resizable().scaledToFill() }
-            else if failed { ImpoIcon("photo", size: 24).foregroundStyle(InstantStyle.muted) }
+            else if failed { ImpoIcon(file.isVideo ? "file-video" : "photo", size: 24).foregroundStyle(InstantStyle.muted) }
             else { ProgressView().controlSize(.small) }
         }
         .frame(width: 104, height: 104)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: Self.radius))
         .task(id: file.fileId) {
-            guard image == nil, !failed else { return }
+            guard image == nil else { return }
+            failed = false
             do {
-                let url = try await model.downloadThumbnail(file)
+                let url = file.isVideo ? try await model.fileStill(file) : try await model.downloadThumbnail(file)
                 let decoded = try await DeliveredImageDecoder.load(url, maximumPixels: 320)
                 try Task.checkCancellation()
                 image = decoded
+                if scansCodes { ImageCodeScanner.shared.scan(file.fileId, urls: [url] + [model.keptOriginal(file)].compactMap { $0 }, soon: false) }
             } catch is CancellationError { }
             catch { if !Task.isCancelled { failed = true } }
         }
@@ -123,12 +185,17 @@ private struct DeliveredImageThumbnail: View {
 
 struct DeliveredImageViewer: View {
     let images: [ViewedImage]
+    let caption: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
     @State private var index: Int
     @State private var urls: [String: URL] = [:]
+    @State private var notice: String?
+    @State private var code: ImageCodeChoice?
 
-    init(images: [ViewedImage], selected: ViewedImage) {
+    init(images: [ViewedImage], selected: ViewedImage, caption: String? = nil) {
         self.images = images
+        self.caption = caption
         _index = State(initialValue: images.firstIndex(where: { $0.id == selected.id }) ?? 0)
     }
 
@@ -136,29 +203,43 @@ struct DeliveredImageViewer: View {
         NavigationStack {
             TabView(selection: $index) {
                 ForEach(Array(images.enumerated()), id: \.element.id) { position, image in
-                    DeliveredImagePage(image: image) { urls[image.id] = $0 }.tag(position)
+                    DeliveredMediaPage(image: image, distance: abs(position - index)) { urls[image.id] = $0 }.tag(position)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .background(InstantStyle.paper)
-            .navigationTitle("Image \(index + 1) of \(images.count)")
+            .navigationTitle("Image \(String(describing: index + 1)) of \(String(describing: images.count))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") { dismiss() }.accessibilityIdentifier("image.close")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if let url = urls[images[index].id] {
+                    if case .delivered(let file) = images[index], file.isVideo {
+                        VideoShareButton(file: file, notice: $notice) { Text("Share") }
+                    } else if let url = urls[images[index].id] {
                         ShareLink(item: url) { Text("Share") }
                             .accessibilityLabel("Save or share image")
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    SaveToPhotosButton(image: images[index], url: urls[images[index].id], notice: $notice)
+                }
             }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: AppSpace.s2) {
+                    if let notice { ImageViewerNotice(text: notice) }
+                    if let action = ImageCodeScanner.shared.action(for: images[index].id) {
+                        ImageCodeButton { ImageCodeOpen.inViewer(action, dismiss: dismiss, model: model) { code = $0 } }
+                    }
+                }.padding(.bottom, AppSpace.s3)
+            }
+            .imageCodeSheet($code)
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 12) {
                     Button { index -= 1 } label: { ImpoIcon("chevron.left", size: 20).frame(width: 44, height: 44) }
                         .disabled(index == 0).accessibilityLabel("Previous image")
-                    Text(images[index].name).font(AppFont.bodySmall).lineLimit(2)
+                    Text(caption ?? images[index].name).font(AppFont.bodySmall).lineLimit(2)
                         .multilineTextAlignment(.center).frame(maxWidth: .infinity)
                     Button { index += 1 } label: { ImpoIcon("chevron.right", size: 20).frame(width: 44, height: 44) }
                         .disabled(index == images.count - 1).accessibilityLabel("Next image")
@@ -168,14 +249,24 @@ struct DeliveredImageViewer: View {
     }
 }
 
-private struct DeliveredImagePage: View {
+struct DeliveredImagePage: View {
     let image: ViewedImage
+    var distance = 0
     var loaded: (URL) -> Void
     @Environment(AppModel.self) private var model
     @State private var picture: UIImage?
     @State private var sharp = false
     @State private var failed = false
     @State private var attempt = 0
+
+    private enum Stage { case shown, near, far }
+
+    private struct Load: Equatable {
+        let stage: Stage
+        let attempt: Int
+    }
+
+    private var stage: Stage { distance == 0 ? .shown : distance <= 2 ? .near : .far }
 
     var body: some View {
         Group {
@@ -191,33 +282,59 @@ private struct DeliveredImagePage: View {
             } else { ProgressView("Loading image…") }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: attempt) {
-            guard !sharp else { return }
-            failed = false
-            if picture == nil, case .delivered(let file) = image, let preview = file.preview,
-               let url = try? await model.downloadPreview(preview),
-               let shown = try? await DeliveredImageDecoder.load(url, maximumPixels: ImageEncoder.previewPixels),
-               !Task.isCancelled, picture == nil {
-                picture = shown
+        .overlay(alignment: .bottom) {
+            if stage == .shown, picture != nil, failed {
+                Button("Retry full image") { attempt += 1 }
+                    .buttonStyle(.borderedProminent).padding(AppSpace.s3)
+                    .accessibilityIdentifier("image.retryOriginal")
             }
-            do {
-                let url = try await model.download(image)
-                try Task.checkCancellation()
-                loaded(url)
-                let decoded = try await DeliveredImageDecoder.load(url, maximumPixels: 2400)
-                try Task.checkCancellation()
-                picture = decoded; sharp = true
-            } catch is CancellationError { }
-            catch { if !Task.isCancelled, picture == nil { failed = true } }
         }
+        .task(id: Load(stage: stage, attempt: attempt)) {
+            switch stage {
+            case .far:
+                picture = nil; sharp = false; failed = false
+            case .near:
+                guard picture == nil else { return }
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled, let shown = await preview(priority: .utility), !Task.isCancelled, picture == nil else { return }
+                picture = shown
+            case .shown:
+                guard !sharp else { return }
+                failed = false
+                if case .delivered(let file) = image { ImageCodeScanner.shared.prepare(file, using: model) }
+                if picture == nil, let shown = await preview(priority: .userInitiated), !Task.isCancelled, picture == nil {
+                    picture = shown
+                }
+                do {
+                    let url = try await model.download(image)
+                    try Task.checkCancellation()
+                    loaded(url)
+                    ImageCodeScanner.shared.scan(image.id, urls: [url])
+                    let decoded = try await DeliveredImageDecoder.load(url, maximumPixels: 2400, priority: .userInitiated)
+                    try Task.checkCancellation()
+                    picture = decoded; sharp = true
+                } catch is CancellationError { }
+                catch { if !Task.isCancelled { failed = true } }
+            }
+        }
+    }
+
+    private func preview(priority: TaskPriority) async -> UIImage? {
+        guard case .delivered(let file) = image else { return nil }
+        let url: URL?
+        if let preview = file.preview { url = try? await model.downloadPreview(preview) }
+        else if stage == .near { url = try? await model.downloadThumbnail(file) }
+        else { url = nil }
+        guard let url, !Task.isCancelled else { return nil }
+        return try? await DeliveredImageDecoder.load(url, maximumPixels: ImageEncoder.previewPixels, priority: priority)
     }
 }
 
 enum DeliveredImageDecoder {
     /// Downsample from the file instead of allocating the original full-resolution bitmap.
     /// ImageIO cannot read SVG, so an SVG file is drawn by WebKit instead.
-    nonisolated static func load(_ url: URL, maximumPixels: Int) async throws -> UIImage {
-        let decoded = await Task.detached(priority: .utility) {
+    nonisolated static func load(_ url: URL, maximumPixels: Int, priority: TaskPriority = .utility) async throws -> UIImage {
+        let decoded = await Task.detached(priority: priority) {
             Result { try thumbnail(CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary), maximumPixels: maximumPixels) }
         }.value
         if case .failure = decoded, let svg = await Task.detached(priority: .utility, operation: { SVGSnapshot.document(at: url) }).value {
@@ -248,7 +365,12 @@ enum DeliveredImageDecoder {
 @MainActor enum SVGSnapshot {
     /// The SVG bytes and the size its root element declares, or nil for a file that is not SVG.
     nonisolated static func document(at url: URL) -> (data: Data, size: CGSize)? {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count <= 10_000_000 else { return nil }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        return document(data)
+    }
+
+    nonisolated static func document(_ data: Data) -> (data: Data, size: CGSize)? {
+        guard data.count <= 10_000_000 else { return nil }
         let head = String(decoding: data.prefix(8192), as: UTF8.self)
         guard let root = head.range(of: "<svg[\\s>][^>]*>", options: [.regularExpression, .caseInsensitive]) else { return nil }
         return (data, size(ofRoot: String(head[root])))
@@ -322,7 +444,7 @@ enum DeliveredImageDecoder {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(CocoaError(.fileReadCorruptFile)) }
 }
 
-private struct ZoomableDeliveredImage: UIViewRepresentable {
+struct ZoomableDeliveredImage: UIViewRepresentable {
     let image: UIImage
     func makeUIView(context: Context) -> ImageScrollView { ImageScrollView() }
     func updateUIView(_ view: ImageScrollView, context: Context) { view.setImage(image) }

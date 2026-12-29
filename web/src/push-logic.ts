@@ -1,3 +1,8 @@
+import { languageChoice, type InterfaceLanguage } from "./i18n/languages";
+import type { KeptSpaces } from "./spaces";
+import type { Gadget } from "./api/types";
+import { spaceSettingsRoute } from "./wide-navigation";
+
 export const alertCategories = [
   "chat",
   "scheduledTasks",
@@ -43,33 +48,78 @@ export function parseAlertTarget(value: unknown): AlertTarget | undefined {
 
 export function alertPath(
   target: Pick<AlertTarget, "category" | "targetId">,
-  gadgetPairings: readonly string[] = [],
+  gadgets: readonly Pick<Gadget, "pairingId" | "conversation">[] = [],
+  receivedInvite = false,
 ): string {
+  const id = encodeURIComponent(target.targetId);
   switch (target.category) {
     case "chat":
       return "/";
     case "tasks":
-    case "scheduledTasks":
-      return `/tasks/${encodeURIComponent(target.targetId)}`;
+    case "scheduledTasks": {
+      const gadget = gadgets.find(({ conversation }) => conversation && same(conversation.taskId, target.targetId));
+      return gadget ? `/gadgets/${encodeURIComponent(gadget.pairingId)}` : "/";
+    }
     case "reminders":
-      return "/triggers";
+      return `/triggers?reminder=${id}`;
     case "brief":
-      return "/feed";
+      return `/feed?post=${id}`;
     case "gadgets": {
-      const pairing = gadgetPairings.find((id) => same(id, target.targetId));
-      return pairing ? `/gadgets/${encodeURIComponent(pairing)}` : "/gadgets";
+      const gadget = gadgets.find(({ pairingId }) => same(pairingId, target.targetId));
+      return gadget ? `/gadgets/${encodeURIComponent(gadget.pairingId)}` : "/gadgets";
     }
     case "family":
-      return "/settings#family";
+      return spaceSettingsRoute("family", receivedInvite ? { received: "1", invite: target.targetId } : undefined);
   }
 }
 
+export type AlertSpace =
+  | { kind: "open"; space: string | undefined }
+  | { kind: "wait" }
+  | { kind: "drop" };
+
+type AlertSpaceInput = {
+  owner: string | undefined;
+  gate: boolean | undefined;
+  contexts: readonly { ownerId: string; kind: string }[] | undefined;
+  keptFamilies?: KeptSpaces["families"];
+  account?: string;
+  familyOnly?: boolean;
+};
+
 export function alertSpace(
   ownerId: string,
-  families: Iterable<string>,
-): string | undefined {
-  for (const family of families) if (same(family, ownerId)) return family;
-  return undefined;
+  input: AlertSpaceInput,
+): AlertSpace {
+  if (input.owner && same(input.owner, ownerId))
+    return { kind: "open", space: input.owner };
+  if (input.gate === false)
+    return input.owner ? { kind: "wait" } : { kind: "open", space: undefined };
+  if (input.gate === true && input.contexts) {
+    const listed = input.contexts.find((context) => same(context.ownerId, ownerId));
+    if (!listed) return { kind: "drop" };
+    return { kind: "open", space: listed.kind === "family" ? listed.ownerId : undefined };
+  }
+  const keptId = ownerId.toLowerCase();
+  if (input.keptFamilies && Object.hasOwn(input.keptFamilies, keptId))
+    return { kind: "open", space: keptId };
+  return { kind: "wait" };
+}
+
+export type OpenAlertTarget = Pick<AlertTarget, "ownerId" | "category" | "targetId">;
+
+export function consumeAlert(pending: OpenAlertTarget | undefined, input: AlertSpaceInput): {
+  pending?: OpenAlertTarget;
+  open?: { target: OpenAlertTarget; space: string | undefined; receivedInvite?: boolean };
+} {
+  if (!pending) return { pending };
+  if (pending.category === "family" && input.account && same(pending.ownerId, input.account)) {
+    return { pending: undefined, open: { target: pending, space: input.familyOnly ? input.owner : undefined, receivedInvite: true } };
+  }
+  const decision = alertSpace(pending.ownerId, input);
+  if (decision.kind === "wait") return { pending };
+  const open = decision.kind === "open" ? { target: pending, space: decision.space } : undefined;
+  return { pending: undefined, open };
 }
 
 export const PUSH_LAUNCH_PARAMETER = "push";
@@ -144,7 +194,11 @@ export interface PushRegistration {
   registrationId: string;
   enabled: boolean;
   tokenDigest?: string;
+  language?: InterfaceLanguage;
+  registeredAt?: number;
 }
+
+const registrationFreshMs = 7 * 86_400_000;
 
 export type PushStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -206,12 +260,17 @@ export function readRegistration(
     | undefined;
   if (!kept || kept.account !== account || !uuid(kept.registrationId))
     return undefined;
+  const language = languageChoice(kept.language);
   return {
     account,
+    ...(language !== "system" ? { language } : {}),
     registrationId: kept.registrationId,
     enabled: kept.enabled === true,
     ...(typeof kept.tokenDigest === "string"
       ? { tokenDigest: kept.tokenDigest }
+      : {}),
+    ...(Number.isFinite(kept.registeredAt)
+      ? { registeredAt: kept.registeredAt }
       : {}),
   };
 }
@@ -244,11 +303,15 @@ export function pushSyncStep(input: {
   registration: PushRegistration | undefined;
   permission: NotificationPermission | undefined;
   tokenDigest: string | undefined;
+  language?: InterfaceLanguage;
+  now: number;
 }): PushSyncStep {
   const { registration, permission, tokenDigest } = input;
   if (!registration?.enabled) return { kind: "none" };
   if (permission !== "granted") return { kind: "disable" };
-  if (!tokenDigest || tokenDigest === registration.tokenDigest)
+  const age = input.now - (registration.registeredAt ?? 0);
+  if (!tokenDigest || (tokenDigest === registration.tokenDigest && input.language === registration.language &&
+      age >= 0 && age < registrationFreshMs))
     return { kind: "none" };
   return { kind: "register", tokenDigest };
 }

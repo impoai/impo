@@ -8,10 +8,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,6 +21,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class VoiceComposerInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private val typed = CopyOnWriteArrayList<String>()
     private val text = mutableStateOf("")
     private val owner = mutableStateOf("session-a")
@@ -73,5 +76,20 @@ class VoiceComposerInstrumentedTest {
         compose.onNodeWithTag("voiceTest.send").assertDoesNotExist()
         compose.onNodeWithTag("voiceTest.input").performImeAction()
         assertEquals(listOf("Create this task"), typed.toList())
+    }
+
+    @Test fun buttonsSitOnTheTextLineAtOneAndSeveralLines() {
+        val line = with(compose.density) { ChatLineSp.sp.toDp().value }
+        val block = maxOf(44f, line)
+        compose.onNodeWithTag("voiceTest.input").performTextInput("One line")
+        val field = compose.onNodeWithTag("voiceTest.input").getUnclippedBoundsInRoot()
+        val send = compose.onNodeWithTag("voiceTest.send").getUnclippedBoundsInRoot()
+        assertEquals(block, (field.bottom - field.top).value, 1f)
+        assertEquals((field.top + field.bottom).value / 2, (send.top + send.bottom).value / 2, 1f)
+        compose.onNodeWithTag("voiceTest.input").performTextInput("\nTwo\nThree")
+        val tall = compose.onNodeWithTag("voiceTest.input").getUnclippedBoundsInRoot()
+        val after = compose.onNodeWithTag("voiceTest.send").getUnclippedBoundsInRoot()
+        assertEquals(block + 2 * line, (tall.bottom - tall.top).value, 1f)
+        assertEquals(tall.bottom.value - block / 2, (after.top + after.bottom).value / 2, 1f)
     }
 }

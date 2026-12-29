@@ -19,12 +19,12 @@ struct AttachmentPanel: View {
         VStack(alignment: .leading, spacing: AppSpace.s4) {
             HStack(spacing: AppSpace.s2) {
                 if attaches {
-                    tile("Camera", icon: "camera", id: "camera") { close(); actions.openCamera() }.disabled(actions.disabled)
-                    tile("Photos", icon: "image", id: "photos") { close(); actions.openPhotos() }.disabled(actions.disabled)
-                    tile("Files", icon: "paperclip", id: "files") { close(); actions.openFiles() }.disabled(actions.disabled)
+                    tile(String(localized: "Camera"), icon: "camera", id: "camera") { close(); actions.openCamera() }.disabled(actions.disabled)
+                    tile(String(localized: "Photos"), icon: "image", id: "photos") { close(); actions.openPhotos() }.disabled(actions.disabled)
+                    tile(String(localized: "Files"), icon: "paperclip", id: "files") { close(); actions.openFiles() }.disabled(actions.disabled)
                 }
-                if let onCall { tile("Call", icon: "phone", id: "call", action: onCall) }
-                if let onLive { tile("Live", icon: "audio-lines", id: "live", action: onLive) }
+                if let onCall { tile(String(localized: "Call"), icon: "phone", id: "call", action: onCall) }
+                if let onLive { tile(String(localized: "Live"), icon: "audio-lines", id: "live", action: onLive) }
             }
             if attaches { recent }
         }
@@ -64,7 +64,11 @@ struct AttachmentPanel: View {
                             .accessibilityIdentifier("\(identifier).photos.allow")
                     } else {
                         Button("Open Settings") {
+                            #if targetEnvironment(macCatalyst)
+                            if let url = URL(string: UIApplication.openSettingsURLString) { MacLinks.open(MacLinks.systemSettings(for: url)) }
+                            #else
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                            #endif
                         }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("\(identifier).photos.settings")
                     }
                     Button("Take a photo") { close(); actions.openCamera() }.buttonStyle(SecondaryButtonStyle())
@@ -103,13 +107,13 @@ struct AttachmentPanel: View {
                     Haptics.action()
                     let chosen = photos.chosen, photos = photos
                     close()
-                    actions.addPhotos {
+                    actions.addPhotos(chosen.count) {
                         var picked: [Data] = []
                         for asset in chosen { if let data = await photos.data(for: asset) { picked.append(data) } }
                         return picked
                     }
                 } label: {
-                    Text(photos.selected.isEmpty ? "Tap photos to choose" : photos.selected.count == 1 ? "Add 1 photo" : "Add \(photos.selected.count) photos").frame(maxWidth: .infinity)
+                    Text(photos.selected.isEmpty ? String(localized: "Tap photos to choose") : String(localized: "Add \(photos.selected.count) photos")).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle()).disabled(actions.disabled || photos.selected.isEmpty)
                 .accessibilityIdentifier("\(identifier).photos.add")
@@ -148,16 +152,16 @@ private struct RecentPhotoThumbnail: View {
             .clipShape(RoundedRectangle(cornerRadius: AppRadii.md, style: .continuous))
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel(asset.creationDate.map { "Photo, \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Photo")
+        .accessibilityLabel(asset.creationDate.map { "Photo, \($0.formatted(date: .abbreviated, time: .shortened))" } ?? String(localized: "Photo"))
         .accessibilityValue(order.map { "Selected, \($0)" } ?? "")
         .accessibilityAddTraits(order == nil ? [] : .isSelected)
-        .accessibilityHint(order == nil ? "Selects this photo" : "Removes this photo from the selection")
+        .accessibilityHint(order == nil ? String(localized: "Selects this photo") : String(localized: "Removes this photo from the selection"))
         .task(id: asset.localIdentifier) {
             let options = PHImageRequestOptions()
             options.deliveryMode = .opportunistic
             options.isNetworkAccessAllowed = true
             let scale = UITraitCollection.current.displayScale
-            manager.requestImage(for: asset, targetSize: CGSize(width: 84 * scale, height: 84 * scale), contentMode: .aspectFill, options: options) { result, _ in
+            manager.requestImage(for: asset, targetSize: CGSize(width: 84 * scale, height: 84 * scale), contentMode: .aspectFill, options: options) { @Sendable result, _ in
                 if let result { Task { @MainActor in image = result } }
             }
         }
@@ -215,7 +219,7 @@ final class RecentPhotos {
         guard let root = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first?.rootViewController else { return }
         var top = root
         while let next = top.presentedViewController { top = next }
-        PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: top) { [weak self] _ in Task { @MainActor in self?.load(); then?() } }
+        PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: top) { @Sendable [weak self] _ in Task { @MainActor in self?.load(); then?() } }
     }
 
     func data(for asset: PHAsset) async -> Data? {
@@ -224,7 +228,7 @@ final class RecentPhotos {
         options.deliveryMode = .highQualityFormat
         options.version = .current
         let data: Data? = await withCheckedContinuation { continuation in
-            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in continuation.resume(returning: data) }
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { @Sendable data, _, _, _ in continuation.resume(returning: data) }
         }
         return data
     }

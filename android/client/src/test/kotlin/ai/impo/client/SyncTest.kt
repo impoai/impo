@@ -76,7 +76,23 @@ class SyncTest {
     }
     @Test fun noticesMergeIntoOne() {
         assertEquals(SyncNotice(3, false, setOf("a", "b")), SyncNotice(2, false, setOf("a")) + SyncNotice(3, false, setOf("b")))
-        assertEquals(SyncNotice(3, true), SyncNotice(3, false, setOf("a")) + SyncNotice(1, true))
+        assertEquals("everything up to 1, and a up to 3", SyncNotice(1, true, newer = mapOf("a" to 3L)), SyncNotice(3, false, setOf("a")) + SyncNotice(1, true))
+        assertEquals("a change the notice for everything already covers", SyncNotice(4, true), SyncNotice(4, true) + SyncNotice(2, false, setOf("a")))
+        assertEquals(SyncNotice(5, true, newer = mapOf("a" to 7L)), SyncNotice(3, true, newer = mapOf("a" to 7L, "b" to 4L)) + SyncNotice(5, true))
+        assertEquals(SyncNotice(5, true, newer = mapOf("a" to 8L)), SyncNotice(5, true, newer = mapOf("a" to 6L)) + SyncNotice(8, false, setOf("a")))
+    }
+    @Test fun aWriteInTheFirstVersionsWindowReadsOnlyWhatItChanged() {
+        val shown = setOf("profile", "readState", "mainChat", "family", "tasks", "connectors")
+        val switchReads = mapOf("profile" to 5L, "readState" to 5L, "mainChat" to 5L, "family" to 5L)
+        val first = SyncTracker { "phone" }
+        val merged = first.apply(SyncEvent.Version(5))!! + first.apply(SyncEvent.Changed(6, setOf("profile")))!!
+        val plan = planSync(merged, shown, switchReads)
+        assertEquals("the lists the switch did not read, and the written profile", setOf("tasks", "connectors", "profile"), plan.refresh)
+        assertEquals(SyncResources - shown, plan.stale)
+        assertEquals("the same notice seen apart reads the same", plan.refresh,
+            planSync(SyncNotice(5, true), shown, switchReads).refresh + planSync(SyncNotice(6, false, setOf("profile")), shown, switchReads).refresh)
+        assertEquals("a write to what is not on screen marks it stale", setOf("conversation:t9") + (SyncResources - shown),
+            planSync(SyncNotice(5, true, newer = mapOf("conversation:t9" to 6L)), shown, switchReads).stale)
     }
     @Test fun noticesWithin250msAreHandledAsOneRefetch() = runTest {
         val input = MutableSharedFlow<SyncNotice>()
@@ -132,6 +148,35 @@ class SyncTest {
         assertEquals(5L, tracker.lastVersion)
     }
 
+    @Test fun presenceIsAPersonEventWithoutAnOwnerVersionOrARefresh() {
+        val event = SyncEvent.PresenceChanged(MemberPresence("u2", true))
+        assertEquals(event, decodeSyncEvent(SseMessage("presence", """{"userId":"u2","online":true}""")))
+        for (bad in listOf("{}", """{"online":true}""", """{"userId":"u2"}""", """{"userId":"u2","online":"false"}""")) {
+            assertThrows(ProtocolException::class.java) { decodeSyncEvent(SseMessage("presence", bad)) }
+        }
+        val tracker = SyncTracker { null }
+        tracker.apply(SyncEvent.Version(8))
+        assertNull(tracker.apply(event))
+        assertEquals(8L, tracker.lastVersion)
+        val stream = AccountStream { "phone" }
+        assertEquals(AccountStreamStep(), stream.apply(event, personal = false))
+        assertEquals(AccountStreamStep(), stream.apply(event, personal = true))
+    }
+
+    @Test fun onlyAGroupClientCanReadItsMembersPresence() = runBlocking {
+        MockWebServer().use { server ->
+            val personal = ImpoClient(server.url("/").toString(), StaticTokenProvider("token", "alice"), true)
+            val group = "2830a732-7980-42e9-9e09-c9c44a87aaa3"
+            assertTrue(runCatching { personal.groupPresence() }.exceptionOrNull() is IllegalArgumentException)
+            server.enqueue(MockResponse().setBody("""{"people":[{"userId":"u2","online":false},{"userId":"u3","online":true}]}"""))
+            assertEquals(listOf(MemberPresence("u2", false), MemberPresence("u3", true)), personal.forOwner(group).groupPresence())
+            val request = server.takeRequest()
+            assertEquals("GET", request.method)
+            assertEquals("/api/v1/family/presence", request.path)
+            assertEquals(group, request.getHeader(OWNER_HEADER))
+        }
+    }
+
     @Test fun eventsStreamSendsItsDeviceAndStartsWithVersion() = runBlocking {
         val server = MockWebServer(); server.start()
         try {
@@ -174,6 +219,9 @@ class SyncTest {
         assertNull(syncResourceForRead(listOf("today", "briefs"), mapOf("cursor" to "c")))
         assertEquals("mainChat", syncResourceForRead(listOf("conversation"), mapOf("afterSequence" to "3")))
         assertNull(syncResourceForRead(listOf("conversation"), mapOf("beforeSequence" to "3")))
+        assertEquals("the newest page is a first page", "mainChat", syncResourceForRead(listOf("conversation"), mapOf("beforeSequence" to NEWEST_SEQUENCE.toString(), "limit" to "30")))
+        assertEquals(conversationResource("abc"), syncResourceForRead(listOf("tasks", "abc", "conversation"), mapOf("beforeSequence" to NEWEST_SEQUENCE.toString())))
+        assertNull(syncResourceForRead(listOf("tasks", "abc", "conversation"), mapOf("beforeSequence" to "12")))
         assertEquals("conversation:abc", syncResourceForRead(listOf("tasks", "ABC", "conversation"), emptyMap()))
         assertNull(syncResourceForRead(listOf("listening", "sessions"), emptyMap()))
         assertEquals(conversationResource("ABC"), "conversation:abc")

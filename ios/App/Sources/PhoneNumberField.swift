@@ -24,7 +24,7 @@ struct PhoneNumberField: View {
                 .frame(minHeight: 48).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Country: \(PhoneNumbers.country(region)?.name ?? region), +\(PhoneNumbers.country(region)?.dialCode ?? 1)")
+            .accessibilityLabel("Country: \(String(describing: PhoneNumbers.country(region)?.name ?? region)), +\(String(describing: PhoneNumbers.country(region)?.dialCode ?? 1))")
             .accessibilityIdentifier("\(identifier).country")
             Rectangle().fill(InstantStyle.borderStrong).frame(width: 1, height: 24)
             TextField(PhoneNumbers.example(region), text: Binding(get: { national }, set: { typed in
@@ -52,7 +52,7 @@ struct PhoneNumberField: View {
 }
 
 /// Searchable country list: United States and Canada first, then A–Z.
-private struct CountryPicker: View {
+struct CountryPicker: View {
     let selected: String
     let choose: (String) -> Void
     @Environment(\.dismiss) private var dismiss

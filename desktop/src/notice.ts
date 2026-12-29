@@ -27,28 +27,32 @@ export function desktopAttention(input: { visible: boolean; minimized: boolean; 
 export const sameAttention = (a: DesktopAttention, b: DesktopAttention) => a.visible === b.visible && a.active === b.active;
 
 export class SessionNotifications<T extends { close(): void }> {
-  private shown = new Map<string, T>();
-  show(sessionId: string, notification: T): T {
+  private shown = new Map<string, { notification: T; category?: DesktopNotice['category'] }>();
+  show(sessionId: string, notification: T, category?: DesktopNotice['category']): T {
     const key = sessionId.toLowerCase();
     const older = this.shown.get(key);
-    this.shown.set(key, notification);
-    older?.close();
+    this.shown.set(key, { notification, category });
+    older?.notification.close();
     return notification;
   }
   forget(sessionId: string, notification: T) {
     const key = sessionId.toLowerCase();
-    if (this.shown.get(key) === notification) this.shown.delete(key);
+    if (this.shown.get(key)?.notification === notification) this.shown.delete(key);
   }
   clear(sessionId: string) {
     const key = sessionId.toLowerCase();
     const notification = this.shown.get(key);
     this.shown.delete(key);
-    notification?.close();
+    notification?.notification.close();
+  }
+  clearCategory(category: unknown) {
+    for (const [key, entry] of this.shown)
+      if (entry.category === category && entry.category !== undefined) this.clear(key);
   }
   clearAll() {
     const shown = [...this.shown.values()];
     this.shown.clear();
-    for (const notification of shown) notification.close();
+    for (const { notification } of shown) notification.close();
   }
   get size() { return this.shown.size; }
 }

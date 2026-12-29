@@ -1,26 +1,29 @@
+import { t } from "./i18n/runtime";
 import {
   createContext,
   isValidElement,
   memo,
   useContext,
+  useMemo,
   useEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
+import { Link } from "@astryxdesign/core/Link";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
+import { rehypeLinkNotice } from "./in-app-links";
 import {
-  Download,
   ArrowUpRight,
   Copy,
   Check,
   CircleAlert,
-  FileText,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 import {
   Button,
   VStack,
@@ -30,7 +33,7 @@ import {
   ErrorNotice,
   Loading,
 } from "./ui";
-import { useSession } from "./session";
+import { SessionContext, useSession } from "./session";
 import {
   record,
   type Message,
@@ -39,12 +42,22 @@ import {
   type ProductSelection,
 } from "./api/types";
 import { safeHTTPS } from "./api/client";
+import { showInDriveURL } from "./api/drive";
+import { parseDriveLink, type DriveLink } from "./drive-link";
 import { normalizeMath } from "./markdown";
 import { isReplyLink, markdownURL, remarkReplyParts } from "./reply-parts";
-import { deliveredImages, isDeliveredImage } from "./delivered-images";
+import { chatFileCardPart, deliveredMedia, uniqueFileParts } from "./delivered-images";
 import { DeliveredImageGallery } from "./DeliveredImageGallery";
+import { ChatFileCard } from "./ChatFileCard";
 import { Widget, WidgetContext, type WidgetHost } from "./Widget";
 import { FamilyReplyCard } from "./FamilyReplyCards";
+import { parseRewindLink, rewindLinkPath, type RewindLink } from "./rewind-link";
+import { primeRewindAudio } from "./rewind-player";
+import { replyCardPieces } from "./reply-cards";
+import { ReplyMapCard } from "./ReplyMapCard";
+import { StickerReply } from "./Stickers";
+import { MessagePhoneLink } from "./MessageText";
+import { isPhoneHref, remarkReplyPhoneLinks } from "./reply-phone-links";
 
 function CodeBlock({ children }: { children?: ReactNode }) {
   const code = isValidElement<{ children?: string; className?: string }>(
@@ -59,10 +72,10 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   return (
     <VStack className="code-block" gap={0}>
       <HStack className="code-heading" hAlign="between" vAlign="center" gap={3}>
-        <small>{language || "Code"}</small>
-        <CopyText text={text} label="Copy code" compact />
+        <small>{language || t("content.code")}</small>
+        <CopyText text={text} label={t("content.copyCode")} compact />
       </HStack>
-      <pre tabIndex={0} aria-label={language ? `${language} code` : "Code"}>
+      <pre tabIndex={0} aria-label={language ? t("content.languageCode", { language }) : t("content.code")}>
         {children}
       </pre>
     </VStack>
@@ -70,13 +83,23 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 }
 
 /** Sends a reply link's label; absent where reply links are inactive. */
-const ReplyLinkAction = createContext<((label: string) => void) | undefined>(
+const ReplyLinkAction = createContext<{ send: (label: string) => void; disabled: boolean } | undefined>(
   undefined,
 );
 
+export const DriveLinkAction = createContext<((link: DriveLink, keyboard: boolean) => void) | undefined>(undefined);
+
+function FileReplyLink({ address, children }: { address: string; children?: ReactNode }) {
+  const open = useContext(DriveLinkAction);
+  const link = parseDriveLink(address);
+  if (!open || !link) return <>{children}</>;
+  return <Link type="inherit" hasUnderline data-drive-link={address}
+    onClick={(event) => open(link, event.detail === 0)}>{children}</Link>;
+}
+
 function ReplyChips({ labels }: { labels: string[] }) {
-  const send = useContext(ReplyLinkAction);
-  if (!send) return null;
+  const action = useContext(ReplyLinkAction);
+  if (!action) return null;
   return (
     <HStack className="reply-chips" gap={2} wrap="wrap">
       {labels.map((label, index) => (
@@ -85,8 +108,8 @@ function ReplyChips({ labels }: { labels: string[] }) {
           label={label}
           variant="secondary"
           size="sm"
-          isDisabled={!send}
-          onClick={() => send?.(label)}
+          isDisabled={action.disabled}
+          onClick={() => action.send(label)}
         />
       ))}
     </HStack>
@@ -100,13 +123,34 @@ function ReplyLink({
   label: string;
   children?: ReactNode;
 }) {
-  const send = useContext(ReplyLinkAction);
-  return send ? (
-    <button type="button" className="reply-link" onClick={() => send(label)}>
+  const action = useContext(ReplyLinkAction);
+  return action ? (
+    <button type="button" className="reply-link" disabled={action.disabled} onClick={() => action.send(label)}>
       {children}
     </button>
   ) : (
     <>{children}</>
+  );
+}
+
+function RewindMoment({ link, children }: { link: RewindLink; children?: ReactNode }) {
+  const navigate = useNavigate();
+  const session = useContext(SessionContext);
+  if (!session || session.api.owner) return <>{children}</>;
+  const path = rewindLinkPath(link);
+  return (
+    <a
+      className="rewind-link"
+      href={`/app${path}`}
+      onClick={(event) => {
+        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        primeRewindAudio();
+        navigate(path);
+      }}
+    >
+      {children}
+    </a>
   );
 }
 
@@ -133,7 +177,7 @@ const markdownComponents: Components = {
     <VStack
       className="table-scroll"
       role="region"
-      aria-label="Table"
+      aria-label={t("content.table")}
       tabIndex={0}
     >
       <table>{children}</table>
@@ -145,7 +189,7 @@ const markdownComponents: Components = {
     return typeof text === "string" ? (
       <blockquote className="copy-block">
         {children}
-        <CopyText text={text} label="Copy" compact />
+        <CopyText text={text} label={t("messageActionSurface.copy")} compact />
       </blockquote>
     ) : (
       <blockquote>{children}</blockquote>
@@ -160,9 +204,15 @@ const markdownComponents: Components = {
     return labels ? <ReplyChips labels={labels} /> : <ol {...props} />;
   },
   a: ({ node, href, children }) => {
+    if (node?.properties.dataMessagePhone === "true" && isPhoneHref(href) && typeof children === "string")
+      return <MessagePhoneLink href={href}>{children}</MessagePhoneLink>;
     const label = node?.properties.dataReplyLabel;
     if (isReplyLink(href) && typeof label === "string")
       return <ReplyLink label={label}>{children}</ReplyLink>;
+    if (href && node?.properties.dataDriveLink === "true")
+      return <FileReplyLink address={href}>{children}</FileReplyLink>;
+    const moment = parseRewindLink(href);
+    if (moment) return <RewindMoment link={moment}>{children}</RewindMoment>;
     return safeHTTPS(href) ? (
       <a href={safeHTTPS(href)} target="_blank" rel="noopener noreferrer">
         {children}
@@ -171,12 +221,16 @@ const markdownComponents: Components = {
       <>{children}</>
     );
   },
-  img: ({ alt }) => <em>{alt || "Image"}</em>,
+  img: ({ alt }) => <em>{alt || t("momentsMedia.image")}</em>,
 };
 
 const remarkPlugins = [remarkGfm, remarkMath];
 const replyRemarkPlugins = [remarkGfm, remarkMath, remarkReplyParts];
+const phoneRemarkPlugins = [...remarkPlugins, remarkReplyPhoneLinks];
+const replyPhoneRemarkPlugins = [...replyRemarkPlugins, remarkReplyPhoneLinks];
+const markdownLink = (url: string) => isPhoneHref(url) ? url : markdownURL(url);
 const rehypePlugins: Options["rehypePlugins"] = [
+  rehypeLinkNotice,
   [rehypeKatex, { strict: false, trust: false }],
 ];
 
@@ -188,26 +242,45 @@ const rehypePlugins: Options["rehypePlugins"] = [
 export const Markdown = memo(function Markdown({
   text,
   reply = false,
+  mapMessageID,
+  linkPhones = reply,
   onReplyLink,
+  replyLinksDisabled = false,
   widgets,
 }: {
   text: string;
   reply?: boolean;
+  mapMessageID?: string;
+  linkPhones?: boolean;
   onReplyLink?: (label: string) => void;
+  replyLinksDisabled?: boolean;
   widgets?: WidgetHost;
 }) {
+  const pieces = useMemo(() => reply ? replyCardPieces(text) : [{ kind: "text" as const, text }], [reply, text]);
+  const replyLink = useMemo(() => onReplyLink && { send: onReplyLink, disabled: replyLinksDisabled }, [onReplyLink, replyLinksDisabled]);
   return (
     <VStack className="markdown" gap={0}>
-      <ReplyLinkAction.Provider value={onReplyLink}>
+      <ReplyLinkAction.Provider value={replyLink}>
         <WidgetContext.Provider value={widgets}>
-          <ReactMarkdown
-            remarkPlugins={reply ? replyRemarkPlugins : remarkPlugins}
-            rehypePlugins={rehypePlugins}
-            urlTransform={markdownURL}
-            components={markdownComponents}
-          >
-            {normalizeMath(text)}
-          </ReactMarkdown>
+          {pieces.map((piece, index) =>
+            piece.kind === "map" ? (
+              <ReplyMapCard key={JSON.stringify([mapMessageID, ...piece.places])} messageID={mapMessageID} places={piece.places} />
+            ) : piece.kind === "sticker" ? (
+              <div key={`sticker-${index}`} className="reply-sticker" data-testid="reply-sticker">
+                <StickerReply id={piece.id} label={piece.label} />
+              </div>
+            ) : (
+              <ReactMarkdown
+                key={`text-${index}`}
+                remarkPlugins={reply ? (linkPhones ? replyPhoneRemarkPlugins : replyRemarkPlugins) : linkPhones ? phoneRemarkPlugins : remarkPlugins}
+                rehypePlugins={rehypePlugins}
+                urlTransform={markdownLink}
+                components={markdownComponents}
+              >
+                {normalizeMath(piece.text)}
+              </ReactMarkdown>
+            ),
+          )}
         </WidgetContext.Provider>
       </ReplyLinkAction.Provider>
     </VStack>
@@ -215,7 +288,7 @@ export const Markdown = memo(function Markdown({
 });
 export function CopyText({
   text,
-  label = "Copy",
+  label = t("messageActionSurface.copy"),
   compact = false,
 }: {
   text: string;
@@ -237,9 +310,9 @@ export function CopyText({
   }, [feedback]);
   const description =
     feedback === "copied"
-      ? "Copied"
+      ? t("shareDialog.copied")
       : feedback === "error"
-        ? "Try copying again"
+        ? t("content.tryCopyingAgain")
         : label;
   return (
     <HStack
@@ -282,62 +355,12 @@ export function CopyText({
         className={feedback === "error" ? "copy-error" : "visually-hidden"}
       >
         {feedback === "copied"
-          ? "Copied to clipboard."
+          ? t("content.copiedClipboard")
           : feedback === "error"
-            ? "Couldn't copy. Select the text and copy it."
+            ? t("content.couldnTCopySelectText")
             : ""}
       </small>
     </HStack>
-  );
-}
-const fileSize = (bytes: number) =>
-  bytes < 1024
-    ? `${bytes} B`
-    : bytes < 1024 * 1024
-      ? `${Math.round(bytes / 1024)} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-function FileLink({ file }: { file: DeliveredFile }) {
-  const { api } = useSession();
-  const [error, setError] = useState<unknown>();
-  return (
-    <VStack className="surface file-card" gap={4}>
-      <FileText className="file-card-icon" strokeWidth={1.65} />
-      <VStack gap={1}>
-        <h3>{file.name}</h3>
-        <small>
-          {[file.mediaType, fileSize(file.sizeBytes)]
-            .filter(Boolean)
-            .join(" · ")}
-        </small>
-      </VStack>
-      <HStack gap={2} wrap="wrap">
-        <Button
-          label={`Download ${file.name}`}
-          variant="secondary"
-          icon={<Download />}
-          clickAction={async () => {
-            setError(undefined);
-            try {
-              const blob = await (
-                await api.response(`/files/${encodeURIComponent(file.fileId)}`)
-              ).blob();
-              if (api.controller.signal.aborted) return;
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = file.name;
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 60000);
-            } catch (e) {
-              setError(e);
-            }
-          }}
-        >
-          Download
-        </Button>
-      </HStack>
-      {!!error && <ErrorNotice error={error} />}
-    </VStack>
   );
 }
 function ProductImage({ product }: { product: Product }) {
@@ -349,7 +372,7 @@ function ProductImage({ product }: { product: Product }) {
     <img
       src={url}
       alt={product.title}
-      loading="lazy"
+      decoding="async"
       onError={() => setFailedURL(url)}
     />
   );
@@ -385,7 +408,7 @@ function Products({
   const product =
     detail.data?.products.find((p) => p.id === selected?.id) || selected;
   if (query.isPending)
-    return <Loading label="Finding the latest product details…" />;
+    return <Loading label={t("content.findingLatestProductDetails")} />;
   if (query.error)
     return (
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
@@ -405,7 +428,7 @@ function Products({
               <ProductImage product={p} />
               <small>{p.merchant}</small>
               <strong>{p.title}</strong>
-              <p>{p.price?.formatted || "See store for price"}</p>
+              <p>{p.price?.formatted || t("content.seeStorePrice")}</p>
             </VStack>
           </Button>
         ))}
@@ -417,7 +440,7 @@ function Products({
         maxHeight="90dvh"
       >
         <DialogHeader
-          title="Product details"
+          title={t("content.productDetails")}
           onOpenChange={(v) => !v && setSelected(null)}
         />
         {product && (
@@ -426,8 +449,8 @@ function Products({
               <ProductImage product={product} />
               <p className="eyebrow">{product.merchant}</p>
               <h2>{product.title}</h2>
-              <h3>{product.price?.formatted || "See store for price"}</h3>
-              {product.available === false && <p>Currently unavailable</p>}
+              <h3>{product.price?.formatted || t("content.seeStorePrice")}</h3>
+              {product.available === false && <p>{t("content.currentlyUnavailable")}</p>}
               {detail.error && (
                 <ErrorNotice
                   error={detail.error}
@@ -444,7 +467,7 @@ function Products({
             <VStack className="product-footer" padding={4} gap={2}>
               {safeHTTPS(product.url) && (
                 <Button
-                  label={`Visit ${product.merchant || "store"}`}
+                  label={t("content.visitValue", { value: product.merchant || t("content.store") })}
                   variant="primary"
                   href={safeHTTPS(product.url)}
                   target="_blank"
@@ -453,8 +476,7 @@ function Products({
                 />
               )}
               <small>
-                Final price, availability and purchase options are shown by the
-                store.
+                {t("content.finalPriceAvailabilityPurchaseOptions")}
               </small>
             </VStack>
           </>
@@ -463,26 +485,23 @@ function Products({
     </>
   );
 }
-export function MessageParts({ message, alignEnd = false }: { message: Pick<Message, "id" | "parts">; alignEnd?: boolean }) {
-  const images = deliveredImages(message);
+export function MessageParts({ message, alignEnd = false, onOpenImage }: {
+  message: Pick<Message, "id" | "parts">;
+  alignEnd?: boolean;
+  onOpenImage?: (file: DeliveredFile) => void;
+}) {
+  const navigate = useNavigate();
+  const parts = uniqueFileParts(message.parts ?? []);
+  const images = deliveredMedia({ parts });
   return (
     <VStack className="message-parts" gap={3} hAlign={alignEnd ? "end" : undefined}>
-      <DeliveredImageGallery files={images} />
-      {message.parts?.map((part, index) => {
+      <DeliveredImageGallery files={images} onOpen={onOpenImage} scanCodes={!!onOpenImage} onShowInFiles={(fileId) => navigate(showInDriveURL(fileId))} />
+      {parts.map((part, index) => {
+        if (part.type === "data-instant-file") {
+          const file = chatFileCardPart(part);
+          return file ? <ChatFileCard key={`file:${file.fileId}`} file={file} /> : null;
+        }
         const data = record(part.data);
-        if (
-          part.type === "data-instant-file" &&
-          data?.schemaVersion === 1 &&
-          typeof data.fileId === "string" &&
-          typeof data.name === "string"
-        )
-          return typeof data.mediaType === "string" &&
-            isDeliveredImage(data as unknown as DeliveredFile) ? null : (
-            <FileLink
-              key={`file:${data.fileId}`}
-              file={data as unknown as DeliveredFile}
-            />
-          );
         if (
           part.type === "data-impo-products" &&
           data?.schemaVersion === 1 &&
@@ -523,7 +542,7 @@ export function MessageParts({ message, alignEnd = false }: { message: Pick<Mess
             return (
               <Button
                 key={index}
-                label="Open link"
+                label={t("content.openLink")}
                 href={safeHTTPS(parameters.url)}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -541,7 +560,7 @@ export function MessageParts({ message, alignEnd = false }: { message: Pick<Mess
             return (
               <Button
                 key={index}
-                label={`Directions to ${parameters.destination}`}
+                label={t("content.directionsDestination", { destination: parameters.destination })}
                 href={`https://maps.apple.com/?daddr=${encodeURIComponent(parameters.destination)}&dirflg=${({ driving: "d", walking: "w", transit: "r" } as Record<string, string>)[String(parameters.mode)]}`}
                 target="_blank"
                 rel="noopener noreferrer"

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_images_me">自分</string>
+    <string name="chat_images_show_in_chat">チャットで表示</string>
+    <string name="chat_images_loading_more">さらに写真を読み込んでいます…</string>
+    <string name="chat_images_couldnt_load_more">これ以上の写真を読み込めませんでした。</string>
+    <string name="chat_images_load_more">さらに写真を読み込む</string>
+</resources>

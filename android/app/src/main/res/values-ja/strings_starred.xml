@@ -1,0 +1,11 @@
+<resources>
+    <string name="starred_new">新規</string>
+    <string name="starred_undo">元に戻す</string>
+    <string name="starred_empty_title">よく見るサークルをここに</string>
+    <string name="starred_empty_detail">タップして選ぶ</string>
+    <string name="starred_detail">自分で選んだサークルが、選んだ順に並びます。</string>
+    <string name="starred_title">スター付きサークル</string>
+    <string name="starred_star">スターを付ける</string>
+    <string name="starred_remove">スターを外す</string>
+    <string name="starred_on">スター付き</string>
+</resources>

@@ -1,3 +1,6 @@
 /* The product name in Traditional Chinese. */
 "CFBundleName" = "應諾";
 "CFBundleDisplayName" = "應諾";
+"NSAppleEventsUsageDescription" = "你允許某項電腦操作後，應諾可以控制這台電腦。";
+"NSMicrophoneUsageDescription" = "當你按住「按住說話」時，應諾會使用麥克風來輸入語音。";
+"NSCameraUsageDescription" = "當你為訊息拍照，或允許遊戲在你玩的時候使用相機時，應諾會使用相機。";

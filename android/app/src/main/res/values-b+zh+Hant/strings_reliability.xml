@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="composer_over_limit">
+        <item quantity="one">這則訊息超出 %1$s 個字元，縮短後才能傳送。</item>
+        <item quantity="other">這則訊息超出 %1$s 個字元，縮短後才能傳送。</item>
+    </plurals>
+    <string name="composer_text_too_large">這段文字太長，放不進一則訊息，所以沒有加入。請改為以檔案傳送。</string>
+    <string name="live_reconnecting">正在重新連線…</string>
+    <string name="live_service_channel">通話</string>
+    <string name="live_service_channel_description">通話使用麥克風時顯示。</string>
+    <string name="live_service_title">正在與 %1$s 通話</string>
+    <string name="live_service_text">麥克風已開啟，點一下返回。</string>
+    <string name="group_picture_not_saved">圈子已建立，但圖片沒有儲存。請在圈子設定裡重新加入。</string>
+    <string name="rewind_stop_while_waiting">部分錄音還沒有傳到應諾。它會留在這部裝置上，恢復網路後自動同步。</string>
+    <plurals name="rewind_unsaved_seconds">
+        <item quantity="one">有 %1$d 秒錄音未傳到應諾，因此沒有儲存。</item>
+        <item quantity="other">有 %1$d 秒錄音未傳到應諾，因此沒有儲存。</item>
+    </plurals>
+    <plurals name="rewind_unsaved_minutes">
+        <item quantity="one">約有 %1$d 分鐘錄音未傳到應諾，因此沒有儲存。</item>
+        <item quantity="other">約有 %1$d 分鐘錄音未傳到應諾，因此沒有儲存。</item>
+    </plurals>
+    <string name="schedule_missed">已錯過 · %1$s</string>
+    <string name="schedule_run_missed">已錯過：你離開期間，應諾已暫停</string>
+    <string name="rewind_retry_failed">無法重新開始，請稍後再試。</string>
+    <string name="share_files_left_out_title">部分檔案不在此連結中</string>
+    <plurals name="share_files_left_out">
+        <item quantity="one">有 %1$d 個檔案不在此連結中。原因可能是檔案過大、檔案過多或無法複製。</item>
+        <item quantity="other">有 %1$d 個檔案不在此連結中。原因可能是檔案過大、檔案過多或無法複製。</item>
+    </plurals>
+    <plurals name="browser_ends_soon">
+        <item quantity="one">此瀏覽器工作階段將在 %1$d 分鐘內結束，請盡快完成目前的操作。</item>
+        <item quantity="other">此瀏覽器工作階段將在 %1$d 分鐘內結束，請盡快完成目前的操作。</item>
+    </plurals>
+    <string name="gadgets_incomplete">部分小裝置未能載入，清單可能不完整。</string>
+    <string name="oauth_sign_up_needs_more_details">註冊需要補充資訊，請用手機號碼繼續。</string>
+    <string name="schedule_reminder_missed">已錯過：沒有裝置能收到提醒</string>
+    <plurals name="connector_tools_skipped">
+        <item quantity="one">%1$d 個工具無法使用：%2$s</item>
+        <item quantity="other">%1$d 個工具無法使用：%2$s</item>
+    </plurals>
+    <string name="attachment_photo_not_loaded">無法載入照片，請重新選擇。</string>
+    <plurals name="attachment_photos_not_loaded">
+        <item quantity="one">有 %1$d 張照片無法載入，請重新選擇。</item>
+        <item quantity="other">有 %1$d 張照片無法載入，請重新選擇。</item>
+    </plurals>
+    <string name="live_microphone_taken">另一台裝置正在使用麥克風。</string>
+    <string name="live_microphone_stopped">麥克風停了。</string>
+    <string name="live_not_listening">沒有在聽</string>
+    <string name="goals_not_saved">無法儲存。請檢查網路後重試。</string>
+    <string name="goals_not_removed">無法移除。請檢查網路後重試。</string>
+</resources>

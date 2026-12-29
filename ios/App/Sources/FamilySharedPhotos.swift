@@ -10,10 +10,10 @@ import InstantClient
 /// progress, adds or removes chosen photos, changes the choice and stops sharing. Below are the photos everyone in
 /// the Family shares, on a map and as a grid.
 struct FamilyPhotosPage: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var app
     let familyName: String
+    let onBack: () -> Void
     /// What to share, while sharing is off: chosen photos unless the person picks a range.
     @State private var choice = MyPhotosRange.chosen
     @State private var busy = false
@@ -29,17 +29,20 @@ struct FamilyPhotosPage: View {
     private var shared: FamilyPhotoSharing? { app.family.openFamily(app.activeOwnerID)?.photoSharing }
     private var current: FamilyPhotoSharing { shared ?? .off }
     /// The queue and the sharer's work belong to the account and the Family the sharer follows.
-    private var familyID: String? { app.family.family?.id }
+    private var familyID: String? { app.family.openFamily(app.activeOwnerID)?.id }
     private var key: String? { familyID.map { FamilyLibrarySharer.key(account: app.accountScope, family: $0) } }
 
     var body: some View {
         ZStack {
             InstantBackground()
             VStack(spacing: 0) {
-                BackHeader(title: FeatureNames.photoRecap, onBack: { dismiss() })
+                BackHeader(title: FeatureNames.photoRecap, onBack: onBack)
                 ScrollView {
                     VStack(alignment: .leading, spacing: AppSpace.s5) {
-                        if let shared { if shared == .off { start } else { sharing } }
+                        if !app.groupWorkAccess.allowsWork {
+                            GroupWorkNotice(access: app.groupWorkAccess)
+                            if current != .off { stopSharing }
+                        } else if let shared { if shared == .off { start } else { sharing } }
                         FamilyLibraryGallery(familyName: familyName)
                     }
                     .padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s8)
@@ -47,12 +50,11 @@ struct FamilyPhotosPage: View {
                 }.scrollIndicators(.hidden)
             }.padding(.top, AppSpace.s2)
         }
-        .presentationDragIndicator(.visible)
         .chosenPhotosPicker($picking, matching: .all(of: [.images, .not(.screenshots)])) { picked in Task { await chose(picked) } }
         .confirmationDialog("Stop sharing your photos?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop sharing", role: .destructive) { Task { busy = true; await app.family.setPhotoSharing(.off, using: app); busy = false } }
         } message: {
-            Text("The copies of your photos are deleted from \(familyName). The photos stay on this iPhone.")
+            Text("Removes your shared photos from \(familyName).")
         }
         .confirmationDialog("Share photos automatically?", isPresented: Binding(get: { confirmRange != nil }, set: { if !$0 { confirmRange = nil } }), titleVisibility: .visible,
                             presenting: confirmRange) { range in
@@ -61,21 +63,20 @@ struct FamilyPhotosPage: View {
             Text(FamilyPhotoText.automaticWarning(range, familyName))
         }
         .accessibilityIdentifier("family.photos.page")
+        .onChange(of: app.groupWorkAccess) { _, access in if !access.allowsWork { picking = nil; confirmRange = nil } }
     }
 
     /// Off: the same card as starting Photo Recap.
     private var start: some View {
         VStack(alignment: .leading, spacing: AppSpace.s3) {
             Text("Share your photos with \(familyName)").font(AppFont.h2).fixedSize(horizontal: false, vertical: true)
-            Text("Everyone in \(familyName) can see the photos you share, and ask the group's agent about them: where a trip went, what the kids did this week.")
-                .font(AppFont.body).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
             Text("Which photos").font(AppFont.rowTitle)
             picker(selection: choice) { choice = $0 }
-            upload(chosen: choice == .chosen)
-            Text(choice == .chosen ? "Next, iOS asks which photos Impo may read: allow all of them, or at least the ones you pick. Then you pick the photos."
-                 : "Next, iOS asks which photos Impo may read: the ones you select, or all of them.")
+            GroupRulesList(lines: FamilyText.photoRules(onPhone: UIDevice.current.userInterfaceIdiom == .phone))
+                .accessibilityIdentifier("family.photos.upload")
+            Text("Choose which photos Impo can access.")
                 .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
-            Button(busy ? "Starting…" : choice == .chosen ? "Choose photos" : "Share photos") {
+            Button(busy ? String(localized: "Starting…") : choice == .chosen ? String(localized: "Choose photos") : String(localized: "Share photos")) {
                 Task { if choice == .chosen { await openPicker() } else { await share(choice) } }
             }
             .buttonStyle(PrimaryButtonStyle()).disabled(busy).accessibilityIdentifier("family.photos.share")
@@ -98,33 +99,26 @@ struct FamilyPhotosPage: View {
             Text("Which photos").font(AppFont.rowTitle)
             picker(selection: MyPhotosRange(rawValue: current.rawValue) ?? .chosen, onSelect: select)
                 .disabled(busy)
-            upload(chosen: current == .chosen)
+            GroupRulesList(lines: FamilyText.photoRules(onPhone: UIDevice.current.userInterfaceIdiom == .phone))
+                .accessibilityIdentifier("family.photos.upload")
             failure
-            Button("Stop sharing", role: .destructive) { confirmStop = true }
-                .buttonStyle(TextButtonStyle(fills: false)).fixedSize().disabled(busy).accessibilityIdentifier("family.photos.stop")
+            stopSharing
         }
         .padding(AppSpace.s4).frame(maxWidth: .infinity, alignment: .leading).paperSurface(cornerRadius: AppRadii.lg)
     }
 
+    private var stopSharing: some View {
+        Button("Stop sharing", role: .destructive) { confirmStop = true }
+            .buttonStyle(TextButtonStyle(fills: false)).fixedSize().disabled(busy).accessibilityIdentifier("family.photos.stop")
+    }
+
     private func picker(selection: MyPhotosRange, onSelect: @escaping (MyPhotosRange) -> Void) -> some View {
         PhotoChoicePicker(selection: selection, onSelect: onSelect,
-                          chosenDetail: "Only the photos you pick. Nothing else is shared, and new photos aren't added.",
-                          automaticTitle: "Or share automatically", detail: FamilyPhotoText.rangeDetail,
+                          chosenDetail: String(localized: "Only the photos you pick."),
+                          automaticTitle: String(localized: "Or share automatically"), detail: FamilyPhotoText.rangeDetail,
                           chosenLine: current == .chosen ? FamilyPhotoText.chosenLine(app.family.library.status) : nil,
                           onChange: current == .chosen ? { Task { await openPicker() } } : nil,
                           identifier: "family.photos.range")
-    }
-
-    /// What leaves the iPhone and who sees it, stated before anything is uploaded.
-    private func upload(chosen: Bool) -> some View {
-        HStack(alignment: .top, spacing: AppSpace.s3) {
-            ImpoIcon("share", size: 18).foregroundStyle(InstantStyle.forest).padding(.top, 2).accessibilityHidden(true)
-            Text(FamilyPhotoText.upload(familyName, chosen: chosen))
-                .font(AppFont.bodySmall).foregroundStyle(InstantStyle.ink).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(AppSpace.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: AppRadii.md).fill(InstantStyle.secondary))
-        .accessibilityElement(children: .combine).accessibilityIdentifier("family.photos.upload")
     }
 
     @ViewBuilder private var access: some View {
@@ -132,7 +126,7 @@ struct FamilyPhotosPage: View {
             HStack(spacing: AppSpace.s2) {
                 Text("Impo can't see your photos.").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                 // Not asked yet (sharing was turned on on another device): ask here; refused: only Settings can change it.
-                Button(PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined ? "Allow" : "Settings") { Task { await allow() } }
+                Button(PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined ? String(localized: "Allow") : String(localized: "Settings")) { Task { await allow() } }
                     .buttonStyle(TextButtonStyle(fills: false)).fixedSize()
                     .accessibilityIdentifier("family.photos.access")
             }
@@ -144,7 +138,7 @@ struct FamilyPhotosPage: View {
         let count = app.family.library.unreadable
         if current == .chosen, count > 0 {
             HStack(spacing: AppSpace.s2) {
-                Text(count == 1 ? "Impo can't read 1 photo you chose yet." : "Impo can't read \(count) photos you chose yet.")
+                Text("Impo can't read \(count) photos you chose yet.")
                     .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Allow") { RecentPhotos().chooseMore { app.family.library.sync() } }
@@ -172,11 +166,13 @@ struct FamilyPhotosPage: View {
     /// Photos access first (the picker shows every photo, but Impo reads the picked ones through Photos), then the
     /// picker with this iPhone's shared and waiting photos selected.
     private func openPicker() async {
-        guard await allowed(), let familyID, let key, let client = app.accountClient() else { return }
+        guard app.groupWorkAccess.allowsWork, await allowed(), app.groupWorkAccess.allowsWork,
+              let familyID, let key, let client = app.accountClient() else { return }
         busy = true
         defer { busy = false }
         do {
             let preselected = current == .off ? ChosenQueue.read(key) : try await FamilyLibrarySharer.picked(client: client, familyID: familyID, key: key)
+            guard app.groupWorkAccess.allowsWork, familyID == self.familyID else { return }
             failed = false
             picking = ChosenPhotosRequest(preselected: preselected)
         } catch { failed = true }
@@ -185,7 +181,7 @@ struct FamilyPhotosPage: View {
     /// The picker's Done. Off: the picked photos are queued, then chosen photos turn on and the sharer uploads them.
     /// On: chosen photos (switching from a range keeps what stays picked), the new ones queued and the others removed.
     private func chose(_ picked: [String]) async {
-        guard let familyID, let key, let client = app.accountClient() else { return }
+        guard app.groupWorkAccess.allowsWork, let familyID, let key, let client = app.accountClient() else { return }
         busy = true
         defer { busy = false }
         if current == .off {
@@ -196,11 +192,13 @@ struct FamilyPhotosPage: View {
             return
         }
         if current != .chosen { guard await app.family.setPhotoSharing(.chosen, using: app) else { failed = true; return } }
+        guard app.groupWorkAccess.allowsWork, familyID == self.familyID else { return }
         do { try await app.family.library.choose(picked, client: client, familyID: familyID, key: key); failed = false }
         catch { failed = true }
     }
 
     private func share(_ range: MyPhotosRange) async {
+        guard app.groupWorkAccess.allowsWork else { return }
         busy = true
         defer { busy = false }
         guard await allowed() else { return }
@@ -294,9 +292,9 @@ struct FamilyPhotosCard: View {
         case .loading:
             RoundedRectangle(cornerRadius: AppRadii.md).fill(InstantStyle.secondary).frame(height: 96).overlay { ProgressView() }
         case .failed:
-            note("Couldn't load these photos.")
+            note(String(localized: "Couldn't load these photos."))
         case .loaded(let photos):
-            if photos.isEmpty { note("These photos are no longer shared.") }
+            if photos.isEmpty { note(String(localized: "These photos are no longer shared.")) }
             else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: AppSpace.s2) {
@@ -334,40 +332,35 @@ struct FamilyPhotosCard: View {
 }
 
 enum FamilyPhotoText {
-    /// What the sheet states before anything is uploaded (contracts/family-everyday.md, Shared photos).
-    static func upload(_ family: String, chosen: Bool) -> String {
-        chosen
-        ? "Impo uploads a small copy of each photo you pick (up to 640 pixels), with when and where it was taken. The copies are stored on Impo's servers, and everyone in \(family) and the group's agent can see them. The original photos stay on this iPhone. The photos you pick upload right away. Remove a photo or stop sharing at any time, and its copy is deleted."
-        : "Impo uploads a small copy of each photo (up to 640 pixels), with when and where it was taken. The copies are stored on Impo's servers, and everyone in \(family) and the group's agent can see them. The original photos stay on this iPhone. Photos upload over Wi-Fi while Impo is open. Stop sharing at any time, and the copies are deleted."
-    }
-
     /// "12 photos shared" while chosen photos are shared; nil until the first pass knows.
     @MainActor static func chosenLine(_ status: FamilyLibrarySharer.Status) -> String? {
-        if case .shared(let count) = status { return count == 1 ? "1 photo shared" : "\(count) photos shared" }
+        if case .shared(let count) = status { return String(localized: "\(count) photos shared") }
         return nil
     }
 
     static func automaticAction(_ range: MyPhotosRange) -> String {
         switch range {
-        case .year: return "Share the last year"
-        case .all: return "Share all photos"
-        default: return "Share the last 3 months"
+        case .year: return String(localized: "Share the last year")
+        case .all: return String(localized: "Share all photos")
+        default: return String(localized: "Share the last 3 months")
         }
     }
 
     /// What a range does after chosen photos: many more photos, and every new one.
     static func automaticWarning(_ range: MyPhotosRange, _ family: String) -> String {
-        let back = range == .year ? "from the last year" : range == .all ? "of every photo Impo may read" : "from the last 3 months"
-        let older = range == .all ? "" : " Chosen photos taken before that are removed."
-        return "Impo shares a small copy \(back) with \(family), then every new photo you take.\(older)"
+        switch range {
+        case .all: return String(localized: "Shares all accessible photos with \(family), including new ones.")
+        case .year: return String(localized: "Shares the last year and new photos with \(family). Older shares end.")
+        default: return String(localized: "Shares the last 3 months and new photos with \(family). Older shares end.")
+        }
     }
 
     static func rangeDetail(_ range: MyPhotosRange) -> String {
         switch range {
-        case .chosen: return "Only the photos you pick."
-        case .recent: return "Photos from the last 3 months, then every new photo."
-        case .year: return "Photos from the last year, then every new photo. A larger upload."
-        case .all: return "Every photo Impo may read, then every new photo. A large library takes a long time to upload."
+        case .chosen: return String(localized: "Only the photos you pick.")
+        case .recent: return String(localized: "Photos from the last 3 months, then every new photo.")
+        case .year: return String(localized: "Last year and new photos.")
+        case .all: return String(localized: "All accessible photos, including new ones.")
         }
     }
 
@@ -375,32 +368,32 @@ enum FamilyPhotoText {
     static func rowDetail(_ range: FamilyPhotoSharing, _ status: FamilyLibrarySharer.Status) -> String {
         let back: String
         switch range {
-        case .off: return "Not shared"
-        case .chosen: back = "Chosen photos"
-        case .recent: back = "Last 3 months"
-        case .year: back = "Last year"
-        case .all: back = "All photos"
+        case .off: return String(localized: "Not shared")
+        case .chosen: back = String(localized: "Chosen photos")
+        case .recent: back = String(localized: "Last 3 months")
+        case .year: back = String(localized: "Last year")
+        case .all: back = String(localized: "All photos")
         }
         switch status {
-        case .shared(let count): return "\(back) · \(count == 1 ? "1 photo" : "\(count) photos") shared"
-        case .working: return "\(back) · sharing…"
+        case .shared(let count): return String(localized: "\(back) · \(count) photos shared")
+        case .working: return String(localized: "\(back) · sharing…")
         default: return back
         }
     }
 
     @MainActor static func statusLine(_ library: FamilyLibrarySharer, chosen: Bool) -> String? {
-        let limited = library.limited && !chosen ? " Only the photos you let Impo see are shared." : ""
+        let limited = library.limited && !chosen ? String(localized: " Only the photos you let Impo see are shared.") : ""
         switch library.status {
         case .idle, .needsAccess: return nil
-        case .working(let done, let total): return "Sharing photos… \(done) of \(total)" + limited
-        case .waitingForWiFi: return "Waiting for Wi-Fi to share your photos."
+        case .working(let done, let total): return String(localized: "Sharing photos… \(done) of \(total)") + limited
+        case .waitingForWiFi: return String(localized: "Waiting for Wi-Fi to share your photos.")
         // Chosen photos say their count beside the choice.
-        case .shared(let count): return chosen ? nil : (count == 1 ? "1 photo shared." : "\(count) photos shared.") + limited
-        case .failed: return "Couldn't share some photos. Impo tries again next time you open it."
+        case .shared(let count): return chosen ? nil : String(localized: "\(count) photos shared.") + limited
+        case .failed: return String(localized: "Couldn't share some photos. Impo tries again next time you open it.")
         }
     }
 
-    static func name(_ person: FamilyPerson, start: Bool) -> String { person.isSelf ? (start ? "You" : "you") : person.name }
+    static func name(_ person: FamilyPerson, start: Bool) -> String { person.isSelf ? (start ? String(localized: "You") : "you") : person.name }
 
     /// "Mia · Nov 17, 3:05 PM · Olympic Park, Chaoyang"
     static func caption(_ photo: FamilyLibraryPhoto) -> String {
@@ -414,7 +407,7 @@ enum FamilyPhotoText {
     static func summary(_ photos: [FamilyLibraryPhoto]) -> String {
         var names: [String] = []
         for photo in photos where !names.contains(name(photo.person, start: false)) { names.append(name(photo.person, start: false)) }
-        var parts = ["Shared by " + names.formatted(.list(type: .and))]
+        var parts = [String(localized: "Shared by \(names.formatted(.list(type: .and)))")]
         let dates = photos.compactMap(\.date).sorted()
         if let first = dates.first, let last = dates.last {
             let day = Date.FormatStyle(date: .abbreviated, time: .omitted)
@@ -439,14 +432,14 @@ struct FamilyLibraryGallery: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s3) {
-            SectionEyebrow(text: "Shared in \(familyName)")
+            SectionEyebrow(text: String(localized: "Shared in \(familyName)"))
             switch state {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             case .failed:
-                note("Couldn't load the group's photos.")
+                note(String(localized: "Couldn't load the group's photos."))
             case .loaded(let all, let truncated):
-                if all.isEmpty { note("No one in \(familyName) shares photos yet.") }
+                if all.isEmpty { note(String(localized: "No one in \(familyName) shares photos yet.")) }
                 else {
                     people(all)
                     let photos = shown(all)
@@ -467,7 +460,7 @@ struct FamilyLibraryGallery: View {
                             .accessibilityIdentifier("family.photos.photo")
                         }
                     }
-                    if truncated { note("The newest 500 photos.") }
+                    if truncated { note(String(localized: "The newest 500 photos.")) }
                 }
             }
         }
@@ -475,7 +468,7 @@ struct FamilyLibraryGallery: View {
         .syncs([SyncResource.familyLibrary]) { await load() }
         .sheet(item: Binding(get: { opened.map(Opened.init) }, set: { opened = $0?.id })) { item in
             if case .loaded(let all, _) = state {
-                FamilyPhotosSheet(label: "Shared in \(familyName)", photos: shown(all), selected: item.id).swipeToDismiss()
+                FamilyPhotosSheet(label: String(localized: "Shared in \(familyName)"), photos: shown(all), selected: item.id).swipeToDismiss()
             }
         }
     }
@@ -493,9 +486,9 @@ struct FamilyLibraryGallery: View {
         if people.count > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: AppSpace.s2) {
-                    chip("Everyone", selected: member == nil) { member = nil }
+                    chip(String(localized: "Everyone"), selected: member == nil) { member = nil }
                     ForEach(people, id: \.userId) { person in
-                        chip(person.isSelf ? "You" : person.name, selected: member == person.userId) { member = person.userId }
+                        chip(person.isSelf ? String(localized: "You") : person.name, selected: member == person.userId) { member = person.userId }
                     }
                 }
             }
@@ -540,6 +533,7 @@ struct FamilyPhotosSheet: View {
     @State private var removed: Set<String> = []
     @State private var removing: String?
     @State private var removeFailed: String?
+    @State private var confirmingRemove: FamilyLibraryPhoto?
 
     private var shown: [FamilyLibraryPhoto] { photos.filter { !removed.contains($0.id) } }
     /// Remove is offered on the person's own photos while they share chosen photos: a range would share it again.
@@ -570,9 +564,9 @@ struct FamilyPhotosSheet: View {
                                             .fixedSize(horizontal: false, vertical: true)
                                         Spacer(minLength: 0)
                                         if photo.person.isSelf, canRemove {
-                                            Button(removing == photo.id ? "Removing…" : "Remove") { Task { await remove(photo) } }
+                                            Button(removing == photo.id ? String(localized: "Removing…") : String(localized: "Remove from the group")) { confirmingRemove = photo }
                                                 .buttonStyle(TextButtonStyle(fills: false)).fixedSize().disabled(removing != nil)
-                                                .accessibilityLabel("Remove from the group").accessibilityIdentifier("family.photos.remove")
+                                                .accessibilityIdentifier("family.photos.remove")
                                         }
                                     }
                                     if removeFailed == photo.id {
@@ -587,6 +581,12 @@ struct FamilyPhotosSheet: View {
                     .onAppear { reader.scrollTo(selected, anchor: .top) }
                 }
             }
+        }
+        .confirmationDialog("Remove this shared photo? The original stays on your phone.",
+                            isPresented: Binding(get: { confirmingRemove != nil }, set: { if !$0 { confirmingRemove = nil } }),
+                            titleVisibility: .visible, presenting: confirmingRemove) { photo in
+            Button("Remove from the group", role: .destructive) { Task { await remove(photo) } }
+            Button("Cancel", role: .cancel) {}
         }
         .accessibilityIdentifier("reply.photos.sheet")
     }

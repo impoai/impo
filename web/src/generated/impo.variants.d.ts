@@ -20,6 +20,8 @@ declare module '@astryxdesign/core/Button' {
     'toolbar': true;
     'navigation-account': true;
     'sidebar-update': true;
+    'sidebar-page': true;
+    'sidebar-task': true;
     'chat-toolbar': true;
   }
 }

@@ -236,14 +236,19 @@ internal class FamilyLibrarySharer(context: Context) {
      * so a stopped app keeps them), and with [replace] ("Choose again") shared ones no longer picked are removed; then
      * the queue uploads. Android's picker cannot open with the shared photos selected, so "Add photos" only adds.
      */
-    suspend fun choose(picked: List<String>, replace: Boolean, client: ImpoClient, account: String, family: String) {
+    suspend fun choose(picked: List<String>, replace: Boolean, client: ImpoClient, account: String, family: String, mayShare: () -> Boolean) {
+        if (!mayShare()) return
         val library = libraryId(context)
         val mine = client.myFamilyLibrary(library)
+        if (!mayShare()) return
         val queued = chosen.read(account, family)
         val change = if (replace) FamilyChosenPhotos.apply(picked, mine.assetIds, queued) else FamilyChosenPhotos.add(picked, mine.assetIds, queued)
         chosen.write(change.queue, account, family)
-        for (part in change.remove.chunked(FamilyLibraryRules.REMOVALS)) client.removeFamilyLibraryPhotos(part, library)
-        if (account == this.account && family == this.family) sync()
+        for (part in change.remove.chunked(FamilyLibraryRules.REMOVALS)) {
+            if (!mayShare()) return
+            client.removeFamilyLibraryPhotos(part, library)
+        }
+        if (mayShare() && account == this.account && family == this.family) sync()
     }
 
     /** Before chosen photos turn on: the picked photos wait in the queue; a failed switch empties it again. */

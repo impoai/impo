@@ -1,20 +1,22 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useInterfaceLanguage } from "./i18n/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Gadget } from "./api/types";
-import { useActiveOwner, useSwitchSpace } from "./FamilyContext";
-import { sameOwner } from "./family";
+import { useActiveOwner, useContexts, useFamilyOnly, useSwitchSpace } from "./FamilyContext";
+import { familyEnabled, sameOwner } from "./family";
 import {
   alertPath,
-  alertSpace,
+  consumeAlert,
   launchTarget,
   parseWorkerMessage,
   withoutLaunchTarget,
   type AlertTarget,
+  type OpenAlertTarget,
 } from "./push-logic";
 import { currentRegistrationId, syncPush } from "./push";
 import { useAppBadgeAnswer, useRefreshReadState } from "./read-state";
-import { useSession } from "./session";
+import { useProfile, useSession } from "./session";
 import { usePersonEvent } from "./sync";
 
 const REMEMBERED_NOTICES = 200;
@@ -22,21 +24,28 @@ const REMEMBERED_NOTICES = 200;
 export function useOpenAlert() {
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const { owner, spaces } = useActiveOwner();
+  const { owner, spaces, cacheForOwner } = useActiveOwner();
+  const familyOnly = useFamilyOnly();
   const switchSpace = useSwitchSpace();
-  return useCallback(
-    (target: Pick<AlertTarget, "ownerId" | "category" | "targetId">) => {
-      const pairings =
-        cache
-          .getQueryData<{ gadgets: Gadget[] }>(["/gadgets"])
-          ?.gadgets.map((gadget) => gadget.pairingId) ?? [];
-      const space = alertSpace(target.ownerId, Object.keys(spaces.families));
-      const go = () => navigate(alertPath(target, pairings));
-      if (sameOwner(space, owner)) go();
-      else void switchSpace(space, go);
-    },
-    [navigate, cache, owner, spaces, switchSpace],
-  );
+  const profile = useProfile().data;
+  const gate = profile ? familyEnabled(profile) : undefined;
+  const contexts = useContexts(gate === true).data?.contexts;
+  const account = profile?.accountId ?? contexts?.find(({ kind }) => kind === "personal")?.ownerId;
+  const [pending, setPending] = useState<OpenAlertTarget>();
+  useEffect(() => {
+    const next = consumeAlert(pending, { owner, gate, contexts, keptFamilies: spaces.families, account, familyOnly });
+    if (next.pending === pending) return;
+    setPending(next.pending);
+    if (!next.open) return;
+    const { target, space, receivedInvite } = next.open;
+    const here = sameOwner(space, owner);
+    const destinationCache = here ? cache : cacheForOwner?.(space);
+    const gadgets = destinationCache?.getQueryData<{ gadgets: Gadget[] }>(["/gadgets"])?.gadgets;
+    const go = () => navigate(alertPath(target, gadgets, receivedInvite));
+    if (here) go();
+    else void switchSpace(space, go);
+  }, [pending, owner, gate, contexts, spaces.families, cache, cacheForOwner, navigate, switchSpace, account, familyOnly]);
+  return useCallback((target: OpenAlertTarget) => setPending(target), []);
 }
 
 export function DesktopNotices() {
@@ -70,9 +79,17 @@ export function PushBridge() {
   const location = useLocation();
   const navigate = useNavigate();
   const account = api.account;
+  const { language } = useInterfaceLanguage();
   useEffect(() => {
-    void syncPush(api).catch(() => {});
-  }, [api]);
+    const sync = () => { void syncPush(api).catch(() => {}); };
+    sync();
+    const daily = window.setInterval(sync, 86_400_000);
+    window.addEventListener("online", sync);
+    return () => {
+      window.clearInterval(daily);
+      window.removeEventListener("online", sync);
+    };
+  }, [api, language]);
   const openTarget = useCallback(
     (target: AlertTarget) => {
       const current = currentRegistrationId(account);

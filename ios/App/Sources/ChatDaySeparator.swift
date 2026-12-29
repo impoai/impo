@@ -1,9 +1,23 @@
 import SwiftUI
+import InstantClient
 
 /// Calendar labels are presentation state; message timestamps and server order never change.
 struct ChatDayContext: Equatable {
+    enum HourCycle: String {
+        case h12, h23
+
+        static var device: HourCycle {
+            switch Locale.current.hourCycle {
+            case .zeroToEleven, .oneToTwelve: .h12
+            default: .h23
+            }
+        }
+    }
+
     var now: Date = Date()
     var timeZone: TimeZone = .current
+    var hourCycle: HourCycle = .device
+    var language: String = InterfaceLanguage.current
 
     var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -13,25 +27,72 @@ struct ChatDayContext: Equatable {
 
     var nextMidnight: Date? { calendar.dateInterval(of: .day, for: now)?.end }
 
-    func separators(for messages: [ChatMessage]) -> [String: String] {
+    private static let labelGap: TimeInterval = 300
+    private static let weekdays = [String(localized: "Sunday"), String(localized: "Monday"), String(localized: "Tuesday"), String(localized: "Wednesday"), String(localized: "Thursday"), String(localized: "Friday"), String(localized: "Saturday")]
+
+    func timeLabels(for messages: [ChatMessage]) -> [String: String] {
         let calendar = calendar
-        let today = calendar.startOfDay(for: now)
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "MMM d, yyyy"
-        var previousDay: Date?
+        let today = calendar.dateComponents([.year, .month, .day], from: now)
+        guard let todayNumber = Self.dayNumber(today) else { return [:] }
+        var last: (date: Date, day: Double)?
         var labels: [String: String] = [:]
         for message in messages {
             guard let date = message.createdAt, date.timeIntervalSinceReferenceDate.isFinite else { continue }
-            let day = calendar.startOfDay(for: date)
-            defer { previousDay = day }
-            guard previousDay != day else { continue }
-            labels[message.id] = day == today ? "Today" : day == yesterday ? "Yesterday" : formatter.string(from: date)
+            let parts = calendar.dateComponents([.year, .month, .day, .weekday, .hour, .minute], from: date)
+            guard let day = Self.dayNumber(parts) else { continue }
+            if let last, day == last.day, date.timeIntervalSince(last.date) < Self.labelGap { continue }
+            guard let label = label(date, parts, daysAgo: todayNumber - day, thisYear: today.year) else { continue }
+            labels[message.id] = label
+            last = (date, day)
         }
         return labels
+    }
+
+    func timeLabel(for date: Date) -> String? {
+        let calendar = calendar
+        let today = calendar.dateComponents([.year, .month, .day], from: now)
+        guard date.timeIntervalSinceReferenceDate.isFinite, let todayNumber = Self.dayNumber(today) else { return nil }
+        let parts = calendar.dateComponents([.year, .month, .day, .weekday, .hour, .minute], from: date)
+        guard let day = Self.dayNumber(parts) else { return nil }
+        return label(date, parts, daysAgo: todayNumber - day, thisYear: today.year)
+    }
+
+    private static func dayNumber(_ parts: DateComponents) -> Double? {
+        guard let year = parts.year, let month = parts.month, let day = parts.day,
+              let midnight = utc.date(from: DateComponents(year: year, month: month, day: day)) else { return nil }
+        return (midnight.timeIntervalSinceReferenceDate / 86_400).rounded()
+    }
+
+    private func label(_ date: Date, _ parts: DateComponents, daysAgo: Double, thisYear: Int?) -> String? {
+        guard let year = parts.year, let month = parts.month, let day = parts.day, let weekday = parts.weekday,
+              let hour = parts.hour, let minute = parts.minute, Self.weekdays.indices.contains(weekday - 1) else { return nil }
+        let english = language.lowercased().hasPrefix("en")
+        let minutes = minute < 10 ? "0\(minute)" : "\(minute)"
+        let time: String
+        switch (hourCycle, english) {
+        case (.h23, true): time = (hour < 10 ? "0\(hour)" : "\(hour)") + ":" + minutes
+        case (.h12, true): time = "\(hour % 12 == 0 ? 12 : hour % 12):\(minutes) \(hour < 12 ? "AM" : "PM")"
+        case (.h23, false): time = formatted(date, template: "HHmm")
+        case (.h12, false): time = formatted(date, template: "hmm")
+        }
+        switch daysAgo {
+        case ..<1: return time
+        case 1: return String(localized: "Yesterday \(time)")
+        case 2...6: return "\(Self.weekdays[weekday - 1]) \(time)"
+        default:
+            let shown = english ? (year == thisYear ? "\(month)/\(day)" : "\(month)/\(day)/\(year)")
+                : formatted(date, template: year == thisYear ? "Md" : "yMd")
+            return "\(shown) \(time)"
+        }
+    }
+
+    private func formatted(_ date: Date, template: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: language)
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        return formatter.string(from: date).replacingOccurrences(of: "\u{202F}", with: " ")
     }
 
     private static let utc: Calendar = {
@@ -90,20 +151,19 @@ enum CachedFormatter {
     }
 }
 
-struct ChatDaySeparator: View {
+struct ChatTimeLabel: View {
     let label: String
 
     var body: some View {
-        // A small frosted capsule on the background (the frosted-green Draft).
-        Text(label).font(AppFont.scaled(11, weight: .medium)).foregroundStyle(InstantStyle.muted)
+        // A small frosted capsule keeps the label readable on the frosted background (contracts/frosted-look.md).
+        Text(label).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(InstantStyle.frostedCard, in: Capsule())
             .overlay(Capsule().strokeBorder(InstantStyle.frostedCardEdge, lineWidth: 0.5))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("chat.timeLabel")
             .frame(maxWidth: .infinity)
-        .padding(.top, AppSpace.s4).padding(.bottom, AppSpace.s2)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label).accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("chat.daySeparator")
+            .padding(.top, AppSpace.s3).padding(.bottom, AppSpace.s2)
     }
 }
 
@@ -126,6 +186,9 @@ private struct ChatDayRefresh: ViewModifier {
                 if pageActive { context = ChatDayContext() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+                if pageActive { context = ChatDayContext() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
                 if pageActive { context = ChatDayContext() }
             }
             .primaryPageTask(id: Schedule(context: context, active: phase == .active)) {

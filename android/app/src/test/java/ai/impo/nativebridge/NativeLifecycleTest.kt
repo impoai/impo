@@ -5,51 +5,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 
 class NativeLifecycleTest {
-    @Test fun recoveryFinishingAfterCaptureStartsPreservesLiveRecording() {
-        val state = MutableStateFlow(EchoRecordingState())
-        val recovery = EchoRecoveryState(state)
-        val ticket = requireNotNull(recovery.begin("account-a"))
-        val recording = EchoRecordingState(status = "recording")
-        state.value = recording
-
-        assertTrue(recovery.complete(ticket, "account-a", 3, "An older batch needs recovery."))
-        assertEquals(recording.copy(pendingBatches = 3, message = "An older batch needs recovery."), state.value)
-        assertNull(recovery.begin("account-a"))
-        assertTrue(state.value.isRecording)
-    }
-
-    @Test fun recoveryDoesNotReplaceAnInterruptionMessageOrPausedState() {
-        val state = MutableStateFlow(EchoRecordingState())
-        val recovery = EchoRecoveryState(state)
-        val ticket = requireNotNull(recovery.begin("account-a"))
-        state.value = EchoRecordingState(status = "paused", message = "Microphone was interrupted.")
-
-        recovery.complete(ticket, "account-a", 2, "An older batch needs recovery.")
-        assertEquals(EchoRecordingState(status = "paused", message = "Microphone was interrupted.", pendingBatches = 2), state.value)
-    }
-
-    @Test fun recoveryFromAnEarlierLoginCannotPublishIntoTheSameAccountsNewSession() {
-        val state = MutableStateFlow(EchoRecordingState())
-        val recovery = EchoRecoveryState(state)
-        val old = requireNotNull(recovery.begin("account-a"))
-        state.value = EchoRecordingState(status = "recording")
-        recovery.begin(null)
-        assertEquals(EchoRecordingState(), state.value)
-        val current = requireNotNull(recovery.begin("account-a"))
-        state.value = EchoRecordingState(status = "paused", pendingBatches = 1)
-
-        assertFalse(recovery.complete(old, "account-a", 8, "Old session error"))
-        assertEquals(EchoRecordingState(status = "paused", pendingBatches = 1), state.value)
-        assertFalse(recovery.complete(current, "account-b", 5, null))
-        assertTrue(recovery.complete(current, "account-a", 2, null))
-        assertEquals(EchoRecordingState(status = "paused", pendingBatches = 2), state.value)
-    }
-
     @Test fun disablingLocationBeforeDelayedStartupNeverRegistersUpdates() {
         var registrations = 0
         var removals = 0

@@ -33,10 +33,22 @@ fun wireTimestamp(instant: Instant): String = timestampFormatter.format(instant)
     val willRenew: Boolean? = null,
     val store: String? = null,
     val environment: String? = null,
-) { val isPro: Boolean get() = tier == "pro" }
+    val duplicate: Boolean? = null,
+    val duplicateStores: List<String>? = null,
+) {
+    val isPro: Boolean get() = tier == "pro"
+    /** The stores of the other subscriptions that charge now, empty when the server names none; null while the account pays once. */
+    val otherStores: List<String>? get() = if (isPro && duplicate == true) duplicateStores.orEmpty() else null
+}
 
 @Serializable data class GoogleBillingStatus(val available: Boolean, val accountId: String, val plan: AccountPlan)
 @Serializable data class SubscriptionReceipt(val plan: AccountPlan)
+@Serializable data class BillingPrice(val amount: Long, val currency: String, val interval: String)
+@Serializable data class WebBillingStatus(
+    val available: Boolean, val canManage: Boolean = false, val hasSubscription: Boolean = false,
+    val price: BillingPrice? = null, val plan: AccountPlan? = null,
+)
+@Serializable data class BillingLink(val url: String)
 
 @Serializable data class AccountProfile(
     val onboarded: Boolean,
@@ -72,11 +84,25 @@ fun wireTimestamp(instant: Instant): String = timestampFormatter.format(instant)
     /** The active owner's saved Power choice; null selects the catalog's default. */
     val model: String? = null,
     val speechInput: String? = null,
+    /** What happens to a new Rewind's audio once its transcript and Note are done ([RewindAudio]); null until the person chose, or from an older server. */
+    val rewindAudio: String? = null,
 )
+
+fun displayNameRequired(profile: AccountProfile?): Boolean? = profile?.let { it.displayName.isNullOrBlank() }
+
+fun requiredDisplayName(input: String): String? =
+    input.trim().takeIf { it.length in 1..100 && '\u0000' !in it }
+
 object SpeechInput {
     const val DOUBAO = "doubao"
     const val GEMINI = "gemini"
     val all = listOf(DOUBAO, GEMINI)
+}
+/** The person's choice for the audio of new Rewinds (`rewindAudio` on the profile, `audioRetention` on a session). */
+object RewindAudio {
+    const val KEEP = "keep"
+    const val DELETE = "delete"
+    val all = listOf(KEEP, DELETE)
 }
 /**
  * The public identifiers a user shares so Impo can look them up (contracts/client-protocol.md, Profile
@@ -121,8 +147,6 @@ object SpeechInput {
 }
 /** Account fields only. Display name comes from Brief settings; device permissions stay local. */
 @Serializable data class ProfileUpdate(
-    val assistantName: String? = null,
-    val avatarIndex: Int? = null,
     val onboarded: Boolean? = null,
     val mode: String? = null,
     val languages: List<String>? = null,
@@ -140,11 +164,11 @@ object SpeechInput {
     /** Absent leaves it unchanged; a choice with no id clears it. The wrapper survives local persistence. */
     val model: ProfileModelChoice? = null,
     val aiConsent: Boolean? = null,
+    /** One of [RewindAudio.all]; applies to Rewinds started after it. */
+    val rewindAudio: String? = null,
 ) {
     init {
         require(displayName == null || (displayName.length <= 100 && '\u0000' !in displayName))
-        require(assistantName == null || (assistantName.trim().isNotEmpty() && assistantName.trim().length <= 30 && '\u0000' !in assistantName))
-        require(avatarIndex == null || avatarIndex in 0..6)
         require(onboarded == null || onboarded)
         require(mode == null || mode in setOf("Balanced", "Power"))
         require(languages == null || (languages.size in 1..3 && languages.distinct().size == languages.size && languages.all { it in SpokenLanguages.tags }))
@@ -152,14 +176,15 @@ object SpeechInput {
         require(timeZone == null || timeZone.isNotBlank())
         require(linksPrompted == null || linksPrompted)
         require(customInstructions == null || (customInstructions.trim().length <= 4000 && '\u0000' !in customInstructions))
+        require(rewindAudio == null || rewindAudio in RewindAudio.all)
     }
     val isEmpty: Boolean get() = this == ProfileUpdate()
     /** Later non-null fields win; used to fold edits into one pending PATCH. */
     operator fun plus(next: ProfileUpdate) = ProfileUpdate(
-        next.assistantName ?: assistantName, next.avatarIndex ?: avatarIndex, next.onboarded ?: onboarded, next.mode ?: mode,
+        next.onboarded ?: onboarded, next.mode ?: mode,
         next.languages ?: languages, next.locale ?: locale, next.localeAuto ?: localeAuto, next.timeZone ?: timeZone, next.timeZoneAuto ?: timeZoneAuto,
         next.links ?: links, next.linksPrompted ?: linksPrompted, next.customInstructions ?: customInstructions,
-        next.displayName ?: displayName, next.model ?: model, next.aiConsent ?: aiConsent,
+        next.displayName ?: displayName, next.model ?: model, next.aiConsent ?: aiConsent, next.rewindAudio ?: rewindAudio,
     )
     /** The same edit for a server without profile links (it rejects the whole patch otherwise). */
     val withoutLinks: ProfileUpdate get() = copy(links = null, linksPrompted = null)
@@ -191,7 +216,11 @@ object SpeechInput {
 @Serializable data class ProfileResearchSource(val title: String = "", val url: String)
 
 /** The short Power list and full Debug catalog (contracts/model-modes.md). */
-@Serializable data class ModelCatalog(val power: List<AgentModelChoice> = emptyList(), val catalog: List<AgentModelChoice> = emptyList())
+@Serializable data class ModelCatalog(
+    val power: List<AgentModelChoice> = emptyList(),
+    val catalog: List<AgentModelChoice> = emptyList(),
+    val admin: Boolean = false,
+)
 @Serializable data class AgentModelChoice(val id: String, val name: String, val maker: String = "")
 
 /** Freeze this command before the first send and retain it until acceptance is known. */
@@ -205,8 +234,17 @@ object SpeechInput {
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val steer: Boolean = false,
+    /** A Group member's sticker (contracts/stickers.md): sent on its own, [text] being its emoji for this device. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val sticker: String? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val mentions: List<String> = emptyList(),
 ) {
     init {
+        require(sticker == null || (sticker.isNotBlank() && sticker.length <= 256 && attachmentIds.isEmpty()))
+        require(sticker == null || mentions.isEmpty())
         require(clientMessageId.isNotBlank() && clientMessageId.length <= 256 && '\u0000' !in clientMessageId)
         require((text.isNotBlank() || attachmentIds.isNotEmpty()) && text.length <= 32_768 && '\u0000' !in text)
     }
@@ -215,8 +253,9 @@ object SpeechInput {
             MessageCommand(UUID.randomUUID().toString(), text, ClientContext(timeZone, wireTimestamp(now)), attachmentIds.toList())
     }
 }
-@Serializable data class ClientContext(val timeZone: String, val currentDate: String)
-@Serializable data class MessageReceipt(val messageId: String, val submissionId: String)
+@Serializable data class ClientContext(val timeZone: String, val currentDate: String, val file: DriveFileReference? = null)
+@Serializable data class MessageReceipt(val messageId: String, val submissionId: String,
+    @Serializable(with = SpentUsageOrNull::class) val spentUsage: SpentUsage? = null)
 @Serializable data class TaskReceipt(val taskId: String, val conversationId: String, val messageId: String, val submissionId: String)
 @Serializable data class ErrorDetail(val code: String, val message: String, val retryable: Boolean = false)
 @Serializable data class Submission(
@@ -224,16 +263,50 @@ object SpeechInput {
     val resultCount: Int = 0, val subscriberCount: Int = 0, val version: Int = 0,
     val cancelRequested: Boolean = false, val error: ErrorDetail? = null,
 ) { val isTerminal get() = status in setOf("completed", "failed", "cancelled") }
+data class TaskResultLink(val taskId: String, val title: String, val scheduled: Boolean, val followUp: Boolean = false) {
+    val countsAsUnread get() = scheduled && !followUp
+
+    companion object {
+        const val PartType = "data-impo-task-result"
+        private val uuid = Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+
+        fun fromPart(part: JsonElement): TaskResultLink? {
+            val value = part as? JsonObject ?: return null
+            if ((value["type"] as? JsonPrimitive)?.contentOrNull != PartType) return null
+            val data = value["data"] as? JsonObject ?: return null
+            fun field(name: String) = (data[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val id = field("taskId")?.takeIf(uuid::matches) ?: return null
+            val title = field("title")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return TaskResultLink(id, title, field("scheduleId")?.matches(uuid) == true, data["followUp"] == JsonPrimitive(true))
+        }
+    }
+}
+
 @Serializable data class ConversationMessage(
     val id: String, val role: String, val sequence: Int, val text: String,
     val status: String, val createdAt: String? = null, val parts: List<JsonElement> = emptyList(),
     /** Present only when an admin reads the conversation. */
     val usage: MessageUsage? = null,
+    /** The run that wrote an assistant message; present only on reads with `usage=true`. */
+    val trace: MessageTrace? = null,
     /** Who typed it, on a typed user message of a shared gadget's conversation (contracts/gadget-sharing.md). */
     val author: MessageAuthor? = null,
     val replyError: String? = null,
     val clientMessageId: String? = null,
+    /** The sticker id of a Group member's sticker message (contracts/stickers.md); [text] is then its emoji. */
+    val sticker: String? = null,
+    /** "agent" on a user message sent with Ask Impo (contracts/family-main-chat.md); every member sees its tag. */
+    val addressedTo: String? = null,
+    /** "unavailable" when the provider could not give this row's body (contracts/message-sync.md, Unavailable bodies). */
+    val body: String? = null,
+    /** With [body] "unavailable": whether a later read may still find it. */
+    val retryable: Boolean? = null,
+    /** A voice message: its text is what the person said (history read with `Impo-Message-Sync: 1`). */
+    val spoken: Boolean? = null,
+    val mentions: List<MessageMention> = emptyList(),
 ) {
+    /** The sticker this user message shows instead of its text; null for an assistant message. */
+    val shownSticker: String? get() = sticker?.takeIf { role == "user" && it.isNotBlank() }
     // The parts are decoded once per message value, on first use. A message is immutable and the UI reads these on
     // every list pass, so a getter that decoded each time re-parsed generated UI documents (up to 192 KB) per delta.
     // Delegated properties are not serialized and are not part of equals.
@@ -248,6 +321,11 @@ object SpeechInput {
         val value = part as? JsonObject ?: return@mapNotNull null
         if ((value["type"] as? JsonPrimitive)?.contentOrNull != "data-instant-file") null else DeliveredFile.from(value["data"])
     }.distinctBy { it.fileId } }
+    val driveFile: DriveFileReference? by decoded { if (role == "user") parts.firstNotNullOfOrNull(DriveFileReference::fromPart) else null }
+    val voiceNote: VoiceNote? by decoded { if (role == "user") parts.firstNotNullOfOrNull(VoiceNote::fromPart) else null }
+    val taskResult: TaskResultLink? by decoded {
+        if (role == "assistant" && status == "completed" && body != "unavailable") parts.firstNotNullOfOrNull(TaskResultLink::fromPart) else null
+    }
     /** Where a gadget conversation message came from (contracts/gadget-conversation.md); null for an ordinary message or an unknown origin. */
     val gadget: GadgetOrigin? by decoded { parts.firstNotNullOfOrNull(GadgetOrigin::fromPart) }
     /** A Call that ended, on a Main Chat user message (contracts/client-protocol.md, Call). */
@@ -255,10 +333,15 @@ object SpeechInput {
     /**
      * A reply with nothing to show has no row (contracts/outgoing-delivery.md): one still running before its first
      * content, which Thinking… stands for, or one that finished empty because the gadget stayed quiet. A failed or
-     * stopped reply always keeps its row for its notice.
+     * stopped reply, and one whose body the server could not read, always keeps its row for its notice.
      */
-    val isEmptyReply: Boolean get() = role == "assistant" && status != "failed" && status != "cancelled" && text.isBlank() &&
-        files.isEmpty() && actions.isEmpty() && browserCards.isEmpty()
+    val isEmptyReply: Boolean get() = role == "assistant" && status != "failed" && status != "cancelled" && body != "unavailable" && text.isBlank() &&
+        files.isEmpty() && actions.isEmpty() && browserCards.isEmpty() && taskResult == null
+    /**
+     * The run this message starts may end with nothing to show: the agent may stay quiet after a gadget
+     * event or a Live session (contracts/gadget-conversation.md, Agent behaviour).
+     */
+    val startsQuietRun: Boolean get() = role == "user" && gadget.let { it is GadgetOrigin.Event || it is GadgetOrigin.LiveSession }
 }
 private fun <T> decoded(decode: () -> T): Lazy<T> = lazy(LazyThreadSafetyMode.PUBLICATION, decode)
 /** The `data-impo-gadget` part of a gadget conversation message. */
@@ -319,7 +402,8 @@ sealed interface GadgetOrigin {
 }
 
 /** A file an assistant reply delivered; download it with [ImpoClient.downloadFile]. */
-@Serializable data class DeliveredFile(val fileId: String, val name: String, val mediaType: String, val sizeBytes: Long, val preview: ImagePreview? = null) {
+@Serializable data class DeliveredFile(val fileId: String, val name: String, val mediaType: String, val sizeBytes: Long, val preview: ImagePreview? = null,
+    val video: AttachmentVideo? = null) {
     /** One safe path component: the server name without separators or a leading dot. */
     val localName: String get() = name.filterNot { it.isISOControl() }.replace('/', '_').replace('\\', '_').replace(':', '_').trim { it == '.' || it.isWhitespace() }.ifEmpty { "file" }
     /** The preview as a file to download or cache, or null when this image has none. */
@@ -329,6 +413,7 @@ sealed interface GadgetOrigin {
         put("data", buildJsonObject {
             put("schemaVersion", 1); put("fileId", fileId); put("name", name); put("mediaType", mediaType); put("sizeBytes", sizeBytes)
             preview?.let { put("preview", buildJsonObject { put("fileId", it.fileId); put("width", it.width); put("height", it.height) }) }
+            video?.let { put("video", buildJsonObject { put("durationMs", it.durationMs); put("width", it.width); put("height", it.height) }) }
         })
     }
     companion object {
@@ -344,7 +429,7 @@ sealed interface GadgetOrigin {
             val fileId = text("fileId")?.takeIf { it.isNotEmpty() } ?: return null
             val name = text("name")?.takeIf { it.isNotEmpty() } ?: return null
             val size = (value["sizeBytes"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it >= 0 } ?: return null
-            return DeliveredFile(fileId, name, text("mediaType") ?: return null, size, ImagePreview.from(value["preview"]))
+            return DeliveredFile(fileId, name, text("mediaType") ?: return null, size, ImagePreview.from(value["preview"]), AttachmentVideo.from(value["video"]))
         }
     }
 }
@@ -371,7 +456,9 @@ sealed interface GadgetOrigin {
 )
 @Serializable internal data class BranchReceipt(val taskId: String)
 /** A public link to one reply, Rewind Note or Today post (`contracts/shares.md`); [kind] is `reply`, `rewind` or `post`. */
-@Serializable data class ShareLink(val id: String, val url: String, val title: String, val createdAt: String, val kind: String = "reply")
+@Serializable data class ShareLink(val id: String, val url: String, val title: String, val createdAt: String, val kind: String = "reply",
+    /** How many files of a shared reply are not in the link; null when the server does not say. */
+    val omittedFiles: Int? = null)
 @Serializable internal data class ShareLinkResponse(val share: ShareLink)
 @Serializable internal data class ShareLinksResponse(val shares: List<ShareLink> = emptyList())
 @Serializable data class TaskSummary(
@@ -400,7 +487,7 @@ sealed interface GadgetOrigin {
     /** Width over height from the given size, or null when the size is not given. */
     val aspectRatio: Float? get() = if (width != null && height != null && width > 0 && height > 0) width.toFloat() / height else null
     companion object {
-        const val MAX_ITEMS = 4
+        const val MAX_ITEMS = 9
         private val fileIdPattern = Regex("[A-Za-z0-9_-]{1,256}")
         /** A card's `media`: its image items with a usable file ID, each file once, at most [MAX_ITEMS]; anything else is empty. */
         fun list(value: JsonElement?): List<CardMedia> =
@@ -468,6 +555,8 @@ object CardMediaListSerializer : KSerializer<List<CardMedia>> {
 @Serializable data class MemorySummary(val total: Int, val categories: Map<String, Int>)
 @Serializable data class MemoryPage(val memories: List<Memory>, val nextCursor: String? = null)
 @Serializable data class ConnectorStatus(val status: String, val email: String? = null, val expiresAt: String? = null)
+/** A tool of a custom MCP server that Impo cannot use (contracts/custom-connectors.md). */
+@Serializable data class SkippedTool(val name: String, val reason: String = "")
 @Serializable data class Connector(
     val toolkit: String, val name: String, val status: String, val featured: Boolean = false,
     val description: String? = null, val logoURL: String? = null, val email: String? = null,
@@ -475,6 +564,8 @@ object CardMediaListSerializer : KSerializer<List<CardMedia>> {
     val id: String? = null, val kind: String? = null, val revision: Int? = null,
     val url: String? = null, val authType: String? = null, val headerNames: List<String> = emptyList(),
     val toolCount: Int? = null, val testedAt: String? = null, val pendingEdit: Boolean = false, val error: String? = null,
+    val author: MessageAuthor? = null,
+    val skippedTools: List<SkippedTool> = emptyList(),
 ) {
     val isCustom get() = kind == "custom_mcp"
     /** A connection that worked and now needs reconnecting (contracts/client-protocol.md, Needs attention). */
@@ -487,11 +578,7 @@ object CardMediaListSerializer : KSerializer<List<CardMedia>> {
  */
 @Serializable data class ConnectorShelf(val connectors: List<Connector>, val expired: Int, val customAvailable: Boolean = false, val catalogUnavailable: Boolean = false)
 
-/** The sidebar row's spoken name while connections need reconnecting. */
-fun connectionsAttentionLabel(expired: Int) = "Connections, $expired ${if (expired == 1) "needs" else "need"} reconnecting"
 
-/** The red notice at the top of the Connections screen. */
-fun reconnectNotice(expired: Int) = "$expired ${if (expired == 1) "connection needs" else "connections need"} reconnecting"
 /** Memory-only input. Never persist or log credentials. */
 @Serializable data class CustomConnectorDraft(
     val requestId: String, val name: String, val authType: String, val expectedRevision: Int? = null,
@@ -516,10 +603,7 @@ fun reconnectNotice(expired: Int) = "$expired ${if (expired == 1) "connection ne
     val utterances: List<EchoUtterance> = emptyList(), val speakerReview: EchoSpeakerReview? = null,
 ) {
     val speakerIds: List<String> get() = utterances.mapNotNull { it.speaker }.distinct()
-    fun speakerLabel(id: String?): String {
-        val index = speakerIds.indexOf(id)
-        return if (index < 0) "Unknown speaker" else "Speaker ${if (index < 26) ('A' + index).toString() else (index + 1).toString()}"
-    }
+
 }
 @Serializable data class EchoUtterance(val id: String, val speaker: String? = null, val startMs: Int, val endMs: Int, val text: String)
 @Serializable data class EchoSpeakerReview(

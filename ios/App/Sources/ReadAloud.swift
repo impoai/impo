@@ -7,8 +7,8 @@ import Observation
 @MainActor enum AutoRead {
     /// Remembered per device, default off; it survives sign-out and switching between Personal and a Family.
     static let key = "chat.autoRead"
-    static let label = "Read replies aloud"
-    static func notice(on: Bool) -> String { on ? "Replies will be read aloud" : "Replies won't be read aloud" }
+    static let label = String(localized: "Read replies aloud")
+    static func notice(on: Bool) -> String { on ? String(localized: "Replies will be read aloud") : String(localized: "Replies won't be read aloud") }
     /// After a `404 not_found` or `409 nothing_to_read`, ask again after 1 s and after 3 s, then give up.
     static let retryDelays: [Duration] = [.seconds(1), .seconds(3)]
 
@@ -80,6 +80,7 @@ final class ReadAloudPlayer {
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var itemObservation: NSKeyValueObservation?
     @ObservationIgnored private var ownsSession = false
+    @ObservationIgnored private var hasPlayed = false
     @ObservationIgnored private var generation = UUID()
 
     func phase(for id: String) -> Phase { messageID == id ? phase : .idle }
@@ -101,7 +102,7 @@ final class ReadAloudPlayer {
     /// A tap in a reply's action row or a new message: an automatic read that has not started playing stops quietly,
     /// with its pending retries. A reply already playing keeps playing.
     func cancelPendingRetries() {
-        guard automatic, phase == .loading else { return }
+        guard automatic, phase == .loading, !hasPlayed else { return }
         stop()
     }
 
@@ -148,6 +149,7 @@ final class ReadAloudPlayer {
         messageID = nil
         phase = .idle
         automatic = false
+        hasPlayed = false
         releaseSession()
     }
 
@@ -155,11 +157,13 @@ final class ReadAloudPlayer {
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
         self.player = player
-        statusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
-            let playing = player.timeControlStatus == .playing
+        statusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in
-                guard let self, self.generation == token, playing else { return }
-                self.phase = .playing
+                guard let self, self.generation == token, let player = self.player else { return }
+                let playing = player.timeControlStatus == .playing
+                if playing { self.hasPlayed = true }
+                let phase: Phase = playing ? .playing : .loading
+                if self.phase != phase { self.phase = phase }
             }
         }
         itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
@@ -213,11 +217,11 @@ func usageLine(_ usage: MessageUsage) -> String {
         return String(value)
     }
     var parts: [String] = []
-    if let model = usage.model, !model.isEmpty { parts.append(model) }
-    parts.append("\(count(usage.inputTokens)) in" + (usage.cachedInputTokens > 0 ? " (\(count(usage.cachedInputTokens)) cached)" : ""))
-    parts.append("\(count(usage.outputTokens)) out" + (usage.reasoningTokens > 0 ? " (\(count(usage.reasoningTokens)) reasoning)" : ""))
+    if !InterfaceLanguage.isChinese(InterfaceLanguage.current), let model = usage.model, !model.isEmpty { parts.append(model) }
+    parts.append(String(localized: "\(String(describing: count(usage.inputTokens))) in") + (usage.cachedInputTokens > 0 ? String(localized: " (\(String(describing: count(usage.cachedInputTokens))) cached)") : ""))
+    parts.append(String(localized: "\(String(describing: count(usage.outputTokens))) out") + (usage.reasoningTokens > 0 ? String(localized: " (\(String(describing: count(usage.reasoningTokens))) reasoning)") : ""))
     if let credits = usage.credits {
-        parts.append(credits == 1 ? "1 credit" : "\(credits) credits")
+        parts.append(credits == 1 ? "1 credit" : String(localized: "\(credits) credits"))
         parts.append(String(format: "$%.2f", usage.costUsd ?? Double(credits) / 100))
     }
     return parts.joined(separator: " · ")

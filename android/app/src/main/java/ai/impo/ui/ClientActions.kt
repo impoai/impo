@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import ai.impo.appString
+import ai.impo.R
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -30,8 +32,8 @@ import ai.impo.client.ClientAction
                     notice = try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(action.targetUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         null
-                    } catch (_: android.content.ActivityNotFoundException) { "No app is available to open this action." }
-                      catch (_: SecurityException) { "Couldn't open this action. Try again." }
+                    } catch (_: android.content.ActivityNotFoundException) { appString(R.string.client_actions_no_app_is_available_to) }
+                      catch (_: SecurityException) { appString(R.string.client_actions_couldnt_open_this_action_try) }
                 }
             }, modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(min = 64.dp).testTag("message.action.${action.capability}")) {
                 // Study action row: quiet tile, title and muted detail, then the outward arrow.

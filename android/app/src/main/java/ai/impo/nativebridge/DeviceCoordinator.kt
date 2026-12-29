@@ -1,5 +1,8 @@
 package ai.impo.nativebridge
 
+import ai.impo.appString
+import ai.impo.R
+import ai.impo.photos.PhotoDeviceTools
 import android.content.Context
 import ai.impo.client.*
 import java.io.File
@@ -56,6 +59,17 @@ interface PhotoToolHost {
     suspend fun run(invocation: DeviceInvocation): Pair<kotlinx.serialization.json.JsonElement?, String?>?
 }
 
+internal data class DeviceReadProgress(val invocationId: String, val label: Int)
+
+internal fun deviceReadLabel(tool: String): Int? = when (tool) {
+    DeviceDataAdapter.CALENDAR_TOOL -> R.string.device_read_calendar
+    DeviceDataAdapter.HEALTH_TOOL -> R.string.device_read_health
+    DeviceDataAdapter.CONTACTS_TOOL -> R.string.device_read_contacts
+    "impo_photos_get_details" -> R.string.my_photos_reading_photo_details
+    in PhotoDeviceTools.names -> R.string.photo_life_model_looking_through_your_photos
+    else -> null
+}
+
 /** Reads owned pending work only while the UI is active, when told it changed; SSE replay never authorizes a native read. */
 class DeviceCoordinator internal constructor(context: Context, private val lock: Mutex) {
     constructor(context: Context) : this(context, Mutex())
@@ -73,6 +87,8 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
     }?.second
     private val mutableError = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = mutableError
+    private val mutableReadProgress = MutableStateFlow<DeviceReadProgress?>(null)
+    internal val readProgress: StateFlow<DeviceReadProgress?> = mutableReadProgress
     /** The photo index's tools, where this build has one (AppViewModel sets it). */
     @Volatile var photos: PhotoToolHost? = null
     private val installationId: String = preferences.getString("installationId", null) ?: UUID.randomUUID().toString().also {
@@ -86,13 +102,15 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
             return
         }
         val key = sha256(account.accountId.toByteArray())
+        val changed = preferences.getBoolean("calendar_$key", false) != calendarEnabled || preferences.getBoolean("health_$key", false) != healthEnabled ||
+            preferences.getBoolean("contacts_$key", false) != contactsEnabled
         // A pending invocation holds lock across network and provider reads. Publish
         // revocation before waiting for it so its pre-submit recheck sees the new opt-in.
         check(preferences.edit().putBoolean("calendar_$key", calendarEnabled).putBoolean("health_$key", healthEnabled)
             .putBoolean("contacts_$key", contactsEnabled).commit())
         lock.withLock {
             requireCurrent(account)
-            synchronizeRegistration(account, force = true)
+            synchronizeRegistration(account, force = changed)
         }
     }
 
@@ -104,7 +122,7 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
     private var reading: Job? = null
     @Volatile private var again = false
     fun start() { active = true }
-    fun stop() { active = false; reading?.cancel(); reading = null }
+    fun stop() { active = false; reading?.cancel(); reading = null; mutableReadProgress.value = null }
     /** Reads pending work now; a request while a read runs makes it read once more after. */
     fun poll() {
         if (!active) return
@@ -116,7 +134,7 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
                 try { pollOnce() }
                 catch (_: AccountChangedException) { clearIdentity() }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { mutableError.value = "Device connections couldn't refresh. They will retry when Impo reconnects." }
+                catch (_: Exception) { mutableError.value = appString(R.string.device_coordinator_device_connections_couldnt_refresh_they) }
             }
         }
     }
@@ -133,11 +151,11 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
     /** Explicit continuation checks this installation and current grants before admitting a new read. */
     suspend fun prepareRecovery(recovery: DeviceRecovery): String = lock.withLock {
         val account = NativeBridge.account() ?: throw AccountChangedException()
-        check(active) { "Keep Impo open on this device to continue." }
+        if (!active) throw ClientNoticeException(ClientNotice.Local.DeviceKeepOpen)
         synchronizeRegistration(account, force = true)
         val id = deviceIdFor(account.accountId)
-        check(id == recovery.deviceId) { "Open Impo on the device that received this request to continue." }
-        check(recovery.toolName in currentTools(account)) { "Access is unavailable. Review this device's permissions in Connections, then try again." }
+        if (id != recovery.deviceId) throw ClientNoticeException(ClientNotice.Local.DeviceOpenRequired)
+        if (recovery.toolName !in currentTools(account)) throw ClientNoticeException(ClientNotice.Local.DeviceAccessRequired)
         requireNotNull(id)
     }
 
@@ -162,7 +180,7 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
             if (invocation.toolName !in currentTools(account)) continue
             if (photoHost != null) {
                 // Volatile: no receipt; read again on the next pass rather than send a kept result.
-                val (output, error) = photoHost.run(invocation) ?: continue
+                val (output, error) = showRead(invocation) { photoHost.run(invocation) } ?: continue
                 requireCurrent(account)
                 if (invocation.toolName !in currentTools(account) || !photoHost.allowed(invocation)) continue
                 check(account.api.submitDeviceResult(invocation.invocationId, DeviceResult(id, claim.executionId, error == null, output = output, error = error)).accepted)
@@ -171,7 +189,11 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
             var result = receipts.load(invocation, claim)
             if (result == null) {
                 result = try {
-                    val output = adapter.execute(invocation.toolName, invocation.input) { fileId, name, mediaType, bytes -> account.api.forOwner(invocation.ownerId).uploadAttachment(fileId, name, mediaType, bytes) }
+                    val output = showRead(invocation) {
+                        adapter.execute(invocation.toolName, invocation.input) { fileId, name, mediaType, bytes ->
+                            account.api.forOwner(invocation.ownerId).uploadAttachment(fileId, name, mediaType, bytes)
+                        }
+                    }
                     DeviceResult(id, claim.executionId, true, output = output)
                 } catch (cancelled: CancellationException) { throw cancelled }
                   catch (failure: Exception) {
@@ -187,6 +209,13 @@ class DeviceCoordinator internal constructor(context: Context, private val lock:
             check(account.api.submitDeviceResult(invocation.invocationId, result).accepted)
         }
         mutableError.value = null
+    }
+
+    private suspend fun <T> showRead(invocation: DeviceInvocation, execute: suspend () -> T): T {
+        val progress = deviceReadLabel(invocation.toolName)?.let { DeviceReadProgress(invocation.invocationId, it) }
+        mutableReadProgress.value = progress
+        try { return execute() }
+        finally { mutableReadProgress.compareAndSet(progress, null) }
     }
 
     private suspend fun synchronizeRegistration(account: NativeAccount, force: Boolean = false) {

@@ -11,14 +11,25 @@ internal fun sanitizedCrash(error: Throwable, depth: Int = 0): Throwable = Sanit
     if (depth < 7) error.cause?.takeIf { it !== error }?.let { initCause(sanitizedCrash(it, depth + 1)) }
 }
 
+internal fun nonFatalReport(code: String, cause: Throwable?, detail: String?): Throwable =
+    SanitizedCrash(listOfNotNull(code, detail?.takeIf { it.isNotBlank() }).joinToString(" ")).apply {
+        stackTrace = arrayOf(StackTraceElement("ai.impo.NonFatal", code, "NonFatal.kt", 1))
+        cause?.let { initCause(sanitizedCrash(it)) }
+    }
+
 object CrashReporting {
-    private var sdk: FirebaseCrashlytics? = null
+    @Volatile private var sdk: FirebaseCrashlytics? = null
+
+    fun nonFatal(code: String, cause: Throwable? = null, detail: String? = null) {
+        val crashlytics = sdk ?: return
+        runCatching { crashlytics.recordException(nonFatalReport(code, cause, detail)) }
+    }
 
     fun start(context: Context) {
         if (sdk != null || FirebaseApp.getApps(context).isEmpty()) return
         val crashlytics = FirebaseCrashlytics.getInstance()
         sdk = crashlytics
-        crashlytics.setCrashlyticsCollectionEnabled(!BuildConfig.DEBUG)
+        crashlytics.setCrashlyticsCollectionEnabled(true)
         crashlytics.setCustomKey("client_surface", "android")
         crashlytics.setCustomKey("distribution", BuildConfig.DISTRIBUTION)
         val handler = Thread.getDefaultUncaughtExceptionHandler()
@@ -30,7 +41,6 @@ object CrashReporting {
     fun integrationCheck(crash: Boolean) {
         if (!BuildConfig.DEBUG) return
         val crashlytics = sdk ?: return
-        crashlytics.setCrashlyticsCollectionEnabled(true)
         crashlytics.recordException(SanitizedCrash("impo_integration_check"))
         if (crash) throw SanitizedCrash("impo_integration_check")
     }

@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import ai.impo.data.FileDraft
+
 import ai.impo.client.UploadedAttachment
 import androidx.compose.runtime.AbstractApplier
 import androidx.compose.runtime.BroadcastFrameClock

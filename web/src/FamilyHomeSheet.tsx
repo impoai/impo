@@ -1,4 +1,5 @@
-import { useRef, type ReactNode } from "react";
+import { t } from "./i18n/runtime";
+import { useRef, type ReactNode, type Ref } from "react";
 import { VStack } from "@astryxdesign/core/Layout";
 import { useNavigate } from "react-router";
 import { gadgetPage } from "./gadget-navigation";
@@ -13,7 +14,7 @@ type Press = {
 };
 
 /** The Home list keeps taps distinct from scrolling, even if the browser loses the subsequent click. */
-export function FamilyHomeSheet({ children }: { children: ReactNode }) {
+export function FamilyHomeSheet({ children, listRef }: { children: ReactNode; listRef?: Ref<HTMLElement> }) {
   const navigate = useNavigate();
   const press = useRef<Press | null>(null);
   const suppressClick = useRef(false);
@@ -21,9 +22,10 @@ export function FamilyHomeSheet({ children }: { children: ReactNode }) {
     Math.hypot(x - value.x, y - value.y) > tapDistance;
   return (
     <VStack
+      ref={listRef}
       className="family-location-list"
       gap={1}
-      aria-label="People and gadgets"
+      aria-label={t("app.home")}
       onPointerDownCapture={(event) => {
         if (press.current && press.current.pointerId !== event.pointerId) {
           press.current = null;

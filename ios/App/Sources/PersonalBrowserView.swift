@@ -2,6 +2,18 @@ import SwiftUI
 import WebKit
 import InstantClient
 
+enum BrowserKey: String, CaseIterable {
+    case tab = "Tab", backspace = "Backspace", enter = "Enter"
+
+    var title: String {
+        switch self {
+        case .tab: String(localized: "Tab")
+        case .backspace: String(localized: "Backspace")
+        case .enter: String(localized: "Enter")
+        }
+    }
+}
+
 @MainActor @Observable
 final class PersonalBrowserModel {
     var status: PersonalBrowserStatus?
@@ -19,12 +31,19 @@ final class PersonalBrowserModel {
     private var controlRevision = 0
     var statusLabel: String {
         switch status?.status {
-        case "ready": domain.isEmpty ? "Your browser" : domain
-        case "idle": "Session ended"
-        case "failed": "Could not connect"
-        case "closing": "Saving your browser…"
-        default: "Connecting…"
+        case "ready": domain.isEmpty ? String(localized: "Your browser") : domain
+        case "idle": String(localized: "Session ended")
+        case "failed": String(localized: "Could not connect")
+        case "closing": String(localized: "Saving your browser…")
+        default: String(localized: "Connecting…")
         }
+    }
+    func endingSoon(at now: Date) -> String? {
+        guard status?.status == "ready", let end = status?.expiresAt.flatMap(ServerDate.parse) else { return nil }
+        let left = end.timeIntervalSince(now)
+        guard left > 0, left <= 120 else { return nil }
+        return left > 60 ? String(localized: "This browser session ends in less than 2 minutes. Finish what you are doing.")
+            : String(localized: "This browser session ends in less than 1 minute. Finish what you are doing.")
     }
     var humanControl: Bool { status?.humanControl == true && status?.controllerId == controllerId }
     var canControl: Bool { humanControl && viewer != nil && viewer?.generation == status?.generation && !busy }
@@ -58,9 +77,9 @@ final class PersonalBrowserModel {
                         continue
                     }
                     viewer = nil
-                    error = "Your browser session ended. Reopen it to continue with your saved profile."
+                    error = String(localized: "Your browser session ended. Reopen it to continue with your saved profile.")
                 }
-                if next.status == "failed" { error = next.error ?? "Could not open your browser." }
+                if next.status == "failed" { error = next.error ?? String(localized: "Could not open your browser.") }
                 if next.status == "ready" {
                     if viewer?.generation != next.generation || Date() >= renewal { try await refreshViewer() }
                 }
@@ -92,7 +111,7 @@ final class PersonalBrowserModel {
         renewal = Date().addingTimeInterval(TimeInterval(result.refreshAfterSeconds ?? 480))
         if let page = result.pages?.first(where: { $0.id == result.pageId }) { setLocation(page.url) }
     }
-    func setLocation(_ value: String) { domain = URL(string: value)?.host ?? "Your browser" }
+    func setLocation(_ value: String) { domain = URL(string: value)?.host ?? String(localized: "Your browser") }
     func control(_ action: String) async -> Bool {
         guard !busy, let client else { return false }
         controlRevision += 1
@@ -139,8 +158,8 @@ private struct BrowserCardView: View {
                 ImpoIcon(signIn == nil ? "globe" : "lock").font(.system(size: 21)).foregroundStyle(.white)
                     .frame(width: 42, height: 42).background(Color.blue, in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(signIn.map { "Sign in to \($0.website)" } ?? "Browser").font(AppFont.h3)
-                    Text(signIn == nil ? card.title : "Saved to Saved logins. Impo types it into the website; the agent never sees your password.")
+                    Text(signIn.map { String(localized: "Sign in to \($0.website)") } ?? String(localized: "Browser")).font(AppFont.h3)
+                    Text(signIn == nil ? card.title : String(localized: "Saved to Saved logins. Impo types it into the website; the agent never sees your password."))
                         .font(AppFont.ui).foregroundStyle(InstantStyle.muted).lineLimit(signIn == nil ? 2 : nil)
                 }
                 Spacer(minLength: 0)
@@ -152,14 +171,17 @@ private struct BrowserCardView: View {
                     .clipped().clipShape(RoundedRectangle(cornerRadius: 14)).accessibilityHidden(true)
             }
             Button { showBrowser = true } label: {
-                Text(signIn == nil ? "Open browser" : "Sign in myself in the browser")
+                Text(signIn == nil ? String(localized: "Open browser") : String(localized: "Sign in myself in the browser"))
                     .font(AppFont.body.weight(signIn == nil ? .semibold : .regular)).frame(maxWidth: .infinity, minHeight: signIn == nil ? 48 : 36)
                     .background(signIn == nil ? InstantStyle.paper : .clear, in: Capsule())
                     .contentShape(Capsule())
                     .foregroundStyle(signIn == nil ? InstantStyle.ink : InstantStyle.muted)
             }.buttonStyle(.plain).accessibilityIdentifier("browser.card.open")
         }.padding(16).background(InstantStyle.paperElevated, in: RoundedRectangle(cornerRadius: 22))
-            .sheet(isPresented: $showBrowser) { PersonalBrowserView().id(app.listeningScope) }
+            .sheet(isPresented: $showBrowser) {
+                PersonalBrowserView().id(app.listeningScope).swipeToDismiss()
+                    .presentationDetents([.large]).presentationDragIndicator(.hidden).presentationCornerRadius(28)
+            }
             .task(id: app.listeningScope) { if signIn == nil { await loadPreview() } }
             // The preview follows `browser` notices (contracts/sync.md).
             .syncs([SyncResource.browser]) { if signIn == nil { await loadPreview() } }
@@ -200,7 +222,7 @@ private struct BrowserSignInForm: View {
                     .accessibilityIdentifier("browser.signIn.password")
                 Button { showPassword.toggle() } label: {
                     ImpoIcon(showPassword ? "eye-off" : "eye").foregroundStyle(InstantStyle.muted).frame(width: 32, height: 32).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel(showPassword ? "Hide password" : "Show password")
+                }.buttonStyle(.plain).accessibilityLabel(showPassword ? String(localized: "Hide password") : String(localized: "Show password"))
             }.padding(.leading, 14).padding(.trailing, 6).frame(minHeight: 46).background(InstantStyle.paper, in: RoundedRectangle(cornerRadius: 12))
             if let error { Text(error).font(AppFont.meta).foregroundStyle(.red).accessibilityIdentifier("browser.signIn.error") }
             Button { Task { await save() } } label: {
@@ -214,12 +236,12 @@ private struct BrowserSignInForm: View {
     }
 
     @MainActor private func load() async {
-        guard let client = app.liveClient() else { error = "Sign in to save logins."; return }
+        guard let client = app.liveClient() else { error = String(localized: "Sign in to save logins."); return }
         do {
-            existing = VaultSignIn.login(in: try await client.vault().logins, for: website)
+            existing = VaultSignIn.login(in: try await client.vault().logins.filter { app.groupPermissions.editsOwnItem($0.author) }, for: website)
             if let existing, username.isEmpty { username = existing.username }
             loaded = true
-        } catch { if !Task.isCancelled { self.error = "Couldn't read your saved logins. Try again later or sign in in the browser." } }
+        } catch { if !Task.isCancelled { self.error = String(localized: "Couldn't read your saved logins. Try again later or sign in in the browser.") } }
     }
 
     @MainActor private func save() async {
@@ -236,7 +258,7 @@ private struct BrowserSignInForm: View {
             onSaved()
         } catch {
             self.error = (error as? InstantAPIError).flatMap { $0.code == "invalid_vault_login" ? $0.message : nil }
-                ?? "Couldn't save. Check your connection and try again."
+                ?? String(localized: "Couldn't save. Check your connection and try again.")
         }
     }
 }
@@ -245,6 +267,7 @@ struct PersonalBrowserView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    var onClose: (() -> Void)?
     @State private var browser = PersonalBrowserModel()
     @State private var showKeyboard = false
     @State private var secureInput = false
@@ -260,39 +283,39 @@ struct PersonalBrowserView: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 Menu {
-                    Button { showAddress = true } label: { ImpoLabel("Go to website", icon: "globe") }
+                    Button { showAddress = true } label: { ImpoLabel(String(localized: "Go to website"), icon: "globe") }
                         .disabled(!browser.canControl)
-                    Button { Task { try? await browser.refreshViewer() } } label: { ImpoLabel("Refresh connection", icon: "refresh-cw") }
+                    Button { Task { try? await browser.refreshViewer() } } label: { ImpoLabel(String(localized: "Refresh connection"), icon: "refresh-cw") }
                     ForEach(browser.viewer?.pages ?? []) { page in
-                        Button(page.title.isEmpty ? "Browser tab" : page.title) { Task { try? await browser.refreshViewer(page.id) } }
+                        Button(page.title.isEmpty ? String(localized: "Browser tab") : page.title) { Task { try? await browser.refreshViewer(page.id) } }
                     }
-                    Button(role: .destructive) { resetConfirmation = true } label: { ImpoLabel("Clear browser data", icon: "trash-2") }
+                    Button(role: .destructive) { resetConfirmation = true } label: { ImpoLabel(String(localized: "Clear browser data"), icon: "trash-2") }
                 } label: {
                     ImpoIcon("ellipsis").foregroundStyle(InstantStyle.iconStrong).frame(width: 44, height: 44).instantGlass(cornerRadius: 22)
                 }.accessibilityLabel("Browser options")
                 VStack(spacing: 5) {
-                    Text(human ? "You're in control" : browser.status?.title ?? "Your browser")
+                    Text(human ? String(localized: "You're in control") : browser.status?.title ?? String(localized: "Your browser"))
                         .font(AppFont.navigationTitle).lineLimit(1)
                     Button { if human { showAddress = true } } label: {
                         Text(browser.statusLabel)
                             .font(AppFont.scaled(13)).foregroundStyle(InstantStyle.muted).lineLimit(1)
                     }.buttonStyle(.plain)
                 }.frame(maxWidth: .infinity)
-                Button { Task {
+                Button {
                     if human, browser.status?.submissionId != nil {
-                        if await browser.control("resume") { showKeyboard = false; text = "" }
-                    } else { dismiss() }
-                } } label: {
+                        Task { if await browser.control("resume") { showKeyboard = false; text = "" } }
+                    } else { close() }
+                } label: {
                     ImpoIcon(human ? "checkmark" : "xmark").font(AppFont.h3.weight(.semibold))
                         .foregroundStyle(InstantStyle.iconStrong).frame(width: 44, height: 44).instantGlass(cornerRadius: 22)
-                }.disabled(browser.busy).accessibilityLabel(human ? "Done using browser" : "Close browser")
+                }.disabled(browser.busy).accessibilityLabel(human ? String(localized: "Done using browser") : String(localized: "Close browser"))
                     .accessibilityIdentifier("browser.done")
             }.padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 18)
 
             ZStack {
                 if let viewer = browser.viewer, let url = URL(string: viewer.url) {
                     BrowserLiveView(url: url, touchMode: browser.touchMode, location: browser.setLocation,
-                                    disconnected: { browser.error = "Connection lost. Refresh the connection to continue." })
+                                    disconnected: { browser.error = String(localized: "Connection lost. Refresh the connection to continue.") })
                         .allowsHitTesting(human && !browser.busy)
                         .accessibilityIdentifier("browser.viewer")
                 } else {
@@ -303,6 +326,12 @@ struct PersonalBrowserView: View {
                 }
             }.background(InstantStyle.paperElevated).clipShape(RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 8)
 
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                if browser.error == nil, let ending = browser.endingSoon(at: context.date) {
+                    StatusLine(text: ending, tone: .attention).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                        .accessibilityIdentifier("browser.ending")
+                }
+            }
             if let error = browser.error {
                 HStack(alignment: .top) {
                     Text(error).font(AppFont.bodySmall).frame(maxWidth: .infinity, alignment: .leading)
@@ -313,7 +342,7 @@ struct PersonalBrowserView: View {
             HStack(spacing: 12) {
                 if browser.status?.submissionId != nil {
                     Button { Task { _ = await browser.control("stop") } } label: {
-                        ImpoLabel("Stop current action", icon: "square").font(AppFont.body.weight(.medium))
+                        ImpoLabel(String(localized: "Stop current action"), icon: "square").font(AppFont.body.weight(.medium))
                             .frame(minHeight: 50).padding(.horizontal, 20).background(InstantStyle.secondary, in: Capsule())
                     }.accessibilityIdentifier("browser.stop")
                 } else {
@@ -331,7 +360,7 @@ struct PersonalBrowserView: View {
                         Rectangle().fill(InstantStyle.border).frame(width: 1, height: 22)
                         Button { browser.touchMode.toggle() } label: {
                             ImpoIcon(browser.touchMode ? "hand" : "mouse-pointer-2").frame(width: 62, height: 50)
-                        }.accessibilityLabel(browser.touchMode ? "Touch mode" : "Pointer mode")
+                        }.accessibilityLabel(browser.touchMode ? String(localized: "Touch mode") : String(localized: "Pointer mode"))
                     }.background(InstantStyle.secondary, in: Capsule())
                 } else {
                     Button { Task { _ = await browser.control("take") } } label: {
@@ -343,8 +372,6 @@ struct PersonalBrowserView: View {
                 }
             }.padding(16)
         }.foregroundStyle(InstantStyle.ink).background(surface.ignoresSafeArea())
-            .presentationDetents([.large]).presentationDragIndicator(.hidden)
-            .presentationCornerRadius(28)
             .task(id: "\(app.listeningScope ?? "none")-\(runId)-\(scenePhase == .active)") {
                 guard scenePhase == .active, let client = app.listeningClient() else { return }
                 await browser.run(client)
@@ -362,9 +389,13 @@ struct PersonalBrowserView: View {
                 Button("Cancel", role: .cancel) {}
             }
             .confirmationDialog("Clear saved cookies and website logins?", isPresented: $resetConfirmation, titleVisibility: .visible) {
-                Button("Clear browser data", role: .destructive) { Task { if await browser.control("reset") { dismiss() } } }
+                Button("Clear browser data", role: .destructive) { Task { if await browser.control("reset") { close() } } }
             }
     }
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
     private var keyboard: some View {
         VStack(spacing: 10) {
             HStack {
@@ -381,10 +412,10 @@ struct PersonalBrowserView: View {
             }
             HStack {
                 Button { secureInput.toggle() } label: { ImpoIcon(secureInput ? "lock" : "lock-open").frame(width: 44, height: 44) }
-                    .accessibilityLabel(secureInput ? "Password input on" : "Password input off")
+                    .accessibilityLabel(secureInput ? String(localized: "Password input on") : String(localized: "Password input off"))
                 Spacer()
-                ForEach(["Tab", "Backspace", "Enter"], id: \.self) { key in
-                    Button(key) { Task { _ = await browser.input(.object(["type": .string("key"), "key": .string(key)])) } }
+                ForEach(BrowserKey.allCases, id: \.self) { key in
+                    Button(key.title) { Task { _ = await browser.input(.object(["type": .string("key"), "key": .string(key.rawValue)])) } }
                         .font(AppFont.bodySmall.weight(.medium)).frame(minWidth: 50, minHeight: 44)
                 }
             }.disabled(!browser.canControl)

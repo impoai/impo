@@ -4,6 +4,9 @@
   <key>CFBundleDisplayName</key><string>Impo Listening</string>
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>FirebaseCrashlyticsCollectionEnabled</key><false/>
+  <key>ImpoFirebaseDiagnostics</key><string>$(IMPO_FIREBASE_DIAGNOSTICS)</string>
+  <key>ImpoFirebaseCrashProbe</key><string>$(IMPO_FIREBASE_CRASH_PROBE)</string>
   <key>NSExtension</key><dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
   </dict>

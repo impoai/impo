@@ -37,7 +37,7 @@ async function main() {
     let status = 'disconnected';
     let refreshed = 0;
     let failConnect = false;
-    const connector = () => ({ toolkit: 'googledrive', name: 'Google Drive', description: 'Synthetic connection', status });
+    const connector = () => ({ toolkit: 'googledrive', name: 'Google Drive', description: 'Synthetic connection', status, featured: true });
     await session.defaultSession.protocol.handle('http', async request => {
       const url = new URL(request.url);
       const path = url.pathname;
@@ -65,15 +65,17 @@ async function main() {
     const reset = async () => {
       status = 'disconnected';
       await window!.loadURL(process.env.IMPO_DESKTOP_DEV_URL!);
-      await waitFor('Array.from(document.querySelectorAll(".connection-row button")).some(b => b.textContent.trim() === "Connect")');
+      await waitFor('!!document.querySelector(".connection-row")');
+      await window!.webContents.executeJavaScript('document.querySelector(".connection-row").click()');
+      await waitFor('Array.from(document.querySelectorAll("button")).some(b => b.textContent.trim() === "Connect")');
     };
-    const connect = () => window!.webContents.executeJavaScript('document.querySelector(".connection-row button").click()');
+    const connect = () => window!.webContents.executeJavaScript('Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Connect").click()');
     await reset();
     // A browser popup is deliberately unavailable in the Desktop host.
     assert.equal(await window.webContents.executeJavaScript('window.open("about:blank", "_blank")'), null);
     const windowCount = BrowserWindow.getAllWindows().length;
     await connect();
-    await waitFor('document.querySelector(".connection-row button")?.textContent.trim() === "Disconnect"');
+    await waitFor('Array.from(document.querySelectorAll("button")).some(b => b.textContent.trim() === "Disconnect")');
     assert.deepEqual(opened, [authorizationURL]);
     assert.ok(refreshed > 0, 'OAuth completion is reconciled through the owned refresh endpoint');
     assert.equal(BrowserWindow.getAllWindows().length, windowCount);

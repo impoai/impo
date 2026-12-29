@@ -18,20 +18,27 @@ import XCTest
         client = InstantClient(baseURL: SessionsServer.open(), bearerToken: "alice", session: Self.session)
     }
 
-    private func model(badges: @escaping (Int) -> Void = { _ in }) -> ReadStateModel {
+    private func model(defaults: UserDefaults? = nil, badges: @escaping (Int) -> Void = { _ in }) -> ReadStateModel {
         let model = ReadStateModel()
         model.badge = badges
-        model.debounce = .milliseconds(40)
+        model.defaults = defaults ?? Self.freshDefaults()
         model.configure(scope: account, account: account, owner: nil, client: client)
         return model
+    }
+
+    private static func freshDefaults() -> UserDefaults {
+        let name = "SessionReadTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
     }
 
     private func reply(_ sequence: Int) -> ChatMessage {
         ChatMessage(id: "m\(sequence)", role: "assistant", text: "\(sequence)", sequence: sequence, status: "completed")
     }
 
-    private func listed(_ id: String, task: String? = nil, lastRead: Int, count: Int = 1) -> SessionReadState {
-        SessionReadState(sessionId: id, ownerId: "u1", taskId: task, lastReadSeq: lastRead, unreadCount: count)
+    private func listed(_ id: String, task: String? = nil, lastRead: Int, count: Int = 1, newest: Int? = nil) -> SessionReadState {
+        SessionReadState(sessionId: id, ownerId: "u1", taskId: task, lastReadSeq: lastRead, unreadCount: count, newestUnreadSeq: newest)
     }
 
     private func until(_ condition: () -> Bool) async throws {
@@ -40,11 +47,7 @@ import XCTest
 
     private func settle() async throws { try await Task.sleep(for: .milliseconds(200)) }
 
-    func testTheCursorWaitsAboutOneSecondByDefault() {
-        XCTAssertEqual(ReadStateModel().debounce, .seconds(1))
-    }
-
-    func testReadsWithinTheDebounceSendOneWriteWithTheHighestSeq() async throws {
+    func testReadsInOneTurnSendOneWriteAtOnceWithTheHighestSeq() async throws {
         var badges: [Int] = []
         let model = model { badges.append($0) }
         SessionsServer.sessions = [listed("s1", task: "t1", lastRead: 4, count: 3)]; SessionsServer.appBadge = 3
@@ -57,13 +60,14 @@ import XCTest
         model.read(session: "s1", sequence: 6, messages: messages)
         model.read(session: "s1", sequence: 7, messages: messages)
         XCTAssertNil(model.session("s1"), "the mark clears at once")
-        XCTAssertEqual(model.appBadge, 0, "and the badge loses the session's unread items")
-        XCTAssertEqual(SessionsServer.writes, [], "nothing is sent before the debounce ends")
+        XCTAssertEqual(model.appBadge, 0, "the task never contributes to the badge")
+        XCTAssertEqual(model.pendingRead("s1"), 7, "the read waits on the device until the server answers")
         try await until { !SessionsServer.writes.isEmpty }
         try await settle()
         XCTAssertEqual(SessionsServer.writes, ["s1:7"])
         XCTAssertEqual(model.knownCursor("s1"), 7)
-        XCTAssertEqual(badges, [3, 2, 1, 0, 0], "each local read lowers the badge by what it read; the write's answer sets it again")
+        XCTAssertNil(model.pendingRead("s1"))
+        XCTAssertEqual(badges, [0], "task reads sync without changing the icon badge")
     }
 
     func testACursorNeverMovesBack() async throws {
@@ -97,21 +101,63 @@ import XCTest
         XCTAssertEqual(SessionsServer.writes, ["s1:5"])
     }
 
-    func testAFailedWritePutsTheMarkTheCursorAndTheBadgeBack() async throws {
-        let model = model()
-        SessionsServer.sessions = [listed("s1", lastRead: 4, count: 2)]; SessionsServer.appBadge = 2
+    func testAFailedWriteKeepsTheReadOnTheDeviceAndSendsItAgain() async throws {
+        let defaults = Self.freshDefaults()
+        let model = model(defaults: defaults)
+        SessionsServer.sessions = [listed("s1", lastRead: 4, count: 2, newest: 7)]; SessionsServer.appBadge = 2
         await model.refresh()
         SessionsServer.failWrites = true
         model.read(session: "s1", sequence: 7, messages: [reply(7)])
         XCTAssertNil(model.session("s1"))
-        try await until { model.session("s1") != nil }
-        XCTAssertEqual(model.session("s1")?.lastReadSeq, 4)
-        XCTAssertEqual(model.knownCursor("s1"), 4)
-        XCTAssertEqual(model.appBadge, 2)
+        try await settle()
+        XCTAssertNil(model.session("s1"), "a failed write never brings the mark back")
+        XCTAssertEqual(model.knownCursor("s1"), 7)
+        XCTAssertEqual(model.appBadge, 0)
+        XCTAssertEqual(model.pendingRead("s1"), 7)
+        await model.refresh()
+        XCTAssertNil(model.session("s1"), "an answer that does not have the read yet keeps the session read")
+        XCTAssertEqual(model.appBadge, 0)
+
+        let restarted = self.model(defaults: defaults)
+        XCTAssertEqual(restarted.pendingRead("s1"), 7, "the read survives a restart")
+        XCTAssertEqual(restarted.knownCursor("s1"), 7)
+        await restarted.refresh()
+        XCTAssertNil(restarted.session("s1"))
         SessionsServer.failWrites = false
-        model.read(session: "s1", sequence: 7, messages: [reply(7)])
+        await restarted.refresh()
         try await until { SessionsServer.writes == ["s1:7"] }
-        XCTAssertEqual(SessionsServer.writes, ["s1:7"], "the same position is sent again after a failure")
+        try await until { restarted.pendingRead("s1") == nil }
+        XCTAssertEqual(SessionsServer.writes, ["s1:7"], "the next refresh sends it again")
+    }
+
+    func testAPendingReadCountsOnlyWhatCameAfterIt() async throws {
+        let defaults = Self.freshDefaults()
+        let earlier = model(defaults: defaults)
+        SessionsServer.failWrites = true
+        earlier.read(session: "s1", sequence: 7, messages: [reply(7)])
+        try await settle()
+        let model = model(defaults: defaults)
+        SessionsServer.sessions = [listed("s1", lastRead: 4, count: 4, newest: 9), listed("s2", lastRead: 1, count: 2)]
+        await model.refresh()
+        XCTAssertEqual(model.session("s1")?.unreadCount, 2, "two items came after the read")
+        XCTAssertEqual(model.session("s1")?.lastReadSeq, 7)
+        XCTAssertEqual(model.session("s2")?.unreadCount, 2, "a session without a pending read keeps the server's count")
+    }
+
+    func testAMessageAfterAWaitingMainChatReadCountsAtOnce() async throws {
+        let model = model()
+        func inventory(_ position: Int, unread: Int, newest: Int) throws -> [MessageSyncSpace] {
+            [try JSONDecoder().decode(MessageSyncSpace.self, from: Data("""
+                {"ownerId":"u1","kind":"personal","conversationId":"c1","lastReadSequence":\(position),"unreadCount":\(unread),"newestUnreadSequence":\(newest)}
+                """.utf8))]
+        }
+        SessionsServer.failWrites = true
+        model.useMainChatInventory(try inventory(4, unread: 1, newest: 5))
+        XCTAssertEqual(model.mainChatCount, 1)
+        model.readMainChat(sequence: 5, messages: [reply(5)])
+        XCTAssertEqual(model.mainChatCount, 0)
+        model.useMainChatInventory(try inventory(4, unread: 2, newest: 6))
+        XCTAssertEqual(model.mainChatCount, 1, "the read covers only what came before it")
     }
 
     func testAnUnlistedSessionIsFollowedOnceWithItsNewestFinishedItem() async throws {
@@ -145,7 +191,7 @@ import XCTest
         XCTAssertEqual(SessionsServer.writes, ["c1:9"])
     }
 
-    func testEveryCountFollowsTheHeldSessions() async throws {
+    func testOnlyMainChatCountsTowardsTheSpaceAndIconBadge() async throws {
         var badges: [Int] = []
         let model = model { badges.append($0) }
         SessionsServer.mainChatUnread = true
@@ -154,21 +200,22 @@ import XCTest
         SessionsServer.appBadge = 4
         await model.refresh()
         XCTAssertEqual(model.marks.mainChat, 1)
-        XCTAssertEqual(model.marks.conversations, 2, "a Conversation counts behind the sidebar button")
-        XCTAssertEqual(model.marks.gadgets, 1)
-        XCTAssertEqual(model.marks.sidebar, 3)
-        XCTAssertEqual(model.appBadge, 4)
+        XCTAssertEqual(model.sessionsByTask["task1"]?.unreadCount, 2)
+        XCTAssertEqual(model.marks.conversations, 0)
+        XCTAssertEqual(model.marks.gadgets, 0)
+        XCTAssertEqual(model.marks.sidebar, 0)
+        XCTAssertEqual(model.appBadge, 1)
+        XCTAssertEqual(model.spaces.first?.chatUnread, 1)
         model.readMainChat(sequence: 9, messages: [reply(9)])
         XCTAssertEqual(model.mainChatCount, 0)
-        XCTAssertEqual(model.marks.sidebar, 3, "what remains in the badge stays on the sidebar button")
-        XCTAssertEqual(model.appBadge, model.marks.total)
-        XCTAssertEqual(model.appBadge, 3)
-        XCTAssertEqual(model.spaces.first?.chatUnread, 3, "the menu's count follows the held sessions too")
-        XCTAssertEqual(badges, [4, 3])
+        XCTAssertEqual(model.marks.sidebar, 0)
+        XCTAssertEqual(model.appBadge, 0)
+        XCTAssertEqual(model.spaces.first?.chatUnread, 0)
+        XCTAssertEqual(badges, [1, 0])
         try await until { !SessionsServer.writes.isEmpty }
         try await settle()
-        XCTAssertEqual(model.appBadge, 3, "the write's answer never replaces the count of the held sessions")
-        XCTAssertEqual(badges.last, 3)
+        XCTAssertEqual(model.appBadge, 0, "the server aggregate also includes non-chat sessions")
+        XCTAssertEqual(badges.last, 0)
     }
 
     func testAWriteStillWaitingWhenItsTestEndsNeverReachesTheNextTest() async throws {
@@ -176,8 +223,8 @@ import XCTest
         earlier.read(session: "s1", sequence: 7, messages: [reply(7)])
         XCTAssertEqual(earlier.knownCursor("s1"), 7)
         openServer()
-        try await until { earlier.knownCursor("s1") == nil }
-        XCTAssertNil(earlier.knownCursor("s1"), "the earlier test's server is gone: its write was sent and failed")
+        try await until { earlier.pendingRead("s1") == nil }
+        XCTAssertNil(earlier.pendingRead("s1"), "the earlier test's server is gone: its write was answered 404 and dropped")
         XCTAssertEqual(SessionsServer.writes, [], "and the next test's server never counts it")
         let model = model()
         model.read(session: "c1", sequence: 9, messages: [reply(9)])
@@ -250,9 +297,8 @@ import XCTest
         model.read(session: "s1", sequence: 5, messages: [reply(5), reply(6)])
         XCTAssertEqual(cleared, ["s2"], "a session with a later unread item keeps its alert")
         model.configure(scope: nil, account: nil, owner: nil, client: nil)
-        XCTAssertEqual(model.sessions, [:], "signing out drops the sessions with their waiting writes")
-        try await settle()
-        XCTAssertEqual(SessionsServer.writes, [])
+        XCTAssertEqual(model.sessions, [:], "signing out drops the sessions")
+        XCTAssertNil(model.pendingRead("s2"), "and another account never sends this account's reads")
     }
 }
 

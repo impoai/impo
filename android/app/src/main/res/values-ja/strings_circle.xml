@@ -1,0 +1,36 @@
+<resources>
+    <string name="circle_title">サークル</string>
+    <string name="circle_together">みんなとなら、もっと楽しい</string>
+    <string name="circle_guide">サークルごとに専用のエージェントがいます。友だちと一緒に、旅行のサークルでは旅の計画を、ゲームのサークルではクイズの進行を任せてみましょう。</string>
+    <string name="circle_create">サークルを作成</string>
+    <string name="circle_join">コードで参加</string>
+    <string name="circle_members">メンバー</string>
+    <string name="circle_agent">エージェント</string>
+    <string name="circle_location">メンバーの位置情報</string>
+    <string name="circle_location_hint">位置情報を共有しているメンバーがここに表示されます。</string>
+    <string name="circle_working">処理しています…</string>
+    <string name="circle_online">オンライン</string>
+    <string name="circle_offline">未接続</string>
+    <string name="circle_connecting">接続しています…</string>
+    <string name="circle_invite">メンバーを招待</string>
+    <string name="circle_back">チャットに戻る</string>
+    <string name="circle_settings">設定</string>
+    <string name="circle_open_boost">ブーストを開く</string>
+    <string name="circle_tasks">タスク</string>
+    <string name="circle_files">ファイル</string>
+    <string name="circle_photos">写真のふりかえり</string>
+    <string name="circle_links">共有リンク</string>
+    <string name="circle_rewind">Rewind</string>
+    <string name="circle_gadgets">ガジェット</string>
+    <string name="circle_toymix">Toymix</string>
+    <string name="circle_none">まだゲームが共有されていません</string>
+    <string name="circle_share">このサークルで Toymix のリンク、スコア、対戦の招待を共有すると、ここにゲームが表示されます。</string>
+    <string name="circle_game_open">Toymix で開く</string>
+    <string name="circle_game_loading">以前のゲームを読み込み中…</string>
+    <string name="circle_unavailable">このゲームのリンクは無効になりました。</string>
+    <string name="circle_older">以前のメッセージからゲームを探す</string>
+    <string name="circle_game_error">ゲーム一覧を読み込めませんでした。</string>
+    <string name="circle_five">五目並べ</string>
+    <string name="circle_draw">お絵かきクイズ</string>
+    <string name="settings_toymix_runtime">Toymix ランタイム</string>
+</resources>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_parity_ask_impo">Impoを呼ぶ</string>
+    <string name="chat_parity_capture_day">Rewindで一日を記録</string>
+    <string name="chat_parity_clear_gadget">ガジェットの指定を解除</string>
+    <string name="chat_parity_delete_local_confirm">メッセージはすでにImpoに届いている可能性があります。ここで削除しても、サーバー上の処理は取り消されません。</string>
+    <string name="chat_parity_gadget_unavailable">このガジェットは利用できません。ガジェットを選び直すか、指定を解除してください。</string>
+    <string name="chat_parity_join_code">招待コードで参加</string>
+    <string name="chat_parity_no_speech">音声が検出されませんでした。</string>
+    <string name="chat_parity_not_sent">未送信</string>
+    <string name="chat_parity_quoted">引用：%1$s</string>
+    <string name="chat_parity_retry_earlier">以前のメッセージを再試行</string>
+    <string name="chat_parity_size_b">%1$s B</string>
+    <string name="chat_parity_size_eb">%1$s EB</string>
+    <string name="chat_parity_size_gb">%1$s GB</string>
+    <string name="chat_parity_size_kb">%1$s kB</string>
+    <string name="chat_parity_size_mb">%1$s MB</string>
+    <string name="chat_parity_size_pb">%1$s PB</string>
+    <string name="chat_parity_size_tb">%1$s TB</string>
+    <string name="chat_parity_task_empty_detail">続けるには、下に指示を入力してください。</string>
+    <string name="chat_parity_task_empty_title">これをどのように処理しますか？</string>
+    <string name="chat_parity_unsaved_message">メッセージをこの端末に保存できませんでした。</string>
+    <string name="chat_parity_waiting_device">スマートフォンがリクエストされたデータを読み取るのを待っています…</string>
+    <string name="device_read_calendar">カレンダーを読み取っています…</string>
+    <string name="device_read_health">ヘルスケアのデータを読み取っています…</string>
+    <string name="device_read_contacts">連絡先を検索しています…</string>
+    <string name="chat_parity_not_sent_file_gone">送信されませんでした。ファイルがこの端末にありません。</string>
+    <string name="chat_parity_delete_unsent_confirm">この未送信のメッセージを削除しますか？</string>
+    <string name="chat_parity_not_confirmed">このメッセージを確認できませんでした。</string>
+    <string name="chat_parity_delete_unsent_body">未送信のメッセージが、このデバイスから削除されます。</string>
+    <string name="chat_parity_gadget_named_unavailable">%1$sは利用できません。@のリストからガジェットを選ぶか、メンションを削除してください。</string>
+</resources>

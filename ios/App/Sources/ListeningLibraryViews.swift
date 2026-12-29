@@ -6,7 +6,6 @@ struct EchoRecordingsLibrary: View {
     @Environment(AppModel.self) private var app
     @State private var selected: ListeningSegment?
     @State private var showDates = false
-    @State private var showSync = false
     @State private var visibleDate: String?
     @State private var targetDay: String?
     @State private var navigation = UUID()
@@ -19,7 +18,7 @@ struct EchoRecordingsLibrary: View {
                 Button { showDates = true } label: {
                     HStack(spacing: AppSpace.s2) {
                         ImpoIcon("calendar").foregroundStyle(InstantStyle.icon)
-                        Text(visibleDate.map { EchoDates.label($0) } ?? "Your days, in echoes.")
+                        Text(visibleDate.map { EchoDates.label($0) } ?? String(localized: "Your days, in echoes."))
                             .font(AppFont.navigationTitle).lineLimit(1).minimumScaleFactor(0.8)
                         ImpoIcon("chevron.down", size: 11).foregroundStyle(InstantStyle.icon)
                     }.frame(minHeight: 44)
@@ -29,19 +28,10 @@ struct EchoRecordingsLibrary: View {
                     Button("Latest") { jump(nil) }.font(AppFont.ui)
                         .accessibilityIdentifier("echo.latest").frame(minHeight: 44)
                 }
-                CircleButton(symbol: "slider.horizontal.3", label: "Rewind sync options") { showSync = true }
-                    .accessibilityIdentifier("echo.sync-options")
             }.padding(.leading, AppSpace.s5).padding(.trailing, AppSpace.s2)
             if let stop = listening.plannedEndAt, listening.isListening {
                 Text("Stops \(stop.formatted(date: .abbreviated, time: .shortened))")
                     .font(AppFont.meta).foregroundStyle(InstantStyle.muted).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AppLayout.pageInset).padding(.bottom, AppSpace.s2)
-            }
-            if !listening.pending.isEmpty {
-                Button { showSync = true } label: {
-                    ImpoLabel("\(listening.pending.count) saved on this iPhone · waiting to sync", icon: "arrow.up.circle")
-                        .font(AppFont.meta).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, AppLayout.pageInset).padding(.bottom, AppSpace.s2)
-                }
             }
             if let error = timeline.indexError {
                 Button { Task { await timeline.refresh() } } label: {
@@ -62,7 +52,7 @@ struct EchoRecordingsLibrary: View {
                     VStack(alignment: .leading, spacing: AppSpace.s4) {
                         ImpoIcon("rewind", size: 34).foregroundStyle(InstantStyle.accent)
                         Text("Your words, kept in order.").font(AppFont.h1)
-                        Text(app.useLiveBackend ? "Start Rewind to keep the conversations and little moments you want to return to." : "Sign in or connect your server in Settings to start Rewind.")
+                        Text(app.useLiveBackend ? String(localized: "Start Rewind to keep the conversations and little moments you want to return to.") : String(localized: "Sign in or connect your server in Settings to start Rewind."))
                             .font(AppFont.body).foregroundStyle(InstantStyle.muted)
                     }.padding(AppSpace.s5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .allowsHitTesting(false).accessibilityIdentifier("listening.library-empty")
@@ -74,35 +64,9 @@ struct EchoRecordingsLibrary: View {
             .sheet(isPresented: $showDates) {
                 EchoDateBrowser(days: timeline.calendar) { jump($0.isEmpty ? nil : $0) }.swipeToDismiss()
             }
-            .sheet(isPresented: $showSync) { EchoSyncSettings().swipeToDismiss() }
     }
     private func jump(_ day: String?) {
         targetDay = day; visibleDate = day ?? timeline.days.first?.date; navigation = UUID()
-    }
-}
-
-struct EchoSyncSettings: View {
-    @Environment(ListeningModel.self) private var listening
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: AppSpace.s3) {
-                    SectionEyebrow(text: "Sync")
-                    Toggle(isOn: Binding(get: { listening.wifiOnly }, set: { listening.wifiOnly = $0 })) { Text("Upload on Wi-Fi only").font(AppFont.body) }
-                        .tint(InstantStyle.forest).frame(minHeight: 44)
-                        .accessibilityIdentifier("listening.wifi-only")
-                    StatusLine(text: listening.uploadStatus, tone: listening.uploadError == nil ? .normal : .attention)
-                        .padding(.vertical, AppSpace.s1)
-                    if !listening.localSessions.isEmpty { Text("\(listening.localSessions.count) Rewinds saved on this iPhone").font(AppFont.ui) }
-                    if let error = listening.uploadError { Text(error).font(AppFont.ui).foregroundStyle(InstantStyle.muted) }
-                    Button("Sync now") { Task { await listening.sync() } }.buttonStyle(SecondaryButtonStyle())
-                        .padding(.top, AppSpace.s2).accessibilityIdentifier("listening.sync-now")
-                }.padding(.horizontal, AppLayout.pageInset).padding(.vertical, AppSpace.s5)
-            }.background(InstantStyle.paper).foregroundStyle(InstantStyle.ink)
-                .navigationTitle("Rewind settings").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }.tint(InstantStyle.forest)
     }
 }
 
@@ -126,10 +90,7 @@ struct ListeningTranscriptDetail: View {
                     }
                     Rectangle().fill(InstantStyle.border).frame(height: 1).accessibilityHidden(true)
                     EchoLocationDetail(location: current.location) { editingLocation = true }
-                    if current.status == "failed", let batchId = current.batchId {
-                        Button("Retry transcription") { Task { await listening.retryBatch(batchId) } }.buttonStyle(SecondaryButtonStyle())
-                    }
-                    if let count = current.segmentCount { Text("\(count) speech segment\(count == 1 ? "" : "s") in this batch").font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
+                    if let count = current.segmentCount { Text("\(count) speech segments in this batch").font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
                     EchoSpeakerTranscript(segment: current) { editedSegment = $0 }
                     if let error = listening.loadError { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.accent) }
                 }.padding(.horizontal, AppLayout.pageInset).padding(.vertical, AppSpace.s5)
@@ -161,11 +122,11 @@ extension ListeningSegment {
     var recordedAt: Date { Self.parse(startedAt) ?? .distantPast }
     var durationLabel: String {
         let seconds = max(0, audioMilliseconds.map { $0 / 1000 } ?? Int((Self.parse(endedAt) ?? recordedAt).timeIntervalSince(recordedAt)))
-        return seconds < 60 ? "\(seconds) sec" : "\(seconds / 60) min \(seconds % 60) sec"
+        return seconds < 60 ? String(localized: "\(String(describing: seconds)) sec") : String(localized: "\(String(describing: seconds / 60)) min \(String(describing: seconds % 60)) sec")
     }
     var displayTranscript: String {
-        status == "transcribed" ? (transcript.isEmpty ? "No speech was detected." : transcript)
-            : status == "failed" ? "Couldn't transcribe this Rewind" : status == "pending" ? "Queued for transcription…" : "Transcribing…"
+        status == "transcribed" ? (transcript.isEmpty ? String(localized: "No speech was detected.") : transcript)
+            : status == "failed" ? String(localized: "Couldn't transcribe this Rewind") : status == "pending" ? String(localized: "Queued for transcription…") : String(localized: "Transcribing…")
     }
     static func parse(_ value: String) -> Date? {
         (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value))

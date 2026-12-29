@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useRef, useState } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { ArrowUpRight } from "lucide-react";
@@ -6,17 +7,17 @@ import { Button, Dialog, DialogBody, DialogHeader, HStack, VStack } from "./ui";
 const downloads = [
   {
     platform: "iPhone",
-    distribution: "Available on the App Store",
+    get distribution() { return t("mobileDownloadDialog.availableAppStore"); },
     url: "https://apps.apple.com/app/id6816377222",
     image: "/app/assets/download-ios-app-store.svg",
-    action: "Open App Store",
+    get action() { return t("mobileDownloadDialog.openAppStore"); },
   },
   {
     platform: "Android",
-    distribution: "Available on Google Play",
+    get distribution() { return t("mobileDownloadDialog.availableGooglePlay"); },
     url: "https://play.google.com/store/apps/details?id=ai.impo.android",
     image: "/app/assets/download-android-google-play.svg",
-    action: "Open Google Play",
+    get action() { return t("mobileDownloadDialog.openGooglePlay"); },
   },
 ] as const;
 
@@ -32,18 +33,18 @@ export function MobileDownloadDialog({ onClose }: { onClose(): void }) {
       width="calc(var(--spacing-10) * 14)"
     >
       <DialogHeader
-        title="Impo on your phone"
+        title={t("settings.impoYourPhone")}
         onOpenChange={(open) => !open && onClose()}
       />
       <DialogBody gap={5}>
         <p className="muted">
-          Scan with your phone’s camera, or open a download link.
+          {t("mobileDownloadDialog.scanWithYourPhoneS")}
         </p>
         {failed && (
           <Banner
             status="warning"
-            title="Couldn’t open your browser"
-            description="Scan the QR code or copy the link below."
+            title={t("mobileDownloadDialog.couldnTOpenYourBrowser")}
+            description={t("mobileDownloadDialog.scanQrCodeOrCopy")}
             collapsible={false}
           />
         )}
@@ -62,7 +63,7 @@ export function MobileDownloadDialog({ onClose }: { onClose(): void }) {
               <img
                 className="mobile-download-qr"
                 src={download.image}
-                alt={`${download.platform} download QR code`}
+                alt={t("mobileDownloadDialog.platformDownloadQrCode", { platform: download.platform })}
               />
               <Button
                 label={download.action}

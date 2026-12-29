@@ -1,10 +1,14 @@
 package ai.impo.data
 
+import com.clerk.api.network.model.error.ClerkErrorResponse
+import com.clerk.api.network.serialization.ClerkResult
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import com.clerk.api.network.model.error.Error as ClerkError
 
 class PhoneSignInTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     @Test fun phoneNumbersBecomeE164() {
         assertEquals("+15551234567", normalizedPhone("+1 (555) 123-4567"))
         assertEquals("+15551234567", normalizedPhone("555.123.4567"))
@@ -45,6 +49,13 @@ class PhoneSignInTest {
         assertEquals(service.sendFailure, flow.state.value.error)
         flow.verify("123456")
         assertEquals(0, service.verifyCalls)
+    }
+    @Test fun aCountryWithoutTextCodesHasItsOwnSentence() {
+        val refused: ClerkResult<String, ClerkErrorResponse> = ClerkResult.apiFailure(
+            ClerkErrorResponse(listOf(ClerkError(message = "Clerk's own words", code = "unsupported_country_code")), null, ""),
+        )
+        val failure = assertThrows(IllegalStateException::class.java) { refused.phoneValueOrThrow() }
+        assertEquals("Text codes aren't available in this country.", failure.message)
     }
     @Test fun invalidNumberSendsNothing() = runTest {
         val service = FakePhoneService()

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_mute_mute">알림 끄기</string>
+    <string name="group_mute_unmute">알림 켜기</string>
+    <string name="group_mute_detail">이 그룹의 메시지는 알리지 않아요. 나를 언급하거나 내 질문에 답할 때는 계속 알려 드려요.</string>
+    <string name="group_mute_failed">이 그룹의 알림을 바꾸지 못했어요. 다시 시도해 주세요.</string>
+    <string name="group_mute_muted">알림 꺼짐</string>
+    <string name="group_row_mentioned">[나를 언급]</string>
+    <string name="group_row_draft">[임시 저장]</string>
+    <string name="chat_mention_jump">나를 언급함</string>
+    <string name="chat_mention_jump_label">나를 언급한 메시지로 이동</string>
+    <string name="chat_mention_person">%1$s 멘션</string>
+</resources>

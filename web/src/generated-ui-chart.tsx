@@ -1,3 +1,4 @@
+import { t, interfaceLanguage } from "./i18n/runtime";
 import { useId, useLayoutEffect, useState } from "react";
 import type { ComponentSnapshot } from "@impoai/agenui-web";
 import { HStack, VStack, Text } from "./ui";
@@ -6,8 +7,8 @@ import { layoutNumber } from "./generated-ui-session";
 import { chartAxis } from "./chart-axis";
 
 const palette = ["blue", "orange", "purple", "green", "pink", "cyan", "red", "teal"].map(name => `var(--color-data-categorical-${name})`);
-const format = (n: number) => n.toLocaleString(undefined, { maximumSignificantDigits: 12 });
-const tick = (n: number) => n.toLocaleString(undefined, { notation: "compact", maximumSignificantDigits: 3 });
+const format = (n: number) => n.toLocaleString(interfaceLanguage(), { maximumSignificantDigits: 12 });
+const tick = (n: number) => n.toLocaleString(interfaceLanguage(), { notation: "compact", maximumSignificantDigits: 3 });
 const ink = "var(--color-text-primary)", grid = "var(--color-data-neutral)";
 
 /** Vector charts share the app DOM, its theme and the card's local data model. */
@@ -28,12 +29,12 @@ export function GeneratedChart({ node }: { node: ComponentSnapshot }) {
     return () => observer.disconnect();
   }, [plotArea]);
   const data = chartData(node.chartType, node.data);
-  if (!data) return <Text type="supporting">Chart data is unavailable.</Text>;
+  if (!data) return <Text type="supporting">{t("generatedUiChart.chartDataUnavailable")}</Text>;
   const count = data.series[0]?.data.length ?? 0;
-  if (!count) return <Text type="supporting">No chart data.</Text>;
+  if (!count) return <Text type="supporting">{t("generatedUiChart.noChartData")}</Text>;
   const circular = node.chartType === "pie" || node.chartType === "donut";
   const total = data.series[0].data.reduce((sum, p) => sum + p.value, 0);
-  if (circular && total === 0) return <Text type="supporting">No positive values to display.</Text>;
+  if (circular && total === 0) return <Text type="supporting">{t("generatedUiChart.noPositiveValuesDisplay")}</Text>;
   const width = Math.max(160, layoutNumber(node.styles?.width) || 360);
   const allocatedHeight = node.styles?.height === undefined ? 320 : layoutNumber(node.styles.height);
   const compact = allocatedHeight < 220;
@@ -45,9 +46,9 @@ export function GeneratedChart({ node }: { node: ComponentSnapshot }) {
   const range = high - low;
   const y = (value: number) => bottom - (value - low) / range * (bottom - top);
   const x = (index: number) => left + (index + 0.5) / count * (right - left);
-  const description = (series: number, point: number) => `${seriesLabel(data, series)} · ${chartLabel(data, point)}: ${format(data.series[series].data[point].value)}`;
-  const detail = selected && data.series[selected[0]]?.data[selected[1]] ? description(...selected) : "Select a point to inspect its value.";
-  const label = (node.accessibility as { label?: string } | undefined)?.label ?? `${node.chartType} chart`;
+  const description = (series: number, point: number) => t("generatedUiChart.valueOthervalueLastvalue", { value: seriesLabel(data, series), otherValue: chartLabel(data, point), lastValue: format(data.series[series].data[point].value) });
+  const detail = selected && data.series[selected[0]]?.data[selected[1]] ? description(...selected) : t("generatedUiChart.selectPointInspectItsValue");
+  const label = (node.accessibility as { label?: string } | undefined)?.label ?? t("generatedUiChart.kind", { type: String(node.chartType) });
   const points = data.series.flatMap((series, s) => series.data.map((_, p) => description(s, p))).join(". ");
   let angle = -Math.PI / 2;
   const radius = Math.min(width, height) * 0.43, cx = width / 2, cy = height / 2;

@@ -1,5 +1,6 @@
 import struct ResponseText.ResponseMath
 import Foundation
+import InstantClient
 import Markdown
 
 /// One parsed snapshot supplies both the visual response and cross-paragraph selection.
@@ -25,6 +26,7 @@ struct ResponseDocument: Equatable {
     let replyChoices: [String]
     /// The source without that list.
     let replyBody: String
+    let linkNeedsUpdate: Bool
 
     init(_ source: String) {
         let math = ResponseMath(source)
@@ -87,6 +89,13 @@ struct ResponseDocument: Equatable {
             if let html = node as? HTMLBlock { return [.paragraph(Inline(markdown: "", plain: math.restore(html.rawHTML), latex: nil))] }
             return node.children.flatMap(convert)
         }
+        func unsupported(_ node: any Markup) -> Bool {
+            if let link = node as? Markdown.Link, let destination = link.destination {
+                return Self.needsUpdate(destination)
+            }
+            return !(node is Markdown.Image) && node.children.contains(where: unsupported)
+        }
+        linkNeedsUpdate = source.localizedCaseInsensitiveContains("ai.impo://") && document.children.contains(where: unsupported)
         blocks = document.children.flatMap(convert)
         plainText = Self.text(blocks)
         // A trailing list made only of reply links becomes chips (contracts/reply-parts.md).
@@ -99,7 +108,7 @@ struct ResponseDocument: Equatable {
             let label = plain(link).trimmingCharacters(in: .whitespacesAndNewlines)
             return label.isEmpty ? nil : label
         }
-        if let list = document.child(at: document.childCount - 1) as? ListItemContainer,
+        if document.childCount > 0, let list = document.child(at: document.childCount - 1) as? ListItemContainer,
            case let labels = Array(list.listItems).map(replyLabel), !labels.isEmpty, labels.allSatisfy({ $0 != nil }),
            let line = list.range?.lowerBound.line {
             replyChoices = labels.compactMap { $0 }
@@ -113,6 +122,38 @@ struct ResponseDocument: Equatable {
 
     /// The readable text of each blockquote that no other blockquote encloses, in order.
     var quotes: [String] { Self.quotes(in: blocks) }
+
+    static func needsUpdate(_ address: String, hostsGames: Bool = ReplyLayout.hostsGames) -> Bool {
+        guard let url = URLComponents(string: address), url.scheme?.lowercased() == "ai.impo",
+              url.user == nil, url.password == nil, url.port == nil, let host = url.percentEncodedHost?.lowercased(),
+              host.range(of: "^[a-z][a-z0-9._-]*$", options: .regularExpression) != nil else { return false }
+        switch host {
+        case "family":
+            guard let route = url.percentEncodedPath.split(separator: "/").first else { return false }
+            return !["trail", "photos"].contains(route.lowercased())
+        case "reply":
+            return address.lowercased() != "ai.impo://reply"
+        case "game":
+            return !hostsGames
+        case "rewind", "files", "sticker", "photos", "phone", "join", "callback", "share", "triggers", "listening":
+            return false
+        default:
+            return true
+        }
+    }
+
+    static func driveLinks(in markdown: String) -> [DriveReplyFile] {
+        guard markdown.range(of: DriveLink.prefix, options: .caseInsensitive) != nil else { return [] }
+        let document = Document(parsing: ResponseMath(markdown).protected, options: [.disableSmartOpts])
+        func links(_ node: any Markup) -> [DriveReplyFile] {
+            if let link = node as? Markdown.Link, let address = link.destination,
+               let url = URL(string: address), let target = DriveLink(url) {
+                return [DriveReplyFile(url: url, target: target, label: link.plainText)]
+            }
+            return node.children.flatMap(links)
+        }
+        return document.children.flatMap(links)
+    }
 
     static func quotes(in blocks: [Block]) -> [String] {
         blocks.flatMap { block -> [String] in
@@ -140,6 +181,63 @@ struct ResponseDocument: Equatable {
 
 private extension String {
     var trimmingTrailingNewline: String { hasSuffix("\n") ? String(dropLast()) : self }
+}
+
+struct ReplyPhoneLinks {
+    struct Match {
+        let range: NSRange
+        let link: MessageLink
+    }
+    let matches: [Match]
+
+    init(_ source: String) {
+        guard source.range(of: "[0-9](?:[ ()-]*[0-9]){6,}", options: .regularExpression) != nil else { matches = []; return }
+        let math = ResponseMath(source)
+        let bytes = Array(math.protected.utf8)
+        let lineStarts = [0] + bytes.indices.filter { bytes[$0] == 10 }.map { $0 + 1 }
+        func offset(_ location: SourceLocation) -> Int? {
+            guard lineStarts.indices.contains(location.line - 1), location.column > 0 else { return nil }
+            return lineStarts[location.line - 1] + location.column - 1
+        }
+        var found: [(Range<Int>, MessageLink)] = []
+        func scan(_ node: any Markup) {
+            if node is Markdown.Link || node is Markdown.Image || node is InlineCode || node is CodeBlock || node is InlineHTML { return }
+            guard node is Markdown.Text else { node.children.forEach(scan); return }
+            guard let range = node.range, let start = offset(range.lowerBound), let end = offset(range.upperBound),
+                  start < end, end <= bytes.count else { return }
+            let text = String(decoding: bytes[start..<end], as: UTF8.self)
+            for phone in MessageLinks.find(text) where phone.kind == .phone {
+                let prefix = String.Index(utf16Offset: phone.start, in: text)
+                let first = start + text[..<prefix].utf8.count
+                found.append((first..<first + phone.text.utf8.count, phone))
+            }
+        }
+        scan(Document(parsing: math.protected, options: [.disableSmartOpts]))
+        var result: [Match] = []
+        var cursor = 0, location = 0
+        for (range, link) in found.sorted(by: { $0.0.lowerBound < $1.0.lowerBound }) where range.lowerBound >= cursor {
+            location += math.restore(String(decoding: bytes[cursor..<range.lowerBound], as: UTF8.self)).utf16.count
+            let length = link.text.utf16.count
+            result.append(Match(range: NSRange(location: location, length: length), link: link))
+            cursor = range.upperBound
+            location += length
+        }
+        matches = result
+    }
+
+    func markdown(_ source: String) -> (text: String, contacts: [String: MessageLink]) {
+        guard !matches.isEmpty else { return (source, [:]) }
+        let text = NSMutableString(string: source)
+        var route = "ai.impo://phone"
+        while source.localizedCaseInsensitiveContains(route) { route += "x" }
+        var contacts: [String: MessageLink] = [:]
+        for (index, match) in matches.enumerated().reversed() {
+            let address = "\(route)/\(index)"
+            text.replaceCharacters(in: match.range, with: "[\(match.link.text)](<\(address)>)")
+            contacts[address] = match.link
+        }
+        return (text as String, contacts)
+    }
 }
 
 typealias ResponseMath = ResponseText.ResponseMath

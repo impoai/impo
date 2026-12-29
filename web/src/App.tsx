@@ -1,18 +1,24 @@
-import { ConversationCallButton } from "./ConversationCallButton";
-import { conversationCallTarget } from "./conversation-call";
+import { MessageSyncProvider, useMessageSync, useMessageSyncState } from "./message-sync-view";
+import { clearMessageSyncDatabase } from "./api/message-sync-db";
+import { groupPermissions } from "./group-permissions";
+import { t } from "./i18n/runtime";
+import { InternationalizationProvider } from "@astryxdesign/core/i18n";
+import { controlMessages, rich } from "./i18n/runtime";
+import { useInterfaceLanguage } from "./i18n/react";
+import { chineseInterface } from "./i18n/languages";
 
 import { featureNames } from "./feature-names";
 import { materialColors, interfaceFont } from "./palette";
 import { usageAnalytics } from "./analytics";
 import { useErrorReportingAccount } from "./error-reporting";
 import { appScreen } from "./analytics-core.mjs";
-import { DesktopSession, DesktopUpdateNavButton } from "./Desktop";
+import { DesktopSession } from "./Desktop";
 import { PerformanceOverlay } from "./PerformanceOverlay";
-import { MobileDownloadDialog } from "./MobileDownloadDialog";
-import { SidebarAccount } from "./SidebarAccount";
+import { StickerPrompts } from "./Stickers";
 import { SharePage, sharedId as shareIdOf } from "./SharePage";
 import { AppearanceProvider, useAppearance } from "./appearance";
 import { ImpoMark } from "./ImpoMark";
+import { GroupAskProvider } from "./GroupAsk";
 import {
   Component,
   createContext,
@@ -20,12 +26,11 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useContext,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import {
@@ -40,40 +45,22 @@ import {
 import {
   QueryClient,
   QueryClientProvider,
-  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import {
   BrowserRouter,
   Navigate,
   Route,
-  NavLink,
   useLocation,
   useNavigate,
 } from "react-router";
 import { closeVoiceStandby } from "@nomoat/voice-input/react";
 import { Theme } from "@astryxdesign/core/theme";
 import { AppShell } from "@astryxdesign/core/AppShell";
-import { SideNavItem } from "@astryxdesign/core/SideNav";
-import {
-  MessageCircle,
-  Aperture,
-  History,
-  Waypoints,
-  List,
-  Clock3,
-  Link,
-  Globe,
-  Menu,
-  X,
-  ChevronLeft,
-  ChevronRight,
-  House,
-  ImageIcon,
-  Users,
-} from "lucide-react";
 import { impoTheme } from "./generated/impo";
 import { styles } from "./styles";
+import { desktopStyles, macStyles } from "./mac-styles";
+import { macDesktop } from "./desktop-chrome";
 import { extensions } from "./extensions";
 import {
   VStack,
@@ -81,118 +68,143 @@ import {
   Button,
   Loading,
   ErrorNotice,
+  GroupTabHeader,
   Page,
-  RewindMark,
 } from "./ui";
-import { ImpoClient, ApiError } from "./api/client";
+import { ApiError, ImpoClient, ownerScope } from "./api/client";
+import { forgetDriveScope, pruneGroupDrives } from "./drive-kept";
+import { DriveUploadsProvider } from "./drive-uploads";
+import { DriveWritingProvider, DriveWritingReconnect, useDriveWritingStore } from "./drive-writing-view";
+import { GROUP_RECOVERY_PATH, GroupWorkLink, GroupWorkRecovery } from "./GroupWorkRecovery";
+import { unlistedChatGroups } from "./group-recovery";
+import { OwnerQueries, profileGateState } from "./owner-queries";
 import { clearAccountStorage } from "./api/outbox";
+import { voiceRecordings } from "./voice-recordings";
 import {
+  AccountPhotoContext,
+  AccountRequestsContext,
   SessionContext,
   saveProfile,
   useProfile,
+  useGadgetRefresh,
   useSession,
   type Session,
 } from "./session";
-import { SidebarConversations } from "./SidebarConversations";
 import {
-  MenuCount,
   SidebarControl,
-  SidebarItem,
-  SidebarTip,
-  storeSidebarCollapsed,
-  storedSidebarCollapsed,
   useMediaQuery,
   wideLayoutQuery,
 } from "./AppSidebar";
-import { PersonalAgentAvatar } from "./PersonalAgentAvatar";
 import { personalAgentName } from "./personal-agent";
+import { needsDisplayName, signInDisplayName } from "./display-name";
+import { RequiredName } from "./RequiredName";
 import { AccountRecovery, DeletionStatus } from "./AccountRecovery";
-import { PersonalBrowserProvider, useBrowserLauncher } from "./PersonalBrowser";
-import type { BrowserStatus } from "./api/browser";
+import { PersonalBrowserProvider } from "./PersonalBrowser";
+import { OwnerClients } from "./owner-clients";
+import { AccountColumn, AccountColumnSlot } from "./AccountColumn";
 import { DesktopRewindCache, DesktopRewindProvider, DesktopRewindWindow } from "./DesktopRewind";
 import { useRegionSync } from "./language-region";
 import {
   AccountUnreadProvider,
   SessionReadsProvider,
   useAccountUnreadStore,
+  useAccountUnread,
   useAppBadge,
-  useMarks,
-  useOpenSpaceMarks,
 } from "./read-state";
-import { badgeText, titleWithUnread } from "./read-state-logic";
-import { Badge } from "@astryxdesign/core/Badge";
+import { titleWithUnread, spaceLastMessages } from "./read-state-logic";
 import { Banner } from "@astryxdesign/core/Banner";
 import { PhoneBindingDialog, phonePromptSkippedKey } from "./PhoneBinding";
+import { withoutGoogle, withoutPhone } from "./clerk-forms";
 import { PhoneSignIn } from "./PhoneSignIn";
-import { productName, productNameLanguage } from "../../contracts/product-name";
+import { productNameLanguage } from "../../contracts/product-name";
 import { SocialSignIn, ssoCallbackPath } from "./SocialSignIn";
-import { AutoReadSwitch } from "./AutoReadSwitch";
 import { AIConsentGate } from "./AIConsent";
 import { needsLinksPrompt, ProfileLinksPrompt } from "./ProfileLinks";
 import { AccountSync } from "./sync";
-import { PresenceProvider } from "./presence";
-import { revokePush } from "./push";
+import { PresenceConnection, PresenceProvider, useViewing } from "./presence";
+import { usePageVisit } from "./page-visits";
+import { clearLocalPush, pendingPushRevocation, revokePush } from "./push";
 import { DesktopNotices, PushBridge } from "./SessionNotices";
+import { NotificationPreferenceSync } from "./notification-preferences";
 import { FamilyJoinProvider, SignedInJoin, SignedOutJoin, useFamilyJoin } from "./FamilyJoin";
 import {
   allow,
   autoEnterFamily,
   callAvailable,
+  familyContexts,
   familyEnabled,
-  familyText,
   hasPersonal,
   lostFamilyNotice,
   noRefusals,
   pageAvailable,
   refuse,
   sameOwner,
-  spaceNavigation,
+  type Family,
+  type FamilyRead,
+  type OwnerContext,
   type RefusedFamilies,
 } from "./family";
 import {
   ActiveOwnerProvider,
-  FamilyMark,
-  OwnerSwitch,
-  useActiveFamilyName,
+  SPACES_PATH,
   useActiveOwner,
   useContexts,
   useFamily,
   useFamilyMembers,
   useFamilyShown,
+  useOpenGroupWork,
+  useOpenGroupRole,
   useOwnerSwitchShown,
   usePreloadedLooks,
   type ActiveOwner,
 } from "./FamilyContext";
 import { CommandPalette } from "./CommandPalette";
+import SpacesPage, { MacCommands, SpacesColumn, SpacesColumnMemory } from "./SpacesPage";
+import { CircleDetailsHeader } from "./WideNavigation";
+import { BoostIntro } from "./BoostIntro";
+
+import { circleTab, inSpaceSettings, spaceSettingsRoute } from "./wide-navigation";
 import {
   familyOnlyProfile,
+  forgetFamily,
   keepContexts,
   keepFamily,
+  keepGroupActivity,
+  keepSpaceLastMessages,
+  keepJoinedFamily,
+  keepMembers,
   keepFlags,
   keepOwner,
-  keepPersonal,
   launchOwner,
   readSpaces,
+  rememberGroupRecovery,
   stillListed,
   takenByProfile,
   writeSpaces,
   type KeptSpaces,
 } from "./spaces";
+import { parseGroupPicture } from "./group-picture";
 import { FamilyLocationPage } from "./FamilyLocation";
 import { FamilySharedPhotosPage } from "./FamilySharedPhotos";
 import { RetainedTabRoutes, useRetainedTabDestination } from "./RetainedTabRoutes";
-import { expiredCount, reconnectLabel, useConnectors } from "./connectors";
-import { personalSessionToken } from "./clerk-session";
-import { forgetSentFiles } from "./sent-files";
+import { clerkRestoreDecision, keepPendingSignOut, matchesLogin, personalSessionToken, readKeptLogin, readPendingSignOut, signOutKey, writeKeptLogin, type KeptLogin, type PendingSignOut } from "./clerk-session";
+import { forgetSentFile, forgetSentFiles } from "./sent-files";
+import { LocalStorageActions } from "./StorageSettings";
+import { resetAccountChatStorage } from "./api/conversation-cache";
+import { chatDeliveryClient, chatOutgoingCommands, closeChatDelivery, revokeChatOwner, watchUnavailableChatOwner } from "./api/chat-delivery";
+import { clearDownloads, removeDownloads, trimDownloads } from "./api/download-cache";
+import { stickerStore } from "./sticker-store";
+import { mainChatPreview } from "./main-chat-preview";
 const Chat = lazy(() => import("./Chat"));
+const Drive = lazy(() => import("./Drive"));
 const Call = lazy(() => import("./Call"));
-const Feed = lazy(() => import("./Feed"));
+const Toymix = lazy(() => import("./Toymix"));
 const Tasks = lazy(() => import("./Tasks"));
 const Rewind = lazy(() => import("./Rewind"));
+const RewindStart = lazy(() => import("./RewindStart"));
 const Gadgets = lazy(() => import("./Gadgets"));
 const Connections = lazy(() => import("./Connections"));
 const Settings = lazy(() => import("./Settings"));
-const DeleteAccount = lazy(() => import("./Settings").then((module) => ({ default: module.DeleteAccount })));
 const MyPhotos = lazy(() => import("./MyPhotos"));
 /**
  * A page of one kind of space (contracts/family-everyday.md, One app, one owner at a time): Rewind is Personal only and
@@ -206,43 +218,30 @@ function SpacePage({ path, children }: { path: string; children: ReactNode }) {
 function PhotosPage() {
   return useActiveOwner().owner ? <FamilySharedPhotosPage /> : <MyPhotos />;
 }
-const primaryTabs = [
-  { path: "/", element: <Chat key="chat" /> },
+function ChatOpening() {
+  const { active } = usePageVisit();
+  useViewing(undefined, active, true);
+  return <Loading />;
+}
+const primaryTabs = () => [
+  { path: "/", freshFrom: SPACES_PATH, element: <Suspense fallback={<ChatOpening />}><Chat key="chat" /></Suspense> },
   { path: "/location", element: <SpacePage path="/location"><FamilyLocationPage /></SpacePage> },
-  { path: "/feed", element: <Feed /> },
   { path: "/gadgets", element: <Gadgets /> },
   { path: "/rewind", element: <SpacePage path="/rewind"><Rewind /></SpacePage> },
 ];
-type NavEntry = { to: string; label: string; icon: typeof MessageCircle };
-const pages: Record<string, NavEntry> = {
-  "/": { to: "/", label: "Main Chat", icon: MessageCircle },
-  "/location": { to: "/location", label: "Home", icon: House },
-  "/feed": { to: "/feed", label: featureNames.moments, icon: Aperture },
-  "/gadgets": { to: "/gadgets", label: "Gadgets", icon: Waypoints },
-  "/rewind": { to: "/rewind", label: "Rewind", icon: History },
-  "/tasks": { to: "/tasks", label: "Conversations", icon: List },
-  "/triggers": { to: "/triggers", label: "Triggers", icon: Clock3 },
-  "/connections": { to: "/connections", label: "Connections", icon: Link },
-  "/photos": { to: "/photos", label: featureNames.photoRecap, icon: ImageIcon },
-};
-/** The open space's sidebar: its pages, its group's title and its phone dock. */
-function useSpaceNavigation() {
-  const inFamily = !!useActiveOwner().owner;
-  return useMemo(() => {
-    const navigation = spaceNavigation(inFamily);
-    const entry = (path: string) =>
-      path === "/photos" ? { ...pages[path]!, label: navigation.photos } : pages[path]!;
-    return {
-      ...navigation,
-      nav: navigation.main.map(entry),
-      space: navigation.space.map(entry),
-      dock: navigation.dock.map(entry),
-    };
-  }, [inFamily]);
-}
 const routeLabels = [
-  ...Object.values(pages),
-  { to: "/settings", label: "Settings" },
+  { to: "/", get label() { return t("app.name"); } },
+  { to: "/tasks", get label() { return t("app.tasks"); } },
+  { to: "/files", get label() { return t("circle.files"); } },
+  { to: "/location", get label() { return t("circle.location"); } },
+  { to: "/toymix", get label() { return t("circle.toymix"); } },
+  { to: "/gadgets", get label() { return t("app.gadgets"); } },
+  { to: "/rewind", get label() { return t("app.rewind"); } },
+  { to: "/triggers", get label() { return t("app.triggers"); } },
+  { to: "/connections", get label() { return t("app.connections"); } },
+  { to: "/photos", get label() { return featureNames.photoRecap; } },
+  { to: "/settings", get label() { return t("app.settings"); } },
+  { to: SPACES_PATH, get label() { return t("circle.title"); } },
   ...extensions.pages,
 ];
 class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
@@ -253,9 +252,9 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
   render() {
     return this.state.error ? (
       <VStack padding={8} gap={4}>
-        <h1>Something went wrong.</h1>
-        <p>Your account data is still safe. Reload to reconnect.</p>
-        <Button label="Reload Impo" onClick={() => location.reload()} />
+        <h1>{t("app.somethingWentWrong")}</h1>
+        <p>{t("app.yourAccountDataStillSafe")}</p>
+        <Button label={t("app.reloadImpo")} onClick={() => location.reload()} />
       </VStack>
     ) : (
       this.props.children
@@ -263,70 +262,25 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
   }
 }
 function Shell() {
+  useGadgetRefresh();
   return (
     <SessionReadsProvider>
-      <PresenceProvider>
-        <PersonalBrowserProvider>
-          <ShellFrame />
-        </PersonalBrowserProvider>
-      </PresenceProvider>
+      <PersonalBrowserProvider>
+        <ShellFrame />
+        <PresenceConnection />
+      </PersonalBrowserProvider>
     </SessionReadsProvider>
   );
 }
-function BrowserNavItem({
-  onOpen,
-  collapsed,
-}: {
-  onOpen: () => void;
-  /** Set in the desktop sidebar; absent in the phone menu. */
-  collapsed?: boolean;
-}) {
-  const { api } = useSession();
-  const launch = useBrowserLauncher();
-  const status = useQuery({
-    queryKey: ["/browser"],
-    queryFn: ({ signal }) => api.get<BrowserStatus>("/browser", signal),
-    staleTime: 300_000,
-  });
-  if (!status.data?.enabled || !launch) return null;
-  if (collapsed !== undefined)
-    return (
-      <SidebarItem
-        label="Browser"
-        icon={<Globe strokeWidth={1.75} />}
-        collapsed={collapsed}
-        testId="sidebar-browser"
-        onClick={() => {
-          onOpen();
-          launch();
-        }}
-      />
-    );
-  return (
-    <SideNavItem
-      label="Browser"
-      icon={<Globe className="navigation-icon" strokeWidth={1.5} />}
-      onClick={() => {
-        onOpen();
-        launch();
-      }}
-      data-testid="sidebar-browser"
-    />
-  );
-}
 function ShellFrame() {
+  const { locked } = useOpenGroupWork();
+  const { language } = useInterfaceLanguage();
+  const tabs = useMemo(primaryTabs, [language]);
   const profile = useProfile();
-  const { fixture, api, firstName } = useSession();
-  const navigation = useSpaceNavigation();
-  const { nav, space } = navigation;
-  const familyName = useActiveFamilyName();
+  const { fixture, api } = useSession();
   const switchShown = useOwnerSwitchShown();
-  // Anyone can join a Family with a code; the row shows only while Family is not shown (iOS SettingsText.showsJoin).
-  const join = useFamilyJoin();
-  const offerJoin = !!profile.data && !familyEnabled(profile.data);
   usePreloadedLooks();
-  const tabDestination = useRetainedTabDestination(primaryTabs, `${api.scope}:${fixture ? "fixture" : "live"}`);
-  const [phoneApps, setPhoneApps] = useState(false);
+  const tabDestination = useRetainedTabDestination(tabs, `${api.scope}:${fixture ? "fixture" : "live"}`);
   const location = useLocation();
   useEffect(() => {
     usageAnalytics.screen(
@@ -336,6 +290,8 @@ function ShellFrame() {
     return () =>
       usageAnalytics.screen(null, window.impoDesktop ? "desktop" : "web");
   }, [location.pathname, fixture]);
+  const { newCircle, setNewCircle } = useActiveOwner();
+  useEffect(() => { if (location.pathname === SPACES_PATH) setNewCircle(undefined); }, [location.pathname, setNewCircle]);
   const navigate = useNavigate();
   useEffect(
     () =>
@@ -345,454 +301,92 @@ function ShellFrame() {
       }),
     [navigate],
   );
-  const [menu, setMenu] = useState(false);
-  useEffect(() => {
-    if (!menu) return;
-    const closeMenu = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setMenu(false);
-      document.getElementById("mobile-menu-button")?.focus();
-    };
-    document.addEventListener("keydown", closeMenu);
-    return () => document.removeEventListener("keydown", closeMenu);
-  }, [menu]);
-  useEffect(() => setMenu(false), [location.pathname]);
-  // Rebyte's frame: 360px sidebar that folds to 54px icons (⌘B) from 960px, a drawer below.
   const wide = useMediaQuery(wideLayoutQuery);
-  const phone = useMediaQuery("(max-width: 767px)");
-  const [folded, setFolded] = useState(storedSidebarCollapsed);
-  const [drawer, setDrawer] = useState(false);
-  const collapsed = wide && folded;
-  useEffect(() => setDrawer(false), [location.pathname, wide]);
-  const toggleSidebar = () => {
-    if (!wide) return setDrawer((open) => !open);
-    setFolded((value) => {
-      storeSidebarCollapsed(!value);
-      return !value;
-    });
-  };
+  const settings = location.pathname === "/settings";
+  const spaceSettings = settings && inSpaceSettings(location.search);
+  const settingsColumn = wide && settings && !spaceSettings;
+  const detail = circleTab(location.pathname, location.search, location.hash, !!api.owner);
+  const phoneNav = !wide;
+  const groupHeader = location.pathname === "/" || detail !== undefined;
+  const landed = useRef(false);
+  useLayoutEffect(() => {
+    if (landed.current) return;
+    if (!phoneNav || location.key !== "default" || location.pathname !== "/") {
+      landed.current = location.key !== "default";
+      return;
+    }
+    if (!switchShown) return;
+    landed.current = true;
+    navigate(SPACES_PATH, { replace: true });
+  }, [phoneNav, switchShown, location.pathname, location.key, navigate]);
+  const lastGroupPage = useRef("/");
+  useLayoutEffect(() => {
+    if (location.pathname !== SPACES_PATH && location.pathname !== GROUP_RECOVERY_PATH && (!settings || spaceSettings))
+      lastGroupPage.current = location.pathname + location.search + location.hash;
+  }, [location.pathname, location.search, location.hash, settings, spaceSettings]);
+  const showGroups = useCallback(() => navigate(lastGroupPage.current), [navigate]);
+  const fullPage = location.pathname === SPACES_PATH;
+  const cache = useQueryClient();
   useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if (event.key !== "b" || !(event.metaKey || event.ctrlKey)) return;
-      if (matchMedia("(max-width: 767px)").matches) return;
-      event.preventDefault();
-      toggleSidebar();
-    };
-    document.addEventListener("keydown", shortcut);
-    return () => document.removeEventListener("keydown", shortcut);
-  });
-  useEffect(() => {
-    if (!drawer) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDrawer(false);
-    };
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [drawer]);
-  useEffect(() => {
-    void api.mutate("/today/client", { version: 3 }).catch(() => {});
-  }, [api]);
-  // contracts/read-state.md, Unread marks: Main Chat shows its unread count, Today only a dot (never a number). Just
-  // after a switch both come from what the account kept, so they never blank.
-  const marks = useOpenSpaceMarks();
-  // Connections that need reconnecting are urgent: their count marks the Connections row
-  // (contracts/client-protocol.md, Needs attention). The server counts them.
-  const connectionsExpired = expiredCount(useConnectors().data);
-  const counts = useMarks();
+    void cache.fetchQuery({
+      queryKey: ["today-client", 3],
+      queryFn: ({ signal }) => api.mutate("/today/client", { version: 3 }, "POST", signal),
+      staleTime: Infinity,
+      gcTime: Infinity,
+    }).catch(() => {});
+  }, [api, cache]);
   const appBadge = useAppBadge();
-  const activeOwner = useActiveOwner().owner;
+  const { owner: activeOwner, spaces } = useActiveOwner();
+  const groupChatAvailable = !!api.owner && mainChatPreview(profile.data, spaces.families[api.owner.toLowerCase()] ?? {});
   useEffect(() => {
     document.title = titleWithUnread(
-      `${routeLabels.find((n) => (n.to === "/" ? location.pathname === "/" : location.pathname.startsWith(n.to)))?.label || productName()} · ${productName()}`,
+      location.pathname === "/" ? t("app.name") : t("app.pageTitle", {
+        page: routeLabels.find((n) => (n.to === "/" ? location.pathname === "/" : location.pathname.startsWith(n.to)))?.label || t("app.name"),
+        product: t("app.name"),
+      }),
       appBadge,
     );
-  }, [location.pathname, appBadge]);
+  }, [location.pathname, appBadge, language]);
   useEffect(() => {
     if (appBadge !== undefined)
       void window.impoDesktop?.setBadge?.(appBadge).catch(() => {});
   }, [appBadge]);
-  const entryState = (to: string) => {
-    const selected =
-      to === "/"
-        ? location.pathname === "/"
-        : location.pathname.startsWith(to) &&
-          !(to === "/tasks" && location.pathname !== "/tasks");
-    const behind =
-      to === "/" && marks.mainChat?.kind === "count"
-        ? marks.mainChat.count
-        : to === "/gadgets"
-          ? counts?.gadgets
-          : to === "/tasks"
-            ? counts?.conversations
-            : undefined;
-    const waiting = !selected && behind ? behind : undefined;
-    const count = waiting === undefined ? undefined : badgeText(waiting);
-    const unread = !selected && to === "/feed" && marks.todayNew;
-    const attention = to === "/connections" ? connectionsExpired : 0;
-    return { selected, unread, count, waiting, attention };
-  };
-  const unreadLabel = (label: string, unread: unknown, count?: string, attention = 0, waiting?: number) =>
-    count
-      ? `${label}, ${waiting} unread messages`
-      : unread
-        ? `${label}, New posts`
-        : attention
-          ? reconnectLabel(label, attention)
-          : undefined;
-  const unreadEnd = (label: string, count: string | undefined, unread: unknown, attention: number) =>
-    count ? (
-      <span className="unread-count" aria-hidden="true" data-testid={`unread-${label}`}>
-        {count}
-      </span>
-    ) : unread ? (
-      <span className="unread-dot" aria-hidden="true" data-testid={`unread-${label}`} />
-    ) : attention ? (
-      attentionBadge(label, attention)
-    ) : undefined;
-  const attentionBadge = (label: string, attention: number) => (
-    <Badge variant="error" label={badgeText(attention)} aria-hidden data-testid={`attention-${label}`} />
-  );
-  const followLink = (to: string) => (event: ReactMouseEvent<Element>) => {
-    if (
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    )
-      return;
-    event.preventDefault();
-    navigate(tabDestination(to));
-  };
-  /** The desktop sidebar's row (Rebyte's compact style). */
-  const sideItem = ({ to, label, icon: Icon }: (typeof nav)[number]) => {
-    const { selected, unread, count, waiting, attention } = entryState(to);
-    return (
-      <SidebarItem
-        key={to}
-        href={`/app${to}`}
-        label={label}
-        ariaLabel={unreadLabel(label, unread, count, attention, waiting)}
-        icon={<Icon strokeWidth={1.75} />}
-        selected={selected}
-        collapsed={collapsed}
-        dot={!!unread}
-        count={count ?? (attention ? badgeText(attention) : undefined)}
-        endContent={unreadEnd(label, count, unread, attention)}
-        onClick={followLink(to)}
-      />
-    );
-  };
-  /** The phone menu's row. */
-  const item = ({ to, label, icon: Icon }: (typeof nav)[number]) => {
-    const { selected, unread, count, waiting, attention } = entryState(to);
-    return (
-      <SideNavItem
-        key={to}
-        href={`/app${to}`}
-        label={label}
-        aria-label={unreadLabel(label, unread, count, attention, waiting)}
-        icon={<Icon className="navigation-icon" strokeWidth={1.5} />}
-        isSelected={selected}
-        endContent={unreadEnd(label, count, unread, attention)}
-        onClick={followLink(to)}
-      />
-    );
-  };
-  const owner = profile.data?.displayName?.trim();
-  const account = (collapsed: boolean) => (
-    <SidebarAccount
-      name={owner || firstName}
-      collapsed={collapsed}
-      settingsOpen={location.pathname.startsWith("/settings")}
-      openPhoneApps={() => setPhoneApps(true)}
-      openSettings={() => navigate("/settings")}
-    />
-  );
-  const joinLabel = "Join a group";
-  const links = (
-    <>
-      <VStack gap={1} className="nav-group">
-        {nav.map((entry) => [
-          item(entry),
-          entry.to === "/feed" && (
-            <BrowserNavItem key="browser" onOpen={() => setMenu(false)} />
-          ),
-        ])}
-      </VStack>
-      <VStack gap={1} className="nav-group">
-        <p className="eyebrow nav-eyebrow">{navigation.group}</p>
-        {[pages["/tasks"]!, ...space].map(item)}
-        {offerJoin && (
-          <SideNavItem
-            label={joinLabel}
-            icon={<Users className="navigation-icon" strokeWidth={1.5} />}
-            onClick={() => join.start()}
-            data-testid="sidebar-join"
-          />
-        )}
-      </VStack>
-    </>
-  );
-  const bottom = (
-    <VStack className="sidebar-bottom" gap={3}>
-      <DesktopUpdateNavButton />
-      {navigation.rewind && (
-        <Button
-          label="Start Rewind"
-          variant="glass"
-          icon={<RewindMark />}
-          onClick={() => navigate("/rewind")}
-        />
-      )}
-      {account(false)}
-    </VStack>
-  );
-  // The sidebar's header is the space switch, the same as Main Chat's (contracts/family-everyday.md, One app, one
-  // owner at a time), so every page can switch; a choice closes the drawer, as a conversation does. Without the
-  // switch, a Family still says whose it is.
-  const heading = switchShown ? (
-    <OwnerSwitch align="start" collapsed={collapsed} onChosen={() => setDrawer(false)} />
-  ) : api.owner ? (
-    <a className="brand family-heading" href="/app/" aria-label={collapsed ? familyName ?? familyText.family : undefined}>
-      <span className="brand-mark family-heading-mark">
-        <FamilyMark size={18} />
-      </span>
-      {!collapsed && <span className="family-heading-name">{familyName ?? ""}</span>}
-    </a>
-  ) : (
-    <a className="brand" href="/app/" aria-label={collapsed ? productName() : undefined}>
-      <BrandMark />
-      {!collapsed && productName()}
-    </a>
-  );
-  const foldedCount = collapsed ? (counts?.conversations ?? 0) + (counts?.otherSpaces ?? 0) : 0;
-  const elsewhere = switchShown && counts?.otherSpaces ? counts.otherSpaces : 0;
-  const sidebarCount = !wide && !drawer ? counts?.sidebar ?? 0 : 0;
-  const menuCount = phone ? (menu ? 0 : counts?.sidebar ?? 0) : sidebarCount;
-  const withCount = (label: string, count: number) =>
-    count > 0 ? `${label}, ${count} unread messages` : label;
-  const sidebar = (
-    <>
-      <div className="sidebar-heading" data-collapsed={collapsed || undefined} data-switch={switchShown || undefined}>
-        {heading}
-        <span className="sidebar-heading-end">
-          {!collapsed && elsewhere > 0 && (
-            <OwnerSwitch align="start" otherSpaces={elsewhere} onChosen={() => setDrawer(false)} />
-          )}
-          <span className="button-mark">
-            <button
-              type="button"
-              className="sidebar-collapse"
-              aria-label={
-                !wide ? "Close sidebar" : collapsed ? withCount("Expand sidebar", foldedCount) : "Collapse sidebar"
-              }
-              title={!wide ? "Close sidebar" : collapsed ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"}
-              onClick={toggleSidebar}
-            >
-              {collapsed ? <ChevronRight /> : <ChevronLeft />}
-            </button>
-            {foldedCount > 0 && (
-              <span className="sidebar-item-count" aria-hidden data-testid="expand-sidebar-count">
-                {badgeText(foldedCount)}
-              </span>
-            )}
-          </span>
-        </span>
-      </div>
-      <div className="sidebar-nav">
-        <div className="sidebar-group">
-          {nav.map((entry) => [
-            sideItem(entry),
-            entry.to === "/feed" && (
-              <BrowserNavItem key="browser" collapsed={collapsed} onOpen={() => setDrawer(false)} />
-            ),
-          ])}
-        </div>
-        <div className="sidebar-group">
-          {collapsed ? (
-            <hr className="sidebar-divider" />
-          ) : (
-            <p className="sidebar-group-title">{navigation.group}</p>
-          )}
-          {space.map(sideItem)}
-          {offerJoin && (
-            <SidebarItem
-              label={joinLabel}
-              icon={<Users strokeWidth={1.75} />}
-              collapsed={collapsed}
-              testId="sidebar-join"
-              onClick={() => join.start()}
-            />
-          )}
-        </div>
-      </div>
-      {collapsed ? <div className="sidebar-spacer" /> : <SidebarConversations />}
-      <div className="sidebar-bottom" data-collapsed={collapsed || undefined}>
-        <DesktopUpdateNavButton iconOnly={collapsed} />
-        {/* Rewind records only in Personal: a Family has no record button. */}
-        {collapsed ? (
-          <>
-            {navigation.rewind && (
-              <SidebarTip collapsed label="Start Rewind">
-                <Button
-                  label="Start Rewind"
-                  isIconOnly
-                  variant="ghost"
-                  className="sidebar-icon-button"
-                  icon={<RewindMark size={22} />}
-                  onClick={() => navigate("/rewind")}
-                />
-              </SidebarTip>
-            )}
-            {account(true)}
-          </>
-        ) : (
-          <>
-            {navigation.rewind && (
-              <Button
-                label="Start Rewind"
-                variant="glass"
-                icon={<RewindMark />}
-                onClick={() => navigate("/rewind")}
-              />
-            )}
-            {account(false)}
-          </>
-        )}
-      </div>
-    </>
-  );
   return (
-    <MenuCount.Provider value={phone ? counts?.conversations ?? 0 : sidebarCount}>
-    <SidebarControl.Provider
-      value={
-        phone
-          ? null
-          : {
-              label: wide
-                ? collapsed
-                  ? "Expand sidebar"
-                  : "Collapse sidebar"
-                : "Open sidebar",
-              toggle: toggleSidebar,
-            }
-      }
-    >
-      {drawer && (
-        <div
-          className="sidebar-backdrop"
-          aria-hidden
-          onClick={() => setDrawer(false)}
-        />
-      )}
+    <SidebarControl.Provider value={{
+      label: t("app.spaces"),
+      toggle: () => navigate(SPACES_PATH),
+      pageButton: false,
+      columns: wide,
+      noMenu: true,
+    }}>
       <AppShell
         className="impo-shell"
-        data-sidebar={collapsed ? "collapsed" : "expanded"}
-        data-drawer={drawer ? "open" : "closed"}
-        style={
-          {
-            "--impo-sidebar-width": collapsed ? "54px" : "360px",
-          } as CSSProperties
-        }
+        data-wide-columns={wide || undefined}
+        data-settings-column={settingsColumn || undefined}
+        data-full-page={fullPage || undefined}
         height="fill"
         variant="section"
         mobileNav={false}
         contentPadding={0}
-        sideNav={
-          <nav
-            aria-label="Main navigation"
-            className="sidebar"
-            data-collapsed={collapsed || undefined}
-          >
-            {sidebar}
-          </nav>
-        }
+        sideNav={wide && !settingsColumn ? <AccountColumnSlot /> : undefined}
       >
         {fixture && (
           <p className="fixture-banner">
-            Local preview · synthetic account data
+            {t("app.localPreviewSyntheticAccountData")}
           </p>
         )}
-        <HStack
-          className="mobile-header"
-          padding={3}
-          paddingInline={4}
-          hAlign="between"
-          vAlign="center"
-        >
-          {/* The phone has no sidebar: its More menu opens under this header, whose leading side is the switch on
-              every page (Main Chat's centre on Main Chat), as the sidebar's header is on a wider window. */}
-          {location.pathname === "/" && switchShown ? (
-            <OwnerSwitch onChosen={() => setMenu(false)} />
-          ) : switchShown ? (
-            <OwnerSwitch align="start" onChosen={() => setMenu(false)} />
-          ) : location.pathname === "/" ? (
-            <HStack gap={2} vAlign="center">
-              <NavLink className="mobile-agent-name" to="/settings#agent">
-                <PersonalAgentAvatar profile={profile.data} />
-                <b>{personalAgentName()}</b>
-              </NavLink>
-            </HStack>
-          ) : api.owner ? (
-            <HStack gap={2} vAlign="center" className="family-heading">
-              <FamilyMark size={18} />
-              <b className="family-heading-name">{familyName ?? ""}</b>
-            </HStack>
-          ) : (
-            <HStack gap={2} vAlign="center">
-              <a className="brand" href="/app/">
-                <BrandMark />
-                Impo
-              </a>
-            </HStack>
-          )}
-          <HStack gap={1} vAlign="center" className="mobile-header-trailing">
-            {/* Main Chat's Auto read switch sits just before the menu, which keeps the corner. */}
-            {location.pathname === "/" && <AutoReadSwitch />}
-            {location.pathname === "/" && <ConversationCallButton target={conversationCallTarget({ mainChat: true, name: personalAgentName(), family: !callAvailable(activeOwner) })} />}
-            <span className="button-mark">
-              <Button
-                label={menu ? "Close navigation" : withCount("More navigation", menuCount)}
-                id="mobile-menu-button"
-                isIconOnly
-                icon={menu ? <X /> : <Menu />}
-                variant="ghost"
-                aria-expanded={menu}
-                aria-controls="mobile-navigation-menu"
-                onClick={() => setMenu(!menu)}
-              />
-              {menuCount > 0 && (
-                <span className="sidebar-item-count" aria-hidden data-testid="more-navigation-count">
-                  {badgeText(menuCount)}
-                </span>
-              )}
-            </span>
-          </HStack>
-        </HStack>
-        {menu && (
-          <VStack
-            as="nav"
-            aria-label="More navigation"
-            id="mobile-navigation-menu"
-            className="mobile-menu"
-            padding={4}
-            gap={5}
-          >
-            {elsewhere > 0 && (
-              <OwnerSwitch align="start" otherSpaces={elsewhere} onChosen={() => setMenu(false)} />
-            )}
-            {links}
-            {bottom}
-          </VStack>
-        )}
+        <BoostIntro />
         <FamilyNotice />
         <DesktopNotices />
         <PushBridge />
         <CommandPalette />
-        {phoneApps && <MobileDownloadDialog onClose={() => setPhoneApps(false)} />}
+        {macDesktop && <MacCommands />}
+        {detail && <CircleDetailsHeader active={detail} destination={tabDestination} />}
+        <GroupTabHeader.Provider value={groupHeader}>
+        <GroupAskProvider enabled={groupChatAvailable && location.pathname !== SPACES_PATH} startsOn={!!newCircle && sameOwner(newCircle.id, api.owner)}
+          inGroupChat={groupChatAvailable && location.pathname === "/"} locked={locked}>
         <Suspense fallback={<Loading />}>
-          <RetainedTabRoutes key={`${api.scope}:${fixture ? "fixture" : "live"}`} tabs={primaryTabs}>
+          <RetainedTabRoutes key={`${api.scope}:${fixture ? "fixture" : "live"}`} tabs={tabs}>
             <Route
               path="/call"
               element={callAvailable(activeOwner) ? <Call /> : <Navigate to="/" replace />}
@@ -804,146 +398,134 @@ function ShellFrame() {
             />
             <Route path="/gadgets/:pairingId" element={<Gadgets />} />
             <Route
+              path="/rewind/start"
+              element={<SpacePage path="/rewind/start"><RewindStart /></SpacePage>}
+            />
+            <Route
               path="/tasks/new"
-              element={<Chat key={`new-task:${location.search}`} newTask />}
+              element={api.owner ? <Navigate to="/tasks" replace /> : <Chat key={`new-task:${location.search}`} newTask />}
             />
             <Route
               path="/tasks/:taskId"
-              element={<Chat key={location.pathname} />}
+              element={<Suspense fallback={<ChatOpening />}><Chat key={location.pathname} /></Suspense>}
             />
             {extensions.pages.map(({ to, component: ExtensionPage }) => (
               <Route key={to} path={to} element={<ExtensionPage />} />
             ))}
             <Route path="/connections" element={<Connections />} />
             <Route path="/photos" element={<PhotosPage />} />
-            <Route path="/settings" element={<Settings />} />
+            <Route path="/files/:folderId?" element={<Drive />} />
+            <Route path="/settings" element={<Settings spaceOnly={spaceSettings} onLeave={settingsColumn ? showGroups : undefined} />} />
+            <Route path={SPACES_PATH} element={wide ? <Navigate to={lastGroupPage.current} replace /> : <SpacesPage root={phoneNav} />} />
+            <Route path={GROUP_RECOVERY_PATH} element={<GroupWorkRecovery />} />
+            <Route path="/toymix" element={<SpacePage path="/toymix"><Toymix /></SpacePage>} />
+            <Route path="/more" element={<Navigate to={spaceSettingsRoute("agent")} replace />} />
+            <Route path="/feed/*" element={<Navigate to="/" replace />} />
             <Route
               path="*"
               element={
-                <Page title="This page isn’t available.">
-                  <Button label="Go to Main Chat" href="/app/" />
+                <Page title={t("app.thisPageIsnTAvailable")}>
+                  <Button label={t("app.goMainChat")} href="/app/" />
                 </Page>
               }
             />
           </RetainedTabRoutes>
         </Suspense>
+        </GroupAskProvider>
+        </GroupTabHeader.Provider>
       </AppShell>
-      <VStack className="mobile-dock-backdrop" aria-hidden />
-      <HStack
-        as="nav"
-        aria-label="Mobile navigation"
-        className="mobile-dock"
-        hAlign="around"
-      >
-        {navigation.dock.map(({ to, label, icon: Icon }) => {
-          const { unread, count, waiting, attention } = entryState(to);
-          return (
-          <NavLink
-            key={to}
-            to={to}
-            end={to === "/"}
-            aria-label={unreadLabel(label, unread, count, attention, waiting) ?? label}
-            title={label}
-            className={({ isActive }) => (isActive ? "active" : "")}
-          >
-            <span className="dock-mark">
-              <Icon />
-              {count ? (
-                <span className="sidebar-item-count" aria-hidden data-testid={`dock-count-${label}`}>{count}</span>
-              ) : unread ? (
-                <span className="sidebar-item-dot" aria-hidden data-testid={`dock-dot-${label}`} />
-              ) : null}
-            </span>
-            <small>{label}</small>
-          </NavLink>
-          );
-        })}
-      </HStack>
     </SidebarControl.Provider>
-    </MenuCount.Provider>
   );
 }
 /** Once, after the open Family went: in the app, or on setup for someone who had only that Family. */
-function FamilyNotice() {
+function FamilyNotice({ setup = false }: { setup?: boolean }) {
   const { notice, dismissNotice } = useActiveOwner();
-  if (!notice) return null;
+  const shown = useFamilyShown();
+  const recoveryPage = useLocation().pathname === GROUP_RECOVERY_PATH;
   return (
-    <Banner
-      status="warning"
-      title={notice}
-      collapsible={false}
-      isDismissable
-      onDismiss={dismissNotice}
-      className="family-notice"
-      data-testid="family-notice"
-    />
-  );
-}
-/** The original full-colour mark on its paper tile, never tinted by the interface. */
-function BrandMark() {
-  return (
-    <span className="brand-mark">
-      <ImpoMark />
-    </span>
+    <>
+      {notice && <Banner
+        status="warning"
+        title={notice}
+        collapsible={false}
+        isDismissable
+        onDismiss={dismissNotice}
+        className="family-notice"
+        data-testid="family-notice"
+      />}
+      {!recoveryPage && (!shown || setup) && <GroupWorkLink />}
+    </>
   );
 }
 function ProfileGate() {
   const profile = useProfile();
-  useRegionSync(profile);
   useErrorReportingAccount(profile.data?.accountId);
-  const { signOut, firstName } = useSession();
+  const { api, signOut, firstName } = useSession();
   const holdPrompts = useContext(PromptsHeld);
   const { owner, spaces, settingUp, switchTo } = useActiveOwner();
+  const recoveryPage = useLocation().pathname === GROUP_RECOVERY_PATH;
   // Profile links are Personal only (contracts/family.md, Profile).
   const inFamily = !!owner;
   // The join asks for the AI choice itself (contracts/family-everyday.md, Invite codes).
-  const joining = useFamilyJoin().state.open;
+  const join = useFamilyJoin().state;
+  const joining = join.open;
+  const gate = profileGateState(!!profile.data, spaces.ready, profile.error);
+  const refusedClient = useRef<ImpoClient>(undefined);
+  useEffect(() => {
+    if (gate !== "refused" || refusedClient.current === api) return;
+    refusedClient.current = api;
+    void signOut().catch(() => {});
+  }, [gate, api, signOut]);
+  const nameRequired = needsDisplayName(profile.data);
+  const { editsAgent } = groupPermissions(api.owner, useOpenGroupRole());
+  useRegionSync(profile, editsAgent && profile.isFetchedAfterMount && !nameRequired && !joining);
   // Someone who joined with a code and never set up their own Impo has only the Family.
   const familyOnly = profile.data ? familyOnlyProfile(profile.data) : spaces.familyOnly;
   const holdPhonePrompt = useContext(HoldPhonePrompt);
   const holdForFirstChat = useRef(false);
   useEffect(() => {
     if (profile.data?.onboarded === false) holdForFirstChat.current = true;
-    holdPhonePrompt(!profile.data || joining || familyOnly || holdForFirstChat.current);
-  }, [holdPhonePrompt, joining, familyOnly, profile.data]);
+    holdPhonePrompt(!profile.data || gate === "refused" || nameRequired || joining || familyOnly || holdForFirstChat.current);
+  }, [holdPhonePrompt, joining, familyOnly, nameRequired, profile.data, gate]);
   // Someone with only a Family is always in it, also when the space kept on this device was Personal.
-  const enteringFamily = familyOnly && !inFamily && !settingUp;
+  const enteringFamily = gate === "profile" && familyOnly && !inFamily && !settingUp && !joining && !nameRequired && !recoveryPage;
   const contexts = useContexts(enteringFamily);
-  const familyRead = useFamily(enteringFamily);
+  const familyRead = useFamily(enteringFamily && !contexts.data);
   const refused = useContext(Refusals);
   const listed = contexts.data?.contexts;
   const onlyFamily = autoEnterFamily(listed, familyRead.data?.family, refused);
-  // Every Family there refused them this launch: setup with the notice, not a loop of switches.
-  const stayOut = !onlyFamily && !!autoEnterFamily(listed, familyRead.data?.family, noRefusals);
+  const membershipAnswered = !!listed || (contexts.isError && familyRead.isSuccess);
   useEffect(() => {
     if (enteringFamily && onlyFamily) switchTo(onlyFamily);
   }, [enteringFamily, onlyFamily, switchTo]);
-  // A cold start opens the last space with its kept look before any network answer (contracts/family-everyday.md,
-  // The switch's look); this launch's profile can then only take it away.
-  if (profile.isPending)
-    return spaces.ready ? (
-      <>
-        <SpaceKeeper />
-        <Shell />
-      </>
-    ) : (
-      <AppOpening label="Opening your space…" />
-    );
-  if (profile.error)
+  if (gate === "refused")
     return (
       <VStack padding={8}>
-        <ErrorNotice
-          error={profile.error}
-          retry={() => void profile.refetch()}
-        />
-        <Button label="Sign out" onClick={() => void signOut()} />
+        <ErrorNotice error={t("client.pleaseSignAgain")} />
+        <Button label={t("settings.signOut")} onClick={() => void signOut().catch(() => {})} />
       </VStack>
     );
-  if (enteringFamily && !stayOut) {
-    const failed = contexts.error && familyRead.error;
-    const none = contexts.isSuccess && familyRead.isSuccess;
-    // With no Family either, they set up their own Impo below.
-    if (!none || onlyFamily)
+  if (recoveryPage && !joining && (gate === "opening" || profile.data?.aiConsent === false || profile.data?.onboarded === false || nameRequired))
+    return <><SpaceKeeper ready={false} /><GroupWorkRecovery allowRetry={profile.data?.aiConsent !== false} /></>;
+  if (nameRequired && !joining && profile.data)
+    return <RequiredName agent={personalAgentName()} />;
+  const behindJoin = nameRequired || join.step === "name";
+  return (
+    <>
+      {behindJoin
+        ? join.step === "name" ? null : <AppOpening label={t("app.openingYourGroup")} />
+        : gate === "opening"
+          ? profile.error
+            ? <VStack padding={8}><ErrorNotice error={t("app.couldnTRefreshProfile")} retry={() => void profile.refetch()} /></VStack>
+            : <AppOpening label={t("app.openingYourSpace")} />
+          : profileContent(profile.data)}
+      <SignedInJoin />
+    </>
+  );
+
+  function profileContent(profile: ReturnType<typeof useProfile>["data"]) {
+    if (enteringFamily && (!membershipAnswered || onlyFamily)) {
+      const failed = contexts.error && familyRead.error;
       return (
         <>
           <SpaceKeeper ready={false} />
@@ -952,7 +534,7 @@ function ProfileGate() {
               <>
                 <ErrorNotice error={contexts.error} />
                 <Button
-                  label="Try again"
+                  label={t("app.tryAgain")}
                   variant="ghost"
                   onClick={() => {
                     void contexts.refetch();
@@ -961,52 +543,44 @@ function ProfileGate() {
                 />
               </>
             ) : (
-              <Loading label="Opening your group…" />
+              <Loading label={t("app.openingYourGroup")} />
             )}
           </VStack>
-          <SignedInJoin />
         </>
       );
-  }
-  // No AI work before the account agrees, new accounts included; a missing field (older server) is not a refusal.
-  if (profile.data.aiConsent === false && !joining)
+    }
+    // No AI work before the account agrees, new accounts included; a missing field (older server) is not a refusal.
+    if (profile?.aiConsent === false && !joining)
+      return (
+        <>
+          <SpaceKeeper ready={false} />
+          <AIConsentGate settings={(close) => <Suspense fallback={<Loading />}><Settings accountOnly onLeave={close} /></Suspense>} />
+        </>
+      );
+    if (profile && !profile.onboarded && !inFamily) {
+      return (
+        <>
+          <SpaceKeeper ready={false} />
+          <FamilyNotice setup />
+          {joining ? <AppOpening label={t("app.openingYourGroup")} /> : <CompletePersonalSetup />}
+        </>
+      );
+    }
     return (
       <>
-        <SpaceKeeper ready={false} />
-        <AIConsentGate
-          deleteAccount={(close) => (
-            <Suspense fallback={<Loading />}>
-              <DeleteAccount close={close} />
-            </Suspense>
-          )}
-        />
-      </>
-    );
-  if (!profile.data.onboarded && !inFamily) {
-    return (
-      <>
-        <SpaceKeeper ready={false} />
-        <SignedInJoin />
-        <FamilyNotice />
-        {joining ? <AppOpening label="Opening your group…" /> : <CompletePersonalSetup />}
+        <SpaceKeeper />
+        <Shell />
+        {!holdPrompts && !inFamily && !joining && profile?.onboarded && needsLinksPrompt(profile) && (
+          <ProfileLinksPrompt profile={profile} suggestedName={firstName} />
+        )}
       </>
     );
   }
-  return (
-    <>
-      <SpaceKeeper />
-      <Shell />
-      {!holdPrompts && !inFamily && profile.data.onboarded && needsLinksPrompt(profile.data) && (
-        <ProfileLinksPrompt profile={profile.data} suggestedName={firstName} />
-      )}
-      <SignedInJoin />
-    </>
-  );
 }
 function CompletePersonalSetup() {
   const { api } = useSession();
   const cache = useQueryClient();
-  const { setSettingUp } = useActiveOwner();
+  const { setSettingUp, settingUpFrom, switchTo } = useActiveOwner();
   const [error, setError] = useState<unknown>();
   const [attempt, setAttempt] = useState(0);
   const started = useRef(-1);
@@ -1015,7 +589,7 @@ function CompletePersonalSetup() {
     started.current = attempt;
     void saveProfile(api, cache, { onboarded: true, linksPrompted: true }).then((profile) => {
       if (api.controller.signal.aborted) return;
-      if (!profile.onboarded) throw new Error("Couldn't open your chat.");
+      if (!profile.onboarded) throw new Error(t("app.couldnTOpenYourChat"));
       setSettingUp(false);
     }).catch((cause: unknown) => {
       if (!api.controller.signal.aborted) setError(cause);
@@ -1025,8 +599,9 @@ function CompletePersonalSetup() {
   return error ? (
     <VStack className="onboarding" hAlign="center" vAlign="center" gap={3}>
       <ErrorNotice error={error} retry={() => { setError(undefined); setAttempt(attempt + 1); }} />
+      {settingUpFrom && <Button label={t("aIConsent.notNow")} variant="secondary" onClick={() => switchTo(settingUpFrom)} />}
     </VStack>
-  ) : <AppOpening label="Opening your chat…" />;
+  ) : <AppOpening label={t("app.openingYourChat")} />;
 }
 /**
  * Keeps this device's look of each space up to date and lets this launch's reads take away what they no longer list
@@ -1035,44 +610,81 @@ function CompletePersonalSetup() {
  */
 function SpaceKeeper({ ready = true }: { ready?: boolean }) {
   const profile = useProfile();
-  const { owner, spaces, keep, switchTo, showNotice } = useActiveOwner();
+  const { owner, spaces, keep, switchTo, showNotice, dropFamily, keepMemberships } = useActiveOwner();
   const shown = useFamilyShown();
   const contexts = useContexts(shown);
-  const read = useFamily(shown && !!owner);
-  const members = useFamilyMembers(shown && !!owner);
+  const accountUnread = useAccountUnread();
+  const activity = accountUnread?.groupActivity;
+  const messageSync = useMessageSyncState();
+  const engine = useMessageSync();
+  const messageRows = accountUnread?.spaces;
+  const messageContexts = accountUnread?.groupContexts;
+  const chatReader = profile.data?.accountId ?? messageRows?.[0]?.ownerId ??
+    messageContexts?.find((context) => context.kind === "personal")?.ownerId;
+  const read = useFamily(shown && (!!owner || ready));
+  const members = useFamilyMembers(shown && (!!owner || (ready && !!read.data?.family)));
   const switchShown = useOwnerSwitchShown();
   // Read when the Family goes, so the effects below do not run again for every profile or kept-state change.
   const personal = useRef(true);
   personal.current = hasPersonal(profile.data, spaces.familyOnly);
   const fallBack = useCallback(() => {
     switchTo(undefined);
-    showNotice(lostFamilyNotice("unavailable", personal.current));
+    showNotice(lostFamilyNotice("unavailable"));
   }, [switchTo, showNotice]);
   useEffect(() => {
     if (!profile.data) return;
     const data = profile.data;
     keep((spaces) => {
       let next = takenByProfile(spaces, data);
-      if (!owner) next = keepPersonal(next, data);
+      if (owner && familyEnabled(data)) next = keepFamily(next, owner, { familyChat: mainChatPreview(data) });
       return keepFlags(next, { familyOnly: familyOnlyProfile(data), ready, switch: switchShown });
     });
     // The gate closed: the open Family goes, with the notice.
-    if (owner && !familyEnabled(data)) fallBack();
-  }, [profile.data, owner, ready, switchShown, keep, fallBack]);
+    if (!familyEnabled(data) && profile.isFetchedAfterMount) {
+      keepMemberships([]);
+      if (owner) {
+        dropFamily(owner);
+        fallBack();
+      }
+    }
+  }, [profile.data, profile.isFetchedAfterMount, owner, ready, switchShown, keep, fallBack, dropFamily, keepMemberships]);
   useEffect(() => {
     const listed = contexts.data?.contexts;
-    if (!listed) return;
-    keep((spaces) => keepContexts(spaces, listed));
+    if (!shown || !listed || !contexts.isSuccess || !contexts.isFetchedAfterMount) return;
+    keepMemberships(listed);
     if (!stillListed(owner, listed)) fallBack();
-  }, [contexts.data, owner, keep, fallBack]);
+  }, [shown, contexts.data, contexts.isSuccess, contexts.isFetchedAfterMount, owner, keepMemberships, fallBack]);
+  useEffect(() => {
+    keep((spaces) => keepGroupActivity(spaces, activity));
+  }, [activity, contexts.data, keep]);
+  useEffect(() => {
+    const messages = messageSync.complete
+      ? new Map(Object.keys(spaces.chatPreviews ?? {}).map((key) => [key, null]))
+      : spaceLastMessages(messageRows, messageContexts);
+    keep((spaces) => keepSpaceLastMessages(spaces, messages, chatReader));
+  }, [messageRows, messageContexts, contexts.data, chatReader, keep, messageSync.complete, spaces.chatPreviews]);
+  useEffect(() => {
+    if (!messageSync.confirmed) return;
+    for (const id of Object.keys(spaces.families)) {
+      if (engine?.revoked(id)) dropFamily(id);
+    }
+    if (owner && engine?.revoked(owner)) fallBack();
+  }, [engine, messageSync.confirmed, messageSync.spaces, spaces.families, owner, dropFamily, fallBack]);
   useEffect(() => {
     const family = read.data?.family;
-    if (owner && family && sameOwner(family.id, owner)) keep((spaces) => keepFamily(spaces, owner, { name: family.name }));
-  }, [read.data, owner, keep]);
-  useEffect(() => {
     const list = members.data?.members;
-    if (owner && list) keep((spaces) => keepFamily(spaces, owner, { members: list }));
-  }, [members.data, owner, keep]);
+    keep((spaces) => {
+      let next = list ? keepMembers(spaces, owner, family?.id, list) : spaces;
+      if (owner && family && sameOwner(family.id, owner)) {
+        const count = !list || read.dataUpdatedAt > members.dataUpdatedAt ? family.members : undefined;
+        next = keepFamily(next, owner, {
+          name: family.name, role: family.role, count, picture: parseGroupPicture(family.picture),
+          ...(typeof family.boosted === "boolean" ? { boosted: family.boosted } : {}),
+        });
+      }
+      return next;
+    });
+  }, [members.data, members.dataUpdatedAt, read.data, read.dataUpdatedAt, owner, keep]);
   return null;
 }
 /** True while the add-phone prompt is open, so the links prompt waits for it. */
@@ -1081,18 +693,79 @@ const PromptsHeld = createContext(false);
 const Refusals = createContext<RefusedFamilies>(noRefusals);
 /** A join, or someone with only a Family, sees no add-phone prompt while it runs. */
 const HoldPhonePrompt = createContext<(hold: boolean) => void>(() => {});
-/**
- * The signed-in account and its open space (contracts/family.md, Active context). The Desktop connection belongs to
- * the person; everything below `OwnedAccount` belongs to one owner and is mounted again, with its own client and
- * caches, on every switch. A cold start opens the space kept on this device at once (spaces.ts); this launch's reads
- * can only take it away.
- */
 function Account({ session }: { session: Session }) {
+  const [queries] = useState(() => new OwnerQueries(session.fixture ? undefined : session.account));
+  const automaticPro = chineseInterface(useInterfaceLanguage().language);
+  const previousAutomaticPro = useRef(automaticPro);
+  useEffect(() => {
+    if (previousAutomaticPro.current === automaticPro) return;
+    previousAutomaticPro.current = automaticPro;
+    void queries.refreshModelPreferences(session.api.controller.signal);
+  }, [automaticPro, queries, session.api]);
+  useLayoutEffect(() => () => closeChatDelivery(session.api), [session.api]);
+  const purgeFile = useCallback((owner: string | undefined, fileId: string) => {
+    queries.purgeChatFile(owner, fileId);
+    forgetSentFile(session.account, fileId);
+    return removeDownloads(ownerScope(session.account, owner), [fileId]);
+  }, [queries, session.account]);
+  return <MessageSyncProvider api={session.api} enabled={!session.fixture} purgeFile={purgeFile}>
+    <DriveWritingProvider api={session.api} queries={queries}>
+      <AccountSpaces session={session} queries={queries} />
+    </DriveWritingProvider>
+  </MessageSyncProvider>;
+}
+
+function AccountSpaces({ session, queries }: { session: Session; queries: OwnerQueries }) {
+  const messageSync = useMessageSync();
+  const driveWriting = useDriveWritingStore();
+  const navigate = useNavigate();
   const [spaces, setSpaces] = useState<KeptSpaces>(() => readSpaces(session.account, browserStorage()));
   const [owner, setOwner] = useState<string | undefined>(() => launchOwner(spaces));
+  const currentSpaces = useRef(spaces);
+  currentSpaces.current = spaces;
+  const groupScroll = useRef(0);
+  const columnMemory = useMemo(() => ({
+    scroll: groupScroll,
+  }), []);
+  useEffect(() => {
+    queries.account.mount();
+    return () => {
+      queries.account.unmount();
+      queries.clear();
+    };
+  }, [queries]);
+  const cacheForOwner = useCallback((id?: string) => queries.forOwner(id), [queries]);
+  const [storageGeneration, setStorageGeneration] = useState(0);
+  const clients = useMemo(() => new OwnerClients(session.api), [session.api, storageGeneration]);
+  const dropFamily = useCallback((id: string) => {
+    const group = id.toLowerCase();
+    revokeChatOwner(session.api, group);
+    clients.drop(group);
+    driveWriting?.holdOwner(group);
+    queries.drop(id);
+    forgetDriveScope(ownerScope(session.account, group));
+    setSpaces((current) => forgetFamily(rememberGroupRecovery(current, group), group));
+  }, [queries, session.api, session.account, driveWriting, clients]);
+  const keepMemberships = useCallback((contexts: OwnerContext[]) => {
+    const owners = familyContexts(contexts).map((context) => context.ownerId);
+    const lost = new Set(Object.keys(currentSpaces.current.families).filter((id) => !stillListed(id, contexts)));
+    try {
+      for (const id of unlistedChatGroups(localStorage, session.account, owners))
+        if (!Object.hasOwn(currentSpaces.current.recoveryGroups ?? {}, id)) lost.add(id);
+    } catch {}
+    for (const id of lost) dropFamily(id);
+    queries.retainGroups(owners);
+    pruneGroupDrives(session.account, owners);
+    setSpaces((current) => {
+      const known = keepContexts(current, contexts);
+      return known.membershipsKnown ? known : { ...known, membershipsKnown: true };
+    });
+  }, [queries, session.account, dropFamily]);
   const [desktopReady, setDesktopReady] = useState(false);
   const [notice, setNotice] = useState<string>();
+  const [newCircle, setNewCircle] = useState<Family>();
   const [settingUp, setSettingUp] = useState(false);
+  const [settingUpFrom, setSettingUpFrom] = useState<string>();
   // Above the owner's caches, so it outlives the switch back to Personal; a new launch or a sign-out (a new Account)
   // forgets it (contracts/family.md, Active context).
   const [refused, setRefused] = useState<RefusedFamilies>(noRefusals);
@@ -1103,59 +776,166 @@ function Account({ session }: { session: Session }) {
   const keep = useCallback((change: (spaces: KeptSpaces) => KeptSpaces) => setSpaces(change), []);
   const switchTo = useCallback((next: string | undefined) => {
     setNotice(undefined);
+    setNewCircle((circle) => circle && sameOwner(circle.id, next) ? circle : undefined);
     setOwner((current) => (sameOwner(current, next) ? current : next));
     setSpaces((current) => keepOwner(current, next));
     // Every switch into a Family is an explicit way in (the auto-enter never picks a refused one): it may try again.
     if (next) setRefused((current) => allow(current, next));
     // Opening a Family ends the setup the switch started; finishing it stays in Personal.
-    if (next) setSettingUp(false);
+    if (next) {
+      setSettingUp(false);
+      setSettingUpFrom(undefined);
+    }
   }, []);
+  const joinFamily = useCallback((family: Family) => {
+    messageSync?.joined(family.id);
+    queries.drop(family.id);
+    void queries.account.invalidateQueries({ queryKey: ["family", "contexts"] });
+    void queries.account.invalidateQueries({ queryKey: ["family-invites"] });
+    const joined = queries.forOwner(family.id);
+    joined.setQueryData<FamilyRead>(["family", "family"], { family });
+    void joined.invalidateQueries({ refetchType: "none" });
+    switchTo(family.id);
+    setSpaces((current) => keepJoinedFamily(current, family));
+  }, [messageSync, queries, switchTo]);
   const showNotice = useCallback((text: string) => setNotice(text), []);
-  const setUp = useCallback((on: boolean) => setSettingUp(on), []);
+  const setUp = useCallback((on: boolean) => {
+    setSettingUp(on);
+    setSettingUpFrom(on ? owner : undefined);
+  }, [owner]);
   const active = useMemo<ActiveOwner>(
     () => ({
       owner,
       switchTo,
+      joinFamily,
+      dropFamily,
+      keepMemberships,
+      cacheForOwner,
+      newCircle,
+      setNewCircle,
       notice,
       showNotice,
       dismissNotice: () => setNotice(undefined),
       spaces,
       keep,
       settingUp,
+      settingUpFrom,
       setSettingUp: setUp,
     }),
-    [owner, switchTo, notice, showNotice, spaces, keep, settingUp, setUp],
+    [owner, switchTo, joinFamily, dropFamily, keepMemberships, cacheForOwner, newCircle, notice, showNotice, spaces, keep, settingUp, settingUpFrom, setUp],
   );
-  const ownedSession = useMemo<Session>(
-    () => ({ ...session, api: session.api.forOwner(owner) }),
-    [session, owner],
-  );
+  const ownedApi = useMemo(() => clients.get(owner), [clients, owner]);
+  const storageActions = useMemo(() => ({
+    clearFiles: async () => {
+      const clear = clearDownloads(session.account);
+      forgetSentFiles();
+      stickerStore.clearDownloads();
+      await Promise.all([clear, queries.discardDownloads()]);
+    },
+    resetChats: async () => {
+      clients.close();
+      try { await resetAccountChatStorage(session.account); await messageSync?.resetLocal(); }
+      finally { setStorageGeneration((value) => value + 1); }
+    },
+  }), [messageSync, clients, session.account, queries]);
+  useEffect(() => {
+    const trim = () => {
+      if (document.visibilityState === "hidden") void trimDownloads().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", trim);
+    return () => document.removeEventListener("visibilitychange", trim);
+  }, []);
+  useEffect(() => {
+    const close = () => clients.close();
+    session.api.controller.signal.addEventListener("abort", close, { once: true });
+    return () => {
+      session.api.controller.signal.removeEventListener("abort", close);
+      close();
+    };
+  }, [clients, session.api]);
+  useEffect(() => {
+    if (session.api.controller.signal.aborted) return;
+    const writing = chatDeliveryClient(session.api, owner);
+    writing.onAiConsentRequired = () => ownedApi.onAiConsentRequired?.();
+    const chat = owner ? chatOutgoingCommands(session.api, owner, "main") : undefined;
+    return () => {
+      writing.onAiConsentRequired = undefined;
+      chat?.leave();
+    };
+  }, [session.api, owner, ownedApi]);
+  const ownedSession = useMemo<Session>(() => ({ ...session, api: ownedApi }), [session, ownedApi]);
   // A refused request has no profile here: the kept state says whether the person had only a Family.
   const unavailable = () => {
-    if (owner) setRefused((current) => refuse(current, owner));
+    if (owner) {
+      setRefused((current) => refuse(current, owner));
+      dropFamily(owner);
+    }
     switchTo(undefined);
-    setNotice(lostFamilyNotice("unavailable", hasPersonal(undefined, spaces.familyOnly)));
+    navigate("/", { replace: true });
+    setNotice(lostFamilyNotice("unavailable"));
   };
   const fallBack = useRef(unavailable);
   fallBack.current = unavailable;
+  const currentOwner = useRef(owner);
+  currentOwner.current = owner;
+  useLayoutEffect(() => {
+    const onLoss = (group: string) => {
+      if (sameOwner(currentOwner.current, group)) fallBack.current();
+      else dropFamily(group);
+    };
+    const stop = watchUnavailableChatOwner(session.api, onLoss);
+    if (driveWriting) driveWriting.onOwnerUnavailable = onLoss;
+    return () => {
+      stop();
+      if (driveWriting?.onOwnerUnavailable === onLoss) driveWriting.onOwnerUnavailable = undefined;
+    };
+  }, [session.api, driveWriting, dropFamily]);
+  const activeClient = useRef(ownedSession.api);
+  activeClient.current = ownedSession.api;
   useEffect(() => {
-    if (owner) ownedSession.api.onOwnerUnavailable = () => fallBack.current();
+    if (!owner) return;
+    const { api } = ownedSession;
+    api.onOwnerUnavailable = () => {
+      if (activeClient.current !== api || api.controller.signal.aborted) return;
+      api.onOwnerUnavailable = undefined;
+      fallBack.current();
+    };
+    return () => { api.onOwnerUnavailable = undefined; };
   }, [ownedSession, owner]);
+  const cache = cacheForOwner(owner);
+  const accountRequests = useMemo(() => ({ api: session.api, cache: queries.account }), [session.api, queries]);
   return (
     <>
       <SessionContext.Provider value={session}>
         <DesktopSession onReady={setDesktopReady} />
+        <NotificationPreferenceSync api={session.api} cache={queries.account} />
       </SessionContext.Provider>
+      <AccountRequestsContext.Provider value={accountRequests}>
       <ActiveOwnerProvider value={active}>
         <AccountUnreadProvider value={unread}>
           <Refusals.Provider value={refused}>
             <DesktopRewindProvider ready={desktopReady}>
-              <OwnedAccount key={owner ?? "personal"} session={ownedSession} />
+              <SpacesColumnMemory.Provider value={columnMemory}>
+                <PresenceProvider api={session.api}>
+                  <LocalStorageActions.Provider value={storageActions}>
+                    <AccountColumn column={
+                      <SessionContext.Provider value={ownedSession}>
+                        <QueryClientProvider client={cache}>
+                          <SpacesColumn />
+                        </QueryClientProvider>
+                      </SessionContext.Provider>
+                    }>
+                      <OwnedAccount key={`${storageGeneration}:${owner ?? "personal"}`} session={ownedSession} cache={cache} queries={queries} />
+                    </AccountColumn>
+                  </LocalStorageActions.Provider>
+                </PresenceProvider>
+              </SpacesColumnMemory.Provider>
               <DesktopRewindWindow />
             </DesktopRewindProvider>
           </Refusals.Provider>
         </AccountUnreadProvider>
       </ActiveOwnerProvider>
+      </AccountRequestsContext.Provider>
     </>
   );
 }
@@ -1166,57 +946,51 @@ function browserStorage() {
     return undefined;
   }
 }
-function OwnedAccount({ session }: { session: Session }) {
-  const [cache] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            // The change stream (contracts/sync.md) invalidates what changed and realigns after a
-            // reconnect, so focus and network events never refetch; a read older than five minutes
-            // is still re-read when a screen shows it, in case the stream was down.
-            staleTime: 300_000,
-            retry: (count, error) =>
-              count < 2 && (!(error instanceof ApiError) || error.retryable),
-            refetchOnWindowFocus: false,
-            refetchOnReconnect: false,
-          },
-          mutations: { retry: false },
-        },
-      }),
-  );
+function OwnedAccount({ session, cache, queries }: { session: Session; cache: QueryClient; queries: OwnerQueries }) {
   // Another device withdrew AI consent: the profile read shows the disclosure (contracts/client-protocol.md).
   useEffect(() => {
     session.api.onAiConsentRequired = () => void cache.invalidateQueries({ queryKey: ["/profile"] });
-  }, [session, cache]);
+  }, [session.api, cache]);
   useEffect(
     () => () => {
-      session.api.close();
-      void cache.cancelQueries();
-      cache.clear();
+      queries.suspend(cache);
       forgetSentFiles();
     },
-    [session, cache],
+    [session.api, cache, queries],
   );
   return (
     <SessionContext.Provider value={session}>
       <QueryClientProvider client={cache}>
         {!session.api.owner && window.impoDesktop && <DesktopRewindCache />}
         <AccountSync>
-          <AccountRecovery>
-            <ProfileGate />
-          </AccountRecovery>
+          <DriveUploadsProvider>
+            <DriveWritingReconnect />
+            <AccountRecovery>
+              <ProfileGate />
+            </AccountRecovery>
+          </DriveUploadsProvider>
         </AccountSync>
       </QueryClientProvider>
     </SessionContext.Provider>
   );
 }
-function SignedInAccount() {
-  const { getToken, userId, sessionId } = useAuth();
-  const { user } = useUser();
-  const clerk = useClerk();
-  const token = useRef(getToken);
-  token.current = getToken;
+type ClerkLogin = {
+  identity: KeptLogin;
+  clerk: ReturnType<typeof useClerk>;
+  getToken: ReturnType<typeof personalSessionToken>;
+  user: ReturnType<typeof useUser>["user"];
+};
+
+function SignedInAccount({ identity, login, awaitLogin, restoring, openPhone, clearLogin }: {
+  identity: KeptLogin;
+  login?: ClerkLogin;
+  awaitLogin: () => Promise<ClerkLogin | undefined>;
+  restoring: boolean;
+  openPhone: () => void;
+  clearLogin: (identity: KeptLogin) => void;
+}) {
+  const { account: userId, sessionId } = identity;
+  const user = login?.user;
   // Only a verified number counts, as on iOS and Android.
   const verifiedPhones = user?.phoneNumbers.filter(
     (entry) => entry.verification.status === "verified",
@@ -1226,66 +1000,68 @@ function SignedInAccount() {
       ?.phoneNumber ||
     verifiedPhones?.[0]?.phoneNumber ||
     "";
-  const [binding, setBinding] = useState<"prompt" | "settings">();
-  const [phonePromptHeld, setPhonePromptHeld] = useState(true);
-  const join = useFamilyJoin();
-  const shownBinding = binding === "prompt" && (phonePromptHeld || join.state.open) ? undefined : binding;
-  const prompted = useRef(false);
-  useEffect(() => {
-    if (!user || prompted.current) return;
-    prompted.current = true;
-    if (!phone && !user.unsafeMetadata[phonePromptSkippedKey])
-      setBinding("prompt");
-  }, [user, phone]);
-  const session = useMemo<Session>(() => {
-    const api = new ImpoClient(
-      userId!,
-      personalSessionToken(clerk, (options) => token.current(options)),
-    );
-    return {
-      api,
-      account: userId!,
-      email: user?.primaryEmailAddress?.emailAddress || phone,
-      phone,
-      firstName: user?.firstName?.trim() || "",
-      addPhone: () => setBinding("settings"),
-      fixture: false,
-      manageAccount: () => clerk.openUserProfile(),
-      signOut: async () => {
-        await window.impoDesktop?.disconnect(userId!);
-        await revokePush(api);
-        api.close();
-        closeVoiceStandby();
-        clearAccountStorage(userId!, localStorage);
-        await clerk.signOut({ redirectUrl: "/app/" });
-      },
-    };
-  }, [
-    userId,
-    sessionId,
-    user?.primaryEmailAddress?.emailAddress,
+  const api = useMemo(() => new ImpoClient(userId, async (refresh) => {
+    const current = await awaitLogin();
+    if (!current || !matchesLogin(current.identity, identity)) return null;
+    const token = await current.getToken(refresh).catch(() => null);
+    if (!token || current.clerk.session?.id !== sessionId)
+      throw new ApiError(t("client.couldNotReachImpoCheck"));
+    return token;
+  }), [userId, sessionId, awaitLogin]);
+  const session: Session = useMemo(() => ({
+    api,
+    account: userId,
+    email: user?.primaryEmailAddress?.emailAddress || phone,
     phone,
-    user?.firstName,
-  ]);
+    firstName: user?.firstName?.trim() || "",
+    signInName: signInDisplayName(user?.firstName, user?.lastName),
+    addPhone: login ? openPhone : undefined,
+    fixture: false,
+    restoring,
+    manageAccount: () => login?.clerk.openUserProfile({
+      appearance: { elements: {
+        avatarImageActionsUpload: { display: "none" },
+        [user?.phoneNumbers.length ? "profileSectionPrimaryButton__phoneNumbers" : "profileSection__phoneNumbers"]: { display: "none" },
+      } },
+    }),
+    signOut: async () => {
+      api.close();
+      clearLogin(identity);
+    },
+  }), [api, userId, user, phone, openPhone, login, restoring, clearLogin]);
+  const clerkPhoto = user?.hasImage ? user.imageUrl : undefined;
+  const [uploadedPhoto, setUploadedPhoto] = useState<{ url: string; previous?: string }>();
+  const photoURL = uploadedPhoto && uploadedPhoto.previous === clerkPhoto ? uploadedPhoto.url : clerkPhoto;
+  const sameLogin = () => login?.clerk.user?.id === userId && login?.clerk.session?.id === sessionId;
+  const accountPhoto = user ? {
+    url: photoURL,
+    save: async (jpeg: Blob) => {
+      if (!sameLogin()) throw new DOMException(undefined, "AbortError");
+      const file = new File([jpeg], "avatar.jpg", { type: "image/jpeg" });
+      const saved = await user.setProfileImage({ file });
+      if (!sameLogin()) return;
+      if (saved.publicUrl) setUploadedPhoto({ url: saved.publicUrl, previous: clerkPhoto });
+      void user.reload().catch(() => undefined);
+      void session.api.get("/contexts").catch(() => undefined);
+    },
+    remove: async () => {
+      if (!sameLogin()) throw new DOMException(undefined, "AbortError");
+      await user.setProfileImage({ file: null });
+      if (!sameLogin()) return;
+      setUploadedPhoto(undefined);
+      void user.reload().catch(() => undefined);
+      void session.api.get("/contexts").catch(() => undefined);
+    },
+  } : null;
   return (
-    <>
-      <PromptsHeld.Provider value={!!shownBinding}>
-        <HoldPhonePrompt.Provider value={setPhonePromptHeld}>
-          <Account key={`${userId}:${sessionId}`} session={session} />
-        </HoldPhonePrompt.Provider>
-      </PromptsHeld.Provider>
-      {shownBinding && (
-        <PhoneBindingDialog
-          prompt={shownBinding === "prompt"}
-          onClose={() => setBinding(undefined)}
-        />
-      )}
-    </>
+    <AccountPhotoContext.Provider value={accountPhoto}>
+      <Account key={`${userId}:${sessionId}`} session={session} />
+    </AccountPhotoContext.Provider>
   );
 }
 /** Study launch cover: warm paper, frosted water, the original mark, wordmark and slogan. */
 function LaunchCover() {
-  const name = productName();
+  const name = t("app.name");
   return (
     <VStack as="section" className="launch-cover" aria-label={name}>
       <img
@@ -1302,7 +1078,7 @@ function LaunchCover() {
         <span className="launch-wordmark" lang={productNameLanguage(name)}>{name}</span>
       </a>
       <VStack className="launch-slogan" gap={3}>
-        <p>agent around you</p>
+        <p>{t("smartGroup.coverSlogan")}</p>
         <span className="launch-rule" aria-hidden="true" />
       </VStack>
     </VStack>
@@ -1314,6 +1090,26 @@ function WelcomeMark() {
     <span className="welcome-mark" aria-hidden="true">
       <ImpoMark />
     </span>
+  );
+}
+function EmailSignIn({ signingUp }: { signingUp: boolean }) {
+  const clerk = useClerk();
+  const chinese = chineseInterface(useInterfaceLanguage().language);
+  useLayoutEffect(() => withoutPhone(clerk), [clerk]);
+  useLayoutEffect(() => (chinese ? withoutGoogle(clerk) : undefined), [clerk, chinese]);
+  return signingUp ? (
+    <SignUp
+      routing="path"
+      path="/app/sign-up"
+      signInUrl="/app/sign-in"
+      forceRedirectUrl="/app/"
+    />
+  ) : (
+    <SignIn
+      routing="hash"
+      signUpUrl="/app/sign-up"
+      forceRedirectUrl="/app/"
+    />
   );
 }
 /** `fixtureSignIn`: the local fixture's stand-in for Clerk's sign-in methods (development only). */
@@ -1333,38 +1129,21 @@ function Login({ fixtureSignIn }: { fixtureSignIn?: () => void }) {
       <VStack className="login-form" vAlign="center">
         <VStack className="welcome" gap={6}>
           <WelcomeMark />
-          <h1>Let's begin</h1>
+          <p className="welcome-slogan">{t("smartGroup.coverSlogan")}</p>
+          <h1>{t("app.letSBegin")}</h1>
           <DeletionStatus />
           {join.state.waitingForSignIn && join.state.invite && (
             <VStack gap={2} width="100%" data-testid="join-waiting">
-              <p className="lede">Sign in to join {join.state.invite.family.name}. Any way works; if you already use Impo, sign in the way you always do.</p>
-              <Button
-                label="Back to the invite"
-                variant="ghost"
-                onClick={() => join.update({ waitingForSignIn: false })}
-              />
+              <p className="lede">{t("app.joinSignIn", { group: join.state.invite.family.name })}</p>
             </VStack>
           )}
           {joinShown ? null : fixtureSignIn ? (
-            <Button label="Sign in as Bob (synthetic fixture)" variant="primary" width="100%" onClick={fixtureSignIn} />
+            <Button label={t("app.signAsBobSyntheticFixture")} variant="primary" width="100%" onClick={fixtureSignIn} />
           ) : email ? (
             <VStack gap={3} width="100%">
-              {signingUp ? (
-                <SignUp
-                  routing="path"
-                  path="/app/sign-up"
-                  signInUrl="/app/sign-in"
-                  forceRedirectUrl="/app/"
-                />
-              ) : (
-                <SignIn
-                  routing="hash"
-                  signUpUrl="/app/sign-up"
-                  forceRedirectUrl="/app/"
-                />
-              )}
+              <EmailSignIn signingUp={signingUp} />
               <Button
-                label="Use your phone number"
+                label={t("app.useYourPhoneNumber")}
                 variant="ghost"
                 width="100%"
                 onClick={() => setEmail(false)}
@@ -1377,31 +1156,43 @@ function Login({ fixtureSignIn }: { fixtureSignIn?: () => void }) {
               />
               <HStack className="login-or" gap={3} vAlign="center">
                 <span className="rule" />
-                <span>or</span>
+                <span>{t("app.or")}</span>
                 <span className="rule" />
               </HStack>
               <SocialSignIn />
               <Button
-                label="Sign in with email"
+                label={t("app.signWithEmail")}
                 variant="ghost"
                 width="100%"
                 onClick={() => setEmail(true)}
               />
             </VStack>
           )}
-          {/* contracts/family-everyday.md, Invite codes: a code from a family invite, before any account exists. */}
-          {!join.state.waitingForSignIn && (
+          {join.state.waitingForSignIn && join.state.invite && (
             <Button
-              label="I have an invite code"
+              label={t("app.backInvite")}
               variant="ghost"
               width="100%"
-              onClick={() => join.start()}
+              onClick={() => join.update({ waitingForSignIn: false })}
             />
           )}
+          {/* contracts/family-everyday.md, Invite codes: a code from a family invite, before any account exists. */}
+          {!join.state.waitingForSignIn && (
+            <VStack gap={1} width="100%" hAlign="center">
+              <p className="muted">{t("smartGroup.coverInvite")}</p>
+              <Button
+                label={t("app.iHaveInviteCode")}
+                variant="ghost"
+                width="100%"
+                onClick={() => join.start()}
+              />
+            </VStack>
+          )}
           <p className="legal">
-            By proceeding to use Impo, you agree to our{" "}
-            <a href="/terms/">terms of use</a> and acknowledge that you have
-            read our <a href="/privacy/">privacy policy</a>.
+            {rich("app.legal", {
+              terms: (text) => <a href="/terms/">{text}</a>,
+              privacy: (text) => <a href="/privacy/">{text}</a>,
+            })}
           </p>
         </VStack>
       </VStack>
@@ -1417,25 +1208,220 @@ function AppOpening({ label }: { label: string }) {
     </VStack>
   );
 }
-function Auth() {
-  const { isLoaded, isSignedIn, userId, sessionId } = useAuth();
+class ClerkLoadBoundary extends Component<{ retry: () => void; waiting: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  private retryTimer?: number;
+
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  componentDidCatch() {
+    this.props.waiting();
+    this.retryTimer = window.setTimeout(this.props.retry, 5000);
+    window.addEventListener("online", this.props.retry, { once: true });
+  }
+
+  componentWillUnmount() {
+    window.clearTimeout(this.retryTimer);
+    window.removeEventListener("online", this.props.retry);
+  }
+
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+function ClerkRestore({ report, retry, waiting, binding, closeBinding, blockedSession }: {
+  report: (login: ClerkLogin | null) => void;
+  retry: () => void;
+  waiting: () => void;
+  binding: "prompt" | "settings" | undefined;
+  closeBinding: () => void;
+  blockedSession?: string;
+}) {
+  const { isLoaded, isSignedIn, userId, sessionId, getToken } = useAuth();
+  const { user } = useUser();
+  const clerk = useClerk();
+  const token = useRef(getToken);
+  token.current = getToken;
+  const sessionToken = useMemo(() => personalSessionToken(clerk, (options) => token.current(options)), [clerk]);
+  const [status, setStatus] = useState(clerk.status);
   const path = useLocation().pathname;
-  if (!isLoaded) return <AppOpening label="Getting Impo ready…" />;
-  // Apple and Google return here in the browser; Clerk finishes sign-in or sign-up.
+  useEffect(() => {
+    clerk.on("status", setStatus, { notify: true });
+    return () => clerk.off("status", setStatus);
+  }, [clerk]);
+  const decision = clerkRestoreDecision(isLoaded, status, isSignedIn ? userId : null, isSignedIn ? sessionId : null);
+  useLayoutEffect(() => {
+    if (decision === "signed-in" && userId && sessionId) {
+      report({ identity: { account: userId, sessionId }, clerk, getToken: sessionToken, user });
+    } else if (decision === "signed-out") report(null);
+    else waiting();
+  }, [decision, userId, sessionId, user, clerk, sessionToken, report, waiting]);
+  useEffect(() => {
+    if (decision !== "keep") return;
+    const timer = window.setTimeout(retry, status === "error" ? 5000 : 30000);
+    window.addEventListener("online", retry, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [decision, status, retry]);
+  if (decision === "keep") return isLoaded && sessionId === blockedSession && blockedSession ? <Login /> : null;
   if (!isSignedIn && path === ssoCallbackPath)
-    return (
-      <>
-        <AppOpening label="Signing you in…" />
-        <AuthenticateWithRedirectCallback
-          signInFallbackRedirectUrl="/app/"
-          signUpFallbackRedirectUrl="/app/"
-        />
-      </>
-    );
-  return isSignedIn ? (
-    <SignedInAccount key={`${userId}:${sessionId}`} />
-  ) : (
-    <Login />
+    return <AuthenticateWithRedirectCallback signInFallbackRedirectUrl="/app/" signUpFallbackRedirectUrl="/app/" />;
+  if (!isSignedIn || sessionId === blockedSession) return <Login />;
+  return binding ? <PhoneBindingDialog prompt={binding === "prompt"} onClose={closeBinding} /> : null;
+}
+
+function Auth({ provider }: { provider: (bridge: ReactNode, attempt: number) => ReactNode }) {
+  const path = useLocation().pathname;
+  const [kept, setKept] = useState(() => {
+    if (["/sign-in", "/sign-up", ssoCallbackPath].includes(path)) return;
+    const value = readKeptLogin(browserStorage());
+    if (value && !readPendingSignOut(browserStorage(), value) && readSpaces(value.account, browserStorage()).ready) return value;
+  });
+  const [login, setLogin] = useState<ClerkLogin | null>();
+  const current = useRef<ClerkLogin | null>(undefined);
+  const waiters = useRef(new Set<(login: ClerkLogin | undefined) => void>());
+  const [attempt, setAttempt] = useState(0);
+  const [restoring, setRestoring] = useState(true);
+  const [binding, setBinding] = useState<"prompt" | "settings">();
+  const [held, hold] = useState(true);
+  const prompted = useRef<string>(undefined);
+  const signOutWork = useRef<PendingSignOut>(undefined);
+  const [blockedSession, setBlockedSession] = useState<string>();
+  const [remoteLogout, setRemoteLogout] = useState<ClerkLogin>();
+  const revoking = useRef(new Set<string>());
+  const join = useFamilyJoin();
+  const closeLocalSession = useCallback((work: PendingSignOut) => {
+    const store = browserStorage();
+    signOutWork.current = work;
+    if (current.current && matchesLogin(current.current.identity, work)) setRemoteLogout(current.current);
+    if (store) void clearAccountStorage(work.account, store).catch(() => {});
+    clearLocalPush(work.account);
+    closeVoiceStandby();
+    void window.impoDesktop?.disconnect(work.account).catch(() => {});
+    setBlockedSession(work.sessionId);
+    setBinding(undefined);
+    setKept(undefined);
+    current.current = null;
+    for (const waiter of waiters.current) waiter(undefined);
+    waiters.current.clear();
+    writeKeptLogin(undefined, store);
+    setLogin(null);
+  }, []);
+  const report = useCallback((value: ClerkLogin | null) => {
+    if (value) {
+      const localWork = signOutWork.current;
+      const work = localWork && matchesLogin(localWork, value.identity) ? localWork : readPendingSignOut(browserStorage(), value.identity);
+      if (work) {
+        if (localWork !== work) closeLocalSession(work);
+        setRemoteLogout(value);
+        setRestoring(false);
+        return;
+      }
+    }
+    const outgoing = current.current?.identity ?? readKeptLogin(browserStorage());
+    if (outgoing && outgoing.account !== value?.identity.account) {
+      voiceRecordings.clear(outgoing.account);
+      void Promise.allSettled([
+        clearMessageSyncDatabase({ account: outgoing.account, base: "/api/v1" }),
+        clearDownloads(outgoing.account, false),
+        resetAccountChatStorage(outgoing.account),
+      ]);
+    }
+    current.current = value;
+    setRestoring(false);
+    for (const waiter of waiters.current) waiter(value ?? undefined);
+    waiters.current.clear();
+    writeKeptLogin(value?.identity, browserStorage());
+    setLogin(value);
+  }, [closeLocalSession]);
+  const clearLogin = useCallback((identity: KeptLogin) => {
+    if (signOutWork.current && matchesLogin(signOutWork.current, identity)) return;
+    const work = { ...identity, push: pendingPushRevocation(identity.account) };
+    keepPendingSignOut(browserStorage(), work);
+    closeLocalSession(work);
+  }, [closeLocalSession]);
+  useEffect(() => {
+    const noticeSignOut = (event: StorageEvent) => {
+      const identity = current.current?.identity ?? kept;
+      if (!identity || event.key !== signOutKey(identity.sessionId) || event.newValue === null) return;
+      const work = readPendingSignOut(browserStorage(), identity);
+      if (work) closeLocalSession(work);
+    };
+    window.addEventListener("storage", noticeSignOut);
+    return () => window.removeEventListener("storage", noticeSignOut);
+  }, [kept, closeLocalSession]);
+  useEffect(() => {
+    if (!remoteLogout) return;
+    const { identity, clerk, getToken } = remoteLogout;
+    const { account, sessionId } = identity;
+    const finish = async () => {
+      if (!navigator.onLine || clerk.session?.id !== sessionId || revoking.current.has(sessionId)) return;
+      const store = browserStorage();
+      const work = readPendingSignOut(store, identity) ?? signOutWork.current;
+      if (!work || !matchesLogin(work, identity)) return;
+      revoking.current.add(sessionId);
+      const logoutApi = new ImpoClient(account, async (refresh) => {
+        if (clerk.session?.id !== sessionId) return null;
+        const token = await getToken(refresh);
+        return clerk.session?.id === sessionId ? token : null;
+      });
+      try {
+        if (work.push) {
+          await revokePush(logoutApi, work.push);
+          keepPendingSignOut(store, identity);
+          if (signOutWork.current && matchesLogin(signOutWork.current, identity)) signOutWork.current = identity;
+        }
+        await clerk.signOut({ sessionId });
+        keepPendingSignOut(store, identity, true);
+        setRemoteLogout((login) => login && matchesLogin(login.identity, identity) ? undefined : login);
+      } catch {
+        return;
+      } finally {
+        logoutApi.close();
+        revoking.current.delete(sessionId);
+      }
+    };
+    const retrySignOut = () => void finish();
+    retrySignOut();
+    const timer = window.setInterval(retrySignOut, 15000);
+    window.addEventListener("online", retrySignOut);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", retrySignOut);
+    };
+  }, [remoteLogout]);
+  const awaitLogin = useCallback(() => current.current !== undefined
+    ? Promise.resolve(current.current ?? undefined)
+    : new Promise<ClerkLogin | undefined>((resolve) => waiters.current.add(resolve)), []);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  const waiting = useCallback(() => setRestoring(true), []);
+  const openPhone = useCallback(() => setBinding("settings"), []);
+  useEffect(() => {
+    const user = login?.user;
+    if (!login || !user || prompted.current === login.identity.sessionId) return;
+    prompted.current = login.identity.sessionId;
+    if (!user.phoneNumbers.some((entry) => entry.verification.status === "verified") && !user.unsafeMetadata[phonePromptSkippedKey])
+      setBinding("prompt");
+  }, [login]);
+  const shownBinding = binding === "prompt" && (held || join.state.open) ? undefined : binding;
+  const identity = login === null ? undefined : login?.identity ?? kept;
+  return (
+    <>
+      <ClerkLoadBoundary key={attempt} retry={retry} waiting={waiting}>
+        <Suspense fallback={null}>
+          {provider(<ClerkRestore report={report} retry={retry} waiting={waiting} binding={shownBinding} blockedSession={blockedSession} closeBinding={() => setBinding(undefined)} />, attempt)}
+        </Suspense>
+      </ClerkLoadBoundary>
+      {identity ? (
+        <PromptsHeld.Provider value={!!shownBinding}>
+          <HoldPhonePrompt.Provider value={hold}>
+            <SignedInAccount identity={identity} login={login ?? undefined} awaitLogin={awaitLogin}
+              restoring={restoring} openPhone={openPhone} clearLogin={clearLogin} />
+          </HoldPhonePrompt.Provider>
+        </PromptsHeld.Provider>
+      ) : login === undefined ? <AppOpening label={t("app.gettingImpoReady")} /> : null}
+    </>
   );
 }
 /** The fixture account survives a reload, so a cold start stays with the same person; "signed-out" shows the welcome. */
@@ -1472,7 +1458,7 @@ function Fixture() {
       manageAccount: () => setAccount((v) => (v === "alice" ? "bob" : "alice")),
       signOut: async () => {
         closeVoiceStandby();
-        clearAccountStorage(account, localStorage);
+        await clearAccountStorage(account, localStorage);
         setAccount("signed-out");
       },
     }),
@@ -1507,6 +1493,8 @@ export default function App() {
   );
 }
 function ThemedApp() {
+  const { language } = useInterfaceLanguage();
+  const controls = controlMessages();
   const { appearance, resolved } = useAppearance();
   // A shared reply, Rewind or post opens without signing in (contracts/shares.md).
   const sharedId = shareIdOf(window.location.pathname);
@@ -1515,51 +1503,58 @@ function ThemedApp() {
     : ClerkProvider;
   return (
     <Boundary>
-      <Theme theme={impoTheme} mode={appearance}>
-        <style>{styles}</style>
-        <BrowserRouter basename="/app">
-          {sharedId ? (
-            <SharePage id={sharedId} />
-          ) : fixture ? (
-            <Fixture />
-          ) : (
-            <Suspense fallback={<AppOpening label="Opening sign-in…" />}>
-              <AuthProvider
-                publishableKey={key}
-                signInUrl="/app/sign-in"
-                signUpUrl="/app/sign-up"
-                signInFallbackRedirectUrl="/app/"
-                signUpFallbackRedirectUrl="/app/"
-                appearance={{
-                  variables: {
-                    colorPrimary:
-                      materialColors.primary[resolved === "dark" ? 1 : 0],
-                    colorNeutral:
-                      materialColors.text[resolved === "dark" ? 1 : 0],
-                    colorForeground:
-                      materialColors.text[resolved === "dark" ? 1 : 0],
-                    colorMutedForeground:
-                      materialColors.muted[resolved === "dark" ? 1 : 0],
-                    colorInput:
-                      materialColors.surface[resolved === "dark" ? 1 : 0],
-                    colorInputForeground:
-                      materialColors.text[resolved === "dark" ? 1 : 0],
-                    colorBackground:
-                      materialColors.surface[resolved === "dark" ? 1 : 0],
-                    borderRadius: "0.8rem",
-                    fontFamily: interfaceFont,
-                  },
-                }}
-              >
-                <FamilyJoinProvider>
-                  <Auth />
-                </FamilyJoinProvider>
-              </AuthProvider>
-            </Suspense>
-          )}
-        </BrowserRouter>
-        <PerformanceOverlay />
-      </Theme>
+      <InternationalizationProvider locale={language} messages={controls.astryx}>
+        <Theme theme={impoTheme} mode={appearance}>
+          <style>{styles}</style>
+          <style>{desktopStyles}</style>
+          {macDesktop && <style>{macStyles}</style>}
+          {macDesktop && <div className="mac-drag-strip" aria-hidden />}
+          <BrowserRouter basename="/app">
+            {sharedId ? (
+              <SharePage id={sharedId} />
+            ) : fixture ? (
+              <Fixture />
+            ) : (
+              <FamilyJoinProvider>
+              <Auth provider={(bridge, attempt) => (
+                <AuthProvider key={attempt}
+                  publishableKey={key}
+                  localization={controls.clerk}
+                  signInUrl="/app/sign-in"
+                  signUpUrl="/app/sign-up"
+                  signInFallbackRedirectUrl="/app/"
+                  signUpFallbackRedirectUrl="/app/"
+                  appearance={{
+                    variables: {
+                      colorPrimary:
+                        materialColors.primary[resolved === "dark" ? 1 : 0],
+                      colorNeutral:
+                        materialColors.text[resolved === "dark" ? 1 : 0],
+                      colorForeground:
+                        materialColors.text[resolved === "dark" ? 1 : 0],
+                      colorMutedForeground:
+                        materialColors.muted[resolved === "dark" ? 1 : 0],
+                      colorInput:
+                        materialColors.surface[resolved === "dark" ? 1 : 0],
+                      colorInputForeground:
+                        materialColors.text[resolved === "dark" ? 1 : 0],
+                      colorBackground:
+                        materialColors.surface[resolved === "dark" ? 1 : 0],
+                      borderRadius: "0.8rem",
+                      fontFamily: interfaceFont,
+                    },
+                  }}
+                >
+                  {bridge}
+                </AuthProvider>
+              )} />
+              </FamilyJoinProvider>
+            )}
+          </BrowserRouter>
+          <PerformanceOverlay />
+          <StickerPrompts />
+        </Theme>
+      </InternationalizationProvider>
     </Boundary>
   );
 }

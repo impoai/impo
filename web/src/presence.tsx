@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useSession } from "./session";
+import type { ImpoClient } from "./api/client";
 import { desktopActive, onAttentionChange, pageShown } from "./attention";
 import {
   LatestSender,
@@ -18,7 +18,10 @@ import {
 } from "./presence-logic";
 import { streamDevice, useSyncConnected } from "./sync";
 
-const ViewingContext = createContext<ViewingSessions | null>(null);
+const PresenceContext = createContext<{
+  viewing: ViewingSessions;
+  connect: () => () => void;
+} | null>(null);
 
 const inputEvents = [
   "pointerdown",
@@ -28,14 +31,13 @@ const inputEvents = [
   "touchstart",
 ] as const;
 
-export function PresenceProvider({ children }: { children: ReactNode }) {
-  const { api } = useSession();
+export function PresenceProvider({ api, children }: { api: ImpoClient; children: ReactNode }) {
   const client = useRef(api);
   client.current = api;
-  const connected = useSyncConnected() === true;
-  const live = useRef(false);
-  const [{ tracker, viewing }] = useState(() => {
-    const sender = new LatestSender<Presence>(async (presence) => {
+  const live = useRef<symbol>(undefined);
+  const [{ tracker, value }] = useState(() => {
+    const sender = new LatestSender<{ connection: symbol; presence: Presence }>(async ({ connection, presence }) => {
+      if (live.current !== connection) return;
       await client.current.mutate(
         `/presence/${encodeURIComponent(streamDevice())}`,
         presenceBody(presence),
@@ -44,11 +46,22 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
     });
     const tracker = new PresenceTracker({
       report: (presence) => {
-        if (live.current) sender.push(presence);
+        if (live.current) sender.push({ connection: live.current, presence });
       },
     });
-    return { tracker, viewing: new ViewingSessions() };
+    const viewing = new ViewingSessions();
+    const connect = () => {
+      tracker.setViewing(viewing.target());
+      const connection = Symbol();
+      live.current = connection;
+      tracker.announce();
+      return () => {
+        if (live.current === connection) live.current = undefined;
+      };
+    };
+    return { tracker, value: { viewing, connect } };
   });
+  const { viewing } = value;
   useEffect(() => {
     const attention = () => {
       tracker.setVisible(pageShown());
@@ -71,25 +84,27 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
       tracker.stop();
     };
   }, [tracker, viewing]);
-  useEffect(() => {
-    live.current = connected;
-    if (connected) tracker.announce();
-    else tracker.forget();
-  }, [connected, tracker]);
   return (
-    <ViewingContext.Provider value={viewing}>{children}</ViewingContext.Provider>
+    <PresenceContext.Provider value={value}>{children}</PresenceContext.Provider>
   );
 }
 
-export function useViewing(sessionId: string | undefined, active = true) {
-  const viewing = useContext(ViewingContext);
+export function PresenceConnection() {
+  const presence = useContext(PresenceContext);
+  const connected = useSyncConnected() === true;
+  useEffect(() => connected ? presence?.connect() : undefined, [connected, presence]);
+  return null;
+}
+
+export function useViewing(sessionId: string | undefined, active: boolean, loading: boolean) {
+  const viewing = useContext(PresenceContext)?.viewing;
+  const hasView = active && (!!sessionId || loading);
   useEffect(() => {
-    if (!viewing || !sessionId || !active) return;
-    return viewing.show(sessionId);
-  }, [viewing, sessionId, active]);
+    if (hasView) return viewing?.show(sessionId);
+  }, [viewing, sessionId, hasView]);
 }
 
 export function useViewedSession(): () => string | null {
-  const viewing = useContext(ViewingContext);
+  const viewing = useContext(PresenceContext)?.viewing;
   return useCallback(() => viewing?.current() ?? null, [viewing]);
 }

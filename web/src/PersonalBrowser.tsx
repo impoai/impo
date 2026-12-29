@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import {
   createContext,
   useCallback,
@@ -104,7 +105,7 @@ function useBrowserController(isOpen: boolean, run: number) {
       )
         return;
       if (!liveViewURL(result.url, fixture))
-        throw new Error("Impo returned an unsupported browser view.");
+        throw new Error(t("personalBrowser.impoReturnedUnsupportedBrowserView"));
       show(result);
       setError(undefined);
       renewal.current =
@@ -171,11 +172,11 @@ function useBrowserController(isOpen: boolean, run: number) {
           }
           show(undefined);
           setError(
-            "Your browser session ended. Reopen it to continue with your saved profile.",
+            t("personalBrowser.yourBrowserSessionEndedReopen"),
           );
         }
         if (next.status === "failed")
-          setError(next.error || "Could not open your browser.");
+          setError(next.error || t("personalBrowser.couldNotOpenYourBrowser"));
         if (next.status === "ready") {
           if (
             viewerRef.current?.generation !== next.generation ||
@@ -290,6 +291,20 @@ function useBrowserController(isOpen: boolean, run: number) {
   };
 }
 
+const endingNoticeMs = 120_000;
+
+function useEndsSoon(expiresAt: string | undefined) {
+  const [endsSoon, setEndsSoon] = useState(false);
+  useEffect(() => {
+    setEndsSoon(false);
+    const left = Date.parse(expiresAt ?? "") - Date.now();
+    if (!(left > 0)) return;
+    const timer = setTimeout(() => setEndsSoon(true), Math.max(0, left - endingNoticeMs));
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
+  return endsSoon;
+}
+
 export function PersonalBrowserDialog({
   isOpen,
   onClose,
@@ -299,9 +314,12 @@ export function PersonalBrowserDialog({
 }) {
   const { fixture } = useSession();
   const [run, setRun] = useState(0);
+  const [frameRevision, setFrameRevision] = useState(0);
+  const frame = useRef<HTMLIFrameElement>(null);
   const browser = useBrowserController(isOpen, run);
   const { status, viewer, error, busy, canControl } = browser;
   const human = browser.humanControl;
+  const endsSoon = useEndsSoon(status?.status === "ready" ? status.expiresAt : undefined);
   const [keyboard, setKeyboard] = useState(false);
   const [secure, setSecure] = useState(false);
   const [text, setText] = useState("");
@@ -325,8 +343,8 @@ export function PersonalBrowserDialog({
     if (!viewer) return;
     const origin = new URL(viewer.url).origin;
     const listen = (event: MessageEvent) => {
-      if (event.origin === origin && event.data === "browserbase-disconnected")
-        browser.setError("Connection lost. Refresh the connection to continue.");
+      if (event.origin === origin && event.source === frame.current?.contentWindow && event.data === "browserbase-disconnected")
+        browser.setError(t("personalBrowser.connectionLostRefreshConnectionContinue"));
     };
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
@@ -334,19 +352,23 @@ export function PersonalBrowserDialog({
 
   const page = viewer?.pages?.find((p) => p.id === viewer.pageId);
   const ready = status?.status === "ready";
+  const refreshConnection = async () => {
+    await browser.refreshViewer(viewer?.pageId);
+    setFrameRevision((revision) => revision + 1);
+  };
   const src = viewer && liveViewURL(viewer.url, fixture);
   const title = human
-    ? "You're in control"
-    : status?.title || "Your browser";
+    ? t("personalBrowser.youReControl")
+    : status?.title || t("personalBrowser.yourBrowser");
   const subtitle = ready
-    ? hostLabel(page?.url) || "Your browser"
+    ? hostLabel(page?.url) || t("personalBrowser.yourBrowser")
     : status?.status === "idle"
-      ? "Session ended"
+      ? t("personalBrowser.sessionEnded")
       : status?.status === "failed"
-        ? "Could not connect"
+        ? t("personalBrowser.couldNotConnect")
         : status?.status === "closing"
-          ? "Saving your browser…"
-          : "Connecting…";
+          ? t("personalBrowser.savingYourBrowser")
+          : t("chat.connecting");
   const sendText = async () => {
     if (text && (await browser.input({ type: "text", text }))) setText("");
   };
@@ -373,7 +395,7 @@ export function PersonalBrowserDialog({
         startContent={
           <DropdownMenu
             button={{
-              label: "Browser options",
+              label: t("personalBrowser.browserOptions"),
               isIconOnly: true,
               icon: <Ellipsis />,
               variant: "ghost",
@@ -381,25 +403,25 @@ export function PersonalBrowserDialog({
             hasChevron={false}
             items={[
               {
-                label: "Go to website",
+                label: t("personalBrowser.goWebsite"),
                 icon: <Globe />,
                 isDisabled: !canControl,
                 onClick: () => setAddress(""),
               },
               {
-                label: "Refresh connection",
+                label: t("personalBrowser.refreshConnection"),
                 icon: <RefreshCw />,
                 isDisabled: !ready,
-                onClick: () => void browser.refreshViewer(),
+                onClick: () => void refreshConnection(),
               },
               ...(viewer?.pages?.length
                 ? [
                     {
                       type: "section" as const,
-                      title: "Tabs",
+                      title: t("personalBrowser.tabs"),
                       items: viewer.pages.map((p) => ({
                         id: p.id,
-                        label: p.title || "Browser tab",
+                        label: p.title || t("personalBrowser.browserTab"),
                         description: hostLabel(p.url),
                         onClick: () => void browser.refreshViewer(p.id),
                       })),
@@ -408,7 +430,7 @@ export function PersonalBrowserDialog({
                 : []),
               { type: "divider" as const },
               {
-                label: "Clear browser data",
+                label: t("personalBrowser.clearBrowserData"),
                 icon: <Trash2 />,
                 variant: "destructive",
                 onClick: () => setConfirmReset(true),
@@ -418,7 +440,7 @@ export function PersonalBrowserDialog({
         }
         endContent={
           <Button
-            label={human ? "Done using browser" : "Close browser"}
+            label={human ? t("personalBrowser.doneUsingBrowser") : t("personalBrowser.closeBrowser")}
             isIconOnly
             icon={human ? <Check /> : <X />}
             variant="ghost"
@@ -432,7 +454,7 @@ export function PersonalBrowserDialog({
         {address !== undefined && (
           <HStack gap={2} vAlign="end" className="browser-address">
             <TextInput
-              label="Go to website"
+              label={t("personalBrowser.goWebsite")}
               isLabelHidden
               placeholder="https://example.com"
               value={address}
@@ -455,7 +477,7 @@ export function PersonalBrowserDialog({
               width="100%"
             />
             <Button
-              label="Go"
+              label={t("desktop.main.go")}
               variant="primary"
               isDisabled={!address.trim() || !canControl}
               onClick={() =>
@@ -464,7 +486,7 @@ export function PersonalBrowserDialog({
                   .then((ok) => ok && setAddress(undefined))
               }
             />
-            <Button label="Cancel" onClick={() => setAddress(undefined)} />
+            <Button label={t("settings.cancel")} onClick={() => setAddress(undefined)} />
           </HStack>
         )}
         {confirmReset && (
@@ -475,10 +497,10 @@ export function PersonalBrowserDialog({
             wrap="wrap"
             role="alert"
           >
-            <p>Clear saved cookies and website logins?</p>
-            <Button label="Cancel" onClick={() => setConfirmReset(false)} />
+            <p>{t("personalBrowser.clearSavedCookiesWebsiteLogins")}</p>
+            <Button label={t("settings.cancel")} onClick={() => setConfirmReset(false)} />
             <Button
-              label="Clear browser data"
+              label={t("personalBrowser.clearBrowserData")}
               variant="destructive"
               isLoading={busy}
               onClick={async () => {
@@ -496,39 +518,42 @@ export function PersonalBrowserDialog({
         >
           {src ? (
             <iframe
-              key={src}
+              key={`${src}:${frameRevision}`}
+              ref={frame}
               className="browser-live-view"
-              title="Your browser"
+              title={t("personalBrowser.yourBrowser")}
               src={src}
               sandbox="allow-same-origin allow-scripts"
               allow="clipboard-read; clipboard-write"
               referrerPolicy="no-referrer"
               tabIndex={human ? 0 : -1}
+              onError={() => browser.setError(t("personalBrowser.connectionLostRefreshConnectionContinue"))}
               data-testid="browser-viewer"
             />
           ) : error ? (
             <Globe className="browser-placeholder" aria-hidden />
           ) : (
-            <Loading label="Opening your browser…" />
+            <Loading label={t("personalBrowser.openingYourBrowser")} />
           )}
         </VStack>
+        {endsSoon && <p className="notice" role="status">{t("personalBrowser.sessionEndsSoon")}</p>}
         {error && (
-          <ErrorNotice error={error} retry={() => setRun((r) => r + 1)} />
+          <ErrorNotice error={error} retry={() => { if (ready) void refreshConnection(); else setRun((r) => r + 1); }} />
         )}
         {keyboard && human && (
           <VStack gap={2} className="browser-keyboard">
             <HStack gap={2} vAlign="end">
               <Button
-                label={secure ? "Password input on" : "Password input off"}
+                label={secure ? t("personalBrowser.passwordInput") : t("personalBrowser.passwordInputOff")}
                 isIconOnly
                 icon={secure ? <Lock /> : <LockOpen />}
                 variant="ghost"
                 onClick={() => setSecure(!secure)}
               />
               <TextInput
-                label="Type in the selected field"
+                label={t("personalBrowser.typeSelectedField")}
                 isLabelHidden
-                placeholder="Type in the selected field"
+                placeholder={t("personalBrowser.typeSelectedField")}
                 type={secure ? "password" : "text"}
                 autoComplete="off"
                 value={text}
@@ -544,7 +569,7 @@ export function PersonalBrowserDialog({
                 data-testid="browser-text"
               />
               <Button
-                label="Send text"
+                label={t("personalBrowser.sendText")}
                 isIconOnly
                 icon={<ArrowUp />}
                 variant="primary"
@@ -553,10 +578,10 @@ export function PersonalBrowserDialog({
               />
             </HStack>
             <HStack gap={1} hAlign="end">
-              {(["Tab", "Backspace", "Enter"] as const).map((key) => (
+              {([["Tab", "tab"], ["Backspace", "backspace"], ["Enter", "enter"]] as const).map(([key, name]) => (
                 <Button
                   key={key}
-                  label={key}
+                  label={t(`browserKey.${name}`)}
                   variant="ghost"
                   isDisabled={!canControl}
                   onClick={() => void browser.input({ type: "key", key })}
@@ -568,7 +593,7 @@ export function PersonalBrowserDialog({
         <HStack gap={3} vAlign="center" hAlign="between">
           {status?.submissionId ? (
             <Button
-              label="Stop current action"
+              label={t("personalBrowser.stopCurrentAction")}
               icon={<Square />}
               isDisabled={busy}
               onClick={() => void browser.control("stop")}
@@ -576,7 +601,7 @@ export function PersonalBrowserDialog({
             />
           ) : (
             <Button
-              label="Back"
+              label={t("ui.back")}
               isIconOnly
               icon={<ChevronLeft />}
               isDisabled={!canControl}
@@ -585,7 +610,7 @@ export function PersonalBrowserDialog({
           )}
           {human ? (
             <Button
-              label={keyboard ? "Hide text input" : "Type text"}
+              label={keyboard ? t("personalBrowser.hideTextInput") : t("personalBrowser.typeText")}
               icon={<Keyboard />}
               onClick={() => setKeyboard(!keyboard)}
               aria-pressed={keyboard}
@@ -593,7 +618,7 @@ export function PersonalBrowserDialog({
             />
           ) : (
             <Button
-              label="Take control"
+              label={t("personalBrowser.takeControl")}
               variant="primary"
               isDisabled={busy || !ready}
               onClick={() => void browser.control("take")}
@@ -660,10 +685,10 @@ function BrowserCardView({
           {signIn ? <Lock /> : <Globe />}
         </HStack>
         <VStack gap={1}>
-          <h3>{signIn ? `Sign in to ${signIn.website}` : "Browser"}</h3>
+          <h3>{signIn ? t("personalBrowser.signWebsite", { website: signIn.website }) : t("app.browser")}</h3>
           <p className="generated-summary">
             {signIn
-              ? "Saved to Saved logins. Impo types it into the website; the agent never sees your password."
+              ? t("personalBrowser.savedSavedLoginsImpoTypes")
               : card.title}
           </p>
         </VStack>
@@ -678,7 +703,7 @@ function BrowserCardView({
       )}
       {launch && (
         <Button
-          label={signIn ? "Sign in myself in the browser" : "Open browser"}
+          label={signIn ? t("personalBrowser.signMyselfBrowser") : t("personalBrowser.openBrowser")}
           variant={signIn ? "ghost" : undefined}
           width="100%"
           onClick={launch}
@@ -749,7 +774,7 @@ function SignInForm({
   return (
     <VStack gap={3}>
       <TextInput
-        label="Username, email or phone"
+        label={t("personalBrowser.usernameEmailOrPhone")}
         width="100%"
         autoComplete="off"
         value={username}
@@ -758,7 +783,7 @@ function SignInForm({
       />
       <HStack gap={2} vAlign="end">
         <TextInput
-          label="Password"
+          label={t("personalBrowser.password")}
           type={showPassword ? "text" : "password"}
           width="100%"
           autoComplete="new-password"
@@ -767,7 +792,7 @@ function SignInForm({
           data-testid="sign-in-password"
         />
         <Button
-          label={showPassword ? "Hide password" : "Show password"}
+          label={showPassword ? t("personalBrowser.hidePassword") : t("personalBrowser.showPassword")}
           icon={showPassword ? <EyeOff /> : <Eye />}
           isIconOnly
           variant="ghost"
@@ -776,7 +801,7 @@ function SignInForm({
       </HStack>
       {error !== undefined && <ErrorNotice error={error} />}
       <Button
-        label="Save and sign in"
+        label={t("personalBrowser.saveSign")}
         width="100%"
         onClick={() => void save()}
         isLoading={busy}

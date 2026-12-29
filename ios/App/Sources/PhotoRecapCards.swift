@@ -7,7 +7,7 @@ struct PhotoRecapReadingCard: View {
     var photo: PhotoRecapReading?
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s3) {
-            Text("Read on this iPhone").font(AppFont.h3)
+            Text(PhotoRecapPresentation.readingTitle(device: PhotoRecapPresentation.currentDevice)).font(AppFont.h3)
             if let photo {
                 AssetThumbnail(id: photo.id, side: 360)
                     .aspectRatio(4 / 3, contentMode: .fit)
@@ -46,13 +46,14 @@ struct PhotoRecapLibraryCard: View {
     var loadingGroup: String? = nil
     var open: (LifeGroup) -> Void
     var body: some View {
+        let device = PhotoRecapPresentation.currentDevice
         VStack(alignment: .leading, spacing: AppSpace.s3) {
-            Text("Analyzed on your phone").font(AppFont.h3)
+            Text(PhotoRecapPresentation.libraryTitle(device: device)).font(AppFont.h3)
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary.library.indexed.formatted()).font(.system(.largeTitle, design: .default, weight: .semibold)).monospacedDigit()
-                Text("photos read on this iPhone").font(AppFont.bodySmall)
+                Text(PhotoRecapPresentation.libraryCount(device: device)).font(AppFont.bodySmall)
                 if let first = summary.library.firstDay, let last = summary.library.lastDay {
-                    Text(first == last ? first : "\(first) to \(last)").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
+                    Text(first == last ? first : String(localized: "\(first) to \(last)")).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                 }
             }
             ForEach(PhotoRecapPresentation.years(summary.groups)) { year in

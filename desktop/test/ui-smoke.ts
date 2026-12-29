@@ -295,13 +295,18 @@ async function main() {
     assert.equal((await browserFixture()).controlMode, 'agent', 'Done returns control to the agent');
     await clickTestId('browser-done');
     await waitForPage('!document.querySelector(\'[data-testid="browser-viewer"]\')');
-    assert.deepEqual(await window.webContents.executeJavaScript('Array.from(document.querySelectorAll(\'nav[aria-label="Main navigation"] .nav-group:first-child a, nav[aria-label="Main navigation"] .nav-group:first-child button\')).map(n => n.getAttribute("aria-label") || n.textContent.trim())'),
-      ['Main Chat', 'Gadgets', 'Rewind', 'Moments', 'Browser']);
+    const sidebarRows = 'Array.from(document.querySelectorAll(\'nav[aria-label="Main navigation"] .sidebar-pages .sidebar-page-title\')).map(n => n.textContent.trim())';
+    assert.deepEqual(await window.webContents.executeJavaScript(sidebarRows), ['Main Chat', 'Gadgets', 'Rewind', 'Photo Recap', 'More']);
+    await clickTestId('sidebar-more');
+    await waitForPage('!!document.querySelector(\'[data-testid="sidebar-browser"]\')');
+    assert.deepEqual(await window.webContents.executeJavaScript(sidebarRows), ['Moments', 'Triggers', 'Connections', 'Browser']);
     await clickTestId('sidebar-browser');
     await waitForPage('!!document.querySelector(\'dialog[open] [data-testid="browser-viewer"]\')');
     await writeFile(join(directoryOut, 'browser-sidebar.png'), (await window.webContents.capturePage()).toPNG());
     await clickTestId('browser-done');
     await waitForPage('!document.querySelector(\'[data-testid="browser-viewer"]\')');
+    await clickTestId('sidebar-more-back');
+    await waitForPage('!!document.querySelector(\'[data-testid="sidebar-more"]\')');
     await browserFixture('human');
     await window.webContents.executeJavaScript('Array.from(document.querySelectorAll(\'nav[aria-label="Main navigation"] .sidebar-bottom button\')).find(b => /(^| · )Settings$/.test(b.getAttribute("aria-label") || b.textContent.trim())).click()');
     await waitForPage('document.body.innerText.includes("This computer")');

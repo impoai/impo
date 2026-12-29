@@ -12,7 +12,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -23,13 +24,15 @@ import ai.impo.client.BriefCard
 import ai.impo.client.BriefContent
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RichResponseInstrumentedTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
     @Test fun nativeWordSelectionCopiesItsSnapshotWhileTheStreamAdvances() {
@@ -66,26 +69,28 @@ class RichResponseInstrumentedTest {
         assertTrue(device.wait(Until.hasObject(By.textContains("later streamed words")), 5_000))
     }
 
-    @Test fun fullResponseSelectionIsNativeAndFrozenWhileStreamingThenResumes() {
+    @Test fun selectTextSelectsThePressedParagraphInPlaceAndHoldsTheStream() {
         val initial = "First paragraph is ready for selection."
-        val source = mutableStateOf(initial)
+        val source = mutableStateOf("$initial\n\nSecond paragraph stays where it is.")
         var selecting = false
         compose.setContent { ImpoTheme { Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) { RichResponse(source.value, streaming = true, onSelectionChanged = { selecting = it }) } } }
         compose.waitForIdle()
-        checkNotNull(device.wait(Until.findObject(By.pkg("ai.impo.android.debug").clazz(android.widget.TextView::class.java).textContains(initial)), 5_000)).longClick()
+        val bounds = checkNotNull(device.wait(Until.findObject(By.pkg("ai.impo.android.debug").clazz(android.widget.TextView::class.java).textContains(initial)), 5_000)).visibleBounds
+        device.swipe(bounds.left + 24, bounds.top + 24, bounds.left + 24, bounds.top + 24, 120)
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("message.menu.select").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("message.menu.select").performClick()
-        compose.runOnIdle { assertTrue(selecting); source.value = "$initial\n\nSecond paragraph arrived while selecting." }
-        assertTrue(device.wait(Until.hasObject(By.text(initial)), 5_000))
-        assertFalse(device.hasObject(By.textContains("Second paragraph arrived")))
-        compose.onAllNodesWithText("Copy all").onLast().performClick()
+        compose.waitUntil(5_000) { selectedMessageText(compose.activity) != null }
+        assertEquals(initial, selectedMessageText(compose.activity))
+        compose.assertNoSelectionPanel()
+        compose.runOnIdle { assertTrue(selecting); source.value = "${source.value}\n\nThird paragraph arrived while selecting." }
+        assertFalse(device.hasObject(By.textContains("Third paragraph arrived")))
+        device.awaitNativeSelectionCopy().click()
         compose.runOnIdle {
             val clipboard = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             assertEquals(initial, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         }
-        compose.onNodeWithText("Done").performClick()
-        compose.runOnIdle { assertFalse(selecting) }
-        assertTrue(device.wait(Until.hasObject(By.textContains("Second paragraph arrived")), 5_000))
+        compose.waitUntil(5_000) { !selecting }
+        assertTrue(device.wait(Until.hasObject(By.textContains("Third paragraph arrived")), 5_000))
     }
 
     @Test fun markdownTableAndOfflineMathRenderWithoutCrashingAndKeepReadableCopy() {

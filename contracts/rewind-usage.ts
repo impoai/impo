@@ -17,7 +17,8 @@ export interface RewindTranscriptionUsage {
 export function rewindUsageText(usage?: RewindTranscriptionUsage | null): string {
   if (!usage || usage.coverage === 'unavailable') return 'Transcription audio: unavailable for this Rewind.';
   const minutes = (milliseconds: number) => (milliseconds / 60_000).toFixed(2);
-  const parts = [`Transcription audio: ${minutes(usage.confirmedMilliseconds)} min confirmed (${minutes(usage.realtimeMilliseconds)} first pass + ${minutes(usage.speakerMilliseconds)} speaker pass; ${usage.confirmedRequests} requests, including retries)`];
+  const earlier = usage.speakerMilliseconds > 0 ? `${minutes(usage.realtimeMilliseconds)} transcription + ${minutes(usage.speakerMilliseconds)} earlier speaker pass; ` : '';
+  const parts = [`Transcription audio: ${minutes(usage.confirmedMilliseconds)} min confirmed (${earlier}${usage.confirmedRequests} requests, including retries)`];
   if (usage.coverage === 'partial') parts.push('Partial history');
   if (usage.unconfirmedRequests) parts.push(`${minutes(usage.unconfirmedMilliseconds)} min unconfirmed (${usage.unconfirmedRequests} requests)`);
   if (usage.unmeasuredRequests) parts.push(`${usage.unmeasuredRequests} requests with unknown audio length`);

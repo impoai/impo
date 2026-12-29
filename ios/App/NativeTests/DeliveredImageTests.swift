@@ -18,6 +18,66 @@ import InstantClient
         }
     }
 
+    private func folder() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    func testAVideoWithoutAPosterMayLoadUpToTheStillLimit() {
+        func file(_ name: String, _ type: String, _ bytes: Int, id: String = "binding_artifact_1") -> DeliveredFile {
+            DeliveredFile(fileId: id, name: name, mediaType: type, sizeBytes: bytes)
+        }
+        XCTAssertTrue(FileStillRules.canMake(file("clip.mp4", "video/mp4", 1_300_000)))
+        XCTAssertTrue(FileStillRules.canMake(file("clip.mp4", "application/octet-stream", 100 * 1024 * 1024)))
+        XCTAssertFalse(FileStillRules.canMake(file("clip.mp4", "video/mp4", 100 * 1024 * 1024 + 1)))
+        XCTAssertFalse(FileStillRules.canMake(file("clip.wmv", "video/x-ms-wmv", 1_000)), "the system cannot decode it")
+        XCTAssertFalse(FileStillRules.streams(file("clip.mp4", "video/mp4", 1_000)), "only an upload has a stream link")
+        XCTAssertTrue(FileStillRules.streams(file("clip.mp4", "video/mp4", 1_000, id: "upload_0f8fad5b-d9cb-469f-a165-70867728950e")))
+        XCTAssertTrue(FileStillRules.canMake(file("plan", "application/pdf", 1_000)))
+        XCTAssertFalse(FileStillRules.canMake(file("archive.zip", "application/zip", 1_000)))
+    }
+
+    func testAPDFWithoutAnExtensionOpensAndDrawsItsFirstPage() throws {
+        let original = try folder().appendingPathComponent("plan")
+        try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 200, height: 400)).pdfData { context in
+            context.beginPage()
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 200, height: 400))
+        }.write(to: original)
+        let readable = FileQuickLook.readable(original, mediaType: "application/pdf")
+        XCTAssertEqual(readable.lastPathComponent, "plan.pdf")
+        XCTAssertEqual(readable.deletingLastPathComponent().path, original.deletingLastPathComponent().path, "a purge of the file removes both names")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+        XCTAssertTrue(FileQuickLook.canPreview(readable))
+        XCTAssertEqual(FileQuickLook.readable(readable, mediaType: "application/pdf"), readable)
+        let page = try XCTUnwrap(FileStill.pdfPage(original))
+        XCTAssertEqual(Double(page.height) / Double(page.width), 2, accuracy: 0.05)
+    }
+
+    @MainActor private final class Starts { var count = 0 }
+
+    func testTwoReadersShareOneDownloadAndOneLeavingKeepsIt() async throws {
+        let work = SharedFileWork(), result = URL(fileURLWithPath: "/shared")
+        let starts = Starts()
+        let load: @MainActor () async throws -> URL = {
+            starts.count += 1
+            try await Task.sleep(for: .milliseconds(100))
+            return result
+        }
+        let thumbnail = Task { try await work.value("file", load) }
+        let viewer = Task { try await work.value("file", load) }
+        try await Task.sleep(for: .milliseconds(20))
+        thumbnail.cancel()
+        let opened = try await viewer.value
+        XCTAssertEqual(opened, result)
+        XCTAssertEqual(starts.count, 1)
+        do { _ = try await work.value("failed") { throw URLError(.timedOut) }; XCTFail("The failure reaches the reader") } catch { }
+        let retried = try await work.value("failed") { result }
+        XCTAssertEqual(retried, result, "a failed download can be retried")
+    }
+
     func testThumbnailDecodingBoundsMemoryAndHonorsCameraOrientation() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
         defer { try? FileManager.default.removeItem(at: url) }

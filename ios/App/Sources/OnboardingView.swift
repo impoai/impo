@@ -5,8 +5,8 @@ struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
-    @State private var copiedInviteHint = CopiedInviteLinkHint()
     @State private var showingConsent = false
+    @State private var declinedConsent = false
     @State private var authError: String?
     @State private var isAuthenticating = false
     @State private var showingPasswordSignIn = false
@@ -15,7 +15,7 @@ struct OnboardingView: View {
     @Environment(\.closeSetup) private var closeSetup
 
     private var startingPersonal: Bool {
-        let needsSetup = model.accountAccess.phase == .needsSetup || (model.familyOnly && model.family.loaded && model.familyOnlyOwner == nil)
+        let needsSetup = model.accountAccess.phase == .needsSetup || model.needsPersonalSetupWithoutGroup
         return (closeSetup != nil || needsSetup) && !model.isFamilyContext && model.familyJoin == nil && model.pendingJoin == nil
     }
 
@@ -41,14 +41,17 @@ struct OnboardingView: View {
             } else if startingPersonal, showingConsent {
                 AIDisclosurePrompt(onNotNow: {
                     showingConsent = false
-                    closeSetup?()
+                    if let closeSetup { closeSetup() }
+                    else { declinedConsent = true }
                 }, allowAction: { try await model.completeOnboarding(allowAI: true) })
+            } else if startingPersonal, declinedConsent {
+                AIConsentGate(initiallyReviewing: false, allowAction: { try await model.completeOnboarding(allowAI: true) })
             } else {
                 Group {
                     if model.onboardingStep == 0 { welcome } else { login }
                 }
                 if let closeSetup {
-                    CircleButton(symbol: "x", label: "Close") { closeSetup() }
+                    CircleButton(symbol: "x", label: String(localized: "Close")) { closeSetup() }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s2)
                         .accessibilityIdentifier("setup.close")
@@ -67,6 +70,7 @@ struct OnboardingView: View {
                 model.onboardingStep = 1
                 showingPasswordSignIn = false
                 showingConsent = true
+                declinedConsent = false
             }
         }
     }
@@ -98,26 +102,11 @@ struct OnboardingView: View {
             LaunchCoverArt().ignoresSafeArea()
             VStack(alignment: .leading, spacing: 9) {
                 Spacer(minLength: 0)
-                Text("agent around you")
+                Text(String(localized: "cover.slogan", defaultValue: "agent around you"))
                     .font(.system(size: 31)).tracking(-0.035 * 31).lineSpacing(5)
                     .foregroundStyle(LaunchCoverStyle.onWater)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("agent around you")
                 Capsule().fill(LaunchCoverStyle.rule).frame(width: 36, height: 2).accessibilityHidden(true)
-                if closeSetup == nil, copiedInviteHint.hasLink {
-                    Text("Join the group you were invited to")
-                        .font(AppFont.h2).foregroundStyle(LaunchCoverStyle.onWater)
-                        .accessibilityIdentifier("onboarding.inviteHint")
-                    Text("Paste the invite copied to this iPhone.")
-                        .font(AppFont.body).foregroundStyle(LaunchCoverStyle.onWater)
-                    PasteButton(payloadType: String.self) { strings in
-                        let flow = FamilyJoinFlow()
-                        model.familyJoin = flow
-                        flow.paste(strings.first ?? "", using: model)
-                    }
-                    .tint(InstantStyle.accent)
-                    .accessibilityIdentifier("onboarding.pasteInvite")
-                }
                 Button("Let's begin") { advance(to: 1) }
                     .buttonStyle(LaunchCoverButtonStyle())
                     .padding(.top, 28)
@@ -134,19 +123,6 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .padding(.leading, 30).padding(.trailing, 24).padding(.bottom, 16)
         }
-        .task { await detectCopiedInviteLink() }
-        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
-            Task { await detectCopiedInviteLink() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            Task { await detectCopiedInviteLink() }
-        }
-    }
-
-    @MainActor private func detectCopiedInviteLink() async {
-        guard closeSetup == nil, copiedInviteHint.begin(change: UIPasteboard.general.changeCount) else { return }
-        let result = await CopiedInvite.detectLink()
-        copiedInviteHint.detected(change: result.change, hasLink: result.hasLink)
     }
 
     private var login: some View {
@@ -169,30 +145,36 @@ struct OnboardingView: View {
                 Spacer(minLength: 42)
                 VStack(spacing: 12) {
                     if model.usesRealAuth {
-                        Text(model.accountContact ?? "You're signed in").font(AppFont.body)
+                        Text(model.accountContact ?? String(localized: "You're signed in")).font(AppFont.body)
                         Button("Continue") { showingConsent = true }
                             .buttonStyle(PrimaryButtonStyle())
                         Button("Use another account") {
-                            Task {
-                                do { try await model.signOut() }
-                                catch { authError = "Couldn't sign out. Check your connection and try again." }
-                            }
+                            model.signOut()
                         }.buttonStyle(TextButtonStyle())
                     } else {
-                        PhoneSignInView {
+                        PhoneSignInView(baseURL: { try model.codeCheckEndpoint() }) {
                             try model.finishCodeSignIn()
                             await model.syncRealAuthFromClerkSession()
                         }
                         Text("or").font(AppFont.meta).foregroundStyle(InstantStyle.muted).padding(.vertical, 4)
-                        loginButton("Continue with Apple", brand: .apple, identifier: "onboarding.login.apple")
-                        loginButton("Continue with Google", brand: .google, identifier: "onboarding.login")
+                        loginButton(String(localized: "Continue with Apple"), brand: .apple, identifier: "onboarding.login.apple")
+                        if LoginBrand.offered().contains(.google) {
+                            loginButton(String(localized: "Continue with Google"), brand: .google, identifier: "onboarding.login")
+                        }
                         Button { authError = nil; showingPasswordSignIn = true } label: {
-                            ImpoLabel("Sign in with email", icon: "envelope")
+                            ImpoLabel(String(localized: "Sign in with email"), icon: "envelope")
                         }
                         .buttonStyle(TextButtonStyle()).disabled(isAuthenticating)
                         .accessibilityIdentifier("onboarding.login.email")
-                        if closeSetup == nil {
-                            Button { model.familyJoin = FamilyJoinFlow() } label: { ImpoLabel("Join a group with a code", icon: "users") }
+                        if let invite = model.pendingJoin, invite.invite != nil {
+                            Button("Back to invite") {
+                                model.pendingJoin = nil
+                                invite.resumeAfterSignIn()
+                                model.familyJoin = invite
+                            }.buttonStyle(TextButtonStyle()).disabled(isAuthenticating)
+                                .accessibilityIdentifier("onboarding.login.backToInvite")
+                        } else if closeSetup == nil {
+                            Button { model.familyJoin = FamilyJoinFlow() } label: { ImpoLabel(String(localized: "Join a Circle with a code"), icon: "users") }
                                 .buttonStyle(TextButtonStyle()).disabled(isAuthenticating)
                                 .accessibilityIdentifier("onboarding.login.joinCode")
                         }
@@ -231,12 +213,12 @@ struct OnboardingView: View {
                     isAuthenticating = false
                 } catch {
                     isAuthenticating = false
-                    authError = "Couldn't sign in. Check your connection and try again."
+                    authError = String(localized: "Couldn't sign in. Check your connection and try again.")
                 }
             }
         } label: {
             HStack(spacing: 10) {
-                BrandMark(brand: brand).frame(width: 21, height: 23)
+                BrandMark(brand: brand).frame(width: 21, height: 23).accessibilityHidden(true)
                 Text(title).font(AppFont.button)
             }
             .foregroundStyle(brand == .apple ? AppleButtonColors.foreground : InstantStyle.ink)
@@ -251,7 +233,13 @@ struct OnboardingView: View {
 
 }
 
-enum LoginBrand { case google, apple }
+enum LoginBrand {
+    case google, apple
+
+    static func offered(language: String = InterfaceLanguage.current) -> [LoginBrand] {
+        InterfaceLanguage.isChinese(language) ? [.apple] : [.apple, .google]
+    }
+}
 
 /// Sign in with Apple keeps Apple's black (light) or white (dark) button colours.
 private enum AppleButtonColors {

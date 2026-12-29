@@ -23,11 +23,18 @@ final class ListeningSegmentWriter {
             guard files.count < 2_880, bytes < 256 * 1_024 * 1_024 else { throw ListeningCaptureError.storageFull }
             let date = origin.addingTimeInterval(Double(sample) / 16_000)
             let next = PendingRecording(id: UUID().uuidString.lowercased(), startedAt: date, endedAt: date,
-                hasSpeech: true, ready: false, requiresVAD: false, overlapSeconds: Double(overlap) / 16_000, streaming: true, listeningSessionId: store.sessionId)
+                ready: false, overlapSeconds: Double(overlap) / 16_000, listeningSessionId: store.sessionId)
             ListeningDiagnostics.shared.record("segment.started", ["segmentId":next.id,"sessionId":store.sessionId ?? "legacy"])
             try store.save(next); item = next; lastCheckpoint = 0
-            file = try AVAudioFile(forWriting: store.rawURL(next.id), settings: Self.format.settings)
-            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: store.rawURL(next.id).path)
+            do {
+                file = try AVAudioFile(forWriting: store.rawURL(next.id), settings: Self.format.settings)
+                try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: store.rawURL(next.id).path)
+            } catch {
+                file = nil
+                item = nil
+                try? store.remove(next.id)
+                throw error
+            }
             try append(audio)
         case let .append(audio): try append(audio)
         case let .end(sample):
@@ -58,6 +65,11 @@ final class ListeningSegmentWriter {
     static func finalize(_ item: inout PendingRecording, store: ListeningStore) throws {
         let input = try AVAudioFile(forReading: store.rawURL(item.id))
         guard input.length > 0, input.length <= 16_000 * 301 else { throw ListeningVADError.invalidAudio }
+        let duration = Double(input.length) / 16_000
+        guard duration > (item.overlapSeconds ?? 0) else {
+            try store.remove(item.id)
+            return
+        }
         // Re-encode only a not-yet-uploadable file. Once ready, retries reuse exact bytes.
         let destination = store.encodingURL(item.id)
         try? FileManager.default.removeItem(at: destination)
@@ -76,7 +88,7 @@ final class ListeningSegmentWriter {
         if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
         try FileManager.default.moveItem(at: destination, to: target)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: target.path)
-        item.endedAt = item.startedAt.addingTimeInterval(Double(input.length) / 16_000)
+        item.endedAt = item.startedAt.addingTimeInterval(duration)
         item.ready = true
         try store.save(item)
         ListeningDiagnostics.shared.record("segment.saved", ["segmentId":item.id,"seconds":"\(item.endedAt.timeIntervalSince(item.startedAt))","bytes":"\((try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)"])

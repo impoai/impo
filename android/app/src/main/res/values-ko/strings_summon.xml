@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="summon_accessibility_on">켜짐</string>
+    <string name="summon_accessibility_off">꺼짐</string>
+    <string name="summon_impo_mark">Impo</string>
+    <string name="chat_say_something_to_impo">Impo에게 말을 걸어 보세요…</string>
+</resources>

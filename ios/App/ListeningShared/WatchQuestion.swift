@@ -34,6 +34,7 @@ struct StoredWatchQuestion: Codable, Equatable, Identifiable, Sendable {
     var incomingDigest: String?
     var incomingBytes: Int?
     var failure: WatchQuestionFailure?
+    var direct: Bool?
     var id: String { question.id }
     var isPending: Bool { audioDigest != nil && acceptedAt == nil }
     var needsDelivery: Bool { isPending && failure?.stopsAutomaticRetry != true }
@@ -156,10 +157,18 @@ struct WatchQuestionStore: Sendable {
     func allRecords() throws -> [StoredWatchQuestion] { try Self.lock.withLock { try read() } }
     func records(owner: String) throws -> [StoredWatchQuestion] { try allRecords().filter { $0.question.owner == owner } }
 
-    /// Watch-only: starting a new capture replaces every older local recording, including offline audio.
-    func begin(_ question: WatchQuestion) throws {
+    /// Watch-only: an unsent recording of this account stays first until `finish` replaces it.
+    @discardableResult func begin(_ question: WatchQuestion) throws -> StoredWatchQuestion? {
         guard question.isValid else { throw CocoaError(.fileReadCorruptFile) }
-        try Self.lock.withLock { try save([StoredWatchQuestion(question: question)]) }
+        return try Self.lock.withLock {
+            let waiting = try read().last { $0.needsDelivery && ($0.question.owner == nil || $0.question.owner == question.owner) }
+            try save([waiting, StoredWatchQuestion(question: question)].compactMap { $0 })
+            return waiting
+        }
+    }
+    func finish(_ question: WatchQuestion, file: URL) throws {
+        guard let record = try receive(question, file: file) else { return }
+        try Self.lock.withLock { try save([record]) }
     }
     /// Phone: a start announcement fences delayed transfers before the new audio is ready.
     @discardableResult func announce(_ question: WatchQuestion) throws -> StoredWatchQuestion? {
@@ -260,6 +269,16 @@ struct WatchQuestionStore: Sendable {
             guard let index = records.firstIndex(where: { $0.id == id && $0.question.owner == owner }), records[index].acceptedAt == nil else { return }
             records[index].failure = failure; try save(records)
         }
+    }
+    func sendDirectly(id: String) throws {
+        try Self.lock.withLock {
+            var records = try read()
+            guard let index = records.firstIndex(where: { $0.id == id }), records[index].acceptedAt == nil else { return }
+            records[index].direct = true; try save(records)
+        }
+    }
+    func discard(id: String) throws {
+        try Self.lock.withLock { try save(read().filter { $0.id != id }) }
     }
     func bindOwner(id: String, owner: String) throws {
         guard !owner.isEmpty else { throw CocoaError(.fileReadCorruptFile) }

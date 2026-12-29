@@ -127,4 +127,72 @@ class PresenceTest {
         reporter.update(true, chat); runCurrent()
         assertEquals("the next change is sent", Presence(true, chat), sent.last()); assertEquals(4, sent.size)
     }
+
+    @Test fun aGroupSwitchThroughTheGroupListReportsOnlyTheNextSession() = runTest {
+        val sent = mutableListOf<Presence>()
+        val reporter = PresenceReporter(backgroundScope, settleMillis = PRESENCE_SETTLE_MILLIS) { sent += it }
+        reporter.streamOpened(); reporter.update(true, chat); runCurrent()
+        reporter.update(true, null); runCurrent()
+        advanceTimeBy(4_000); runCurrent()
+        assertEquals("4 s on the group list to find the next Group: not reported", listOf(Presence(true, chat)), sent)
+        reporter.update(true, task); runCurrent()
+        advanceTimeBy(5_000); runCurrent()
+        assertEquals("the account stream stays open across the switch: one report for the Group opened",
+            listOf(Presence(true, chat), Presence(true, task)), sent)
+
+        reporter.update(true, null); runCurrent()
+        advanceTimeBy(PRESENCE_SETTLE_MILLIS); runCurrent()
+        assertEquals("staying on the group list is a real change", Presence(true, null), sent.last())
+        reporter.update(true, null); runCurrent()
+        advanceTimeBy(120_000); runCurrent()
+        assertEquals("no repeat and no timer", 3, sent.size)
+    }
+
+    @Test fun aStreamThatOpensBeforeTheChatKnowsItsSessionReportsOnce() = runTest {
+        val sent = mutableListOf<Presence>()
+        val reporter = PresenceReporter(backgroundScope) { sent += it }
+        reporter.update(true, null); runCurrent()
+        reporter.streamOpened(); runCurrent()
+        advanceTimeBy(100); runCurrent()
+        assertTrue("the chat may report its session in a moment", sent.isEmpty())
+        reporter.update(true, task); runCurrent()
+        advanceTimeBy(5_000); runCurrent()
+        assertEquals(listOf(Presence(true, task)), sent)
+
+        reporter.streamClosed(); reporter.update(true, null); runCurrent()
+        reporter.streamOpened(); runCurrent()
+        advanceTimeBy(300); runCurrent()
+        assertEquals("no session came: active is reported after the wait", Presence(true, null), sent.last())
+        reporter.streamClosed(); reporter.update(false, null); runCurrent()
+        reporter.streamOpened(); runCurrent()
+        assertEquals("not active: nothing waits and nothing is due", 2, sent.size)
+    }
+
+    @Test fun aSwitchFromInsideAChatReportsOnlyTheNewGroupsSession() = runTest {
+        val sent = mutableListOf<Presence>()
+        val reporter = PresenceReporter(backgroundScope, settleMillis = PRESENCE_SETTLE_MILLIS) { sent += it }
+        reporter.streamOpened(); reporter.update(true, chat); runCurrent()
+        reporter.update(true, null); runCurrent()
+        advanceTimeBy(500); runCurrent()
+        assertEquals("the switch keeps the account stream: nothing is sent while the next chat loads", 1, sent.size)
+        reporter.update(true, task); runCurrent()
+        advanceTimeBy(30_000); runCurrent()
+        assertEquals(listOf(Presence(true, chat), Presence(true, task)), sent)
+        reporter.update(true, null); runCurrent()
+        advanceTimeBy(3_000); reporter.update(true, task); runCurrent()
+        advanceTimeBy(30_000); runCurrent()
+        assertEquals("a tab change and back within the window: nothing", 2, sent.size)
+    }
+
+    @Test fun aGroupSwitchSendsNoReportWhenTheSessionOnScreenIsTheSame() = runTest {
+        val sent = mutableListOf<Presence>()
+        val reporter = PresenceReporter(backgroundScope, settleMillis = PRESENCE_SETTLE_MILLIS) { sent += it }
+        reporter.update(true, null); reporter.streamOpened(); runCurrent()
+        advanceTimeBy(PRESENCE_SETTLE_MILLIS); runCurrent()
+        assertEquals("the group list in the foreground", listOf(Presence(true, null)), sent)
+        repeat(3) { reporter.update(true, null); runCurrent(); advanceTimeBy(1_000); runCurrent() }
+        assertEquals("switching between Groups on the group list moves no session: no report", 1, sent.size)
+        reporter.update(true, chat); runCurrent()
+        assertEquals("one report per move", listOf(Presence(true, null), Presence(true, chat)), sent)
+    }
 }

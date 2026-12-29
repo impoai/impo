@@ -62,9 +62,9 @@ struct DeviceRequestLine: View {
         VStack(spacing: AppSpace.s2) {
             HStack(spacing: AppSpace.s2) {
                 if offered {
-                    Button { Task { await app.continueDeviceRecovery(recovery) } } label: { Text(unconfirmed ? "Retry Continue" : "Continue") }
+                    Button { Task { await app.continueDeviceRecovery(recovery) } } label: { Text(unconfirmed ? String(localized: "Retry Continue") : String(localized: "Continue")) }
                         .buttonStyle(PrimaryButtonStyle())
-                        .disabled(wrongDevice || busy || phase != .active || (app.isThinking && !unconfirmed) || app.isSending || app.hasPendingChatInput)
+                        .disabled(wrongDevice || busy || phase != .active || (app.isThinking && !unconfirmed))
                         .accessibilityIdentifier("deviceRecovery.continue.\(recovery.id)")
                 }
                 Button { Task { await model.cancel(recovery) } } label: { Text("Cancel") }
@@ -82,19 +82,19 @@ struct DeviceRequestLine: View {
     }
 
     private func status(wrongDevice: Bool, unconfirmed: Bool, running: Bool) -> String {
-        if unconfirmed { return "Continue wasn't confirmed" }
-        if running { return "Continuing…" }
-        if wrongDevice { return "Needs the device that asked" }
-        return app.isThinking ? "Ready after this reply" : "Needs your iPhone"
+        if unconfirmed { return String(localized: "Continue wasn't confirmed") }
+        if running { return String(localized: "Continuing…") }
+        if wrongDevice { return String(localized: "Needs the device that asked") }
+        return app.isThinking ? String(localized: "Ready after this reply") : String(localized: "Needs your iPhone")
     }
 
     /// One sentence that says what happened and what the tap does.
     private func guidance(wrongDevice: Bool, unconfirmed: Bool, running: Bool) -> String {
-        if unconfirmed { return "Retry sends it once." }
-        if running { return "Impo is reading it now. The result arrives in this conversation." }
-        if wrongDevice { return "Open Impo on the device that made this request to continue." }
-        if app.isThinking { return "Tap Continue once the current reply finishes." }
-        return "This read timed out on your iPhone. Tap Continue to run it now."
+        if unconfirmed { return String(localized: "Retry sends it once.") }
+        if running { return String(localized: "Impo is reading it now. The result appears here.") }
+        if wrongDevice { return String(localized: "Open Impo on the device that made this request to continue.") }
+        if app.isThinking { return String(localized: "Tap Continue once the current reply finishes.") }
+        return String(localized: "This read timed out on your iPhone. Tap Continue to run it now.")
     }
 
     private func connection(_ toolName: String) -> String? {

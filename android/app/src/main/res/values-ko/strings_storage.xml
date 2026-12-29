@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="storage_title">저장 공간</string>
+    <string name="storage_about_size">약 %1$s</string>
+    <string name="storage_calculating">계산 중…</string>
+    <string name="storage_footer">앱 자체를 제외한, 이 기기에 있는 Impo 데이터예요.</string>
+    <string name="storage_chat_history">채팅 기록</string>
+    <string name="storage_chat_history_detail">채팅이 바로 열리도록 이 기기에 보관한 메시지예요.</string>
+    <string name="storage_images_files">이미지 및 파일</string>
+    <string name="storage_images_files_detail">열어 본 이미지와 파일, 그 밖의 다운로드 항목이에요.</string>
+    <string name="storage_other">기타</string>
+    <string name="storage_other_detail">사진 모델, 사진 색인, Rewind 녹음, 설정이에요.</string>
+    <string name="storage_clear_files">다운로드한 이미지 및 파일 지우기</string>
+    <string name="storage_clear_files_confirm">이미지와 파일은 열 때 다시 다운로드돼요.</string>
+    <string name="storage_reset_chats">채팅 저장 공간 초기화</string>
+    <string name="storage_reset_chats_confirm">채팅 기록은 서버에 보관돼요. 초기화한 후 최근 메시지를 다시 다운로드해요.</string>
+    <string name="storage_files_cleared">이미지와 파일을 지웠어요.</string>
+    <string name="storage_chats_reset">채팅 저장 공간을 초기화했어요. 최근 메시지를 다운로드하는 중이에요.</string>
+</resources>

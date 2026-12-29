@@ -21,8 +21,17 @@ test("listed conversations keep page order without idle, gadget or repeated rows
     { tasks: [task("a"), task("c")], nextCursor: null },
   ];
   assert.deepEqual(
-    listedConversations(pages, new Set(["g"])).map((t) => t.taskId),
+    listedConversations(pages, [{ conversation: { taskId: "g" } }]).map((t) => t.taskId),
     ["a", "c"],
+  );
+});
+
+test("task pages supply rows before there is a gadget list", () => {
+  const pages = [{ tasks: [task("task"), task("gadget-task")] }];
+  assert.deepEqual(listedConversations(pages).map((row) => row.taskId), ["task", "gadget-task"]);
+  assert.deepEqual(
+    listedConversations(pages, [{ conversation: { taskId: "gadget-task" } }]).map((row) => row.taskId),
+    ["task"],
   );
 });
 

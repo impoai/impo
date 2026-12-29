@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cowrite_new_document">新增文件</string>
+    <string name="cowrite_edit">編輯</string>
+    <string name="cowrite_comment">在聊天裡評論</string>
+    <string name="cowrite_ask">向 %1$s 提問</string>
+    <string name="cowrite_not_saved">還沒儲存</string>
+    <string name="cowrite_unfinished_short">有沒寫完的修改</string>
+    <string name="cowrite_kept_short">已儲存在這部裝置上</string>
+    <string name="cowrite_saved_new">這個檔案已不在了。你的文字已存為一份新文件。</string>
+    <string name="cowrite_combined">已和更新的修改合併。</string>
+    <string name="cowrite_combined_named">已和%1$s的修改合併。</string>
+    <string name="cowrite_same">同樣的段落被改了兩次，兩份都保留了。需要看一下的地方：%1$d 處。</string>
+    <string name="cowrite_same_named">你和%1$s改了同樣的段落，兩份都保留了。需要看一下的地方：%2$d 處。</string>
+    <string name="cowrite_conflict">沒能把你的文字和最新版本合併。你的文字儲存在這部裝置上。</string>
+    <string name="cowrite_refused">沒能儲存你的文字。它還在這部裝置上。</string>
+    <string name="cowrite_unfinished">這部裝置上有你沒寫完的修改。</string>
+    <string name="cowrite_kept">已儲存在這部裝置上，連上網路後會自動傳送。</string>
+    <string name="cowrite_use_mine">用我的文字</string>
+    <string name="cowrite_discard">捨棄</string>
+    <string name="cowrite_discard_text">捨棄你的文字？</string>
+    <string name="cowrite_discard_changes_question">捨棄這次修改？</string>
+    <string name="cowrite_discard_changes">捨棄修改</string>
+    <string name="cowrite_keep_editing">繼續編輯</string>
+    <string name="cowrite_too_long">文字太長，無法儲存。請刪短後再完成。</string>
+    <string name="cowrite_empty">檔案不能是空的。</string>
+    <string name="cowrite_newer_named">%1$s儲存了修改。你寫完後會和你的合併。</string>
+    <string name="cowrite_newer">有了更新的版本。你寫完後會和你的合併。</string>
+    <string name="cowrite_remove_file">移除檔案</string>
+    <string name="cowrite_you_started">你新增了%1$s</string>
+    <string name="cowrite_you_changed">你修改了%1$s</string>
+    <string name="cowrite_person_started">%1$s新增了%2$s</string>
+    <string name="cowrite_person_changed">%1$s修改了%2$s</string>
+    <string name="cowrite_chat_gone">這個檔案已不在了。</string>
+    <string name="cowrite_send_without">不帶檔案傳送</string>
+    <string name="cowrite_saved_new_short">已另存為新文件</string>
+    <string name="cowrite_both_kept_short">兩處修改都已保留</string>
+</resources>

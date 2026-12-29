@@ -77,6 +77,32 @@ final class GadgetConversationTests: XCTestCase {
         XCTAssertFalse(ChatMessage(role: "user", text: "", status: "completed").isListed)
     }
 
+    func testAGadgetEventHasNoThinkingRowAndWordsSaidToTheGadgetHaveOne() throws {
+        let running = try JSONDecoder().decode([ActiveSubmission].self, from: Data(#"[{"submissionId":"run","messageId":"reply","status":"running"}]"#.utf8))
+        func rows(after origin: GadgetOrigin, words: String?) -> [String] {
+            var question = StoreMessage(id: "question", role: "user", sequence: 1, text: "Shaken", status: "completed", createdAt: nil)
+            question.gadget = origin
+            var store = MessageStore()
+            store.readStarted("read")
+            _ = store.pageRead("read", messages: [question, StoreMessage(id: "reply", role: "assistant", sequence: 2, text: "", status: "accepted", createdAt: nil)],
+                               activeSubmissions: running)
+            if let words {
+                store.streamOpened("run")
+                store.streamUpdated("run", now: "2026-12-08T00:00:00Z", snapshot: StreamSnapshot(messageId: "reply", text: words, status: nil, finished: false, failed: false))
+            }
+            var feed = ChatTimelineFeed()
+            _ = feed.read(store)
+            let shown = feed.rows()
+            return ChatRowIdentity.rowIDs(ChatTimelineRows.rows(shown.messages, slots: shown.slots))
+        }
+        let event = GadgetOrigin.event(name: "shaken", label: "Shaken")
+        let live = GadgetOrigin.liveSession(startedAt: "2026-12-08T00:00:00Z", endedAt: "2026-12-08T00:05:00Z", transcript: [])
+        XCTAssertEqual(rows(after: event, words: nil), ["question"], "The gadget may stay quiet after an event: no Thinking row")
+        XCTAssertEqual(rows(after: live, words: nil), ["question"], "The same after a Live session")
+        XCTAssertEqual(rows(after: event, words: "Stop that"), ["question", "reply"], "The reply's row comes with its first words")
+        XCTAssertEqual(rows(after: .voice, words: nil), ["question", "reply"], "Words said to the gadget expect an answer: Thinking from the first sign")
+    }
+
     func testEventAndLiveRowsRemainVisibleWhenRepliesAreQuiet() {
         let messages = ConversationRowRules.visible([
             ChatMessage(id: "u1", role: "user", text: "What can you do?", sequence: 1),

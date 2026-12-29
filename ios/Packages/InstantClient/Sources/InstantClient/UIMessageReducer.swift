@@ -24,10 +24,12 @@ public struct DeliveredFile: Codable, Equatable, Hashable, Sendable, Identifiabl
     public let sizeBytes: Int
     /// An uploaded image's small JPEG (contracts/attachments.md, Images); thumbnails load it instead of the original.
     public let preview: AttachmentPreview?
+    /// An uploaded video's duration and upright size (contracts/attachments.md, Videos); its `preview` is the poster.
+    public let video: AttachmentVideo?
     public var id: String { fileId }
 
-    public init(fileId: String, name: String, mediaType: String, sizeBytes: Int, preview: AttachmentPreview? = nil) {
-        self.fileId = fileId; self.name = name; self.mediaType = mediaType; self.sizeBytes = sizeBytes; self.preview = preview
+    public init(fileId: String, name: String, mediaType: String, sizeBytes: Int, preview: AttachmentPreview? = nil, video: AttachmentVideo? = nil) {
+        self.fileId = fileId; self.name = name; self.mediaType = mediaType; self.sizeBytes = sizeBytes; self.preview = preview; self.video = video
     }
 
     /// Accepts schema version 1 `data-instant-file` data; anything else is not a file. A malformed `preview` is
@@ -36,10 +38,11 @@ public struct DeliveredFile: Codable, Equatable, Hashable, Sendable, Identifiabl
         guard let data, data["schemaVersion"] == .number(1), let fileId = data["fileId"]?.string, !fileId.isEmpty,
               let name = data["name"]?.string, !name.isEmpty, let mediaType = data["mediaType"]?.string,
               case .number(let size)? = data["sizeBytes"], size.isFinite, size >= 0, size <= 9_007_199_254_740_991, size == size.rounded() else { return nil }
-        self.init(fileId: fileId, name: name, mediaType: mediaType, sizeBytes: Int(size), preview: AttachmentPreview(data["preview"]))
+        self.init(fileId: fileId, name: name, mediaType: mediaType, sizeBytes: Int(size), preview: AttachmentPreview(data["preview"]),
+                  video: AttachmentVideo(data["video"]))
     }
 
-    enum CodingKeys: String, CodingKey { case fileId, name, mediaType, sizeBytes, preview }
+    enum CodingKeys: String, CodingKey { case fileId, name, mediaType, sizeBytes, preview, video }
 
     /// Stored files decode as the stream does: a malformed preview is dropped, never the file.
     public init(from decoder: Decoder) throws {
@@ -49,6 +52,11 @@ public struct DeliveredFile: Codable, Equatable, Hashable, Sendable, Identifiabl
         mediaType = try container.decode(String.self, forKey: .mediaType)
         sizeBytes = try container.decode(Int.self, forKey: .sizeBytes)
         preview = (try? container.decodeIfPresent(AttachmentPreview.self, forKey: .preview)) ?? nil
+        video = (try? container.decodeIfPresent(AttachmentVideo.self, forKey: .video)) ?? nil
+    }
+
+    public var isVideo: Bool {
+        (video != nil && VideoSendRules.isVideo(mediaType: mediaType)) || VideoFiles.isVideo(name: name, mediaType: mediaType)
     }
 
     /// What a thumbnail loads: the preview when the file has one, else the original.
@@ -90,9 +98,9 @@ public struct StreamStep: Equatable, Sendable, Identifiable {
         switch (kind, title.lowercased()) {
         case ("command", "run command"):
             let command = (self.detail ?? "").split(whereSeparator: { $0.isNewline }).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
-            return "Running " + oneLine(command.map(String.init) ?? detail)
-        case ("tool", "use tool"): return "Using " + detail
-        case ("search", "search the web"): return "Searching the web: " + detail
+            return String(localized: "Running \(oneLine(command.map(String.init) ?? detail))", bundle: .module)
+        case ("tool", "use tool"): return String(localized: "Using \(detail)", bundle: .module)
+        case ("search", "search the web"): return String(localized: "Searching the web: \(detail)", bundle: .module)
         case ("reasoning", "thinking"), ("reasoning", "thinking…"), ("note", "update"): return detail
         default: return title
         }

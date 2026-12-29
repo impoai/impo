@@ -1,48 +1,100 @@
+import { t } from "./i18n/runtime";
+import { useState } from "react";
 import { useNavigate } from "react-router";
-import { HStack, VStack, Button, Confirm } from "./ui";
+import { Popover } from "@astryxdesign/core/Popover";
+import { MessageText } from "./MessageText";
+import { HStack, VStack, Button, ConfirmDialog } from "./ui";
 import { CopyText, MessageParts } from "./content";
-import type { OutgoingCommand } from "./api/outgoing-commands";
-import { canRetryDelivery, projectDelivery } from "./api/outgoing-delivery";
-import { deliveryPresentation } from "./outgoing-presentation";
-import type { Message } from "./api/types";
+import { waitsForAuthorization, type OutgoingCommand } from "./api/outgoing-commands";
+import { canRetryDelivery } from "./api/outgoing-delivery";
+import { deliveryPresentation, failureReason, mayHaveArrived } from "./outgoing-presentation";
+import { StickerMessage } from "./Stickers";
+import { MessageActionSurface } from "./MessageActionSurface";
+import { chatFileCardPart } from "./delivered-images";
+import { driveFileUnavailable } from "./drive-chat";
+import { PersonAvatar, useOwnPerson } from "./FamilyContext";
 export function OutgoingRecoveryNotice({ message, reload }: { message?: string; reload: () => void }) {
   return message ? <HStack className="notice" gap={2} wrap="wrap" role="status">
-    <p>{message}</p><Button label="Reload saved messages" variant="ghost" onClick={reload} />
+    <p>{message}</p><Button label={t("outgoingMessages.reloadSavedMessages")} variant="ghost" onClick={reload} />
   </HStack> : null;
 }
-export const outgoingForMessage = (rows: OutgoingCommand[], message: Message) => message.author?.self === false ? undefined :
-  rows.find((row) => projectDelivery(row.delivery.scope, row.delivery, [{ scope: row.delivery.scope, id: message.id, role: message.role, clientId: message.clientMessageId }]).matchedServerId === message.id);
-export function OutgoingStatus({ row, retry, dismiss }: { row: OutgoingCommand; retry: (row: OutgoingCommand) => void; dismiss?: (row: OutgoingCommand) => void }) {
+export function OutgoingTaskLink({ row }: { row: OutgoingCommand }) {
   const navigate = useNavigate();
+  const receipt = row.delivery.phase === "accepted" ? row.command.receipt : undefined;
+  const taskId = receipt && "taskId" in receipt ? receipt.taskId : undefined;
+  return taskId ? <Button label={t("outgoingMessages.openTask")} variant="ghost" onClick={() => navigate(`/tasks/${taskId}`)} /> : null;
+}
+export function OutgoingMark({ row, retry, dismiss, withoutFile }: {
+  row: OutgoingCommand; retry?: (row: OutgoingCommand) => void; dismiss?: (row: OutgoingCommand) => void;
+  withoutFile?: (row: OutgoingCommand) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
   const state = row.delivery;
-  if (state.phase === "accepted") return row.command.receipt && "taskId" in row.command.receipt && row.command.receipt.taskId
-    ? <Button label="Open conversation" variant="ghost" onClick={() => navigate(`/tasks/${(row.command.receipt as { taskId: string }).taskId}`)} /> : null;
-  if (deliveryPresentation(state) === "indicator") return null;
-  return <HStack gap={2} hAlign="end" vAlign="center" role="status" wrap="wrap">
-    <small>Couldn’t confirm this message.</small>
-    {canRetryDelivery(state) && <Button label="Retry message" variant="ghost" size="sm" onClick={() => retry(row)} />}
-    {state.phase === "failed" && dismiss && <Confirm label="Dismiss retry" title="Dismiss this saved retry?" description="The message may already have reached Impo. Dismissing does not cancel work on the server." action={async () => dismiss(row)} />}
-  </HStack>;
-}
-export function OutgoingSending({ row }: { row: OutgoingCommand | undefined }) {
-  return deliveryPresentation(row?.delivery) === "indicator" ? <span className="outgoing-sending" role="status" aria-label="Sending" data-testid="outgoing-sending">
+  const shown = deliveryPresentation(state);
+  if (shown === "indicator") return <span className="outgoing-sending" role="status"
+    aria-label={t(waitsForAuthorization(row) ? "outgoingMessages.waitingForSignIn" : "outgoingMessages.sending")} data-testid="outgoing-sending">
     <i className="outgoing-spinner" aria-hidden="true" />
-  </span> : null;
+  </span>;
+  if (shown !== "failed") return null;
+  const reason = failureReason(row);
+  const fileGone = state.failureCode === driveFileUnavailable;
+  return <span className="outgoing-sending outgoing-failed" data-testid="outgoing-failed">
+    <Popover isOpen={open} onOpenChange={setOpen} placement="above" alignment="end" width={280} label={reason}
+      content={<VStack gap={2} role="status">
+        <small className="outgoing-failed-reason">{reason}</small>
+        <HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">
+          {retry && canRetryDelivery(state) && <Button label={t("outgoingMessages.retryMessage")} variant="ghost" size="sm" onClick={() => { setOpen(false); retry(row); }} />}
+          {fileGone && withoutFile && <Button label={t("driveWriting.sendWithoutFile")} variant="ghost" size="sm"
+            onClick={() => { setOpen(false); withoutFile(row); }} />}
+          {dismiss && <Button label={t("ui.delete")} variant="ghost" size="sm" onClick={() => { setOpen(false); setDismissing(true); }} />}
+        </HStack>
+      </VStack>}>
+      {(trigger) => <button {...trigger} type="button" className="outgoing-failed-mark" aria-label={reason}>!</button>}
+    </Popover>
+    {dismiss && <ConfirmDialog open={dismissing} onOpenChange={setDismissing} label={t("ui.delete")}
+      title={t("outgoingMessages.deleteSavedMessage")} description={t(mayHaveArrived(row)
+        ? "outgoingMessages.messageMayAlreadyHaveReached" : "outgoingMessages.deleteLocalDescription")}
+      action={async () => dismiss(row)} />}
+  </span>;
 }
-export function OutgoingRows({ rows, retry, dismiss }: { rows: OutgoingCommand[]; retry: (row: OutgoingCommand) => void; dismiss?: (row: OutgoingCommand) => void }) {
+export function OutgoingRows({ rows, retry, canRetry, dismiss }: {
+  rows: OutgoingCommand[];
+  retry?: (row: OutgoingCommand) => void;
+  canRetry?: (row: OutgoingCommand) => boolean;
+  dismiss?: (row: OutgoingCommand) => void;
+}) {
+  const navigate = useNavigate();
+  const own = useOwnPerson();
   return <VStack gap={3} className="chat-content-width" padding={3}>
-    {rows.map((row) => <VStack key={row.delivery.clientId} gap={1} className="message user" as="article" aria-label="Your message"
-      aria-busy={deliveryPresentation(row.delivery) === "indicator" || undefined} data-message-id={row.delivery.clientId}>
-      <VStack className="message-body" gap={3}>
-        {row.delivery.text && <p className="user-text" dir="auto">{row.delivery.text}</p>}
-        <MessageParts message={{ id: row.delivery.clientId, parts: row.command.parts }} alignEnd />
-        {!row.delivery.text && !row.command.parts?.length && <p>Attached files</p>}
-        <OutgoingSending row={row} />
-      </VStack>
-      <OutgoingStatus row={row} retry={retry} dismiss={dismiss} />
-      {row.delivery.text.trim() && <HStack className="message-actions" gap={2} vAlign="center" hAlign="end">
-        <CopyText text={row.delivery.text} label="Copy message" compact />
-      </HStack>}
-    </VStack>)}
+    {rows.map((row) => {
+      const message = { role: "user", text: row.delivery.text, parts: row.command.parts };
+      const body = <VStack className="message-body" gap={3}>
+        {typeof row.command.body.sticker === "string" ? (
+          <StickerMessage id={row.command.body.sticker} emoji={row.command.stickerEmoji ?? ""} />
+        ) : <>
+          {message.text && <MessageText text={message.text} />}
+          <MessageParts message={{ id: row.delivery.clientId, parts: message.parts }} alignEnd />
+          {!message.text && !message.parts?.length && <p>{t("chat.attachedFiles")}</p>}
+        </>}
+        <OutgoingMark row={row} retry={canRetry?.(row) === false ? undefined : retry} dismiss={dismiss} />
+      </VStack>;
+      return <HStack key={row.delivery.clientId} gap={2} vAlign="start" className="message user" as="article" aria-label={t("conversationHistory.yourMessage")}
+        aria-busy={deliveryPresentation(row.delivery) === "indicator" || undefined} data-message-id={row.delivery.clientId}>
+        <VStack className="message-main" gap={1}>
+          {row.command.body.addressedTo === "agent" && <small className="group-ask-badge">{t("groupAsk.tag")}</small>}
+          {message.parts?.some(chatFileCardPart)
+            ? <MessageActionSurface message={message} onShowInFiles={navigate}>
+              {body}
+            </MessageActionSurface>
+            : body}
+          <OutgoingTaskLink row={row} />
+          {message.text.trim() && <HStack className="message-actions" gap={2} vAlign="center" hAlign="end">
+            <CopyText text={message.text} label={t("conversationHistory.copyMessage")} compact />
+          </HStack>}
+        </VStack>
+        <PersonAvatar {...own} size={36} />
+      </HStack>;
+    })}
   </VStack>;
 }

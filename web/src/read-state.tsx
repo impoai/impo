@@ -1,3 +1,6 @@
+import { messageSyncHeaders } from "./api/message-sync-types";
+import { useMessageSync, useMessageSyncState } from "./message-sync-view";
+import { syncedUnread } from "./message-sync-projections";
 import {
   createContext,
   useCallback,
@@ -5,44 +8,64 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "./session";
 import { ApiError } from "./api/client";
-import { pageShown } from "./attention";
-import { CursorReporter } from "./read-cursor";
+import { onAttendedChange, onAttentionChange, pageAttended, pageShown } from "./attention";
+import { CursorReporter, pendingReadsFor, type PendingReads } from "./read-cursor";
 import { closeSessionNotices, sweepReadNotices } from "./session-notices";
 import { usePersonEvent } from "./sync";
+import type { OwnerContext } from "./family";
+import { settleGroupMutes, useGroupMutes, withGroupMutes } from "./group-mute";
 import {
   accountMarks,
   afterPosition,
   appBadgeOf,
-  countLabel,
-  countMark,
+  decodeSpaces,
   forwardReadState,
   forwardToday,
-  keptMarks,
   OneAtATime,
   readSession,
   readStateFromAnswer,
-  markOfCode,
+  mainChatMarks,
   sessionReadAnswer,
-  taskMarkCode,
-  undoSessionRead,
   unreadAfterSessionRead,
   unreadAfterTodayRead,
   unreadFromRead,
+  unreadWithContexts,
+  withPendingInventory,
+  withPendingReadState,
+  withPendingSessions,
   type AccountUnread,
   type Marks,
   type ReadState,
   type ReadStateAnswer,
-  type SpaceMark,
   type TodayPosition,
   type UnreadAnswer,
 } from "./read-state-logic";
 
 const key = ["read-state"] as const;
+
+function deviceStorage(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+function usePendingReads(): PendingReads {
+  const { api } = useSession();
+  return useMemo(() => pendingReadsFor(api.account, deviceStorage()), [api.account]);
+}
+
+export function usePendingPosition(sessionId: string | undefined) {
+  const store = usePendingReads();
+  const pending = useSyncExternalStore(store.subscribe, store.snapshot);
+  return sessionId ? pending[sessionId.toLowerCase()] : undefined;
+}
 
 type UnreadChange = (kept: AccountUnread | undefined) => AccountUnread | undefined;
 interface UnreadStore {
@@ -66,15 +89,27 @@ export function useAccountUnreadStore(): UnreadStore {
 /** The last answer's spaces and app badge; undefined until a read answers. */
 export const useAccountUnread = () => useContext(AccountUnreadContext).unread;
 
+export function useRememberGroupContexts() {
+  const { change } = useContext(AccountUnreadContext);
+  return useCallback(
+    (contexts: OwnerContext[]) => change((kept) => unreadWithContexts(kept, contexts)),
+    [change],
+  );
+}
+
 type ReadClient = ReturnType<typeof useSession>["api"];
 /** One `GET /read-state` at a time per space's client (contracts/read-state.md, Refresh). */
 const reads = new WeakMap<ReadClient, OneAtATime<ReadStateAnswer>>();
-function readOnce(api: ReadClient) {
-  let flight = reads.get(api);
+const localReads = new WeakMap<ReadClient, OneAtATime<ReadStateAnswer>>();
+function readOnce(api: ReadClient, local: boolean) {
+  const flights = local ? localReads : reads;
+  let flight = flights.get(api);
   if (!flight) {
     // No per-call signal: calls share the flight. Closing the space's client (a switch) aborts it.
-    flight = new OneAtATime(() => api.get<ReadStateAnswer>("/read-state"));
-    reads.set(api, flight);
+    flight = new OneAtATime(async () => (await api.response("/read-state", {
+      headers: local ? messageSyncHeaders : undefined,
+    })).json());
+    flights.set(api, flight);
   }
   return flight.request();
 }
@@ -87,16 +122,19 @@ function readOnce(api: ReadClient) {
  */
 function useReadStateQuery() {
   const { api } = useSession();
+  const { complete } = useMessageSyncState();
   const cache = useQueryClient();
   const { change } = useContext(AccountUnreadContext);
+  const pending = usePendingReads();
   return {
     queryKey: key,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const answer = await readOnce(api);
+      const answer = await readOnce(api, complete);
       if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
       const state = readStateFromAnswer(answer);
+      settleGroupMutes(decodeSpaces(answer.spaces));
       const known = cache.getQueryData<ReadState>(key);
-      const next = forwardReadState(known, state);
+      const next = withPendingReadState(forwardReadState(known, state), pending.snapshot());
       if (!signal.aborted) sweepReadNotices(next.sessions);
       // A read of the space just left (its client is closed) must not replace the open space's answer.
       if (!signal.aborted)
@@ -118,24 +156,24 @@ export function useReadState() {
   return useQuery(useReadStateQuery());
 }
 
-/**
- * The open space's Main Chat count and Today dot. Until this space's own read answers (just after a switch), they
- * come from what the account kept, so a switch never blanks them (contracts/read-state.md, Spaces, Switching).
- */
-export function useOpenSpaceMarks(): { mainChat: SpaceMark; todayNew: boolean } {
-  const { api } = useSession();
-  const state = useReadState().data;
-  const kept = useAccountUnread();
-  const counts = useMarks();
-  const todayNew = state ? state.today.hasUnread : keptMarks(kept, api.owner).todayNew;
-  return { mainChat: countMark(counts?.mainChat ?? 0), todayNew };
-}
-
 export function useMarks(): Marks | undefined {
   const { api } = useSession();
   const live = useReadState().data?.sessions;
-  const kept = useAccountUnread();
-  return useMemo(() => accountMarks(kept, api.owner, live), [kept, api.owner, live]);
+  const stored = useAccountUnread();
+  const mutes = useGroupMutes();
+  const sync = useMessageSyncState();
+  const store = usePendingReads();
+  const reads = useSyncExternalStore(store.subscribe, store.positions);
+  return useMemo(() => {
+    const kept = stored && { ...stored, spaces: withGroupMutes(stored.spaces, mutes),
+      sessions: withPendingSessions(stored.sessions, reads) };
+    const held = live && withPendingSessions(live, reads);
+    if (!sync.complete) return accountMarks(kept, api.owner, held);
+    const { spaces, sessions } = syncedUnread(withPendingInventory(sync.spaces, reads), kept?.spaces ?? [], held ?? kept?.sessions ?? []);
+    const open = api.owner ? spaces.find(({ ownerId }) => ownerId.toLowerCase() === api.owner?.toLowerCase())?.ownerId
+      : sync.spaces.find((space) => space.kind === "personal")?.ownerId;
+    return mainChatMarks(open, spaces, sessions);
+  }, [sync.complete, sync.spaces, stored, mutes, api.owner, live, reads]);
 }
 
 export function useAppBadge(): number | undefined {
@@ -145,15 +183,15 @@ export function useAppBadge(): number | undefined {
 /** Asks for a fresh read state, after a Feed load or a Main Chat history read. */
 export function useRefreshReadState() {
   const cache = useQueryClient();
+  const messageSync = useMessageSync();
   return useCallback(
-    () => void cache.invalidateQueries({ queryKey: key }),
-    [cache],
+    () => { messageSync?.wakeIfIdle(); void cache.invalidateQueries({ queryKey: key }); },
+    [cache, messageSync],
   );
 }
 
 interface SessionReads {
   report(sessionId: string, seq: number, coversNewest: boolean): void;
-  leave(sessionId: string): void;
 }
 const SessionReadsContext = createContext<SessionReads | null>(null);
 
@@ -161,21 +199,26 @@ export function SessionReadsProvider({ children }: { children: ReactNode }) {
   const { api } = useSession();
   const cache = useQueryClient();
   const { change } = useContext(AccountUnreadContext);
+  const messageSync = useMessageSync();
+  const sync = useMessageSyncState();
+  const space = sync.spaces.find((space) =>
+    api.owner ? space.ownerId.toLowerCase() === api.owner.toLowerCase() : space.kind === "personal");
+  const grant = space?.membershipId;
+  const pending = usePendingReads();
   const reporter = useMemo(
     () =>
       new CursorReporter({
-        visible: pageShown,
+        pending,
+        visible: pageAttended,
         send: async (write) => {
-          let before: ReadState | undefined;
-          cache.setQueriesData<ReadState>({ queryKey: key }, (current) => {
-            if (!current) return current;
-            before = current;
-            return readSession(current, write);
-          });
-          const undo = () =>
-            cache.setQueriesData<ReadState>({ queryKey: key }, (current) =>
-              current && before ? undoSessionRead(current, write, before) : current,
-            );
+          const grantIsCurrent = () => {
+            if (!api.owner || !messageSync?.getSnapshot().confirmed) return true;
+            const active = messageSync.space(api.owner);
+            return active?.membershipId === grant && !!active;
+          };
+          if (!grantIsCurrent()) return write.seq;
+          cache.setQueriesData<ReadState>({ queryKey: key }, (current) =>
+            current && readSession(current, write));
           try {
             const answer = await api.mutate<{
               lastReadSeq: number;
@@ -185,6 +228,7 @@ export function SessionReadsProvider({ children }: { children: ReactNode }) {
               { seq: write.seq },
               "PUT",
             );
+            if (!grantIsCurrent()) return answer.lastReadSeq;
             cache.setQueriesData<ReadState>(
               { queryKey: key },
               (current) =>
@@ -192,19 +236,31 @@ export function SessionReadsProvider({ children }: { children: ReactNode }) {
             );
             change((kept) => unreadAfterSessionRead(kept, answer.appBadge));
             closeSessionNotices(write.sessionId);
+            messageSync?.wake();
             return answer.lastReadSeq;
           } catch (error) {
-            undo();
+            if (!grantIsCurrent()) return write.seq;
             if (error instanceof ApiError && error.status === 404)
               return write.seq;
-            void cache.invalidateQueries({ queryKey: key });
             throw error;
           }
         },
       }),
-    [api, cache, change],
+    [api, cache, change, grant, messageSync, pending],
   );
-  useEffect(() => () => reporter.close(), [reporter]);
+  useEffect(() => {
+    reporter.flush();
+    const again = () => {
+      if (pageShown()) reporter.flush();
+    };
+    const stop = onAttentionChange(again);
+    window.addEventListener("online", again);
+    return () => {
+      stop();
+      window.removeEventListener("online", again);
+      reporter.close();
+    };
+  }, [reporter]);
   const state = useReadState().data;
   const held = state?.sessions;
   useEffect(() => {
@@ -220,6 +276,7 @@ export function SessionReadsProvider({ children }: { children: ReactNode }) {
       );
     for (const row of state.sessions)
       reporter.learn(row.sessionId, row.lastReadSeq);
+    reporter.flush();
   }, [reporter, state]);
   usePersonEvent((event) => {
     if (event.kind !== "readState" || event.lastReadSeq === undefined) return;
@@ -251,46 +308,13 @@ export function useAppBadgeAnswer() {
   );
 }
 
-export function useMarkSessionRead(sessionId: string | undefined) {
+export function useReadOnOpen(sessionId: string | undefined, newest: number | undefined, open: boolean) {
   const reads = useContext(SessionReadsContext);
-  useEffect(
-    () => () => {
-      if (sessionId) reads?.leave(sessionId);
-    },
-    [reads, sessionId],
-  );
-  return useCallback(
-    (seq: number, coversNewest: boolean) => {
-      if (sessionId) reads?.report(sessionId, seq, coversNewest);
-    },
-    [reads, sessionId],
-  );
-}
-
-export function TaskUnreadMark({
-  taskId,
-  onScreen = false,
-}: {
-  taskId: string | null | undefined;
-  onScreen?: boolean;
-}) {
-  const code = useQuery({
-    ...useReadStateQuery(),
-    select: (state: ReadState) => taskMarkCode(state.sessions, taskId),
-  }).data;
-  // Just after a switch this space's read has not answered: the account's last list holds the same sessions.
-  const kept = useAccountUnread()?.sessions;
-  const known = code ?? (kept ? taskMarkCode(kept, taskId) : undefined);
-  const mark = onScreen ? undefined : markOfCode(known);
-  if (mark?.kind !== "count") return null;
-  return (
-    <>
-      <span className="session-count" data-testid={`session-mark-${taskId}`} aria-hidden="true">
-        {mark.text}
-      </span>
-      <span className="visually-hidden">{countLabel(mark)}</span>
-    </>
-  );
+  const reading = useSyncExternalStore(onAttendedChange, pageAttended);
+  useEffect(() => {
+    if (sessionId && open && reading && newest !== undefined)
+      reads?.report(sessionId, newest, true);
+  }, [reads, sessionId, newest, open, reading]);
 }
 
 /** Sends a Today post as read when it moves the position forward. */

@@ -123,7 +123,7 @@ async function main() {
     await js('window.__voiceMode="success";window.__posts=[]');
     await hold();
     await wait('!!document.querySelector(".message-composer.is-recording")');
-    assert.equal(await js('document.querySelector(".hold-overlay").innerText.split("\\n")[0]'), 'Release to send · Slide up to cancel');
+    assert.equal(await js('document.querySelector(".voice-hold-send").innerText.trim()'), 'Release to send');
     await shot('desktop-holding-dark.png');
     const said = '(document.body.innerText.match(/Android voice fixture transcript/g)||[]).length';
     const before = await js<number>(said);

@@ -1,9 +1,11 @@
+import { t } from "./i18n/runtime";
 import { useState } from "react";
-import { useUser } from "@clerk/react";
+import { useClerk, useUser } from "@clerk/react";
 import type { PhoneNumberResource } from "@clerk/shared/types";
 import { Button, Dialog, DialogBody, DialogFooter, DialogHeader } from "./ui";
 import { defaultCountry, displayPhone, e164 } from "./phone-number";
 import { CodeField, PhoneNumberField } from "./PhoneNumberField";
+import { ChinaSmsUnavailable, addChinaPhone, isChinaMobile, sendChinaPhoneCode } from "./china-sms";
 
 /** Shared with iOS and Android: one "Not now" counts on every device. */
 export const phonePromptSkippedKey = "phonePromptSkipped";
@@ -15,18 +17,20 @@ export function clerkMessage(error: unknown) {
     }
   )?.errors?.[0];
   if (first?.code === "form_identifier_exists")
-    return "This number already belongs to another Impo account.";
+    return t("phoneBinding.thisNumberAlreadyBelongsAnother");
   if (first?.code === "form_code_incorrect")
-    return "That code isn't right. Check it and try again.";
+    return t("phoneBinding.thatCodeIsnTRight");
   if (first?.code === "form_param_format_invalid")
-    return "Check the number and try again.";
+    return t("phoneBinding.checkNumberTryAgain");
   if (first?.code === "too_many_requests")
-    return "Too many tries. Wait a minute and try again.";
+    return t("phoneBinding.tooManyTriesWaitMinute");
+  if (first?.code === "unsupported_country_code")
+    return t("phoneBinding.textCodesArenTAvailable");
   return (
     first?.longMessage ||
     first?.message ||
     (error instanceof Error && error.message) ||
-    "Something went wrong. Try again."
+    t("phoneBinding.somethingWentWrongTryAgain")
   );
 }
 
@@ -40,15 +44,21 @@ export function PhoneBindingDialog({
   onClose(): void;
 }) {
   const { user } = useUser();
+  const clerk = useClerk();
   const [country, setCountry] = useState(() =>
     defaultCountry(navigator.languages),
   );
   const [phone, setPhone] = useState("");
   const number = e164(country, phone);
   const [code, setCode] = useState("");
-  const [pending, setPending] = useState<PhoneNumberResource>();
+  const [pending, setPending] = useState<{ phoneNumber: string; resource?: PhoneNumberResource }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  async function sessionToken() {
+    const token = await clerk.session?.getToken();
+    if (!token) throw new Error(t("phoneBinding.signAgainAddPhoneNumber"));
+    return token;
+  }
   async function run(step: () => Promise<void>) {
     setBusy(true);
     setError(undefined);
@@ -63,6 +73,16 @@ export function PhoneBindingDialog({
   const send = () =>
     run(async () => {
       if (!user || !number) return;
+      if (isChinaMobile(number)) {
+        try {
+          await sendChinaPhoneCode(number, await sessionToken());
+          setPending({ phoneNumber: number });
+          setCode("");
+          return;
+        } catch (failure) {
+          if (!(failure instanceof ChinaSmsUnavailable)) throw failure;
+        }
+      }
       const unverified = user.phoneNumbers.find(
         (entry) =>
           entry.phoneNumber === number &&
@@ -70,13 +90,15 @@ export function PhoneBindingDialog({
       );
       const entry =
         unverified ?? (await user.createPhoneNumber({ phoneNumber: number }));
-      setPending(await entry.prepareVerification());
+      const resource = await entry.prepareVerification();
+      setPending({ phoneNumber: resource.phoneNumber, resource });
       setCode("");
     });
   const verify = (value = code) =>
     run(async () => {
       if (!user || !pending || busy) return;
-      await pending.attemptVerification({ code: value });
+      if (pending.resource) await pending.resource.attemptVerification({ code: value });
+      else await addChinaPhone(pending.phoneNumber, value, await sessionToken());
       await user.reload();
       onClose();
     });
@@ -103,14 +125,14 @@ export function PhoneBindingDialog({
       width="calc(var(--spacing-10) * 11)"
     >
       <DialogHeader
-        title="Add your phone number"
+        title={t("phoneBinding.addYourPhoneNumber")}
         onOpenChange={(open) => !open && !busy && void skip()}
       />
       <DialogBody gap={4}>
         <p className="muted">
           {pending
-            ? `Enter the code sent to ${displayPhone(pending.phoneNumber)}.`
-            : "Sign in with it next time. We'll text you a code to confirm it."}
+            ? t("phoneBinding.enterCodeSentValue", { value: displayPhone(pending.phoneNumber) })
+            : t("phoneBinding.signWithNextTimeWe")}
         </p>
         {pending ? (
           <CodeField
@@ -140,7 +162,7 @@ export function PhoneBindingDialog({
         {pending ? (
           <>
             <Button
-              label="Change number"
+              label={t("phoneBinding.changeNumber")}
               variant="ghost"
               isDisabled={busy}
               onClick={() => {
@@ -149,13 +171,13 @@ export function PhoneBindingDialog({
               }}
             />
             <Button
-              label="Resend code"
+              label={t("phoneBinding.resendCode")}
               variant="secondary"
               isDisabled={busy}
               onClick={() => void send()}
             />
             <Button
-              label="Confirm"
+              label={t("phoneBinding.confirm")}
               variant="primary"
               isLoading={busy}
               isDisabled={code.length < 6}
@@ -165,13 +187,13 @@ export function PhoneBindingDialog({
         ) : (
           <>
             <Button
-              label={prompt ? "Not now" : "Cancel"}
+              label={prompt ? t("aIConsent.notNow") : t("settings.cancel")}
               variant="ghost"
               isDisabled={busy}
               onClick={() => void skip()}
             />
             <Button
-              label="Send code"
+              label={t("phoneBinding.sendCode")}
               variant="primary"
               isLoading={busy}
               isDisabled={!number}

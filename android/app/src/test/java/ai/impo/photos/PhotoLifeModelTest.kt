@@ -151,6 +151,7 @@ private fun summary(tokyo: Int = 212, fingerprint: String = "t1", indexed: Int =
 /** contracts/photo-life.md on the phone: the evidence, the visibility rule, and the model's order of things (the iOS PhotoLifeTests). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhotoLifeModelTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private val device = "0f8fad5b-d9cb-469f-a165-70867728950e"
     private val scope = PhotoLifeEvidenceBuilder.Scope(allPhotos = false, people = false, limitedAccess = true, complete = false, total = 5400)
     private val main = newSingleThreadContext("main")

@@ -1,0 +1,31 @@
+{
+  "appVersion" : "1.7.5",
+  "timeStampBegin" : "2026-12-12 00:00:00 +0000",
+  "timeStampEnd" : "2026-12-12 23:59:00 +0000",
+  "metaData" : {
+    "appBuildVersion" : "425",
+    "osVersion" : "iPhone OS 26.2 (23C55)",
+    "regionFormat" : "CN",
+    "deviceType" : "iPhone17,1",
+    "platformArchitecture" : "arm64e"
+  },
+  "applicationExitMetrics" : {
+    "foregroundExitData" : {
+      "cumulativeNormalAppExitCount" : 12,
+      "cumulativeMemoryResourceLimitExitCount" : 2,
+      "cumulativeAppWatchdogExitCount" : 0,
+      "cumulativeBadAccessExitCount" : 1,
+      "cumulativeAbnormalExitCount" : 0,
+      "cumulativeIllegalInstructionExitCount" : 0
+    },
+    "backgroundExitData" : {
+      "cumulativeNormalAppExitCount" : 3,
+      "cumulativeMemoryResourceLimitExitCount" : 0,
+      "cumulativeAppWatchdogExitCount" : 1,
+      "cumulativeMemoryPressureExitCount" : 7,
+      "cumulativeCPUResourceLimitExitCount" : 0,
+      "cumulativeSuspendedWithLockedFileExitCount" : 0,
+      "cumulativeBackgroundTaskAssertionTimeoutExitCount" : 0
+    }
+  }
+}

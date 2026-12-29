@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="web_plan_auto_renews">キャンセルするまで毎月自動で更新されます。お支払いは、ブラウザの安全なページでカードを使って行います。ここでいつでも管理やキャンセルができます。</string>
+    <string name="web_plan_billed_by_card">カードでお支払い中です。プランはすべてのデバイスで使えます。</string>
+    <string name="web_plan_billing_link_invalid">請求ページのリンクが無効です。もう一度お試しください。</string>
+    <string name="web_plan_could_not_open_billing">請求ページを開けませんでした。もう一度お試しください。</string>
+    <string name="web_plan_manage_other">impo.aiのサブスクリプションを管理</string>
+    <string name="web_plan_needs_attention">サブスクリプションの確認が必要です。「サブスクリプションを管理」をタップして、お支払いを確認してください。</string>
+    <string name="web_plan_no_subscription_found">このImpoアカウントのサブスクリプションが見つかりませんでした。お支払い直後の場合は、少し待ってから「購入を復元」をタップしてください。</string>
+    <string name="web_plan_opening_billing">請求ページを開いています…</string>
+    <string name="web_plan_opening_checkout">お支払いページを開いています…</string>
+</resources>

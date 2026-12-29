@@ -12,7 +12,6 @@ data class ClientAction private constructor(val id: String, val capability: Stri
     val isVideo: Boolean get() = capability == "impo_open_link" && URI(targetUrl).host?.lowercase().let {
         it == "youtu.be" || it == "youtube.com" || it?.endsWith(".youtube.com") == true
     }
-    val title: String get() = if (capability == "impo_navigate") "Get directions" else if (isVideo) "Open video" else "Open link"
     val detail: String get() = if (capability == "impo_navigate") parameters.text("destination")!! else URI(targetUrl).host
 
     companion object {

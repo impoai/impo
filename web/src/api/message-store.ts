@@ -1,11 +1,15 @@
 import {
   hasMessageContent,
+  needsMessageHydration,
+  record,
+  replyErrorNotice,
   terminal,
   type ActiveSubmission,
   type Message,
   type Part,
 } from "./types";
 import type { StreamState } from "./stream";
+import { taskResultPart } from "./task-result";
 
 /** contracts/message-store.md: one conversation's messages and who may change each one. */
 export type StoreEffect =
@@ -26,7 +30,40 @@ export type StreamSnapshot = Pick<
 >;
 
 /** Parts the stream never sends; history keeps them while a stream writes the message. */
-const historyOnly = new Set(["data-impo-gadget", "data-impo-call"]);
+const historyOnly = new Set(["data-impo-gadget", "data-impo-call", taskResultPart]);
+const callStates = ["input-streaming", "input-available"];
+function partId(part: Part): string | undefined {
+  if (typeof part.toolCallId === "string") return `call:${part.toolCallId}`;
+  const data = record(part.data);
+  if (part.type === "data-instant-file")
+    return typeof data?.fileId === "string" ? `file:${data.fileId}` : undefined;
+  if (part.type !== "data-impo-products") return undefined;
+  const first = Array.isArray(data?.productIds) ? data.productIds[0] : undefined;
+  const id = data?.selectionId || first;
+  return typeof id === "string" ? `products:${id}` : undefined;
+}
+const callRank = (part: Part) => {
+  const rank = callStates.indexOf(String(part.state));
+  return rank < 0 ? callStates.length : rank;
+};
+function streamedParts(shown: readonly Part[], snapshot: readonly Part[]): Part[] {
+  const held = new Map<string, Part>();
+  for (const part of shown) {
+    const id = partId(part);
+    if (id !== undefined) held.set(id, part);
+  }
+  const parts = snapshot.map((part) => {
+    const id = partId(part);
+    const prior = id === undefined ? undefined : held.get(id);
+    if (id !== undefined) held.delete(id);
+    return prior && callRank(prior) > callRank(part) ? prior : part;
+  });
+  return [
+    ...parts,
+    ...held.values(),
+    ...shown.filter((part) => historyOnly.has(part.type)),
+  ];
+}
 const unfinished = (m: Message) =>
   m.role === "assistant" && !terminal(m.status);
 /** History can report a reply completed before its content arrives. */
@@ -43,15 +80,36 @@ interface Read {
 export class MessageStore {
   messages: Message[] = [];
   active: string[] = [];
+  replyIds: ReadonlyMap<string, string> = new Map();
+  runSigns = 0;
   connection?: "reconnecting" | "offline";
   /** Open streams by submission, with the message each one writes once known. */
   private streams = new Map<string, string | undefined>();
   private broken = new Map<string, number>();
   private failedReads = 0;
   private reads = new Map<string, Read>();
+  private unplaced = new Set<string>();
+  private writers = new Map<string, string>();
+  private deleted = new Set<string>();
+
+  isDeleted(id: string) { return this.deleted.has(id); }
+
+  remove(ids: readonly string[]) {
+    for (const id of ids) this.deleted.add(id);
+    const runs = [...this.replyIds].filter(([, id]) => this.isDeleted(id)).map(([run]) => run);
+    this.messages = this.messages.filter((message) => !this.isDeleted(message.id));
+    this.active = this.active.filter((id) => !runs.includes(id));
+    return runs;
+  }
 
   get working() {
     return this.active.length > 0;
+  }
+  isPlaced(messageId: string) {
+    return !this.unplaced.has(messageId);
+  }
+  submissionOf(messageId: string) {
+    return this.writers.get(messageId);
   }
   /** The next forward read starts below the oldest reply still to recover. */
   syncAfter(latestSequence: number) {
@@ -60,7 +118,7 @@ export class MessageStore {
   }
   restored(messages: Message[]) {
     const shown = new Set(this.messages.map((m) => m.id));
-    this.place(messages.filter((m) => !shown.has(m.id)));
+    this.place(messages.filter((m) => !shown.has(m.id) && !this.isDeleted(m.id)));
   }
   readStarted(read: string) {
     this.reads.set(read, {
@@ -76,9 +134,10 @@ export class MessageStore {
   ): StoreEffect[] {
     const changed = this.endRead(read);
     this.merge(messages, changed);
+    this.rememberReplies(activeSubmissions.map(({ submissionId, messageId }) => [submissionId, messageId]));
     const active = new Set(
       activeSubmissions
-        .filter((run) => !terminal(run.status))
+        .filter((run) => !terminal(run.status) && !this.isDeleted(run.messageId))
         .map((run) => run.submissionId),
     );
     for (const id of changed.submissions)
@@ -105,7 +164,8 @@ export class MessageStore {
     text: string;
     createdAt: string;
   }): StoreEffect[] {
-    if (!this.messages.some((m) => m.id === receipt.messageId))
+    if (!this.messages.some((m) => m.id === receipt.messageId)) {
+      this.unplaced.add(receipt.messageId);
       this.place([
         {
           id: receipt.messageId,
@@ -116,6 +176,7 @@ export class MessageStore {
           sequence: this.nextSequence(),
         },
       ]);
+    }
     this.touch(receipt.messageId, receipt.submissionId);
     if (!this.active.includes(receipt.submissionId))
       this.active = [...this.active, receipt.submissionId];
@@ -126,6 +187,7 @@ export class MessageStore {
   }
   /** A run this client did not send, such as a device-recovery continuation. */
   followed(submissionId: string): StoreEffect[] {
+    this.runSigns++;
     for (const read of this.reads.values()) read.submissions.add(submissionId);
     if (!this.active.includes(submissionId))
       this.active = [...this.active, submissionId];
@@ -139,16 +201,17 @@ export class MessageStore {
   }
   streamUpdated(submissionId: string, now: string, snapshot: StreamSnapshot) {
     const id = snapshot.messageId;
-    if (!id) return;
+    if (!id || this.isDeleted(id)) return;
+    this.rememberReplies([[submissionId, id]]);
     this.streams.set(submissionId, id);
     const prior = this.messages.find((m) => m.id === id);
-    const kept = (prior?.parts ?? []).filter((p) => historyOnly.has(p.type));
-    const parts: Part[] = [...snapshot.parts, ...kept];
+    if (!prior) this.unplaced.add(id);
     const message: Message = {
+      ...prior,
       id,
       role: "assistant",
       text: snapshot.text,
-      parts,
+      parts: streamedParts(prior?.parts ?? [], snapshot.parts),
       status: snapshot.finished
         ? snapshot.error
           ? "failed"
@@ -156,9 +219,7 @@ export class MessageStore {
         : "streaming",
       createdAt: prior ? prior.createdAt : now,
       sequence: prior?.sequence ?? this.nextSequence(),
-      replyError: snapshot.error === "content_policy_violation" ? snapshot.error : prior?.replyError,
-      // Usage is history metadata; text snapshots never remove it.
-      usage: prior?.usage,
+      replyError: replyErrorNotice(snapshot.error) ? snapshot.error : prior?.replyError,
     };
     this.messages = prior
       ? this.messages.map((m) => (m.id === id ? message : m))
@@ -234,6 +295,7 @@ export class MessageStore {
     );
   }
   private touch(messageId: string, submissionId: string) {
+    this.runSigns++;
     for (const read of this.reads.values()) {
       read.messages.add(messageId);
       read.submissions.add(submissionId);
@@ -242,23 +304,32 @@ export class MessageStore {
   private nextSequence() {
     return Math.max(0, ...this.messages.map((m) => m.sequence)) + 1;
   }
+  private rememberReplies(ids: [string, string][]) {
+    const added = ids.filter(([submission, message]) => message && this.replyIds.get(submission) !== message);
+    if (added.length) this.replyIds = new Map([...this.replyIds, ...added]);
+    for (const [submission, message] of added) this.writers.set(message, submission);
+  }
   /** A read replaces a message unless a stream owns it or something changed it after the read started. */
   private merge(incoming: Message[], changed: Read) {
     const owned = new Set(this.streams.values());
     const byId = new Map(this.messages.map((m) => [m.id, m]));
     const added: Message[] = [];
     for (const message of incoming) {
+      if (this.isDeleted(message.id)) continue;
+      this.unplaced.delete(message.id);
       const current = byId.get(message.id);
       if (!current) {
         added.push(message);
         continue;
       }
       const next =
-        owned.has(message.id) || changed.messages.has(message.id)
+        owned.has(message.id) || changed.messages.has(message.id) ||
+          (needsMessageHydration(message) && hasMessageContent(current))
           ? {
               ...current,
               sequence: message.sequence,
               usage: message.usage ?? current.usage,
+              trace: message.trace ?? current.trace,
               clientMessageId: current.clientMessageId ?? message.clientMessageId,
             }
           : current.clientMessageId && current.clientMessageId !== message.clientMessageId ? { ...message, clientMessageId: current.clientMessageId } : message;

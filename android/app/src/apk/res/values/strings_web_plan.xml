@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="web_plan_auto_renews">Auto-renews monthly until canceled. You pay by card on a secure page in your browser. Manage or cancel here at any time.</string>
+    <string name="web_plan_billed_by_card">Billed to your card. Your plan works on every device.</string>
+    <string name="web_plan_billing_link_invalid">The billing link is invalid. Please try again.</string>
+    <string name="web_plan_could_not_open_billing">Could not open billing. Please try again.</string>
+    <string name="web_plan_manage_other">Manage the impo.ai subscription</string>
+    <string name="web_plan_needs_attention">Your subscription needs attention. Tap Manage subscription to check your payment.</string>
+    <string name="web_plan_no_subscription_found">No subscription was found for this Impo account. If you just paid, tap Restore purchases in a moment.</string>
+    <string name="web_plan_opening_billing">Opening billing…</string>
+    <string name="web_plan_opening_checkout">Opening checkout…</string>
+</resources>

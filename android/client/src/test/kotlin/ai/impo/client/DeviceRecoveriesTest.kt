@@ -65,13 +65,13 @@ class DeviceRecoveriesTest {
         val api = FakeApi(listOf(pending))
         var device = "other-phone"
         val session = DeviceRecoverySession(api, "alice", MemoryDeviceRecoveryCommandStore(), { true },
-            { check(device != "revoked") { "Review access in Connections." }; device }, { fail("No submission expected") }, {})
+            { if (device == "revoked") throw ClientNoticeException(ClientNotice.Local.DeviceAccessRequired); device }, { fail("No submission expected") }, {})
         session.refresh()
         session.continueReading(pending.id)
-        assertTrue(session.state.value.actionErrors[pending.id]!!.contains("device"))
+        assertEquals(ClientNotice.Local.DeviceOpenRequired, session.state.value.actionErrors[pending.id])
         device = "revoked"
         session.continueReading(pending.id)
-        assertEquals("Review access in Connections.", session.state.value.actionErrors[pending.id])
+        assertEquals(ClientNotice.Local.DeviceAccessRequired, session.state.value.actionErrors[pending.id])
         assertTrue(api.calls.isEmpty())
     }
 

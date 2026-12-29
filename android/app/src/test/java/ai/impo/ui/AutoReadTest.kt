@@ -14,6 +14,7 @@ import org.junit.Test
 /** Auto read and the read-aloud stop rules (contracts/message-actions.md). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AutoReadTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private class MemoryStore(var value: Boolean? = null) : AutoReadStore {
         override fun load() = value ?: false
         override fun save(on: Boolean) { value = on }
@@ -24,9 +25,10 @@ class AutoReadTest {
         val urls = mutableListOf<String>()
         var stops = 0
         var started: () -> Unit = {}
+        var stalled: () -> Unit = {}
         var ended: () -> Unit = {}
-        override fun play(url: String, started: () -> Unit, ended: () -> Unit, failed: () -> Unit): Boolean {
-            urls += url; this.started = started; this.ended = ended; return true
+        override fun play(url: String, started: () -> Unit, stalled: () -> Unit, ended: () -> Unit, failed: () -> Unit): Boolean {
+            urls += url; this.started = started; this.stalled = stalled; this.ended = ended; return true
         }
         override fun stop() { stops++ }
     }
@@ -240,6 +242,46 @@ class AutoReadTest {
         reader.autoRead("a1") { "https://api/speech/1" }
         runCurrent(); player.started(); player.ended()
         assertNull(reader.state.value)
+    }
+
+    @Test fun aStallShowsLoadingUntilTheClipPlaysAgain() = runTest {
+        val player = FakePlayer()
+        val reader = ReplyReader(backgroundScope, player)
+        reader.autoRead("a1") { "https://api/speech/1" }
+        runCurrent(); player.started()
+        player.stalled()
+        assertEquals(ReplyReader.Reading("a1", ReplyReader.Phase.LOADING), reader.state.value)
+        assertEquals(HeaderSpeech.None, HeaderSpeech.of(reader.state.value?.phase, motion = true))
+        reader.cancelRetries()
+        assertEquals("a stall is not a wait for the link", "a1", reader.state.value?.messageId)
+        player.started()
+        assertEquals(ReplyReader.Reading("a1", ReplyReader.Phase.PLAYING), reader.state.value)
+        player.ended()
+        assertNull(reader.state.value)
+    }
+
+    @Test fun aStopDuringAStallStaysStoppedWhenTheOldClipResumes() = runTest {
+        val player = FakePlayer()
+        val reader = ReplyReader(backgroundScope, player)
+        reader.toggle("a1") { "https://api/speech/1" }
+        runCurrent(); player.started(); player.stalled()
+        reader.toggle("a1") { error("not asked") }
+        assertNull(reader.state.value); assertEquals(2, player.stops)
+        player.started(); player.stalled()
+        assertNull(reader.state.value)
+    }
+
+    @Test fun aStallOrResumeFromAReplacedClipChangesNothing() = runTest {
+        val player = FakePlayer()
+        val reader = ReplyReader(backgroundScope, player)
+        reader.toggle("a1") { "https://api/speech/1" }
+        runCurrent(); player.started()
+        val oldStalled = player.stalled; val oldStarted = player.started
+        reader.toggle("a2") { "https://api/speech/2" }; runCurrent(); player.started()
+        oldStalled()
+        assertEquals(ReplyReader.Reading("a2", ReplyReader.Phase.PLAYING), reader.state.value)
+        player.stalled(); oldStarted()
+        assertEquals(ReplyReader.Reading("a2", ReplyReader.Phase.LOADING), reader.state.value)
     }
 
     // Voice input and Call

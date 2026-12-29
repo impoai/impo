@@ -164,7 +164,7 @@ private struct EchoTimelineRow: View {
                 Button(action: select) {
                     VStack(alignment: .leading, spacing: AppSpace.s2) {
                         EchoTimedText(date: segment.recordedAt, caption: segment.durationLabel,
-                                      text: segment.isSilent ? "No speech was detected." : segment.displayTranscript, lineLimit: 3)
+                                      text: segment.isSilent ? String(localized: "No speech was detected.") : segment.displayTranscript, lineLimit: 3)
                         if let place = segment.location?.displayLabel {
                             ImpoLabel(place, icon: "mappin.and.ellipse").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                         }
@@ -172,7 +172,7 @@ private struct EchoTimelineRow: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("listening.recording.\(segment.id)")
             } else if failed {
                 Button(action: retry) {
-                    ImpoLabel("Couldn't load this Rewind. Tap to retry.", icon: "arrow.clockwise")
+                    ImpoLabel(String(localized: "Couldn't load this Rewind. Tap to retry."), icon: "arrow.clockwise")
                         .font(AppFont.ui).foregroundStyle(InstantStyle.muted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }.accessibilityIdentifier("echo.retry-recording")

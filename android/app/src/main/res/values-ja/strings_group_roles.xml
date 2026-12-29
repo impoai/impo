@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_transfer_choose_owner">新しいグループのオーナーを選択</string>
+    <string name="group_transfer_confirm_title">%1$sをグループのオーナーにしますか？</string>
+    <string name="group_transfer_make_owner">オーナーにする</string>
+    <string name="group_transfer_and_leave">譲渡して退出</string>
+    <string name="group_transfer_limit">%1$sは、すでに上限の30グループのオーナーです。</string>
+    <string name="group_admin_make">管理者にする</string>
+    <string name="group_admin_remove">管理者を解除</string>
+    <string name="group_admin_confirm_title">%1$sさんを管理者にしますか？</string>
+    <string name="group_admin_confirm_body">管理者はグループのオーナーと同じ操作ができます。ただし、グループの譲渡と削除はできません。</string>
+    <string name="group_set_by_owner_named">グループのオーナーの%1$sさんが設定しています。</string>
+    <string name="group_set_by_owner">グループのオーナーが設定しています。</string>
+    <string name="vault_saved_by">保存者：%1$s</string>
+    <string name="vault_agent_cant_sign_in_with_it">エージェントはこのログインでサインインできなくなります。</string>
+    <string name="trigger_created_by">作成者：%1$s</string>
+    <string name="connector_connected_by">%1$sが連携</string>
+    <string name="group_start_with">%1$s さんとサークルを作成</string>
+    <string name="group_pair_name">%1$sと%2$s</string>
+    <string name="group_pro_member">Impo Pro 会員</string>
+    <string name="group_message_from">%1$sから</string>
+</resources>

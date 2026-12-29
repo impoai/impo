@@ -1,101 +1,34 @@
-import test from "node:test";
 import assert from "node:assert/strict";
-import { KEEP_BOTTOM_TOLERANCE, keepsBottom } from "../src/history-bottom.ts";
+import test from "node:test";
+import { followsAfterScroll, measuredBottomScroll, scrollsUp } from "../src/history-bottom";
 
-const atBottom = (scrollHeight: number, viewport: number) => ({
-  scrollHeight,
-  scrollTop: scrollHeight - viewport,
+test("a following viewport pins directly to the newly measured height as a reply grows", () => {
+  assert.equal(measuredBottomScroll({ scrollHeight: 2016, clientHeight: 600, scrollTop: 1400 }, true), 1416);
+  assert.equal(measuredBottomScroll({ scrollHeight: 2050, clientHeight: 600, scrollTop: 1416 }, true), 1450);
 });
 
-test("a list at the bottom follows when the failed row's status makes the footer taller", () => {
-  const before = { viewport: 600, footer: 76 };
-  const scroll = { scrollHeight: 2044, scrollTop: 1400 };
-  assert.equal(
-    keepsBottom(scroll, before, { viewport: 600, footer: 120 }),
-    true,
-  );
+test("a taller composer keeps the measured bottom", () => {
+  assert.equal(measuredBottomScroll({ scrollHeight: 2000, clientHeight: 550, scrollTop: 1400 }, true), 1450);
 });
 
-test("a list at the bottom follows when a notice above the composer makes the view shorter", () => {
-  const before = { viewport: 600, footer: 120 };
-  assert.equal(
-    keepsBottom(atBottom(2000, 600), before, { viewport: 548, footer: 120 }),
-    true,
-  );
+test("a reader above the bottom and a hidden tab stay in place", () => {
+  assert.equal(measuredBottomScroll({ scrollHeight: 2016, clientHeight: 600, scrollTop: 1390 }, false), undefined);
+  assert.equal(measuredBottomScroll({ scrollHeight: 2016, clientHeight: 0, scrollTop: 1400 }, true), undefined);
 });
 
-test("the status and the notice in one step keep the bottom", () => {
-  const before = { viewport: 600, footer: 76 };
-  const scroll = { scrollHeight: 2044, scrollTop: 1400 };
-  assert.equal(
-    keepsBottom(scroll, before, { viewport: 548, footer: 120 }),
-    true,
-  );
+test("an already clamped or fractionally rounded bottom needs no correction", () => {
+  assert.equal(measuredBottomScroll({ scrollHeight: 2016, clientHeight: 600, scrollTop: 1415.5 }, true), undefined);
+  assert.equal(measuredBottomScroll({ scrollHeight: 2016, clientHeight: 600, scrollTop: 1418 }, true), undefined);
 });
 
-test("a reader above the bottom is not moved", () => {
-  const before = { viewport: 600, footer: 76 };
-  const reading = { scrollHeight: 2044, scrollTop: 900 };
-  assert.equal(
-    keepsBottom(reading, before, { viewport: 600, footer: 120 }),
-    false,
-  );
-  assert.equal(
-    keepsBottom(reading, before, { viewport: 548, footer: 76 }),
-    false,
-  );
+test("a scroll the reader did not make keeps following, also when new rows already moved the bottom", () => {
+  assert.equal(followsAfterScroll(true, 64, false), true);
+  assert.equal(followsAfterScroll(true, 64, true), false);
+  assert.equal(followsAfterScroll(false, 64, false), false);
+  assert.equal(followsAfterScroll(false, 0.5, true), true);
 });
 
-test("nothing moves when the footer gets shorter or the view gets taller", () => {
-  const before = { viewport: 548, footer: 120 };
-  assert.equal(
-    keepsBottom(atBottom(2000, 548), before, { viewport: 548, footer: 96 }),
-    false,
-  );
-  assert.equal(
-    keepsBottom(atBottom(2000, 548), before, { viewport: 600, footer: 120 }),
-    false,
-  );
-  assert.equal(keepsBottom(atBottom(2000, 548), before, before), false);
-});
-
-test("a shorter footer in the same step as a shorter view still keeps the bottom", () => {
-  const before = { viewport: 600, footer: 120 };
-  const scroll = { scrollHeight: 1976, scrollTop: 1400 };
-  assert.equal(
-    keepsBottom(scroll, before, { viewport: 548, footer: 96 }),
-    true,
-  );
-});
-
-test("layout rounding of a few pixels counts as the bottom, more does not", () => {
-  const before = { viewport: 600, footer: 0 };
-  const now = { viewport: 560, footer: 0 };
-  assert.equal(
-    keepsBottom(
-      { scrollHeight: 2000, scrollTop: 1400 - KEEP_BOTTOM_TOLERANCE },
-      before,
-      now,
-    ),
-    true,
-  );
-  assert.equal(
-    keepsBottom(
-      { scrollHeight: 2000, scrollTop: 1400 - KEEP_BOTTOM_TOLERANCE - 1 },
-      before,
-      now,
-    ),
-    false,
-  );
-});
-
-test("a history shorter than the view is at the bottom", () => {
-  assert.equal(
-    keepsBottom(
-      { scrollHeight: 580, scrollTop: 0 },
-      { viewport: 600, footer: 40 },
-      { viewport: 548, footer: 40 },
-    ),
-    true,
-  );
+test("only keys that scroll up count as the reader leaving the bottom", () => {
+  for (const key of ["ArrowUp", "PageUp", "Home", " "]) assert.equal(scrollsUp(key, null), true);
+  for (const key of ["ArrowDown", "PageDown", "End", "Enter", "a"]) assert.equal(scrollsUp(key, null), false);
 });

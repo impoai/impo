@@ -1,7 +1,8 @@
+import { t } from "./i18n/runtime";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { GitBranch, Share, Square, Volume2 } from "lucide-react";
+import { GitBranch, Quote, Share, Square, Volume2 } from "lucide-react";
 import { VStack, HStack, Button } from "./ui";
 import { CopyText } from "./content";
 import { ReplyMoreMenu } from "./ReplyMoreMenu";
@@ -15,12 +16,12 @@ import {
   unlockAudio,
   useReadAloud,
 } from "./read-aloud";
-import { usageLine } from "./reply-text";
+import { traceLine, usageLine } from "./reply-text";
 import { replyLinksAsLabels } from "./reply-parts";
 import type { FeedbackRating, Message } from "./api/types";
 import { useDebugMode } from "./debug-mode";
 
-/** Copy, Read aloud, Branch (Main Chat) and More under a finished reply (contracts/message-actions.md). */
+/** Copy, Read aloud, Reply, Share and More under a finished reply (contracts/message-actions.md). */
 export function ReplyActions({
   message,
   onReply,
@@ -29,7 +30,7 @@ export function ReplyActions({
 }: {
   message: Message;
   onReply?: (text: string) => void;
-  /** Main Chat: Branch starts a new conversation from this reply (contracts/branches.md). */
+  /** Main Chat: Branch in More starts a new conversation from this reply (contracts/branches.md). */
   branch?: boolean;
   children?: ReactNode;
 }) {
@@ -41,8 +42,10 @@ export function ReplyActions({
   const speaking = speech !== "idle";
   const [notice, setNotice] = useState<string>();
   const feedbackKey = ["message-feedback", account, message.id];
+  const [moreOpened, setMoreOpened] = useState(false);
   const saved = useQuery({
     queryKey: feedbackKey,
+    enabled: moreOpened,
     queryFn: ({ signal }) => api.feedback(message.id, signal),
     staleTime: Infinity,
     retry: false,
@@ -60,7 +63,7 @@ export function ReplyActions({
   useEffect(
     () =>
       onReadAloudFailed((id) => {
-        if (id === message.id) setNotice("Couldn't read this reply aloud");
+        if (id === message.id) setNotice(t("replyActions.couldnTReadThisReply"));
       }),
     [message.id],
   );
@@ -84,7 +87,7 @@ export function ReplyActions({
       queryClient.setQueryData(feedbackKey, feedback);
     } catch {
       setChoice(previous);
-      setNotice("Could not save feedback");
+      setNotice(t("replyActions.couldNotSaveFeedback"));
     }
   };
   const startBranch = async () => {
@@ -96,14 +99,20 @@ export function ReplyActions({
       branchRequest.current = undefined;
       navigate(`/tasks/${taskId}`);
     } catch {
-      setNotice("Couldn't branch this reply");
+      setNotice(t("replyActions.couldnTBranchThisReply"));
     } finally {
       setBranching(false);
     }
   };
   // Copy keeps each reply link's label and drops its URL.
   const text = replyLinksAsLabels(message.text);
-  const more = onReply ? [{ label: "Reply", onClick: () => onReply(text) }] : [];
+  const more = branch
+    ? [{
+        label: branching ? t("replyActions.branching") : t("replyActions.branch"),
+        icon: <GitBranch />,
+        onClick: () => void startBranch(),
+      }]
+    : [];
   return (
     <VStack className="reply-actions" gap={1}>
       <HStack
@@ -113,11 +122,11 @@ export function ReplyActions({
         // Any tap in the row ends Auto read's pending retries.
         onClickCapture={cancelAutoReadRetries}
       >
-        <CopyText text={text} label="Copy" compact />
+        <CopyText text={text} label={t("messageActionSurface.copy")} compact />
         <Button
           // While it loads or plays, the one stop button on screen: a filled forest circle, white icon.
           className={`reply-action${speaking ? " reading" : ""}`}
-          label={speaking ? "Stop reading" : "Read aloud"}
+          label={speaking ? t("replyActions.stopReading") : t("replyActions.readAloud")}
           variant="ghost"
           size="sm"
           isIconOnly
@@ -132,23 +141,22 @@ export function ReplyActions({
             startReading(api, message.id).catch(() => {});
           }}
         />
-        {branch && (
+        {onReply && (
           <Button
             className="reply-action"
-            label={branching ? "Branching" : "Branch"}
-            tooltip="Branch"
+            label={t("messageActionSurface.reply")}
+            tooltip={t("messageActionSurface.reply")}
             variant="ghost"
             size="sm"
             isIconOnly
-            isLoading={branching}
-            icon={<GitBranch />}
-            onClick={() => void startBranch()}
+            icon={<Quote />}
+            onClick={() => onReply(text)}
           />
         )}
         <Button
           className="reply-action"
-          label="Share"
-          tooltip="Share"
+          label={t("messageActionSurface.share")}
+          tooltip={t("messageActionSurface.share")}
           variant="ghost"
           size="sm"
           isIconOnly
@@ -157,8 +165,10 @@ export function ReplyActions({
         />
         <ReplyMoreMenu
           items={more}
+          loading={branching}
           rating={rating}
           onRate={(value) => void rate(value)}
+          onOpen={() => setMoreOpened(true)}
         />
         {children}
       </HStack>
@@ -175,9 +185,22 @@ export function ReplyActions({
           onClose={() => setSharing(false)}
         />
       )}
-            {debug && message.usage && (
+      {debug && message.usage && (
         <small className="usage-line">{usageLine(message.usage)}</small>
       )}
+      {debug && message.trace && <TraceLine {...traceLine(message.trace)} />}
     </VStack>
+  );
+}
+
+export function TraceLine({ text, copy }: { text: string; copy: string }) {
+  return (
+    <HStack className="trace-line" gap={1} vAlign="center">
+      <small className="usage-line trace-id" title={text}>
+        <span className="trace-head">{text.slice(0, -8)}</span>
+        <span className="trace-tail">{text.slice(-8)}</span>
+      </small>
+      <CopyText text={copy} label={t("replyActions.copyTraceId")} compact />
+    </HStack>
   );
 }

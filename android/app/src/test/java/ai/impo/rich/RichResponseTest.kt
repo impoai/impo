@@ -116,6 +116,21 @@ class RichResponseTest {
         assertEquals(listOf(ResponseBlockKind.QUOTE, ResponseBlockKind.MARKDOWN), responseBlocks("> Quote\n- list after").map { it.kind })
     }
 
+    @Test fun phoneLinksKeepTheTextAndLeaveCodeAndExistingLinksAlone() {
+        val markdown = "# Call (021) 6512-0008\n\n- **+1 (415) 555-1234**\n- `13900001111`\n" +
+            "- [4008208820](https://example.com)\n\n> 02165120008\n\n" +
+            "| Phone |\n| --- |\n| 13900001111 |"
+        val parser = org.commonmark.parser.Parser.builder()
+            .extensions(listOf(org.commonmark.ext.gfm.tables.TablesExtension.create())).build()
+        val root = parser.parse(markdown)
+        ai.impo.ui.linkResponsePhones(root)
+        fun numbers(node: org.commonmark.node.Node): List<String> =
+            if (node is ai.impo.ui.ResponsePhone) listOf(node.link.text)
+            else generateSequence(node.firstChild) { it.next }.flatMap { numbers(it).asSequence() }.toList()
+        assertEquals(listOf("(021) 6512-0008", "+1 (415) 555-1234", "02165120008", "13900001111"), numbers(root))
+        assertTrue(plainResponseText(markdown).contains("4008208820"))
+    }
+
     @Test fun wholeReplyCopyKeepsReplyLinkLabelsAndDropsUrls() {
         val plain = plainResponseText("Try [Make it formal](ai.impo://reply).\n\n- [Yes](ai.impo://reply)")
         assertEquals("Try Make it formal.\n\n• Yes", plain)

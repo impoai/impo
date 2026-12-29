@@ -44,13 +44,16 @@ async function main() {
       await delay(150);
       await writeFile(join(output, `${name}.png`), (await window!.webContents.capturePage()).toPNG());
     };
+    const timeOnly = String.raw`/^\d{1,2}:\d{2}( [AP]M)?$/`;
+    const anyLabel = String.raw`/^([A-Z][a-z]+day |\d{1,2}\/\d{1,2}(\/\d{4})? )?\d{1,2}:\d{2}( [AP]M)?$/`;
+    const labelTexts = `Array.from(document.querySelectorAll(".time-label")).map(x=>x.textContent)`;
     const top = async () => {
       await js(`document.querySelector('[data-virtuoso-scroller]').scrollTop=0`);
       await delay(200);
     };
     await wait('document.querySelectorAll("[data-message-id]").length > 0');
     await top();
-    await wait('/^(Today|Yesterday)$/.test(document.querySelector(".message-day")?.textContent || "")');
+    await wait(`${anyLabel}.test(document.querySelector(".time-label")?.textContent || "")`);
     const first = await js<{ id: string; y: number; count: number }>(`(() => {
       const a=document.querySelector('[data-message-id]');window.__anchor=a;
       return {id:a.dataset.messageId,y:a.getBoundingClientRect().top,count:Number(document.querySelector('.virtual-history').dataset.loadedMessages)};
@@ -58,42 +61,44 @@ async function main() {
     await shot('electron-main-light');
     // Start the older request, then submit while it is delayed: appends must not win the anchor.
     await click('Load earlier messages');
-    await js(`(() => {const t=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Day separator concurrent reply');t.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await js(`(() => {const t=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Time label concurrent reply');t.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await click('Send message');
     await wait(`Number(document.querySelector('.virtual-history').dataset.loadedMessages) >= ${first.count + 52}`);
     await delay(400);
     const anchored = await js<{ y: number; sameNode: boolean; header: boolean; unread: string; top: number }>(`(() => {
-      const a=document.querySelector('[data-message-id="${first.id}"]');return {y:a.getBoundingClientRect().top,sameNode:a===window.__anchor,header:!!a.parentElement.querySelector('.message-day'),unread:document.querySelector('.history-jump')?.textContent,top:document.querySelector('[data-virtuoso-scroller]').scrollTop};
+      const a=document.querySelector('[data-message-id="${first.id}"]');return {y:a.getBoundingClientRect().top,sameNode:a===window.__anchor,header:!!a.parentElement.querySelector('.time-label'),unread:document.querySelector('.history-jump')?.textContent,top:document.querySelector('[data-virtuoso-scroller]').scrollTop};
     })()`);
     checks.sameDayPrepend = { before: first, after: anchored };
     assert.ok(Math.abs(first.y - anchored.y) <= 2, `Message body moved ${anchored.y-first.y}px`);
     assert.equal(anchored.sameNode, true);
-    assert.equal(anchored.header, false, 'Same-day older page removes the former first header');
     assert.match(anchored.unread, /1 new message/);
     assert.ok(anchored.top > 1000, 'Reader stayed in loaded history, away from live reply');
     await shot('electron-prepend-light');
-    // Boundary page: its first old date remains a single header; old message body stays anchored.
     await top();
-    const boundary = await js<{id:string;y:number}>(`(()=>{const a=document.querySelector('[data-message-id]');return {id:a.dataset.messageId,y:a.getBoundingClientRect().top}})()`);
+    const boundary = await js<{id:string;y:number;label:boolean}>(`(()=>{const a=document.querySelector('[data-message-id]');return {id:a.dataset.messageId,y:a.getBoundingClientRect().top,label:!!a.parentElement.querySelector('.time-label')}})()`);
     await click('Load earlier messages');
     await wait(`!Array.from(document.querySelectorAll('button')).some(x=>x.textContent==='Load earlier messages')`);
     await delay(300);
-    const boundaryAfter = await js<number>(`document.querySelector('[data-message-id="${boundary.id}"]').getBoundingClientRect().top`);
-    checks.boundaryPrepend = {before:boundary.y,after:boundaryAfter};
-    assert.ok(Math.abs(boundaryAfter - boundary.y) <= 2);
+    const boundaryAfter = await js<{y:number;label:boolean}>(`(()=>{const a=document.querySelector('[data-message-id="${boundary.id}"]');return {y:a.getBoundingClientRect().top,label:!!a.parentElement.querySelector('.time-label')}})()`);
+    checks.boundaryPrepend = {before:boundary,after:boundaryAfter};
+    assert.ok(Math.abs(boundaryAfter.y - boundary.y) <= 2);
     await top();
-    const oldHeading = await js<string>('document.querySelector(".message-day")?.textContent');
-    assert.match(oldHeading, /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
-    checks.oldHeading = oldHeading;
+    const oldLabel = await js<string>('document.querySelector(".time-label")?.textContent');
+    assert.match(oldLabel, /^[A-Z][a-z]+day \d{1,2}:\d{2}( [AP]M)?$/);
+    checks.oldLabel = oldLabel;
     nativeTheme.themeSource = 'dark';
     await shot('electron-main-dark');
     // The same renderer handles task and Gadget history.
     await click('Conversations');
     await wait('!!document.querySelector(\'a[href^="/app/tasks/"]:not([href="/app/tasks/new"])\')');
     await js(`document.querySelector('a[href^="/app/tasks/"]:not([href="/app/tasks/new"])').click()`);
-    await wait('document.querySelectorAll(".message-day").length === 3');
-    checks.taskHeaders = await js('Array.from(document.querySelectorAll(".message-day")).map(x=>x.textContent)');
-    assert.equal(await js('document.querySelectorAll(".message-day[role=heading]").length'), 3);
+    await wait('document.querySelectorAll(".time-label").length >= 3');
+    const taskLabels = await js<string[]>(labelTexts);
+    checks.taskLabels = taskLabels;
+    assert.ok(taskLabels.some(x => x.startsWith('Yesterday ')));
+    assert.equal(await js(`${labelTexts}.every(x=>${anyLabel}.test(x))`), true);
+    assert.equal(await js(`${labelTexts}.some(x=>${timeOnly}.test(x))`), true);
+    assert.equal(await js('document.querySelectorAll(".time-label:not([role=heading])").length'), 0);
     // A corrected date before an undated row must update the following unchanged row.
     await js(`(async()=>{
       const path='/api/v1/tasks/'+location.pathname.split('/').at(-1)+'/conversation';
@@ -105,30 +110,31 @@ async function main() {
       window.fetch=async(...args)=>String(args[0]).startsWith(path+'?')?Response.json({...history,messages:[changed],hasMore:false}):window.__historyFetch(...args);
       window.dispatchEvent(new Event('online'));
     })()`);
-    await wait(`document.querySelector('[data-message-id="'+window.__correctedTarget+'"]').parentElement.querySelector('.message-day')?.textContent === 'Yesterday'`);
+    await wait(`(document.querySelector('[data-message-id="'+window.__correctedTarget+'"]').parentElement.querySelector('.time-label')?.textContent || '').startsWith('Yesterday ')`);
     assert.equal(await js(`document.querySelector('[data-message-id="'+window.__correctedTarget+'"]')===window.__correctedNode`), true);
     await js('void(window.fetch=window.__historyFetch)');
     checks.nonAdjacentCorrection=true;
     await click('Gadgets');
     await wait(`document.querySelector('h1')?.textContent === 'Gadgets' && document.querySelector('.gadget-card')?.textContent.includes('Desk companion')`);
     await js(`Array.from(document.querySelectorAll('.gadget-card button')).find(x=>x.textContent.includes('Open gadget')).click()`);
-    await wait('document.querySelectorAll(".message-day").length === 3');
-    checks.gadgetHeaders = await js('Array.from(document.querySelectorAll(".message-day")).map(x=>x.textContent)');
+    await wait('document.querySelectorAll(".time-label").length >= 3');
+    checks.gadgetLabels = await js(labelTexts);
     await top();
     await shot('electron-gadget-dark');
     // A foreground clock adjustment arms the real midnight timer; it changes labels without replacing message DOM.
     await js(`window.__calendarNode=document.querySelector('[data-message-id]');window.__nativeDate=Date;window.__clockOffset=0;window.Date=class extends window.__nativeDate{constructor(...a){super(...(a.length?a:[window.__nativeDate.now()+window.__clockOffset]))}static now(){return window.__nativeDate.now()+window.__clockOffset}};window.__clockOffset=new window.__nativeDate(new window.__nativeDate().getFullYear(),new window.__nativeDate().getMonth(),new window.__nativeDate().getDate()+1).getTime()-window.__nativeDate.now()-250;window.dispatchEvent(new Event('focus'));`);
-    await wait('!Array.from(document.querySelectorAll(".message-day")).some(x=>x.textContent === "Today")');
+    await wait(`!${labelTexts}.some(x=>${timeOnly}.test(x))`);
     assert.equal(await js('window.__calendarNode===document.querySelector("[data-message-id]")'), true);
-    checks.foregroundCalendar = await js('Array.from(document.querySelectorAll(".message-day")).map(x=>x.textContent)');
+    checks.foregroundCalendar = await js(labelTexts);
     await js(`window.Date=window.__nativeDate;window.dispatchEvent(new Event('focus'))`);
-    await wait('Array.from(document.querySelectorAll(".message-day")).some(x=>x.textContent === "Today")');
+    await wait(`${labelTexts}.some(x=>${timeOnly}.test(x))`);
+    const localLabels = await js<string>(`${labelTexts}.join("|")`);
     // Chromium timezone emulation exercises actual Date/Intl zone conversion, scoped to this test window.
     window.webContents.debugger.attach('1.3');
     await window.webContents.debugger.sendCommand('Emulation.setTimezoneOverride', {timezoneId:'UTC'});
     await js(`window.dispatchEvent(new Event('focus'))`);
-    await wait('!Array.from(document.querySelectorAll(".message-day")).some(x=>x.textContent === "Today")');
-    checks.timeZoneHeaders = await js('Array.from(document.querySelectorAll(".message-day time")).map(x=>({key:x.dateTime,label:x.textContent}))');
+    if (new Date().getTimezoneOffset() !== 0) await wait(`${labelTexts}.join("|") !== ${JSON.stringify(localLabels)}`);
+    checks.timeZoneLabels = await js('Array.from(document.querySelectorAll(".time-label time")).map(x=>({at:x.dateTime,label:x.textContent}))');
     assert.equal(await js('window.__calendarNode===document.querySelector("[data-message-id]")'), true);
     await window.webContents.debugger.sendCommand('Emulation.setTimezoneOverride', {timezoneId:''});
     window.webContents.debugger.detach();
@@ -145,7 +151,7 @@ async function main() {
     await shot('electron-gadget-narrow-light');
     checks.passed=true;
     await writeFile(join(output, 'electron-receipt.json'), JSON.stringify(checks,null,2));
-    console.log('Chat day separators passed: Main Chat, Conversations, Gadgets, anchored older pages/concurrent reply, unknown dates, foreground/timezone refresh and light/dark/narrow.');
+    console.log('Chat time labels passed: Main Chat, Conversations, Gadgets, anchored older pages/concurrent reply, unknown dates, foreground/timezone refresh and light/dark/narrow.');
     success = true;
   } finally {
     if (!success && window && !window.isDestroyed()) {

@@ -12,7 +12,7 @@ final class WatchBridgeTests: XCTestCase {
         capture.parts.append(.init(sequence: 1, startedAt: capture.startedAt, endedAt: capture.startedAt.addingTimeInterval(30)))
         try store.save(capture)
         var upload = capture
-        upload.owner = "alice"; upload.registered = true; upload.parts[0].uploaded = true
+        upload.owner = "alice"; upload.parts[0].uploaded = true
         try store.save(upload)
         // Capture still holds its pre-upload snapshot when the next part ends.
         capture.parts.append(.init(sequence: 2, startedAt: capture.parts[0].endedAt, endedAt: capture.parts[0].endedAt.addingTimeInterval(30)))
@@ -22,7 +22,7 @@ final class WatchBridgeTests: XCTestCase {
         try store.save(upload)
         let current = try store.recording(capture.id)
         XCTAssertEqual(current.parts.count, 2); XCTAssertEqual(current.pendingParts, 1)
-        XCTAssertTrue(current.registered); XCTAssertTrue(current.complete)
+        XCTAssertTrue(current.complete)
         XCTAssertEqual(current.endedAt, capture.endedAt); XCTAssertEqual(current.owner, "alice")
         var otherAccount = current; otherAccount.owner = "bob"
         XCTAssertThrowsError(try store.save(otherAccount))
@@ -43,7 +43,6 @@ final class WatchBridgeTests: XCTestCase {
         try store.save(recording)
         var loaded = try XCTUnwrap(try store.recordings().first)
         XCTAssertEqual(loaded.parts.count, 3); XCTAssertEqual(loaded.pendingParts, 3); XCTAssertEqual(loaded.duration, 180, accuracy: 0.001)
-        XCTAssertEqual(loaded.registered, false); XCTAssertEqual(loaded.closed, false)
         XCTAssertEqual(Set(loaded.parts.map(\.batchId)).count, 3, "every part is its own batch")
         loaded.parts[0].uploaded = true; try store.save(loaded); try store.removeAudio(loaded.id, part: 1)
         XCTAssertEqual(try store.recordings().first?.pendingParts, 2)
@@ -59,6 +58,6 @@ final class WatchBridgeTests: XCTestCase {
         {"id":"2b7c0c1a-5f9e-4d6a-9e7b-3c2a1b0d9e8f","startedAt":780000000,"plannedEndAt":780003600,"timeZone":"UTC","owner":"alice","endedAt":780000100,"complete":true,"duration":100}
         """.utf8)
         let recording = try JSONDecoder().decode(WatchRecording.self, from: old)
-        XCTAssertEqual(recording.owner, "alice"); XCTAssertTrue(recording.complete); XCTAssertEqual(recording.parts, []); XCTAssertFalse(recording.registered)
+        XCTAssertEqual(recording.owner, "alice"); XCTAssertTrue(recording.complete); XCTAssertEqual(recording.parts, [])
     }
 }

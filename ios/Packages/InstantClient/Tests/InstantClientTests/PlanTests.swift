@@ -22,6 +22,18 @@ final class PlanTests: XCTestCase {
         XCTAssertNotNil(response.plan.expiresAt)
     }
 
+    func testAPlanThatChargesTwiceNamesTheOtherStores() throws {
+        func plan(_ json: String) throws -> AccountPlan { try JSONDecoder().decode(PlanResponse.self, from: Data(json.utf8)).plan }
+        let twice = try plan(#"{"plan":{"tier":"pro","store":"apple","duplicate":true,"duplicateStores":["google","stripe"]}}"#)
+        XCTAssertEqual(twice.otherStores, ["google", "stripe"])
+        XCTAssertEqual(twice.store, "apple")
+        XCTAssertEqual(try plan(#"{"plan":{"tier":"pro","duplicate":true}}"#).otherStores, [])
+        XCTAssertNil(try plan(#"{"plan":{"tier":"pro","store":"apple"}}"#).otherStores)
+        XCTAssertEqual(try plan(#"{"plan":{"tier":"pro","duplicate":true,"duplicateStores":"google"}}"#).otherStores, [])
+        XCTAssertNil(AccountPlan(tier: "pro", duplicateStores: ["google"]).otherStores)
+        XCTAssertNil(AccountPlan(tier: "free", duplicate: true, duplicateStores: ["google"]).otherStores)
+    }
+
     func testModelsDecodeMakersAndPowerDefaultWithoutOverridingBalanced() throws {
         let models = try JSONDecoder().decode(ModelCatalog.self, from: Data(#"{"power":[{"id":"sonnet","name":"Sonnet","maker":"anthropic"}],"catalog":[{"id":"sonnet","name":"Sonnet","maker":"anthropic"},{"id":"sol","name":"Sol","maker":"openai"}]}"#.utf8))
         XCTAssertEqual(models.selectedID(nil), "sonnet")

@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>FirebaseAppDelegateProxyEnabled</key>
+	<false/>
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
+	<key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>
+	<false/>
+	<key>FirebaseAutomaticScreenReportingEnabled</key>
+	<false/>
+	<key>GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED</key>
+	<false/>
+	<key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS</key>
+	<false/>
+	<key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_ANALYTICS_STORAGE</key>
+	<false/>
+	<key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_STORAGE</key>
+	<false/>
+	<key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_USER_DATA</key>
+	<false/>
+	<key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION</key>
+	<false/>
+	<key>GOOGLE_ADS_ON_DEVICE_CONVERSION_EVENT_DATA_ENABLED</key>
+	<false/>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Impo</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ImpoClerkKeyDebug</key>
+	<string>$(IMPO_CLERK_KEY_DEBUG)</string>
+	<key>ImpoClerkKeyRelease</key>
+	<string>$(IMPO_CLERK_KEY_RELEASE)</string>
+	<key>ImpoAPIBaseURL</key>
+	<string>$(IMPO_API_BASE_URL)</string>
+	<key>ImpoSentryDSN</key>
+	<string>$(IMPO_SENTRY_DSN)</string>
+	<key>FirebaseCrashlyticsCollectionEnabled</key>
+	<false/>
+	<key>firebase_performance_collection_enabled</key>
+	<false/>
+	<key>firebase_performance_instrumentation_enabled</key>
+	<false/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>When you ask something that depends on where you are, such as places near you, Impo reads your location once and sends it with the place name to Impo and its AI services to answer you. Impo also keeps your city for Moments; for that, only the city name is sent. When you turn on Share my location, Impo sends your location while you have the group open so its members can see you on the map.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchPaper</string>
+	</dict>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>InstantDevelopmentServerURL</key>
+	<string>$(INSTANT_DEVELOPMENT_SERVER_URL)</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>ai.impo</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ai.impo</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>x-apple.systempreferences</string>
+	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>When you hold or click Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. When you start a Rewind, Impo captures audio from this Mac’s microphone, including while Impo is in the background, and sends it to Impo and Google Gemini to create transcripts in Rewind. Click Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; click End to stop.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>When you tap the camera in the message composer, Impo takes a photo and attaches it to your message. Nothing is sent until you send the message.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Impo shows the photos in Photos on this Mac in the message composer and in your group’s Photo Recap page, so you can choose ones to attach to a message or share with your group. Only the photos you choose are uploaded, unless you share your photos with your group in its Photo Recap page: then Impo uploads a small copy of each photo you pick there, or of each photo from the time you choose, with when and where it was taken, for your group to see, and the originals stay on this Mac.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Impo saves an image to Photos when you choose to save it, such as a group invite image or a photo from a chat.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Impo uses Bluetooth to find and set up your gadgets.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Impo uses your local network to connect to your private agent server.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>When you ask about your schedule, Impo reads matching events. The matching event details are sent to the Impo server and its AI services to answer you. Impo does not change your calendars.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>When you ask, Impo reads your reminders and adds the reminders you request. Relevant reminders are sent to the Impo server and its AI services to answer you.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>When you ask about someone, Impo looks them up in your contacts. Matching contact details are sent to the Impo server and its AI services to answer you. Impo does not change your contacts.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>127.0.0.0/8</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+			<key>10.0.0.0/8</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+			<key>172.16.0.0/12</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+			<key>192.168.0.0/16</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSHasLocalizedDisplayName</key>
+	<true/>
+</dict>
+</plist>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gadget_shop_official">공식 가젯</string>
+    <string name="gadget_shop_build_your_own">가젯 직접 만들기</string>
+    <string name="gadget_shop_offer">가젯을 구매할 수 있어요</string>
+    <string name="gadget_shop_offer_1">%1$s 구매 가능</string>
+</resources>

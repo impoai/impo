@@ -1,10 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
+import { t } from "./i18n/runtime";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type RefObject } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
-import { focusTakesKeys, trackPointerFocus, useKeyboardDevice, useVoiceHotkeys, VoiceKeyHint, VoicePanelPortal, VoiceRecovery, voiceKeysBlockedByDialog, useVoiceInput as useVoiceSession, type VoiceHotkeysOptions } from "@nomoat/voice-input/react";
+import { focusTakesKeys, trackPointerFocus, useKeyboardDevice, useVoiceHotkeys, VoiceKeyHint, VoiceRecovery, defaultVoiceStore, voiceKeysBlockedByDialog, useVoiceInput as useVoiceSession, type VoiceHotkeysOptions } from "@nomoat/voice-input/react";
+import { markDiscarded, webCapture, VoiceEndpointError, type VoiceSession } from "@nomoat/voice-input/client";
 import type { ImpoClient } from "./api/client";
 import { Button, HStack, VStack } from "./ui";
-import { voiceTextGoes, type InputMode } from "./composer-hold";
-import { classifyVoiceError, composerPanelStrings, composerVoiceStrings, impoVoiceCapture, VoiceInputError, voiceRecoveryDescription, type VoiceStart, type VoiceState } from "./voice-input";
+import { handleComposerSlash } from "./composer-shortcut";
+import { classifyVoiceError, composerVoiceStrings, impoVoiceCapture, VoiceInputError, voiceNoticeText, voiceRecoveryDescription, voiceStreamAddress, type VoiceState } from "./voice-input";
+import { prepareVoiceEncoder } from "./voice-encode";
+import { holdIsOpen, VoiceHold, type HoldTarget } from "./voice-hold";
+import { VoiceTape } from "./voice-tape";
 
 const strings = composerVoiceStrings;
 
@@ -12,28 +17,32 @@ const PanelButton = ({ onClick, primary, disabled, children }: { onClick: () => 
   <Button label={children} size="sm" variant={primary ? "primary" : "secondary"} isDisabled={disabled} onClick={onClick} />
 );
 
-const HOLD_AFTER_MS = 350;
-
 export function voiceStreamURL(api: ImpoClient): string {
-  const url = new URL(`${api.base}/voice/stream`, location.href);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  return url.toString();
+  return voiceStreamAddress(api.base, api.owner, location.href);
 }
+
+async function voiceTicket(api: ImpoClient) {
+  const token = await api.desktopToken();
+  if (!token) throw new VoiceEndpointError("unauthorized");
+  return token;
+}
+
+const forgetDictation = (dictation: VoiceSession) =>
+  void dictation.flushed().then(() => markDiscarded(defaultVoiceStore(), dictation.id)).catch(() => {});
 
 const deviceLanguages = () => [...new Set(navigator.languages?.length ? navigator.languages : [navigator.language || "en-US"])].slice(0, 4);
 
-export function useVoiceInput(api: ImpoClient, scope: string, handlers: { onSend(text: string): void; onInsert(text: string): void }) {
+export function useVoiceInput(api: ImpoClient, scope: string, handlers: { onInsert(text: string): void; onNotice(text: string): void }) {
   const [error, setError] = useState<VoiceInputError>();
   const [permissionReady, setPermissionReady] = useState(false);
-  const [started, setStarted] = useState<VoiceStart>({ mode: "voice", keys: false });
-  const startMode = useRef<InputMode>("voice");
   const deliver = useRef(handlers);
   deliver.current = handlers;
-  const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const capture = useMemo(() => impoVoiceCapture((e) => setError(e)), []);
+  const tape = useMemo(() => new VoiceTape(), []);
+  const capture = useMemo(() => impoVoiceCapture((e) => setError(e), tape.wrap(webCapture())), [tape]);
+  const hold = useRef<VoiceHold>(undefined);
   const session = useVoiceSession({
     url: voiceStreamURL(api),
-    token: async () => (await api.desktopToken().catch(() => null)) ?? undefined,
+    token: () => voiceTicket(api),
     // One socket stays signed in as this account, so a press starts listening at once.
     standbyAccount: api.account,
     languages: deviceLanguages(),
@@ -41,73 +50,83 @@ export function useVoiceInput(api: ImpoClient, scope: string, handlers: { onSend
     surface: "composer",
     capture,
     onText: (text, info) => {
-      if (voiceTextGoes(info, startMode.current) === "send") deliver.current.onSend(text);
-      else deliver.current.onInsert(text);
+      if (!hold.current?.delivered(text, !!info.stoppedBy)) deliver.current.onInsert(text);
     },
   });
+  const live = useRef(session);
+  live.current = session;
+  hold.current ??= new VoiceHold({
+    begin() {
+      if (live.current.session.current) live.current.cancel();
+      live.current.begin("hold");
+    },
+    finish: (stoppedBy) => live.current.session.current?.finish(stoppedBy),
+    cancel: () => live.current.cancel(),
+    discard() {
+      const dictation = live.current.session.current;
+      live.current.cancel();
+      if (dictation) forgetDictation(dictation);
+    },
+    setAside() {
+      const dictation = live.current.session.current;
+      if (!dictation) return () => {};
+      dictation.abandon();
+      live.current.close();
+      return () => forgetDictation(dictation);
+    },
+    heard() {
+      const state = live.current.session.current?.state;
+      return state ? state.committed + state.interim : "";
+    },
+  }, tape);
+  const voice = hold.current;
+  useEffect(() => {
+    const leave = () => voice.leave();
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
+  }, [voice]);
+  const stage = useSyncExternalStore(voice.subscribe, voice.stage);
+  const { notice } = session.view;
   const phase = session.view.state?.phase;
-  const mode = session.view.state?.mode;
   const state: VoiceState = !session.view.open || !phase ? "idle"
     : phase === "starting" ? "requesting"
     : phase === "recording" || phase === "paused" ? "recording"
     : phase === "finishing" || session.view.tidying ? "transcribing"
     : "idle";
   useEffect(() => {
-    if (error && session.view.notice === "microphone") session.close();
-  }, [error, session.view.notice]);
-  useEffect(() => () => clearTimeout(holdTimer.current), []);
-  const setMode = session.setMode;
+    voice.onNotice = (kind) => { if (kind !== "microphone") deliver.current.onNotice(voiceNoticeText(kind)); };
+    tape.onLateMicrophone = () => setPermissionReady(true);
+    if (live.current.view.open && !live.current.session.current) live.current.close();
+  }, [voice, tape]);
+  useEffect(() => { if (notice) voice.problem(notice); }, [notice, voice]);
+  useEffect(() => {
+    if (error && notice === "microphone") session.close();
+  }, [error, notice]);
+  useLayoutEffect(() => () => voice.leave(), [voice]);
   return {
     state,
+    stage,
+    holdOpen: holdIsOpen(stage),
+    hold: voice,
     error,
     permissionReady,
-    handsFree: session.active && mode === "handsFree",
-    started,
-    session,
-    start(immediate: boolean, from: VoiceStart) {
-      if (session.active) return;
+    start(target: HoldTarget, center?: number) {
+      if (!voice.begin(target, center)) return false;
       setError(undefined);
       setPermissionReady(false);
-      startMode.current = from.mode;
-      setStarted(from);
-      session.begin(immediate ? "undecided" : "hold");
-      clearTimeout(holdTimer.current);
-      if (immediate) holdTimer.current = setTimeout(() => {
-        if (session.session.current?.state.mode === "undecided") setMode("hold");
-      }, HOLD_AFTER_MS);
-    },
-    release() {
-      clearTimeout(holdTimer.current);
-      session.armCancel(false);
-      setMode("hold");
-      session.finish();
-    },
-    tap() {
-      clearTimeout(holdTimer.current);
-      setMode("handsFree");
-    },
-    interrupt() {
-      clearTimeout(holdTimer.current);
-      session.armCancel(false);
-      session.session.current?.finish("interrupted");
-    },
-    finish() {
-      session.finish();
+      if (target.voice) void prepareVoiceEncoder().catch(() => {});
+      return true;
     },
     cancel() {
-      clearTimeout(holdTimer.current);
-      session.armCancel(false);
-      session.cancel();
-    },
-    armCancel(on: boolean) {
-      session.armCancel(on);
+      voice.leave();
+      live.current.cancel();
     },
     async retry() {
       setError(undefined);
       setPermissionReady(false);
       try {
         if (!navigator.mediaDevices?.getUserMedia)
-          throw new VoiceInputError("unsupported", "Voice input is unavailable here");
+          throw new VoiceInputError("unsupported", t("voiceInput.voiceInputUnavailableHere"));
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         stream.getTracks().forEach((track) => track.stop());
         setPermissionReady(true);
@@ -121,8 +140,6 @@ export function useVoiceInput(api: ImpoClient, scope: string, handlers: { onSend
     },
   };
 }
-
-export type ComposerVoice = ReturnType<typeof useVoiceInput>;
 
 const DIALOG_ATTRIBUTES = ["open", "aria-modal", "hidden", "inert", "class", "style"];
 
@@ -159,8 +176,29 @@ function useKeysFree(scope: RefObject<HTMLElement | null> | undefined, watching:
   return state;
 }
 
-export function useComposerVoiceKeys(options: VoiceHotkeysOptions) {
+export function useComposerVoiceKeys({ focus, slashEnabled, ...options }: Omit<VoiceHotkeysOptions, "focus"> & {
+  focus: () => boolean;
+  slashEnabled: boolean;
+}) {
   useVoiceHotkeys(options);
+  const { scope } = options;
+  const slash = useRef({ focus, enabled: slashEnabled });
+  slash.current = { focus, enabled: slashEnabled };
+  useEffect(() => {
+    const keyDown = (event: KeyboardEvent) => {
+      if (!slash.current.enabled) return;
+      handleComposerSlash(event, () => {
+        const composer = scope?.current;
+        return {
+          available: !!composer?.isConnected && composer.getClientRects().length > 0 && !composer.closest("[inert]"),
+          focusTaken: focusTakesKeys(document.activeElement),
+          dialogOpen: voiceKeysBlockedByDialog(),
+        };
+      }, slash.current.focus);
+    };
+    window.addEventListener("keydown", keyDown);
+    return () => window.removeEventListener("keydown", keyDown);
+  }, [scope]);
   const keyboard = useKeyboardDevice();
   const { focusFree, dialogFree } = useKeysFree(options.scope, options.enabled);
   return { keyboard, focusFree, dialogFree };
@@ -170,17 +208,12 @@ export function ComposerKeyHint() {
   return <VoiceKeyHint strings={strings} className="composer-key-hint" keyClassName="composer-key" />;
 }
 
-export function VoicePanel({ voice, anchor }: { voice: ComposerVoice; anchor: RefObject<HTMLElement | null> }) {
-  const panelStrings = useMemo(() => composerPanelStrings(voice.started), [voice.started]);
-  return <VoicePanelPortal voice={voice.session} strings={panelStrings} anchor={anchor} Button={PanelButton} />;
-}
-
 export function VoiceRecoveryNotice({ api, scope, onInsert }: { api: ImpoClient; scope: string; onInsert(text: string): void }) {
   return (
     <VoiceRecovery
       target={scope}
       url={voiceStreamURL(api)}
-      token={async () => (await api.desktopToken().catch(() => null)) ?? undefined}
+      token={() => voiceTicket(api)}
       strings={strings}
       onText={(text) => onInsert(text)}
       Button={PanelButton}
@@ -262,7 +295,7 @@ export function VoiceInputNotice({
   return (
     <Banner
       status="warning"
-      title={restricted ? "Microphone access is restricted" : error.message}
+      title={restricted ? t("voiceInput.microphoneAccessRestricted") : error.message}
       description={voiceRecoveryDescription(error, !!bridge, restricted)}
       collapsible={false}
     >
@@ -271,7 +304,7 @@ export function VoiceInputNotice({
           <HStack gap={2} wrap="wrap">
             {canOpenSettings && (
               <Button
-                label="Open Settings"
+                label={t("voiceInput.openSettings")}
                 variant="secondary"
                 isLoading={opening}
                 onClick={() => {
@@ -290,7 +323,7 @@ export function VoiceInputNotice({
             )}
             {canRetry && (
               <Button
-                label="Try microphone again"
+                label={t("voiceInput.tryMicrophoneAgain")}
                 variant="secondary"
                 isDisabled={disabled || opening}
                 onClick={onRetry}
@@ -299,8 +332,7 @@ export function VoiceInputNotice({
           </HStack>
           {settingsFailed && (
             <p role="alert">
-              Couldn’t open System Settings. Open it manually, then choose
-              Privacy &amp; Security → Microphone and allow Impo.
+              {t("voiceInput.couldnTOpenSystemSettings")}
             </p>
           )}
         </VStack>

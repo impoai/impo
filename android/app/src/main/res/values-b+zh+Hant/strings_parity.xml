@@ -1,0 +1,23 @@
+<resources>
+    <string name="parity_back_to_invite">返回邀請</string>
+    <string name="parity_unsynced_group_work">未同步的群內容</string>
+    <string name="parity_withdraw_invite">撤回邀請</string>
+    <string name="parity_delete_group_owner">刪除帳號前，請轉讓 %1$s 的群主權限或刪除這個群。</string>
+    <string name="parity_run_queued">排隊中</string>
+    <string name="parity_run_started">已開始</string>
+    <string name="parity_run_running">執行中</string>
+    <string name="parity_run_waiting_device">正在等候你的裝置</string>
+    <string name="parity_run_failed">失敗</string>
+    <string name="parity_run_cancelled">已取消</string>
+    <string name="parity_run_unavailable">不可用</string>
+    <string name="parity_schedule_managed_by">由 %1$s 管理</string>
+    <string name="parity_search_zones">搜尋時區</string>
+    <string name="parity_group_agent_name">智慧體名字</string>
+    <string name="parity_load_more">載入更多</string>
+    <string name="parity_app_store_qr">應諾的 App Store QR 碼</string>
+    <string name="parity_open_app_store">在 App Store 中開啟</string>
+    <string name="parity_reply_table">表格，可捲動查看更多欄</string>
+    <string name="parity_code">程式碼</string>
+    <string name="parity_copy_code">複製程式碼</string>
+    <string name="parity_invitations">邀請</string>
+</resources>

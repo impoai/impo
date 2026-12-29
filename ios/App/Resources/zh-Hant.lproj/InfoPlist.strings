@@ -1,5 +1,0 @@
-/* The product name in Traditional Chinese. */
-"CFBundleDisplayName" = "應諾";
-
-/* Why Impo reads the location: answers about nearby places, the city for Today, then the Family map. */
-"NSLocationWhenInUseUsageDescription" = "當你問到與所在位置有關的問題（例如附近的地方）時，應諾會讀取一次你的位置，並連同地名傳送給應諾及其 AI 服務來回答你。應諾還會為「今天」保存你所在的城市，這時只傳送城市名稱。如果你在群組裡，每位成員都能在群組地圖上看到其他成員的位置：打開群組時，以及群組的 Home 頁打開期間，它會把你的位置傳送給應諾，供你的群組和群組的智慧代理使用。你可以在群組設定中用「Share my location」關閉它。";

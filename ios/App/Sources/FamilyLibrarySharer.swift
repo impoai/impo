@@ -116,7 +116,6 @@ final class FamilyLibrarySharer: NSObject, PHPhotoLibraryChangeObserver {
         guard access == .authorized || access == .limited else { status = .needsAccess; return }
         limited = access == .limited
         guard let client, let familyID, let key else { return }
-        // Every read and write names this Family: a super admin may be in several.
         let family = client.owner(familyID)
         let library = PhotoLibraryID.current
         do {
@@ -229,7 +228,7 @@ final class FamilyLibrarySharer: NSObject, PHPhotoLibraryChangeObserver {
         let side = CGFloat(ImageEncoder.previewPixels)
         let image: UIImage? = await withCheckedContinuation { done in
             // With highQualityFormat the handler runs once.
-            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side), contentMode: .aspectFit, options: options) { image, _ in
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side), contentMode: .aspectFit, options: options) { @Sendable image, _ in
                 done.resume(returning: image)
             }
         }

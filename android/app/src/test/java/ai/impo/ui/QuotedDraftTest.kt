@@ -1,5 +1,6 @@
 package ai.impo.ui
 
+import ai.impo.client.messageReplyDraft
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -27,14 +28,20 @@ class QuotedDraftTest {
             assertEquals("x", split.withBody("x"))
         }
     }
-    @Test fun previewRemovesBlockMarksButPreservesInlineMarks() {
+    @Test fun previewRemovesBlockAndInlineMarks() {
         assertEquals("Hello — connected. A little room Review the Brief Walk nested let a = 1",
             QuotedDraft.preview("Hello — connected.\n## A little room\n\n- Review the Brief\n2. Walk\n> nested\n```swift\nlet a = 1"))
-        assertEquals("**Sue's pitch list** Sue wrote at 11:31 AM", QuotedDraft.preview("**Sue's pitch list**\nSue wrote at 11:31 AM"))
+        assertEquals("Sue's pitch list Sue wrote at 11:31 AM", QuotedDraft.preview("**Sue's pitch list**\nSue wrote at `11:31 AM`"))
+        assertEquals("Bold then the link.", QuotedDraft.preview("__Bold__ *then* [the link](https://example.com)."))
     }
     @Test fun removingQuoteKeepsBody() {
         val split = QuotedDraft("> A reply\n\nmy note")
         assertEquals("my note", split.body)
         assertNull(QuotedDraft(split.body).quote)
+    }
+    @Test fun summonDraftKeepsTheQuotedMemberMessageSeparateFromTheQuestion() {
+        val draft = QuotedDraft(messageReplyDraft("Dinner is at seven.", ""))
+        val sent = draft.withBody("What should we bring?")
+        assertEquals("Dinner is at seven." to "What should we bring?", messageQuote(sent))
     }
 }

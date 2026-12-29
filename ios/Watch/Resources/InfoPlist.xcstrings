@@ -1,0 +1,129 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "CFBundleDisplayName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        }
+      }
+    },
+    "CFBundleName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you start a Rewind or ask Impo on your Apple Watch, Impo records your voice and uploads it to your Impo account, where Google Gemini turns it into text and Impo's AI services answer you."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Apple Watch 上开启回放或向应诺提问时，应诺会录下你的语音，并上传到你的应诺账户。Google Gemini 会把语音转成文字，应诺的 AI 服务会回答你。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Apple Watch 上開啟回放或向應諾提問時，應諾會錄下你的語音，並上傳到你的應諾帳號。Google Gemini 會把語音轉成文字，應諾的 AI 服務會回答你。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple WatchでRewindを開始したりImpoに尋ねたりすると、Impoは音声を録音してImpoアカウントにアップロードします。そこでGoogle Geminiがテキストに変換し、ImpoのAIサービスが回答します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Watch에서 Rewind를 시작하거나 Impo를 부르면 Impo가 음성을 녹음해 내 Impo 계정에 업로드해요. 그곳에서 Google Gemini가 텍스트로 변환하고 Impo의 AI 서비스가 답변해요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando inicias un Rewind o llamas a Impo en tu Apple Watch, Impo graba tu voz y la sube a tu cuenta de Impo, donde Google Gemini la convierte en texto y los servicios de IA de Impo te responden."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

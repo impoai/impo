@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "about": "contracts/family-main-chat.md, Mentioning people: every client checks its member mention rules against these cases (contracts/main-chat-mentions.ts on the server and Web). choices: the members the @ list shows for what was typed after @, in order (names that start with it, or have a word that starts with it, first; then names that contain it; roster order within each; letters compare without case or accents). ranges: where \"@Name\" stands in a text, as UTF-16 offsets [start, end), the longest name first; the @ starts the text or follows a character that is not a letter, digit, _ or @ (a Han character counts as a start); a name that ends in a Latin letter or digit must not be followed by one. sent: the userIds a draft mentions, from the people picked in it, ignoring quoted lines (> in front), each once.",
+  "members": ["Ana Lee", "王芳", "Bob", "José", "王建国", "Anabel", "Dan Ana"],
+  "choices": [
+    { "query": "", "expect": ["Ana Lee", "王芳", "Bob", "José", "王建国", "Anabel", "Dan Ana"] },
+    { "query": "an", "expect": ["Ana Lee", "Anabel", "Dan Ana"] },
+    { "query": "AN", "expect": ["Ana Lee", "Anabel", "Dan Ana"] },
+    { "query": "jose", "expect": ["José"] },
+    { "query": "王", "expect": ["王芳", "王建国"] },
+    { "query": "芳", "expect": ["王芳"] },
+    { "query": "b", "expect": ["Bob", "Anabel"] },
+    { "query": "x", "expect": [] }
+  ],
+  "ranges": [
+    { "text": "@王芳 明天带一下计时器", "names": ["王芳"], "expect": [[0, 3]] },
+    { "text": "好的@王芳明天见", "names": ["王芳"], "expect": [[2, 5]] },
+    { "text": "Hi @Ann and @Anna", "names": ["Ann", "Anna"], "expect": [[3, 7], [12, 17]] },
+    { "text": "@Annabel is here", "names": ["Ann"], "expect": [] },
+    { "text": "mail bob@Bob.com", "names": ["Bob"], "expect": [] },
+    { "text": "@Ana Lee, @Ana", "names": ["Ana", "Ana Lee"], "expect": [[0, 8], [10, 14]] },
+    { "text": "😀@Bob!", "names": ["Bob"], "expect": [[2, 6]] },
+    { "text": "@@Bob", "names": ["Bob"], "expect": [] }
+  ],
+  "sent": [
+    { "text": "> @Bob said\n@王芳 ok", "picked": [{ "userId": "b", "name": "Bob" }, { "userId": "w", "name": "王芳" }], "expect": ["w"] },
+    { "text": "hello", "picked": [{ "userId": "b", "name": "Bob" }], "expect": [] },
+    { "text": "@Bob @Bob", "picked": [{ "userId": "b", "name": "Bob" }, { "userId": "b", "name": "Bob" }], "expect": ["b"] }
+  ]
+}

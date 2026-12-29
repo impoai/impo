@@ -1,12 +1,15 @@
-import { useMediaQuery, useMenuCount, useSidebarControl, wideLayoutQuery } from "./AppSidebar";
-import { badgeText } from "./read-state-logic";
+import { t, interfaceLanguage } from "./i18n/runtime";
+import { useMenuCount, useSidebarControl } from "./AppSidebar";
+import { badgeText, controlMarkLabel } from "./read-state-logic";
 import { ImpoMark } from "./ImpoMark";
-import { useState, type ReactNode, type ComponentProps } from "react";
+import { macDesktop, useNativeConfirm } from "./desktop-chrome";
+import { createContext, useContext, useState, type ReactNode, type ComponentProps } from "react";
 import { useLocation, useNavigate } from "react-router";
 import {
   ArrowLeft,
   ChevronRight,
   Menu,
+  Pencil,
   Settings2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -30,13 +33,16 @@ export { DialogHeader, VStack, HStack };
 export function Button({
   variant,
   isIconOnly,
+  className,
   ...props
 }: ComponentProps<typeof AstryxButton>) {
+  const tip = props.tooltip ?? (isIconOnly ? props.label : undefined);
   return (
     <AstryxButton
       {...props}
-      tooltip={props.tooltip ?? (isIconOnly ? props.label : undefined)}
+      {...(macDesktop ? { tooltip: undefined, ...({ title: tip } as object) } : { tooltip: tip })}
       isIconOnly={isIconOnly}
+      className={isIconOnly ? className : ["impo-text-button", className].filter(Boolean).join(" ")}
       variant={isIconOnly && variant === "ghost" ? "toolbar" : variant}
     />
   );
@@ -132,11 +138,11 @@ export function ErrorNotice({
   return (
     <HStack className="notice error" gap={3} role="alert" wrap="wrap">
       <p>{error instanceof Error ? error.message : String(error)}</p>
-      {retry && <Button label="Try again" onClick={retry} />}
+      {retry && <Button label={t("app.tryAgain")} onClick={retry} />}
     </HStack>
   );
 }
-export function Loading({ label = "Loading…" }: { label?: string }) {
+export function Loading({ label = t("settings.loading") }: { label?: string }) {
   return (
     <VStack padding={6} role="status" className="loading">
       <ImpoMark animated />
@@ -171,6 +177,7 @@ export function Empty({
 }
 /** Pages reached from the sidebar's first group open Conversations; every other page goes back. */
 const topLevel = ["/", "/location", "/feed", "/gadgets", "/rewind"];
+export const GroupTabHeader = createContext(false);
 /** Study toolbar: leading menu or back control, centred title and a trailing settings action. */
 export function TopBar({
   title,
@@ -192,34 +199,38 @@ export function TopBar({
 }) {
   const { pathname, key } = useLocation();
   const navigate = useNavigate();
-  const root = !onBack && topLevel.includes(pathname.replace(/\/$/, "") || "/");
-  // Phones keep the conversations route; wider windows fold or open the sidebar.
   const sidebar = useSidebarControl();
-  const menuCount = useMenuCount();
-  // From 960px the sidebar has its own collapse control (Rebyte); a second one here would repeat it.
-  const wide = useMediaQuery(wideLayoutQuery);
+  const path = pathname.replace(/\/$/, "") || "/";
+  const root = !onBack && topLevel.includes(path) && !(sidebar?.columns && path === "/gadgets") && !sidebar?.noMenu;
+  const menuMark = useMenuCount();
+  const groupHeader = useContext(GroupTabHeader);
+  if (groupHeader && !onBack) {
+    return trailing ? <HStack gap={2} hAlign="end" paddingInline={4}>{trailing}</HStack> : null;
+  }
   return (
     <HStack className="top-bar" hAlign="between" vAlign="center" gap={control ? 0 : 3}>
-      {root && sidebar && wide ? (
+      {root && sidebar && !sidebar.pageButton ? (
         <span className="top-bar-spacer" aria-hidden />
       ) : root ? (
         <span className="button-mark">
           <Button
-            label={menuCount > 0 ? `${sidebar?.label ?? "Open conversations"}, ${menuCount} unread messages` : sidebar?.label ?? "Open conversations"}
+            label={controlMarkLabel(sidebar?.label ?? t("ui.openTasks"), menuMark)}
             icon={<Menu />}
             isIconOnly
             variant="ghost"
             onClick={() => (sidebar ? sidebar.toggle() : navigate("/tasks"))}
           />
-          {menuCount > 0 && (
+          {typeof menuMark === "number" ? (
             <span className="sidebar-item-count" aria-hidden data-testid="sidebar-button-count">
-              {badgeText(menuCount)}
+              {badgeText(menuMark)}
             </span>
-          )}
+          ) : menuMark === "dot" ? (
+            <span className="sidebar-item-dot" aria-hidden data-testid="sidebar-button-dot" />
+          ) : null}
         </span>
       ) : (
         <Button
-          label="Back"
+          label={t("ui.back")}
           icon={<ArrowLeft />}
           isIconOnly
           variant="ghost"
@@ -246,7 +257,7 @@ export function TopBar({
       )}
       {trailing === undefined ? (
         <Button
-          label="Settings"
+          label={t("app.settings")}
           icon={<Settings2 />}
           isIconOnly
           variant="ghost"
@@ -263,6 +274,9 @@ export function TopBar({
 /** Uppercase kicker above a group of rows or a page title. */
 export function Eyebrow({ children }: { children: ReactNode }) {
   return <p className="eyebrow">{children}</p>;
+}
+export function EditBadge() {
+  return <span className="edit-badge" aria-hidden="true"><Pencil /></span>;
 }
 /** Page opening: optional eyebrow, a medium-weight title and a muted line. */
 export function PageHeading({
@@ -394,76 +408,126 @@ export function Page({
 export function Confirm({
   title,
   description,
-  label = "Delete",
+  label = t("ui.delete"),
+  triggerLabel,
+  cancelLabel,
   icon,
   triggerVariant = "ghost",
+  triggerSize,
+  triggerClassName,
+  isDisabled,
   action,
   children,
+  native,
 }: {
   title: string;
-  description: string;
+  description: ReactNode;
   label?: string;
+  triggerLabel?: string;
+  cancelLabel?: string;
   icon?: ComponentProps<typeof Button>["icon"];
   triggerVariant?: ComponentProps<typeof Button>["variant"];
+  triggerSize?: ComponentProps<typeof Button>["size"];
+  triggerClassName?: string;
+  isDisabled?: boolean;
   action: () => Promise<unknown>;
   children?: ReactNode;
+  native?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState<unknown>();
-  const [busy, setBusy] = useState(false);
   return (
     <>
       <Button
-        label={label}
+        label={triggerLabel ?? label}
         icon={icon}
         isIconOnly={!!icon}
-        tooltip={icon ? label : undefined}
+        tooltip={icon ? triggerLabel ?? label : undefined}
         variant={triggerVariant}
-        onClick={() => {
-          setError(undefined);
-          setOpen(true);
-        }}
+        size={triggerSize}
+        className={triggerClassName}
+        isDisabled={isDisabled}
+        onClick={() => setOpen(true)}
       />
-      <Dialog
-        isOpen={open}
-        onOpenChange={(v) => !busy && setOpen(v)}
-        purpose="form"
-      >
-        <DialogHeader title={title} onOpenChange={(v) => !busy && setOpen(v)} />
-        <DialogBody>
-          <p>{description}</p>
-          {children}
-          {!!error && <ErrorNotice error={error} />}
-          <HStack hAlign="end" gap={2}>
-            <Button
-              label="Cancel"
-              isDisabled={busy}
-              onClick={() => setOpen(false)}
-            />
-            <Button
-              label={label}
-              variant="destructive"
-              isLoading={busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  await action();
-                  setOpen(false);
-                } catch (e) {
-                  setError(e);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            />
-          </HStack>
-        </DialogBody>
-      </Dialog>
+      <ConfirmDialog open={open} onOpenChange={setOpen} title={title} description={description} label={label} cancelLabel={cancelLabel}
+        action={action} native={native}>
+        {children}
+      </ConfirmDialog>
     </>
   );
 }
+export function ConfirmDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  label = t("ui.delete"),
+  cancelLabel = t("settings.cancel"),
+  action,
+  children,
+  native = true,
+  destructive = true,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description: ReactNode;
+  label?: string;
+  cancelLabel?: string;
+  action: () => Promise<unknown>;
+  children?: ReactNode;
+  native?: boolean;
+  destructive?: boolean;
+}) {
+  const [error, setError] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(open);
+  if (shown !== open) {
+    setShown(open);
+    if (open) setError(undefined);
+  }
+  const system = macDesktop && native && typeof description === "string" && !children;
+  useNativeConfirm(system && open, { title, detail: typeof description === "string" ? description : undefined, confirm: label }, action, () => onOpenChange(false));
+  if (system) return null;
+  return (
+    <Dialog
+      isOpen={open}
+      onOpenChange={(v) => !busy && onOpenChange(v)}
+      purpose="form"
+    >
+      <DialogHeader title={title} onOpenChange={(v) => !busy && onOpenChange(v)} />
+      <DialogBody>
+        {typeof description === "string" ? <p>{description}</p> : description}
+        {children}
+        {!!error && <ErrorNotice error={error} />}
+        <HStack hAlign="end" gap={2}>
+          <Button
+            label={cancelLabel}
+            isDisabled={busy}
+            onClick={() => onOpenChange(false)}
+          />
+          <Button
+            label={label}
+            variant={destructive ? "destructive" : "primary"}
+            isLoading={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await action();
+                onOpenChange(false);
+              } catch (e) {
+                setError(e);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        </HStack>
+      </DialogBody>
+    </Dialog>
+  );
+}
 export const dateTime = (value: string) =>
-  new Date(value).toLocaleString(undefined, {
+  new Date(value).toLocaleString(interfaceLanguage(), {
     dateStyle: "medium",
     timeStyle: "short",
   });

@@ -109,10 +109,12 @@ public extension InstantClient {
     func updateNotificationPreference(_ category: NotificationCategory, enabled: Bool) async throws -> NotificationPreferences {
         try await send("PATCH", ["notifications", "settings"], body: .object([category.rawValue: .bool(enabled)]))
     }
-    func registerPush(installationId: String, installationSecret: String, revision: Int, registrationId: String, token: String?, enabled: Bool) async throws -> PushRegistrationReceipt {
+    func registerPush(installationId: String, installationSecret: String, revision: Int, registrationId: String, token: String?, enabled: Bool,
+                      language: String = InterfaceLanguage.current) async throws -> PushRegistrationReceipt {
         try await send("PUT", ["notifications", "installations", installationId], body: .object([
             "installationSecret": .string(installationSecret), "revision": .number(Double(revision)), "registrationId": .string(registrationId),
             "platform": .string("ios"), "token": token.map(JSONValue.string) ?? .null, "enabled": .bool(enabled),
+            "language": .string(InterfaceLanguage.match([language])),
         ]))
     }
     func revokePush(installationId: String, installationSecret: String, revision: Int, registrationId: String) async throws {

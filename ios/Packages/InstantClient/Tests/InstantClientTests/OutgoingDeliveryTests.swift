@@ -62,24 +62,14 @@ final class OutgoingDeliveryTests: XCTestCase {
         delivery.apply(.attemptStarted, attempt: 1)
         XCTAssertEqual(delivery.presentation, .indicator, "sending adds no line, so acceptance cannot change the row's height")
         delivery.apply(.attemptFailed, attempt: 1, code: "network", retryable: true)
-        XCTAssertEqual(delivery.presentation, .line, "a failed record shows its reason and Retry under the bubble")
+        XCTAssertEqual(delivery.presentation, .failed, "a failed record shows a mark in the indicator's place, not a line")
         delivery.apply(.attemptStarted, attempt: 2)
         XCTAssertEqual(delivery.presentation, .indicator, "a retry goes back to the indicator")
         delivery.apply(.receiptAccepted, receiptKey: "r1", serverMessageId: "m1")
         XCTAssertEqual(delivery.presentation, .none)
         var restored = OutgoingDelivery(scope: "alice", clientId: "c2", text: "Later")
         restored.apply(.restored)
-        XCTAssertEqual(restored.presentation, .line, "an unconfirmed record after relaunch offers Retry")
-    }
-
-    func testThinkingShowsFromTheSendThroughAcceptanceWhileTheReplyRuns() {
-        XCTAssertTrue(OutgoingDelivery.showsThinking(outgoing: .preparing, running: false), "the message was just captured")
-        XCTAssertTrue(OutgoingDelivery.showsThinking(outgoing: .sending, running: false), "before acceptance, so acceptance adds no row")
-        XCTAssertTrue(OutgoingDelivery.showsThinking(outgoing: .accepted, running: true), "acceptance keeps it while the reply runs")
-        XCTAssertTrue(OutgoingDelivery.showsThinking(outgoing: nil, running: true))
-        XCTAssertFalse(OutgoingDelivery.showsThinking(outgoing: .failed, running: false), "a failed send shows its reason, not Thinking")
-        XCTAssertFalse(OutgoingDelivery.showsThinking(outgoing: .accepted, running: false))
-        XCTAssertFalse(OutgoingDelivery.showsThinking(outgoing: nil, running: false))
+        XCTAssertEqual(restored.presentation, .failed, "an unconfirmed record after relaunch offers Retry from its mark")
     }
 
     func testUnknownEventFailsDecoding() {

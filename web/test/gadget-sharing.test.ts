@@ -92,7 +92,7 @@ test("members show their name, else their contact; invites show Invited and the 
   assert.equal(memberAction(member({ status: "pending" })), "Cancel invite");
   assert.equal(
     `${removeMemberTitle(member())} ${removeMemberDescription("Desk")}`,
-    "Remove Bo? They lose access to Desk and its conversation.",
+    "Remove Bo? They lose access to Desk and its task.",
   );
   assert.equal(
     removeMemberTitle(member({ status: "pending", name: null })),
@@ -102,8 +102,8 @@ test("members show their name, else their contact; invites show Invited and the 
 
 test("leaving and sharing use the shared copy", () => {
   assert.equal(
-    `${leaveTitle("Desk")} ${leaveDescription}`,
-    "Leave Desk? You lose access to it and its conversation.",
+    `${leaveTitle("Desk")} ${leaveDescription()}`,
+    "Leave Desk? You lose access to it and its task.",
   );
   assert.equal(shareTitle("Desk"), "Share Desk");
   assert.equal(

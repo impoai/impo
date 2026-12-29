@@ -10,8 +10,11 @@ import type {
   RootContent,
 } from "mdast";
 import type { Message } from "./api/types";
+import { taskResultLink } from "./api/task-result";
 import { widgetFromBlock } from "./api/generated-ui";
 import { isFamilyLinkAddress, parseFamilyLink } from "./family-places";
+import { isRewindLinkAddress } from "./rewind-link";
+import { parseDriveLink } from "./drive-link";
 
 // Reply parts: copy blocks and reply links (contracts/reply-parts.md).
 const REPLY_URL = "ai.impo://reply";
@@ -21,7 +24,11 @@ export const isReplyLink = (url: unknown) =>
 
 /** react-markdown's sanitizer drops unknown schemes; keep reply, trail and Family photo links so they can render. */
 export const markdownURL = (url: string) =>
-  isReplyLink(url) ? REPLY_URL : isFamilyLinkAddress(url) ? url.trim() : defaultUrlTransform(url);
+  isReplyLink(url)
+    ? REPLY_URL
+    : isFamilyLinkAddress(url) || isRewindLinkAddress(url) || parseDriveLink(url)
+      ? url.trim()
+      : defaultUrlTransform(url);
 
 function inlineText(nodes: PhrasingContent[]): string {
   return nodes
@@ -174,6 +181,8 @@ export function remarkReplyParts() {
         properties(node, { dataCopyText: blockquoteText(node) });
       if (node.type === "link" && isReplyLink(node.url))
         properties(node, { dataReplyLabel: inlineText(node.children).trim() });
+      if (node.type === "link" && parseDriveLink(node.url))
+        properties(node, { dataDriveLink: "true" });
       if ("children" in node)
         for (const child of (node as Parent).children)
           visit(child as Nodes, quoted || node.type === "blockquote");
@@ -187,15 +196,20 @@ export function remarkReplyParts() {
   };
 }
 
+type ReplyLinkSource = Pick<Message, "id" | "role" | "status" | "parts" | "body">;
+
+export const offersReplyLinks = (message: ReplyLinkSource) =>
+  message.role === "assistant" && message.status === "completed" && !taskResultLink(message);
+
 /** The reply whose reply links are live: the newest assistant message, completed, with nothing running. */
 export function replyLinksMessage(
-  messages: Pick<Message, "id" | "role" | "status">[],
+  messages: ReplyLinkSource[],
   running: boolean,
 ): string | undefined {
   if (running) return undefined;
   for (let i = messages.length - 1; i >= 0; i--)
     if (messages[i].role === "assistant")
-      return messages[i].status === "completed" ? messages[i].id : undefined;
+      return offersReplyLinks(messages[i]) ? messages[i].id : undefined;
   return undefined;
 }
 
@@ -257,10 +271,12 @@ export function replyLinksAsLabels(text: string): string {
         .map((segment, index) =>
           index % 2
             ? segment
-            : segment.replace(
-                /(?<!!)\[((?:[^[\]\\]|\\.)*)\]\(\s*<?ai\.impo:\/\/(?:reply|family\/(?:trail|photos)\/[^\s()<>]*)>?\s*\)/gi,
-                "$1",
-              ),
+            : segment
+                .replace(/!?\[([^[\]\n]+)\]\(ai\.impo:\/\/sticker\/made\/[0-9a-f]{24}\)/g, "$1")
+                .replace(
+                  /(?<!!)\[((?:[^[\]\\]|\\.)*)\]\(\s*<?ai\.impo:\/\/(?:reply|map|(?:family\/(?:trail|photos)|rewind|files)\/[^\s()<>]*)>?\s*\)/gi,
+                  "$1",
+                ),
         )
         .join(""),
     );

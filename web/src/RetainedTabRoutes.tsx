@@ -11,7 +11,7 @@ import { Route, Routes, useLocation } from "react-router";
 import { TabResourceOwner } from "./retained-tab-resources";
 import { PageVisit } from "./page-visits";
 
-export type PrimaryTabRoute = { path: string; element: ReactNode };
+export type PrimaryTabRoute = { path: string; element: ReactNode; freshFrom?: string };
 
 /** Tab buttons restore that page's query/hash, but never replay a consumed navigation-state action. */
 export function useRetainedTabDestination(
@@ -52,13 +52,17 @@ function TabScrollPosition() {
   return null;
 }
 
-function RetainedTabRoute({ path, element }: PrimaryTabRoute) {
+function RetainedTabRoute({ path, element, freshFrom }: PrimaryTabRoute) {
   const location = useLocation();
   const active = location.pathname === path;
   const [lastLocation, setLastLocation] = useState(active ? location : null);
+  const [previousPath, setPreviousPath] = useState(location.pathname);
+  if (previousPath !== location.pathname) setPreviousPath(location.pathname);
+  const entering = active && previousPath === freshFrom;
   const [visit, setVisit] = useState({
     active,
     generation: 0,
+    entry: 0,
     returning: false,
     preservesViewport: false,
   });
@@ -66,9 +70,10 @@ function RetainedTabRoute({ path, element }: PrimaryTabRoute) {
     setVisit({
       active,
       generation: visit.generation + Number(active),
-      returning: active ? lastLocation !== null : visit.returning,
+      entry: visit.entry + Number(entering),
+      returning: active ? lastLocation !== null && !entering : visit.returning,
       preservesViewport: active
-        ? lastLocation !== null
+        ? lastLocation !== null && !entering
         : visit.preservesViewport,
     });
   const reveal = useCallback(
@@ -85,15 +90,18 @@ function RetainedTabRoute({ path, element }: PrimaryTabRoute) {
   // render, but must never observe another tab's params, search or navigation state.
   if (active && location !== lastLocation) setLastLocation(location);
   const shownLocation = active ? location : lastLocation;
-  if (!shownLocation) return null;
+  const page = useMemo(() => shownLocation && (
+    <Routes location={shownLocation}>
+      <Route path={path} element={element} />
+    </Routes>
+  ), [shownLocation, path, element]);
+  if (!page) return null;
   return (
     <TabResourceOwner visible={active}>
       <PageVisit.Provider value={pageVisit}>
         <Activity mode={active ? "visible" : "hidden"}>
           <TabScrollPosition />
-          <Routes location={shownLocation}>
-            <Route path={path} element={element} />
-          </Routes>
+          {page}
         </Activity>
       </PageVisit.Provider>
     </TabResourceOwner>

@@ -131,12 +131,12 @@ async function main() {
       await space('keydown');
       // The words fade to the recording ink with the button's color transition.
       await wait('!!document.querySelector(".message-composer.is-recording") && getComputedStyle(document.querySelector(".composer-hold")).color === "rgb(255, 255, 255)"');
-      const visual = await js<{ gradient: string; inner: string; ink: string; hint: string }>(`(() => {const composer=document.querySelector('.message-composer');return {gradient:getComputedStyle(composer).backgroundImage,inner:getComputedStyle(composer.firstElementChild).backgroundColor,ink:getComputedStyle(document.querySelector('.composer-hold')).color,hint:document.querySelector('.hold-overlay').innerText.split('\\n')[0]}})()`);
+      const visual = await js<{ gradient: string; inner: string; ink: string; hint: string }>(`(() => {const composer=document.querySelector('.message-composer');return {gradient:getComputedStyle(composer).backgroundImage,inner:getComputedStyle(composer.firstElementChild).backgroundColor,ink:getComputedStyle(document.querySelector('.composer-hold')).color,hint:document.querySelector('.voice-hold-send').innerText.trim()}})()`);
       assert.match(visual.gradient, /linear-gradient/);
       assert.match(visual.gradient, appearance === 'Light' ? /rgb\(5, 104, 207\)/ : /rgb\(18, 63, 120\)/);
       assert.equal(visual.inner, 'rgba(0, 0, 0, 0)');
       assert.equal(visual.ink, 'rgb(255, 255, 255)');
-      assert.equal(visual.hint, 'Release to send · Slide up to cancel');
+      assert.equal(visual.hint, 'Release to send');
       await shot(`electron-recording-${appearance.toLowerCase()}.png`);
       await space('keyup');
       await wait('!document.querySelector(".is-recording") && window.__voiceStopped === true');
@@ -146,11 +146,9 @@ async function main() {
     window.setContentSize(390, 844);
     await delay(100);
     assert.equal(await js('document.documentElement.scrollWidth > innerWidth'), false);
-    const dock = await js<{ label: string; text: string }[]>('Array.from(document.querySelectorAll(".mobile-dock a")).map(x=>({label:x.getAttribute("aria-label"),text:x.textContent}))');
-    assert.ok(dock.some(x => x.label === 'Moments'));
-    assert.ok(dock.every(x => !x.text));
+    assert.equal(await js('document.querySelector(".mobile-dock") === null'), true);
     await shot('electron-gadget-mobile-dark.png');
-    console.log('Today/Gadgets Electron UI passed: names, connection status, in-page rename and removal, history navigation, icon-only mobile nav and synthetic recording in both appearances.');
+    console.log('Today/Gadgets Electron UI passed: names, connection status, in-page rename and removal, history navigation, narrow detail and synthetic recording in both appearances.');
     success = true;
   } catch (error) {
     console.error(error);

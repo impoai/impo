@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Observation
 import InstantClient
 
@@ -20,6 +21,7 @@ final class ConnectorsModel {
     private(set) var catalogUnavailable = false
     private(set) var accountScope = UUID()
     private(set) var isBusy = false
+    private(set) var isRefreshingShelf = false
     private(set) var busyToolkit: String?
     private(set) var error: String?
     private(set) var errorToolkit: String?
@@ -29,7 +31,10 @@ final class ConnectorsModel {
     @ObservationIgnored private var operation = UUID()
     @ObservationIgnored private var foreground = true
     @ObservationIgnored private var context: Context?
+    @ObservationIgnored private var lastShelfRead: [String: Date] = [:]
+    @ObservationIgnored var applied: ((Int?) -> Void)?
     @ObservationIgnored private let session: URLSession
+    @ObservationIgnored private let defaults: UserDefaults
 
     // identityTag exists only for the change-detection in configure(); the
     // token provider itself isn't Equatable (it may fetch a fresh token per call).
@@ -39,10 +44,19 @@ final class ConnectorsModel {
         let tokenProvider: any InstantTokenProvider
         /// The active context's owner (contracts/family.md); part of identityTag, which the equality reads.
         var ownerID: String? = nil
-        static func == (lhs: Context, rhs: Context) -> Bool { lhs.endpoint == rhs.endpoint && lhs.identityTag == rhs.identityTag }
+        static func == (lhs: Context, rhs: Context) -> Bool {
+            lhs.endpoint == rhs.endpoint && lhs.identityTag == rhs.identityTag && lhs.ownerID == rhs.ownerID
+        }
+        var cacheKey: String {
+            let scope = "\(endpoint.absoluteString)|\(identityTag)|\(ownerID ?? "personal")"
+            return "instant.connectorShelf." + SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
     }
 
-    init(session: URLSession = .shared) { self.session = session }
+    init(session: URLSession = .shared, defaults: UserDefaults = .standard) {
+        self.session = session
+        self.defaults = defaults
+    }
 
     private func client(_ context: Context) -> InstantClient {
         InstantClient(baseURL: context.endpoint, tokenProvider: context.tokenProvider, session: session, ownerID: context.ownerID)
@@ -60,7 +74,7 @@ final class ConnectorsModel {
     }
     /// The red notice above the list, e.g. "2 connections need reconnecting"; nil when none do.
     var attentionNotice: String? {
-        expiredCount == 0 ? nil : expiredCount == 1 ? "1 connection needs reconnecting" : "\(expiredCount) connections need reconnecting"
+        expiredCount == 0 ? nil : expiredCount == 1 ? String(localized: "1 connection needs reconnecting") : String(localized: "\(String(describing: expiredCount)) connections need reconnecting")
     }
     var suggested: [ConnectorSummary] { connectors.filter { $0.featured && $0.status == .disconnected && awaitingToolkit != $0.toolkit } }
 
@@ -73,15 +87,15 @@ final class ConnectorsModel {
     }
 
     func statusText(_ toolkit: String) -> String {
-        guard isAvailable else { return "Enable Live chat to connect apps." }
+        guard isAvailable else { return String(localized: "Enable Live chat to connect apps.") }
         let connection = connector(toolkit)
-        if awaitingToolkit == toolkit && connection?.status != .connected { return "Waiting for authorization" }
+        if awaitingToolkit == toolkit && connection?.status != .connected { return String(localized: "Waiting for authorization") }
         switch connection?.status {
-        case .connected: return connection?.email ?? "Connected"
-        case .pending: return "Waiting for authorization"
-        case .expired: return "Connection expired · connect again"
-        case .disconnected: return "Not connected"
-        case nil: return isBusy ? "Checking connection…" : "Connection not checked"
+        case .connected: return connection?.email ?? String(localized: "connections.connected", defaultValue: "Connected")
+        case .pending: return String(localized: "Waiting for authorization")
+        case .expired: return String(localized: "Connection expired · connect again")
+        case .disconnected: return String(localized: "Not connected")
+        case nil: return isBusy ? String(localized: "Checking connection…") : String(localized: "Connection not checked")
         }
     }
 
@@ -92,11 +106,8 @@ final class ConnectorsModel {
         context = next
         accountScope = UUID()
         isAvailable = next != nil
-        connectors = []
-        expiredCount = 0
-        loaded = false
-        customAvailable = false
-        catalogUnavailable = false
+        let kept = next.flatMap { defaults.data(forKey: $0.cacheKey) }.flatMap { try? JSONDecoder().decode(ConnectorList.self, from: $0) }
+        showShelf(kept)
         authorization = nil
         awaitingToolkit = nil
         clearError()
@@ -104,35 +115,41 @@ final class ConnectorsModel {
 
     func resume() {
         foreground = true
-        if task == nil { reload() }
     }
 
-    func pause() {
+    @discardableResult
+    func pause() -> Task<Void, Never>? {
         foreground = false
+        let pending = task
         stop()
+        return pending
     }
 
     /// Load the shelf with this user's statuses. Never starts OAuth.
-    func reload() {
-        guard let context, foreground else { return }
+    @discardableResult
+    func reload(ifStale: Bool = false) -> Task<Void, Never>? {
+        guard let context, foreground else { return nil }
+        if let task { return task }
+        if ifStale, loaded, let last = lastShelfRead[context.cacheKey], Date().timeIntervalSince(last) < 120 { return nil }
         let token = begin(nil)
-        task = Task { [self] in
+        let refresh = Task { [self] in
             defer { finish(token) }
             do {
-                let list = try await client(context).connectors()
-                try check(context, token)
-                connectors = list.connectors
-                expiredCount = list.expired
-                customAvailable = list.customAvailable ?? false
-                catalogUnavailable = list.catalogUnavailable ?? false
-                loaded = true
+                try await readShelf(context, token, reconcileAuthorization: false)
             } catch {
-                if current(context, token) { fail(nil, "Couldn't load apps. Check your server connection and try again.") }
+                guard current(context, token) else { return }
+                if let error = error as? InstantAPIError, [401, 403].contains(error.statusCode) {
+                    defaults.removeObject(forKey: context.cacheKey)
+                    showShelf(nil)
+                }
+                fail(nil, String(localized: "Couldn't load apps. Check your server connection and try again."))
             }
         }
+        task = refresh
+        return refresh
     }
 
-    func connect(_ toolkit: String) {
+    func connect(_ toolkit: String, displayName: String? = nil) {
         guard let context, foreground, !isBusy else { return }
         let token = begin(toolkit)
         task = Task { [self] in
@@ -148,7 +165,7 @@ final class ConnectorsModel {
                 awaitingToolkit = toolkit
                 authorization = ConnectorAuthorization(toolkit: toolkit, url: url)
             } catch {
-                if current(context, token) { fail(toolkit, "Couldn't open \(name(toolkit)) authorization. Try again.") }
+                if current(context, token) { fail(toolkit, String(localized: "Couldn't open \(displayName ?? name(toolkit)) authorization. Try again.")) }
             }
         }
     }
@@ -178,7 +195,7 @@ final class ConnectorsModel {
                     apply(toolkit, result)
                 }
             } catch {
-                if current(context, token) { fail(toolkit, "Couldn't verify \(name(toolkit)). Check your server connection and tap Refresh.") }
+                if current(context, token) { fail(toolkit, String(localized: "Couldn't verify \(String(describing: name(toolkit))). Check your server connection and tap Refresh.")) }
             }
         }
     }
@@ -193,7 +210,7 @@ final class ConnectorsModel {
                 try check(context, token)
                 apply(toolkit, result)
             } catch {
-                if current(context, token) { fail(toolkit, "Couldn't disconnect \(name(toolkit)). Tap Refresh to check its status before trying again.") }
+                if current(context, token) { fail(toolkit, GroupPermissions.refusal(error, fallback: String(localized: "Couldn't disconnect \(String(describing: name(toolkit))). Tap Refresh to check its status before trying again."))) }
             }
         }
     }
@@ -221,9 +238,10 @@ final class ConnectorsModel {
                 try await client(context).deleteCustomConnector(id, revision: revision)
                 try check(context, token)
                 connectors.removeAll { $0.customID == id }
+                keepShelf(context)
                 try await readShelf(context, token)
                 done()
-            } catch { if current(context, token) { fail(connector.toolkit, "Couldn't delete this connection. Refresh before trying again.") } }
+            } catch { if current(context, token) { fail(connector.toolkit, GroupPermissions.refusal(error, fallback: String(localized: "Couldn't delete this connection. Refresh before trying again."))) } }
         }
     }
 
@@ -247,17 +265,35 @@ final class ConnectorsModel {
                 guard current(context, token) else { return }
                 // Recover the server revision even when an operation response was lost.
                 try? await readShelf(context, token)
-                if current(context, token) { fail(toolkit, "Couldn't complete this connection. Review its status and try again.") }
+                if current(context, token) { fail(toolkit, String(localized: "Couldn't complete this connection. Review its status and try again.")) }
             }
         }
     }
 
-    private func readShelf(_ context: Context, _ token: UUID) async throws {
-        let shelf = try await client(context).connectors()
+    private func readShelf(_ context: Context, _ token: UUID, reconcileAuthorization: Bool = true) async throws {
         try check(context, token)
-        connectors = shelf.connectors; expiredCount = shelf.expired
-        customAvailable = shelf.customAvailable ?? false; catalogUnavailable = shelf.catalogUnavailable ?? false; loaded = true
-        if let awaitingToolkit, connector(awaitingToolkit)?.status != .pending { self.awaitingToolkit = nil }
+        let (shelf, version) = try await DataVersion.read { try await client(context).connectors() }
+        try check(context, token)
+        showShelf(shelf)
+        keepShelf(context)
+        lastShelfRead[context.cacheKey] = .now
+        applied?(version)
+        if reconcileAuthorization, let awaitingToolkit, connector(awaitingToolkit)?.status != .pending { self.awaitingToolkit = nil }
+    }
+
+    private func showShelf(_ shelf: ConnectorList?) {
+        let items = shelf?.connectors ?? []
+        if connectors != items { connectors = items }
+        if expiredCount != (shelf?.expired ?? 0) { expiredCount = shelf?.expired ?? 0 }
+        if customAvailable != (shelf?.customAvailable ?? false) { customAvailable = shelf?.customAvailable ?? false }
+        if catalogUnavailable != (shelf?.catalogUnavailable ?? false) { catalogUnavailable = shelf?.catalogUnavailable ?? false }
+        if loaded != (shelf != nil) { loaded = shelf != nil }
+    }
+
+    private func keepShelf(_ context: Context) {
+        let shelf = ConnectorList(connectors: connectors, expired: expiredCount, customAvailable: customAvailable, catalogUnavailable: catalogUnavailable)
+        guard let data = try? JSONEncoder().encode(shelf) else { return }
+        defaults.set(data, forKey: context.cacheKey)
     }
 
     private func refreshCustom(_ connector: ConnectorSummary) {
@@ -275,7 +311,7 @@ final class ConnectorsModel {
                     try check(context, token)
                 } while true
                 awaitingToolkit = nil
-            } catch { if current(context, token) { fail(connector.toolkit, "Couldn't refresh this connection.") } }
+            } catch { if current(context, token) { fail(connector.toolkit, String(localized: "Couldn't refresh this connection.")) } }
         }
     }
 
@@ -301,7 +337,8 @@ final class ConnectorsModel {
 
     private func begin(_ toolkit: String?) -> UUID {
         stop()
-        isBusy = true
+        isBusy = toolkit != nil
+        isRefreshingShelf = toolkit == nil
         busyToolkit = toolkit
         clearError()
         return operation
@@ -312,6 +349,7 @@ final class ConnectorsModel {
         task?.cancel()
         task = nil
         isBusy = false
+        isRefreshingShelf = false
         busyToolkit = nil
     }
 
@@ -326,6 +364,7 @@ final class ConnectorsModel {
     private func finish(_ token: UUID) {
         guard operation == token else { return }
         isBusy = false
+        isRefreshingShelf = false
         busyToolkit = nil
         task = nil
     }

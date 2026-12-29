@@ -110,6 +110,10 @@ class SteeringTest {
             assertEquals(2, requests.size)
             assertTrue(requests.all { it["steer"] == JsonPrimitive(true) })
             assertEquals(requests.size, requests.map { it["clientMessageId"] }.distinct().size)
+            val sent = requests.map { it.getValue("clientMessageId").jsonPrimitive.content }
+            val entries = session.state.value.entries
+            assertEquals("each message sent during a reply is one row, in tap order", sent, entries.filter { it.kind == TimelineKind.Message }.map { it.key })
+            assertTrue("a reply row belongs to one of the two asks", entries.filter { it.kind == TimelineKind.Reply }.all { it.key in sent.map { id -> ChatTimeline.replyKey(id) } })
             assertFalse(session.state.value.connectionLost)
         } finally { session.close(); scope.cancel(); server.shutdown() }
     }

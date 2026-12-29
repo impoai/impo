@@ -144,18 +144,15 @@ test("hiding a retained composer ends its hold, keeping the words, and permits a
   let holding!: ReturnType<typeof useHoldToTalk>,
     setVisible!: (visible: boolean) => void;
   let began = 0,
-    sent = 0,
-    cancelled = 0,
-    tapped = 0,
     interrupted = 0;
+  const released: string[] = [];
   function Composer() {
     holding = useHoldToTalk({
       mode: "voice",
       canHold: true,
       onBegin: () => began++,
-      onSend: () => sent++,
-      onCancel: () => cancelled++,
-      onTap: () => tapped++,
+      onZone: () => {},
+      onRelease: (zone) => released.push(zone),
       onInterrupt: () => interrupted++,
     });
     return <output>{String(holding.holding)}</output>;
@@ -181,8 +178,7 @@ test("hiding a retained composer ends its hold, keeping the words, and permits a
     assert.equal(began, 1);
     await act(async () => setVisible(false));
     assert.equal(interrupted, 1);
-    assert.equal(cancelled, 0);
-    assert.equal(sent, 0);
+    assert.deepEqual(released, []);
     await act(async () => setVisible(true));
     assert.equal(holding.holding, false);
     await act(async () => down());
@@ -190,8 +186,7 @@ test("hiding a retained composer ends its hold, keeping the words, and permits a
     await act(async () =>
       holding.bar.onKeyUp({ key: " ", preventDefault() {} } as never),
     );
-    assert.equal(tapped, 1, "a quick Space press is a tap: hands-free");
-    assert.equal(sent, 0);
+    assert.deepEqual(released, ["send"]);
   } finally {
     await act(async () => root.unmount());
     container.remove();

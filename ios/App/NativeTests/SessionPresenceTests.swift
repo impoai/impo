@@ -43,6 +43,21 @@ import XCTest
         XCTAssertNil(viewing.sessionId(mainChat: "main"))
     }
 
+    func testChatChangesSyncedBehindAnotherPageAreDrawnWhenChatComesBack() {
+        let viewing = SessionViewing()
+        XCTAssertFalse(viewing.showMainChat(true), "nothing was missed")
+        XCTAssertTrue(viewing.mainChatSynced(running: false), "the chat is in front: draw now")
+        XCTAssertFalse(viewing.showMainChat(false))
+        XCTAssertFalse(viewing.mainChatSynced(running: false), "another page is in front")
+        XCTAssertFalse(viewing.mainChatOnScreen)
+        XCTAssertTrue(viewing.showMainChat(true), "the missed change is drawn when the chat comes back")
+        XCTAssertTrue(viewing.mainChatOnScreen)
+        XCTAssertFalse(viewing.showMainChat(true), "and only once")
+        XCTAssertFalse(viewing.showMainChat(false))
+        XCTAssertTrue(viewing.mainChatSynced(running: true), "a running reply is drawn wherever the person is")
+        XCTAssertFalse(viewing.showMainChat(true))
+    }
+
     func testPresenceIsReportedWhenTheStreamOpensAndWhenItChanges() {
         var input = PresenceInput(device: "d1", connected: false, connection: 0, active: true, viewing: "s1")
         XCTAssertNil(PresenceReport.next(input, last: nil), "no report before the stream is open")
@@ -64,7 +79,7 @@ import XCTest
     }
 
     func testOneReportAtATimeThenTheLatestState() async throws {
-        let reporter = PresenceReporter()
+        let reporter = PresenceReporter(settleDelay: .milliseconds(50))
         PresenceServer.delay = 0.15
         var input = PresenceInput(device: "d1", connected: true, connection: 1, active: true, viewing: nil)
         reporter.update(input, client: client)
@@ -83,14 +98,36 @@ import XCTest
         XCTAssertEqual(PresenceServer.reports, ["d1 true -", "d1 true s2", "d1 false -"])
     }
 
-    func testAFailedReportIsTriedAgainAndAForgottenAccountReportsNothing() async throws {
+    func testListPassThroughSendsOnlyTheNextSettledSession() async throws {
+        let reporter = PresenceReporter(settleDelay: .milliseconds(200))
+        var input = PresenceInput(device: "d1", connected: true, connection: 1, active: true, viewing: "s1")
+        reporter.update(input, client: client)
+        try await until { reporter.delivered?.presence.viewing == "s1" }
+        input.viewing = nil
+        reporter.update(input, client: client)
+        input.viewing = "s2"
+        reporter.update(input, client: client)
+        try await until { reporter.delivered?.presence.viewing == "s2" }
+        XCTAssertEqual(PresenceServer.reports, ["d1 true s1", "d1 true s2"])
+
+        input.viewing = nil
+        reporter.update(input, client: client)
+        try await until { PresenceServer.reports.count == 3 }
+        XCTAssertEqual(PresenceServer.reports, ["d1 true s1", "d1 true s2", "d1 true -"])
+    }
+
+    func testAFailedReportWaitsForTheNextChangeAndAFormerAccountReportsNothing() async throws {
         let reporter = PresenceReporter()
-        reporter.retryDelay = .milliseconds(10)
         PresenceServer.failures = 1
-        let input = PresenceInput(device: "d1", connected: true, connection: 1, active: true, viewing: "s1")
+        var input = PresenceInput(device: "d1", connected: true, connection: 1, active: true, viewing: "s1")
+        reporter.update(input, client: client)
+        try await until { PresenceServer.reports.count == 1 }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(PresenceServer.reports, ["d1 true s1"])
+        input.viewing = "s2"
         reporter.update(input, client: client)
         try await until { reporter.delivered != nil }
-        XCTAssertEqual(PresenceServer.reports, ["d1 true s1", "d1 true s1"])
+        XCTAssertEqual(PresenceServer.reports, ["d1 true s1", "d1 true s2"])
         reporter.forget()
         XCTAssertNil(reporter.delivered)
         var away = input

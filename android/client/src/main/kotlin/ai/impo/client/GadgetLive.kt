@@ -20,18 +20,28 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
     /** "app" or "gadget": who started it. */
     val by: String, val startedAt: String, val apps: Int = 0)
 
+/** What a Live or Call ticket gives the screen that owns the socket. */
+interface LiveTicket {
+    /** The session already runs, so this socket joins it. */
+    val running: Boolean
+    /** [client] names this app process, so a new socket takes over from its own lost one. */
+    fun socketUrl(client: String? = null): String?
+}
+
 /** Where to open the Live socket, within [expiresIn] seconds. */
-@Serializable data class GadgetLiveTicket(val url: String, val ticket: String, val nodeId: String, val expiresIn: Int, val live: GadgetLive? = null) {
+@Serializable data class GadgetLiveTicket(val url: String, val ticket: String, val nodeId: String, val expiresIn: Int, val live: GadgetLive? = null) : LiveTicket {
+    override val running: Boolean get() = live != null
     /** `{url}?ticket={ticket}`, with the ticket encoded for a query. OkHttp opens `ws` and `wss` URLs as given. */
-    val socketUrl: String? get() = liveSocketUrl(url, ticket)
+    override fun socketUrl(client: String?): String? = liveSocketUrl(url, ticket, client)
 }
 
 /** `{url}?ticket={ticket}` for a Live or Call socket, or null for a URL that is not a socket. */
-internal fun liveSocketUrl(url: String, ticket: String): String? {
+internal fun liveSocketUrl(url: String, ticket: String, client: String? = null): String? {
     val scheme = url.substringBefore("://", "")
     if (scheme !in setOf("ws", "wss", "http", "https")) return null
     val parsed = url.replaceFirst(scheme, if (scheme == "ws") "http" else if (scheme == "wss") "https" else scheme).toHttpUrlOrNull() ?: return null
-    val withTicket = parsed.newBuilder().setQueryParameter("ticket", ticket).build().toString()
+    val withTicket = parsed.newBuilder().setQueryParameter("ticket", ticket)
+        .apply { client?.let { setQueryParameter("client", it) } }.build().toString()
     return withTicket.replaceFirst(parsed.scheme, scheme)
 }
 
@@ -80,7 +90,7 @@ data class GadgetLiveState(
     fun apply(message: JsonObject, now: Double = System.currentTimeMillis().toDouble()): GadgetLiveState {
         val text = message.string("text")
         return when (message.string("type")) {
-            "snapshot" -> {
+            "snapshot" -> if (phase == Phase.ENDED) this else {
                 val live = message["live"] as? JsonObject
                 val wire = message.string("phase")
                 copy(
@@ -92,6 +102,7 @@ data class GadgetLiveState(
                     transcript = (message["transcript"] as? JsonArray)?.mapNotNull { entry -> runCatching { ProtocolJson.decodeFromJsonElement(GadgetLiveEntry.serializer(), entry) }.getOrNull() } ?: emptyList(),
                     tools = (message["tools"] as? JsonArray)?.mapNotNull { tool -> runCatching { ProtocolJson.decodeFromJsonElement(GadgetLiveTool.serializer(), tool) }.getOrNull() } ?: emptyList(),
                     mic = if (message.bool("mic") == true) Mic.MINE else Mic.FREE,
+                    heard = "", said = "",
                 )
             }
             "phase" -> if (phase == Phase.ENDED) this else copy(phase = Phase.entries.firstOrNull { it.wire == message.string("phase") } ?: phase)
@@ -148,18 +159,12 @@ data class GadgetLiveState(
             is JsonObject -> value.jsonObject.keys.sorted().joinToString(", ") { key -> "$key ${describe(value.jsonObject[key]!!)}" }
         }
 
-        /** Why a Live ended, in the person's terms. The same words as the iOS and Web clients. */
-        fun endedLabel(reason: String?): String = when (reason) {
-            "voice" -> "Ended by voice"
-            "app", null -> "Ended"
-            "gadget" -> "Ended on the gadget"
-            "gadget_offline" -> "The gadget went offline"
-            "max_duration" -> "Reached the 15 minute limit"
-            "no_app" -> "Ended: nobody was listening"
-            "brain_lost", "brain_unavailable" -> "Live is unavailable right now"
-            "admin" -> "Ended by Impo"
-            else -> "Ended: ${reason.replace('_', ' ')}"
-        }
+        /** A lost socket is tried again for this long; the gateway keeps the session that long. */
+        const val REJOIN_MS = 45_000L
+        /** The pause before each try to rejoin. */
+        fun rejoinPause(attempt: Int): Long = minOf(500L shl attempt.coerceIn(0, 4), 5_000L)
+        /** False when the server's answer to a ticket request will stay the same. */
+        fun rejoinable(cause: Throwable): Boolean = cause !is ApiException || cause.retryable || cause.statusCode in setOf(408, 425, 429) || cause.statusCode >= 500
 
         /** The message that ends a Live from the app's side: a lost socket, a refused ticket. */
         fun ended(reason: String): JsonObject = JsonObject(mapOf("type" to JsonPrimitive("live"), "on" to JsonPrimitive(false), "reason" to JsonPrimitive(reason)))

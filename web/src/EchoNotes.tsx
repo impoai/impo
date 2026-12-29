@@ -1,7 +1,9 @@
+import { t, interfaceLanguage } from "./i18n/runtime";
 import { recordedBy } from "./family";
 import { useDebugMode } from "./debug-mode";
+import { useSlowRequest } from "./use-slow-request";
 import { rewindUsageText } from "../../contracts/rewind-usage";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
   useQuery,
@@ -20,6 +22,7 @@ import {
   Row,
   TopBar,
   dateTime,
+  Confirm,
 } from "./ui";
 import { useSession } from "./session";
 import { ApiError } from "./api/client";
@@ -35,13 +38,17 @@ import {
   RewindCompletionNotices,
   NoteConversations,
   NoteQuestion,
+  RewindRetry,
   sessionStatusLabel,
   transcriptSpeaker,
   transcriptOffset,
   useEchoSession,
   type EchoSession,
   type EchoSpeakerLabel,
+  type RewindCue,
 } from "./EchoNoteSession";
+import { RewindPlayerDock, useRewindPlayer } from "./RewindPlayer";
+import { bridgeError } from "./DesktopRewind";
 
 import { rewindCompletion, rewindVisible } from "./rewind-completion";
 import { recordingDuration, transcriptParagraphs, transcriptPlainText } from "./rewind-reading";
@@ -123,23 +130,23 @@ export interface EchoNote {
   sources?: NoteSource[];
 }
 const noteTime = (value: string) =>
-  new Date(value).toLocaleString(undefined, {
+  new Date(value).toLocaleString(interfaceLanguage(), {
     dateStyle: "medium",
     timeStyle: "medium",
   });
 const clockTime = (value: string) =>
-  new Date(value).toLocaleTimeString(undefined, { timeStyle: "short" });
+  new Date(value).toLocaleTimeString(interfaceLanguage(), { timeStyle: "short" });
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 /** Today, Yesterday, or the weekday and date, as iOS labels a Rewind's day. */
 export function rewindDay(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   const today = new Date();
-  if (sameDay(date, today)) return "Today";
+  if (sameDay(date, today)) return t("messageTime.today");
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  if (sameDay(date, yesterday)) return "Yesterday";
-  return date.toLocaleDateString(undefined, {
+  if (sameDay(date, yesterday)) return t("messageTime.yesterday");
+  return date.toLocaleDateString(interfaceLanguage(), {
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -153,7 +160,7 @@ const timeSpan = (startedAt: string, endedAt?: string | null) => {
   return `${clockTime(startedAt)} – ${
     sameDay(start, end)
       ? clockTime(endedAt)
-      : end.toLocaleString(undefined, {
+      : end.toLocaleString(interfaceLanguage(), {
           dateStyle: "medium",
           timeStyle: "short",
         })
@@ -201,7 +208,19 @@ export function speakerSegments(text: string, names: string[]) {
 }
 /** The Rewind library as iOS shows it: every session, newest first, with its summary or status. */
 export function EchoNoteList({ open }: { open: (id: string) => void }) {
-  const { api } = useSession();
+  const { api, account } = useSession();
+  const bridge = window.impoDesktop;
+  const scope = { account, ownerId: api.owner };
+  const local = useQuery({
+    queryKey: ["rewind-local", api.scope],
+    queryFn: () => bridge?.rewindLocalList?.(scope).catch((error) => { throw bridgeError(error); }) ?? [],
+    enabled: !!bridge?.rewindLocalList,
+    networkMode: "always",
+    refetchInterval: 5000,
+    retry: false,
+  });
+  const [retryingLocal, setRetryingLocal] = useState<string>();
+  const [localError, setLocalError] = useState<unknown>();
   const debug = useDebugMode();
   const query = useInfiniteQuery({
     queryKey: ["echo-notes", debug],
@@ -258,20 +277,63 @@ export function EchoNoteList({ open }: { open: (id: string) => void }) {
   for (const session of sessions) {
     const label = rewindDay(session.startedAt);
     const last = days.at(-1);
-    if (last?.label === label) last.sessions.push(session);
+    if (last && last.label === label) last.sessions.push(session);
     else days.push({ label, sessions: [session] });
+  }
+  async function retryLocal(id: string) {
+    if (!bridge?.rewindLocalRetry || retryingLocal) return;
+    setRetryingLocal(id);
+    setLocalError(undefined);
+    try {
+      await bridge.rewindLocalRetry({ ...scope, id });
+      void query.refetch();
+    } catch (error) {
+      setLocalError(bridgeError(error));
+    } finally {
+      setRetryingLocal(undefined);
+      void local.refetch();
+    }
   }
   return (
     <VStack gap={1} className="rewind-library">
+      {!!local.data?.length && <VStack gap={3} className="rewind-day">
+        <Eyebrow>{t("rewind.localTitle")}</Eyebrow>
+        {local.data.map((item) => <HStack key={item.id} gap={3} vAlign="center" wrap="wrap" data-testid={`echo.local.${item.id}`}>
+          <AudioLines className="row-icon" size={20} strokeWidth={1.5} aria-hidden="true" />
+          <VStack className="grow" gap={1}>
+            <small className="muted">{[
+              dateTime(new Date(item.startedAt).toISOString()),
+              recordingDuration(new Date(item.startedAt).toISOString(), new Date(item.endedAt).toISOString()),
+            ].filter(Boolean).join(" · ")}</small>
+            <span className="row-title">{t("app.rewind")}</span>
+            <small className="muted">{t(item.syncing ? "rewind.localSyncing" : item.blocked ? "rewind.localBlocked" : "rewind.localWaiting")}</small>
+          </VStack>
+          {bridge?.rewindLocalRetry && <Button label={t("app.retry")} variant="secondary"
+            isLoading={retryingLocal === item.id} isDisabled={item.syncing || !!retryingLocal}
+            onClick={() => void retryLocal(item.id)} />}
+          {bridge?.rewindLocalDelete && <Confirm label={t("ui.delete")} title={t("rewind.localDeleteTitle")}
+            description={t("rewind.localDeleteDescription")}
+            triggerVariant="secondary" isDisabled={item.syncing || retryingLocal === item.id}
+            action={async () => {
+              try {
+                await bridge.rewindLocalDelete?.({ ...scope, id: item.id });
+                setLocalError(undefined);
+                void local.refetch();
+              } catch (error) { throw bridgeError(error); }
+            }} />}
+        </HStack>)}
+      </VStack>}
+      {localError != null && <ErrorNotice error={localError} />}
+      {local.error && <ErrorNotice error={local.error} retry={() => void local.refetch()} />}
       {query.isPending ? (
-        <Loading label="Loading Rewinds…" />
+        <Loading label={t("echoNotes.loadingRewinds")} />
       ) : query.error && !query.data ? (
         <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-      ) : !sessions.length ? (
+      ) : !sessions.length && !local.data?.length ? (
         <Empty
           icon={AudioLines}
-          title="A place for your conversations."
-          body="Start a Rewind. When it ends, find the summary, key points and full transcription here."
+          title={t("echoNotes.placeYourConversations")}
+          body={t("echoNotes.startRewindWhenEndsFind")}
         />
       ) : (
         days.map((day) => (
@@ -281,7 +343,7 @@ export function EchoNoteList({ open }: { open: (id: string) => void }) {
               <Row
                 key={session.id}
                 icon={BookOpen}
-                title={session.title ?? "Rewind"}
+                title={session.title ?? t("app.rewind")}
                 detail={
                   <>
                     {[
@@ -308,7 +370,7 @@ export function EchoNoteList({ open }: { open: (id: string) => void }) {
           minHeight="var(--spacing-1)"
           data-testid="echo.notes-next"
         >
-          {query.isFetchingNextPage && <Loading label="Loading Rewinds…" />}
+          {query.isFetchingNextPage && <Loading label={t("echoNotes.loadingRewinds")} />}
           {query.isFetchNextPageError && (
             <ErrorNotice
               error={query.error}
@@ -403,12 +465,22 @@ const speakerLabel = (source: NoteSource, sources: NoteSource[]) =>
   source.speakerName
     ? source.speakerName
     : source.isSelf
-      ? "You"
+      ? t("settings.you")
       : source.speaker
-        ? `Speaker ${[...new Set(sources.filter((s) => s.recordingId === source.recordingId).flatMap((s) => (s.speaker ? [s.speaker] : [])))].indexOf(source.speaker) + 1}`
-        : "Unknown speaker";
+        ? t("echoNoteSession.speakerValue", { value: [...new Set(sources.filter((s) => s.recordingId === source.recordingId).flatMap((s) => (s.speaker ? [s.speaker] : [])))].indexOf(source.speaker) + 1 })
+        : t("echoNoteSession.unknownSpeaker");
 
-export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
+export function EchoNoteReader({
+  id,
+  back,
+  at,
+  seen,
+}: {
+  id: string;
+  back: () => void;
+  at?: number;
+  seen?: () => void;
+}) {
   const { api } = useSession();
   const cache = useQueryClient();
   const [sharing, setSharing] = useState(false);
@@ -425,18 +497,48 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
     query.data?.note?.status === "ready" ? query.data.note : undefined;
   const [view, setView] = useState<"note" | "transcript">("note");
   const [editing, setEditing] = useState<EchoSpeakerLabel>();
-  const [retrying, setRetrying] = useState(false);
-  const [retryError, setRetryError] = useState<unknown>();
   const refreshAll = async () => {
     await Promise.all([session.refetch(), query.refetch()]);
     await cache.invalidateQueries({ queryKey: ["echo-notes"] });
   };
   const current = session.data?.session;
-  const failedBatches = current?.failedBatchIds ?? [];
+  const waiting = (!current && !note && (session.isPending || query.isPending))
+    || (view === "transcript" && session.isPending);
+  const waitingForNote = view === "note" && !!current?.noteId && !note && query.isPending;
+  const [attempt, setAttempt] = useState(0);
+  const slow = useSlowRequest(waiting || waitingForNote ? `${api.scope}:${id}:${attempt}` : undefined);
+  function retryRead() {
+    setAttempt(n => n + 1);
+    if (session.isPending) void cache.cancelQueries({ queryKey: ["echo-session", id] });
+    if (query.isPending) void cache.cancelQueries({ queryKey: ["echo-note", id] });
+    void session.refetch();
+    void query.refetch();
+  }
   // One open citation at a time: the source id and the item it was opened under.
   const [open, setOpen] = useState<{ sourceId: string; key: string }>();
   const [record, setRecord] = useState<Recording>();
   const [error, setError] = useState<unknown>();
+  const [cue, setCue] = useState<RewindCue>();
+  const [marked, setMarked] = useState<string>();
+  const [cuedAt, setCuedAt] = useState<number>();
+  if (at !== cuedAt) {
+    setCuedAt(at);
+    if (at !== undefined) {
+      setView("transcript");
+      setEditing(undefined);
+      setCue({ time: at });
+    }
+  }
+  useEffect(() => {
+    if (at !== undefined) seen?.();
+  }, [at, seen]);
+  const cueTaken = useCallback((paragraph: string | undefined) => {
+    setCue(undefined);
+    setMarked(paragraph);
+  }, []);
+  const incomplete = !!current && rewindCompletion(current).messages.length > 0;
+  const preparing = current?.status === "ended" || current?.status === "summarizing";
+  const player = useRewindPlayer(current?.id, !!current?.audioAvailable);
   const document = note?.document;
   // Before the Note exists, the live chapters cite the speech so far (contracts/echo-notes.md, Reading while live).
   const liveChapters =
@@ -465,7 +567,7 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
             key={sourceId}
             type="button"
             className="note-cite"
-            aria-label={`Source ${numbers.get(sourceId) ?? "?"}`}
+            aria-label={t("echoNotes.sourceValue", { value: numbers.get(sourceId) ?? "?" })}
             aria-expanded={open?.sourceId === sourceId && open.key === key}
             onClick={() => toggle(sourceId, key)}
           >
@@ -478,7 +580,7 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
           <button
             type="button"
             className="note-cite"
-            aria-label={`${rest.length} more sources`}
+            aria-label={t("echoNotes.moreSources", { count: rest.length })}
             aria-expanded={open?.sourceId === rest[0] && open.key === key}
             onClick={() => toggle(rest[0]!, key)}
           >
@@ -515,14 +617,14 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
           </small>
           <mark className="speaker-badge">{speakerLabel(source, sources)}</mark>
           <small className="timestamp">
-            {source.timePrecision === "utterance" ? "Around · " : "Rewind · "}
+            {source.timePrecision === "utterance" ? t("echoNotes.around") : t("echoNotes.rewind")}
             {noteTime(source.startedAt)} – {noteTime(source.endedAt)}
           </small>
         </HStack>
         <p className="note-source-text">{source.text}</p>
         <HStack gap={2} wrap="wrap">
           <Button
-            label="Open original Rewind"
+            label={t("echoNotes.openOriginalRewind")}
             variant="secondary"
             size="sm"
             clickAction={async () => {
@@ -531,7 +633,7 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
                   `/listening/segments?ids=${source.recordingId}`,
                 );
                 if (!page.segments[0])
-                  throw new Error("This Rewind couldn't be loaded.");
+                  throw new Error(t("echoNotes.thisRewindCouldnTBe"));
                 setRecord(page.segments[0]);
                 setError(undefined);
               } catch (error) {
@@ -541,7 +643,7 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
             }}
           />
           <Button
-            label="Close"
+            label={t("echoNotes.close")}
             variant="ghost"
             size="sm"
             onClick={() => setOpen(undefined)}
@@ -613,7 +715,7 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
                         {sourcePanel(cellKey)}
                       </>
                     ) : (
-                      <span className="muted" aria-label="Not said">
+                      <span className="muted" aria-label={t("echoNotes.notSaid")}>
                         –
                       </span>
                     )}
@@ -650,44 +752,19 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
       {live && (
         <p className="note-hint" role="status">
           {chapters.length
-            ? "Still listening. New notes are added as the conversation goes on."
-            : "Listening. The first notes appear after a couple of minutes of conversation."}
+            ? t("echoNotes.stillListeningNewNotesAre")
+            : t("echoNotes.listeningFirstNotesAppearAfter")}
         </p>
       )}
     </VStack>
   );
   const highlights = document?.highlights ?? [];
-  const title = note?.title ?? current?.title ?? "Rewind";
+  const title = note?.title ?? current?.title ?? t("echoNotes.rewinds");
   const startedAt = note?.startedAt ?? current?.startedAt;
   const endedAt = note ? note.endedAt : current?.endedAt;
   const changed = async () => {
     await refreshAll();
   };
-  const retryButton = current && failedBatches.length > 0 && (
-    <HStack gap={2} wrap="wrap" vAlign="center">
-      <Button
-        label={retrying ? "Retrying…" : "Retry transcription"}
-        variant="secondary"
-        isDisabled={retrying}
-        clickAction={async () => {
-          setRetrying(true);
-          setRetryError(undefined);
-          try {
-            for (const batch of failedBatches)
-              await api.mutate(`/listening/batches/${batch}/retry`);
-            await refreshAll();
-          } catch (failure) {
-            setRetryError(
-              new Error("Couldn't request retry. Please try again."),
-            );
-          } finally {
-            setRetrying(false);
-          }
-        }}
-      />
-      {!!retryError && <ErrorNotice error={retryError} />}
-    </HStack>
-  );
   if (editing && current?.speakerLabels)
     return (
       <EchoPersonPage
@@ -701,8 +778,8 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
   if (view === "transcript" && current)
     return (
       <>
-        <TopBar title="Transcript" onBack={() => setView("note")} trailing={
-          (current.transcription ?? current.live?.transcription)?.length ? <CopyText compact text={transcriptPlainText(
+        <TopBar title={t("echoNoteSession.transcript")} onBack={() => setView("note")} trailing={
+          (current.transcription ?? current.live?.transcription)?.length ? <CopyText text={transcriptPlainText(
             transcriptParagraphs(current.transcription ?? current.live?.transcription ?? [], current.speakers?.status === "done"),
             source => transcriptSpeaker(source, current.speakers?.status === "done"),
           )} /> : undefined
@@ -713,28 +790,47 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
             {startedAt && (
               <p className="lede">
                 {rewindDay(startedAt)} · {timeSpan(startedAt, endedAt)}
+                {recordedBy(current.author) && ` · ${recordedBy(current.author)}`}
               </p>
             )}
           </VStack>
           <EchoPeople session={current} edit={setEditing} />
-          {retryButton}
-          <EchoTranscript session={current} />
+          <EchoTranscript
+            session={current}
+            player={player}
+            cue={cue}
+            marked={marked}
+            onCue={cueTaken}
+          />
         </VStack>
+        {player && <RewindPlayerDock player={player} timeZone={current.timeZone} />}
       </>
     );
   const missing = query.error instanceof ApiError && query.error.status === 404;
+  const deleted = missing && session.error instanceof ApiError && session.error.status === 404;
+  const loadingFeedback = (
+    <VStack hAlign="center" gap={2} className="rewind-wait">
+      <Loading label={t(slow ? "echoNotes.delayed" : "echoNotes.loadingRewind")} />
+      {slow && (
+        <HStack gap={2} wrap="wrap" hAlign="center">
+          <Button label={t("app.tryAgain")} variant="primary" size="lg" onClick={retryRead} />
+          <Button label={t("ui.back")} variant="secondary" size="lg" onClick={back} />
+        </HStack>
+      )}
+    </VStack>
+  );
   return (
     <>
       <TopBar
-        title="Rewinds"
+        title={t("echoNotes.rewinds")}
         onBack={back}
         trailing={
           // A public link to the Note (contracts/shares.md). There is no Copy button: the Note's text is selectable.
           document ? (
             <Button
               className="reply-action"
-              label="Share"
-              tooltip="Share"
+              label={t("messageActionSurface.share")}
+              tooltip={t("messageActionSurface.share")}
               variant="ghost"
               size="sm"
               isIconOnly
@@ -754,13 +850,14 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
         />
       )}
       <VStack className="page rewind-reader" gap={6}>
-        {query.isPending && session.isPending ? (
-          <Loading label="Loading Rewind…" />
-        ) : query.error && !missing && !current ? (
-          <ErrorNotice error={query.error} retry={() => void refreshAll()} />
+        {waiting ? loadingFeedback : !note && !current && !deleted && (session.error || (query.error && !missing)) ? (
+          <ErrorNotice error={session.error ?? query.error} retry={retryRead} />
         ) : note || current ? (
           <VStack gap={6} className="note-document">
+            {session.error && !current && <ErrorNotice error={session.error} retry={retryRead} />}
+            {query.error && !missing && !note && <ErrorNotice error={query.error} retry={retryRead} />}
             {current && <EchoPeople session={current} edit={setEditing} />}
+            {current && <RewindCompletionNotices session={current} />}
             <VStack gap={2} className="page-heading">
               {startedAt && <Eyebrow>{rewindDay(startedAt)}</Eyebrow>}
               <h2 className="page-title">{title}</h2>
@@ -772,11 +869,21 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
                 </p>
               )}
             </VStack>
+            {current && (
+              <VStack gap={3} className="note-session" data-testid="echo.open-transcript">
+                <Row
+                  icon={FileText}
+                  title={t("echoNoteSession.transcript")}
+                  detail={t("echoNotes.readFullConversation")}
+                  onClick={() => setView("transcript")}
+                />
+              </VStack>
+            )}
             {document && current && (
               <EchoSpeakerQuestions session={current} changed={changed} />
             )}
-            {current && <RewindCompletionNotices session={current} />}
-            {!note && current && !rewindCompletion(current).messages.length && (
+            {waitingForNote && loadingFeedback}
+            {!waitingForNote && current && (preparing || (!note && !incomplete)) && (
               <p
                 className={`status${current.status === "failed" ? " attention" : ""}`}
                 role="status"
@@ -784,8 +891,9 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
                 {sessionStatusLabel(current.status)}
               </p>
             )}
+            {!incomplete && current && <RewindRetry session={current} />}
             {!note && current?.live && (
-              <VStack as="article" gap={6} aria-label="Live Rewind note">
+              <VStack as="article" gap={6} aria-label={t("echoNotes.liveRewindNote")}>
                 {chapterList(
                   current.live.chapters,
                   current.status === "recording",
@@ -794,14 +902,14 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
             )}
             {!!error && <ErrorNotice error={error} />}
             {document && (
-              <VStack as="article" gap={6} aria-label="Rewind note document">
+              <VStack as="article" gap={6} aria-label={t("echoNotes.rewindNoteDocument")}>
                 {document.overview.length > 0 && (
                   <VStack as="section" gap={3}>
                     {paragraphs(document.overview, "overview")}
                   </VStack>
                 )}
                 {highlights.length > 0 && (
-                  <div className="note-highlights" aria-label="Highlights">
+                  <div className="note-highlights" aria-label={t("echoNotes.highlights")}>
                     {list(highlights, "highlights")}
                   </div>
                 )}
@@ -817,26 +925,14 @@ export function EchoNoteReader({ id, back }: { id: string; back: () => void }) {
                   </VStack>
                 ))}
                 <small className="note-hint">
-                  From your Rewinds · Updated {dateTime(note.updatedAt)}
+                  {t("echoNotes.fromYourRewindsUpdated")} {dateTime(note.updatedAt)}
                 </small>
-              </VStack>
-            )}
-            {current && (
-              <VStack gap={3} className="note-session">
-                <hr className="rule" />
-                {retryButton}
-                <Row
-                  icon={FileText}
-                  title="Transcript"
-                  detail="Read the full conversation"
-                  onClick={() => setView("transcript")}
-                />
               </VStack>
             )}
             {note && <NoteConversations noteId={id} />}
           </VStack>
         ) : (
-          <p className="muted">That Rewind was deleted.</p>
+          <p className="muted">{t("echoNotes.thatRewindWasDeleted")}</p>
         )}
       </VStack>
       {note && (

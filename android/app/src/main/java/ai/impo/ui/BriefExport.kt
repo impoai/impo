@@ -1,5 +1,7 @@
 package ai.impo.ui
 
+import ai.impo.FeatureNames
+import ai.impo.appString
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -63,11 +65,17 @@ private enum class ExportStyle(val size: Float, val color: Int, val serif: Boole
 private data class ExportRow(val layout: StaticLayout, val line: Int, val gap: Float, val height: Float, val keepNext: Boolean)
 
 /** PDF is paginated; PNG streams those complete pages vertically without allocating a tall bitmap. */
-@android.annotation.SuppressLint("InlinedApi") // BREAK_STRATEGY_HIGH_QUALITY is the same inlined value on API 28.
 suspend fun exportBrief(context: Context, brief: Brief, pdf: Boolean): Uri = withContext(Dispatchers.Default) {
-    val content = requireNotNull(brief.visibleContent) { "There aren't any completed posts for this day yet." }
-    val rows = mutableListOf<ExportRow>()
-    fun add(text: String, style: ExportStyle, gap: Float = 0f, keepNext: Boolean = false) {
+    writeBriefDocument(context, BriefDocument(context, brief.localDate, listOf(brief)), pdf)
+}
+
+internal class BriefDocument(private val context: Context, val date: String, val briefs: List<Brief>) {
+    private val rows = mutableListOf<ExportRow>()
+    val pages: List<IntRange>
+    val tall: Boolean get() = pages.size * pageHeight > 16_000
+
+    @android.annotation.SuppressLint("InlinedApi")
+    private fun add(text: String, style: ExportStyle, gap: Float = 0f, keepNext: Boolean = false) {
         if (text.isBlank()) return
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = style.size
@@ -83,35 +91,42 @@ suspend fun exportBrief(context: Context, brief: Brief, pdf: Boolean): Uri = wit
             rows += ExportRow(layout, line, before, layout.getLineBottom(line) - layout.getLineTop(line) + before, keepNext || (style == ExportStyle.TITLE || style == ExportStyle.CARD_TITLE) && line + 1 < layout.lineCount)
         }
     }
-    // A post is its cards only (contracts/brief.md): the label heads the export.
-    add(brief.label, ExportStyle.TITLE, keepNext = true)
-    content.cards.forEach { card ->
-        add(card.eyebrow.uppercase(), ExportStyle.EYEBROW, 28f, keepNext = true)
-        add(if (card.intent != null) "${if (card.completed) "[x]" else "[ ]"} ${card.title}" else card.title, ExportStyle.CARD_TITLE, 7f, keepNext = true)
-        add(plainResponseText(card.body), ExportStyle.BODY, 12f)
-        card.bullets.forEach { add("• ${plainResponseText(it)}", ExportStyle.BODY, 7f) }
-        card.links.forEach { add("${it.title}\n${it.url}", ExportStyle.SOURCE, 9f) }
-        val sources = brief.sources.filter { it.id in card.sourceIds }
-        if (sources.isNotEmpty()) add("From ${sources.joinToString(" · ") { it.title }}", ExportStyle.SOURCE, 10f)
+
+    init {
+        require(briefs.isNotEmpty() && briefs.all { it.visibleContent != null }) { appString(R.string.brief_export_there_arent_any_completed_posts) }
+        briefs.forEachIndexed { index, brief ->
+            val content = checkNotNull(brief.visibleContent)
+            add(brief.label, ExportStyle.TITLE, if (index == 0) 0f else 40f, keepNext = true)
+            content.cards.forEach { card ->
+                add(card.eyebrow.uppercase(), ExportStyle.EYEBROW, 28f, keepNext = true)
+                add(if (card.intent != null) "${if (card.completed) "[x]" else "[ ]"} ${card.title}" else card.title, ExportStyle.CARD_TITLE, 7f, keepNext = true)
+                add(plainResponseText(card.body), ExportStyle.BODY, 12f)
+                card.bullets.forEach { add("• ${plainResponseText(it)}", ExportStyle.BODY, 7f) }
+                card.links.forEach { add("${it.title}\n${it.url}", ExportStyle.SOURCE, 9f) }
+                val sources = brief.sources.filter { it.id in card.sourceIds }
+                if (sources.isNotEmpty()) add(appString(R.string.brief_export_from_1_s, sources.joinToString(" · ") { it.title }), ExportStyle.SOURCE, 10f)
+            }
+            if (brief.sources.isNotEmpty()) {
+                add("SOURCES", ExportStyle.EYEBROW, 30f, keepNext = true)
+                brief.sources.forEach { source -> add("${source.title} · ${source.occurredLocalDate ?: source.occurredAt.take(10)}", ExportStyle.SOURCE, 7f) }
+            }
+            if (brief.inputTruncated) add(appString(R.string.brief_export_this_edition_was_prepared_from), ExportStyle.SOURCE, 18f)
+        }
+        pages = paginateBriefRows(rows.map { it.height }, contentBottom - contentTop, rows.indices.filterTo(mutableSetOf()) { rows[it].keepNext })
+        require(pages.isNotEmpty()) { appString(R.string.brief_export_there_arent_any_completed_posts) }
     }
-    if (brief.sources.isNotEmpty()) {
-        add("SOURCES", ExportStyle.EYEBROW, 30f, keepNext = true)
-        brief.sources.forEach { source -> add("${source.title} · ${source.occurredLocalDate ?: source.occurredAt.take(10)}", ExportStyle.SOURCE, 7f) }
-    }
-    if (brief.inputTruncated) add("This edition was prepared from a limited selection of your available context.", ExportStyle.SOURCE, 18f)
-    val pages = paginateBriefRows(rows.map { it.height }, contentBottom - contentTop, rows.indices.filterTo(mutableSetOf()) { rows[it].keepNext })
-    require(pages.isNotEmpty()) { "There aren't any completed posts for this day yet." }
+
     fun draw(canvas: Canvas, page: Int) {
         canvas.drawColor(paper)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = forest; textSize = 28f; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
         canvas.drawText(context.getString(R.string.app_name), margin, 48f, paint)
         paint.textSize = 10f; paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        val heading = "${ai.impo.client.FeatureNames.moments} · ${brief.localDate}"
+        val heading = appString(R.string.brief_export_1_s_2_s, ai.impo.FeatureNames.moments, date)
         canvas.drawText(heading, pageWidth - margin - paint.measureText(heading), 44f, paint)
         paint.color = 0xffdedede.toInt(); paint.strokeWidth = 1f
         canvas.drawLine(margin, 66f, pageWidth - margin, 66f, paint)
         paint.color = muted; paint.textSize = 10f; paint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        canvas.drawText("${brief.localDate}  ·  ${brief.label}", margin, 87f, paint)
+        canvas.drawText(briefs.singleOrNull()?.let { "$date  ·  ${it.label}" } ?: date, margin, 87f, paint)
         var y = contentTop
         for (index in pages[page]) {
             val row = rows[index]
@@ -124,23 +139,33 @@ suspend fun exportBrief(context: Context, brief: Brief, pdf: Boolean): Uri = wit
         }
         paint.color = 0xffdedede.toInt(); canvas.drawLine(margin, 800f, pageWidth - margin, 800f, paint)
         paint.color = muted; paint.textSize = 9f
-        canvas.drawText("A little perspective, throughout your day. · Impo", margin, 818f, paint)
+        canvas.drawText(appString(R.string.brief_export_a_little_perspective_throughout_your), margin, 818f, paint)
         val count = "${page + 1} / ${pages.size}"
         canvas.drawText(count, pageWidth - margin - paint.measureText(count), 818f, paint)
     }
+
+    fun page(index: Int, scale: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(pageWidth * scale, pageHeight * scale, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap); canvas.scale(scale.toFloat(), scale.toFloat()); draw(canvas, index)
+        return bitmap
+    }
+}
+
+internal suspend fun writeBriefDocument(context: Context, document: BriefDocument, pdf: Boolean): Uri = withContext(Dispatchers.Default) {
+    val pages = document.pages
     val directory = File(context.cacheDir, "shared").apply { check(isDirectory || mkdirs()) { "Cannot prepare shared export directory" } }
-    val file = File(directory, "impo-brief-${brief.localDate}-${UUID.randomUUID()}.${if (pdf) "pdf" else "png"}")
+    val file = File(directory, "impo-brief-${document.date}-${UUID.randomUUID()}.${if (pdf) "pdf" else "png"}")
     try {
         if (pdf) {
-            val document = PdfDocument()
+            val output = PdfDocument()
             try {
                 pages.indices.forEach { index ->
                     coroutineContext.ensureActive()
-                    val page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create())
-                    draw(page.canvas, index); document.finishPage(page)
+                    val page = output.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create())
+                    document.draw(page.canvas, index); output.finishPage(page)
                 }
-                file.outputStream().buffered().use(document::writeTo)
-            } finally { document.close() }
+                file.outputStream().buffered().use(output::writeTo)
+            } finally { output.close() }
         } else {
             val scale = 2
             val width = pageWidth * scale
@@ -149,9 +174,8 @@ suspend fun exportBrief(context: Context, brief: Brief, pdf: Boolean): Uri = wit
                 StreamingPng(output, width, height).use { png ->
                     pages.indices.forEach { index ->
                         coroutineContext.ensureActive()
-                        val bitmap = Bitmap.createBitmap(width, pageHeight * scale, Bitmap.Config.ARGB_8888)
+                        val bitmap = document.page(index, scale)
                         try {
-                            val canvas = Canvas(bitmap); canvas.scale(scale.toFloat(), scale.toFloat()); draw(canvas, index)
                             val pixels = IntArray(width)
                             for (line in 0 until bitmap.height) { bitmap.getPixels(pixels, 0, width, 0, line, width, 1); png.row(pixels) }
                         } finally { bitmap.recycle() }

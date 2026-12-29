@@ -74,6 +74,39 @@ final class PhoneSignInTests: XCTestCase {
         XCTAssertEqual(flow.step, .complete)
     }
 
+    func testAMainlandChinaNumberGetsImpoCodeAndSignsInWithItsTicket() async {
+        let service = FakePhoneService()
+        var completed = false
+        let flow = PhoneSignInFlow(service: service) { completed = true }
+        await flow.sendCode(to: "+86 139 1234 5678")
+        XCTAssertEqual(flow.step, .code)
+        XCTAssertEqual(service.chinaSent, ["+8613912345678"])
+        XCTAssertNil(service.signedInNumber)
+        await flow.resend()
+        XCTAssertEqual(service.chinaSent, ["+8613912345678", "+8613912345678"])
+        await flow.verify(code: "424242")
+        XCTAssertEqual(service.codes, ["424242"])
+        XCTAssertEqual(service.activated, ["session_CN"])
+        XCTAssertTrue(completed)
+    }
+
+    func testAServerWithoutChinaSmsFallsBackToClerk() async {
+        let service = FakePhoneService()
+        service.chinaAvailable = false
+        let flow = PhoneSignInFlow(service: service) {}
+        await flow.sendCode(to: "+8613912345678")
+        XCTAssertEqual(flow.step, .code)
+        XCTAssertEqual(service.signedInNumber, "+8613912345678")
+    }
+
+    func testOtherNumbersNeverTakeTheChinaRoute() async {
+        let service = FakePhoneService()
+        let flow = PhoneSignInFlow(service: service) {}
+        await flow.sendCode(to: "+85291234567")
+        XCTAssertEqual(service.chinaSent, [])
+        XCTAssertEqual(service.signedInNumber, "+85291234567")
+    }
+
     func testUnknownNumberCreatesAccountWithTheSameCodeScreen() async {
         let service = FakePhoneService()
         service.signInFailure = clerkError("form_identifier_not_found")
@@ -95,6 +128,20 @@ final class PhoneSignInTests: XCTestCase {
         XCTAssertEqual(flow.step, .phone)
         XCTAssertNotNil(flow.error)
         XCTAssertNil(service.signedUpNumber)
+    }
+
+    func testACountryWithoutTextCodesHasItsOwnSentence() async {
+        for registered in [true, false] {
+            let service = FakePhoneService()
+            let refused = clerkError("unsupported_country_code")
+            service.signInFailure = registered ? refused : clerkError("form_identifier_not_found")
+            service.signUpFailure = refused
+            let flow = PhoneSignInFlow(service: service) {}
+            await flow.sendCode(to: "+53 5 1234567")
+            XCTAssertEqual(flow.step, .phone)
+            XCTAssertEqual(flow.error, "Text codes aren't available in this country.")
+            XCTAssertEqual(service.signedUpNumber, registered ? nil : "+5351234567")
+        }
     }
 
     func testWrongCodeStaysOnCodeScreenWithoutActivation() async {
@@ -141,6 +188,7 @@ private final class FakePhoneService: PhoneSignInService {
     var signUpResult = SignUp(id: "sign_up", status: .missingRequirements, requiredFields: [], optionalFields: [], missingFields: [],
                               unverifiedFields: [], verifications: [:], passwordEnabled: false, abandonAt: Date())
     var signInFailure: Error?
+    var signUpFailure: Error?
     var verifyFailure: Error?
     var signedInNumber: String?
     var signedUpNumber: String?
@@ -161,6 +209,7 @@ private final class FakePhoneService: PhoneSignInService {
     }
     func signUp(phoneNumber: String) async throws -> SignUp {
         signedUpNumber = phoneNumber
+        if let signUpFailure { throw signUpFailure }
         return SignUp(id: "sign_up", status: .missingRequirements, requiredFields: [], optionalFields: [], missingFields: [],
                       unverifiedFields: [], verifications: [:], passwordEnabled: false, abandonAt: Date())
     }
@@ -171,4 +220,10 @@ private final class FakePhoneService: PhoneSignInService {
         return signUpResult
     }
     func activate(sessionID: String) async throws { activated.append(sessionID) }
+
+    var chinaAvailable = true
+    var chinaSent: [String] = []
+    var chinaResult = SignIn(id: "ticket", status: .complete, createdSessionId: "session_CN")
+    func sendChinaCode(phoneNumber: String) async throws -> Bool { chinaSent.append(phoneNumber); return chinaAvailable }
+    func chinaSignIn(phoneNumber: String, code: String) async throws -> SignIn { codes.append(code); return chinaResult }
 }

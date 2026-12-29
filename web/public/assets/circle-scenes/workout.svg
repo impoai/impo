@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="gb" x1="0" y1="0" x2=".5" y2="1"><stop stop-color="#397c5c"/><stop offset="1" stop-color="#1f4a37"/></linearGradient>
+    <linearGradient id="gl" x1="0" y1="0" x2=".5" y2="1"><stop stop-color="#94cfa8"/><stop offset="1" stop-color="#5fa97e"/></linearGradient>
+    <radialGradient id="gs" cx=".4" cy=".72" r=".85"><stop stop-color="#ffd58c"/><stop offset=".55" stop-color="#fbb063"/><stop offset="1" stop-color="#ee8547"/></radialGradient>
+  </defs>
+  <g transform="rotate(-32 24 24)">
+  <rect x="14" y="21.8" width="20" height="4.4" fill="#2a6148"/>
+  <rect x="4.8" y="18.6" width="6" height="10.8" rx="2.8" fill="url(#gl)"/>
+  <rect x="37.2" y="18.6" width="6" height="10.8" rx="2.8" fill="url(#gl)"/>
+  <rect x="9.4" y="13.8" width="7.4" height="20.4" rx="3.5" fill="url(#gb)"/>
+  <rect x="31.2" y="13.8" width="7.4" height="20.4" rx="3.5" fill="url(#gb)"/>
+  <path d="M12.6 17.8v5.4" stroke="#fff1cf" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <circle cx="24" cy="24" r="5.1" fill="url(#gs)"/>
+</svg>

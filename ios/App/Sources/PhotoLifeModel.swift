@@ -28,6 +28,17 @@ struct PhotoLifeLocalState: Codable, Equatable, Sendable {
     var hasPendingWithdrawal: Bool { withdrawEpoch != nil || eraseEpochs != nil }
 }
 
+struct PhotoLifeSignOutWithdrawal: Codable, Equatable {
+    let deviceID: String?
+    let epoch: Int?
+    let eraseEpochs: [String: Int]?
+
+    func send(using client: InstantClient) async {
+        if let eraseEpochs { _ = try? await client.erasePhotoLife(epochs: eraseEpochs) }
+        if let deviceID, let epoch { _ = try? await client.withdrawPhotoLifeSource(deviceID: deviceID, epoch: epoch) }
+    }
+}
+
 /// The server's side of photo life, always in the person's own space; tests give a fake.
 protocol PhotoLifeTransport: Sendable {
     func view() async throws -> PhotoLife
@@ -115,12 +126,12 @@ struct PhotoLifeServices {
 /// Why a question or the profile cannot start now, in the person's words. Nothing is refused silently.
 enum PhotoLifeBlock: Equatable {
     case noAccount, consentUnknown, consentMissing, notConnected
-    var text: String {
+    func text(device: String) -> String {
         switch self {
-        case .consentUnknown: "Couldn't check your account yet. Check your connection and try again."
-        case .consentMissing: "Allow AI processing in Settings > Privacy & AI data first."
-        case .noAccount: "Impo isn't connected to your account right now. Try again in a moment."
-        case .notConnected: "This iPhone isn't connected to Impo yet. Try again in a moment."
+        case .consentUnknown: String(localized: "Couldn't check your account yet. Check your connection and try again.")
+        case .consentMissing: String(localized: "Allow AI processing in Settings > Privacy & AI data first.")
+        case .noAccount: String(localized: "Impo isn't connected to your account right now. Try again in a moment.")
+        case .notConnected: String(localized: "This \(device) isn't connected to Impo yet. Try again in a moment.")
         }
     }
 }
@@ -147,11 +158,11 @@ final class PhotoLifeModel {
     /// What waits for a connection.
     enum Pending: Equatable {
         case upload, withdrawal, consent
-        var text: String {
+        func text(device: String) -> String {
             switch self {
-            case .upload: "Your profile updates when this iPhone is online."
-            case .withdrawal: "Your profile is hidden here and will be deleted from Impo when this iPhone is online."
-            case .consent: "Allow AI processing to update your profile."
+            case .upload: String(localized: "Your profile updates when this \(device) is online.")
+            case .withdrawal: String(localized: "Your profile is hidden here and will be deleted from Impo when this \(device) is online.")
+            case .consent: String(localized: "Allow AI processing to update your profile.")
             }
         }
     }
@@ -170,6 +181,7 @@ final class PhotoLifeModel {
 
     private let index: MyPhotosIndex
     private let services: PhotoLifeServices
+    let device: String
     private var scope: String?
     /// Goes up with every account change, also back to an account that was here before.
     private var session = 0
@@ -180,9 +192,10 @@ final class PhotoLifeModel {
     /// Reads of the index, one after the other; never behind the network.
     private var reads: Task<Void, Never>?
 
-    init(index: MyPhotosIndex, services: PhotoLifeServices) {
+    init(index: MyPhotosIndex, services: PhotoLifeServices, device: String = PhotoRecapPresentation.currentDevice) {
         self.index = index
         self.services = services
+        self.device = device
     }
 
     /// The signed-in account's state; another account's view, evidence and photos are dropped first.
@@ -370,7 +383,7 @@ final class PhotoLifeModel {
             if case .failed = phase { phase = .idle }
         } catch {
             guard alive(token) else { return }
-            if view == nil { phase = .failed("Couldn't load your profile. Check your connection.") }
+            if view == nil { phase = .failed(String(localized: "Couldn't load your profile. Check your connection.")) }
         }
     }
 
@@ -408,13 +421,13 @@ final class PhotoLifeModel {
     /// that still waits goes out first.
     func turnOn() {
         // The reason is shown, never a button that does nothing; the person can try again.
-        if let block { phase = .failed(block.text); return }
+        if let block { phase = .failed(block.text(device: device)); return }
         phase = .working
         online { model, token in
             await model.flushWithdrawals(token)
             guard model.alive(token) else { return }
-            guard !model.local.hasPendingWithdrawal else { model.phase = .failed("This iPhone is offline. Try again when it is connected."); return }
-            guard let client = model.services.transport(), let deviceID = model.services.deviceID() else { model.phase = .failed((model.block ?? .notConnected).text); return }
+            guard !model.local.hasPendingWithdrawal else { model.phase = .failed(String(localized: "This \(model.device) is offline. Try again when it is connected.")); return }
+            guard let client = model.services.transport(), let deviceID = model.services.deviceID() else { model.phase = .failed((model.block ?? .notConnected).text(device: model.device)); return }
             // At most two tries: the epoch may have moved since this iPhone last heard of it.
             for _ in 0..<2 {
                 // The epoch this iPhone last heard of: from the server's view when it was read, or from the answer to the try before.
@@ -440,10 +453,10 @@ final class PhotoLifeModel {
                 } catch {
                     guard model.alive(token) else { return }
                     // The command stays: the next try sends the same one.
-                    model.phase = .failed(Self.message(error)); return
+                    model.phase = .failed(Self.message(error, device: model.device)); return
                 }
             }
-            model.phase = .failed("Couldn't turn the profile on. Try again.")
+            model.phase = .failed(String(localized: "Couldn't turn the profile on. Try again."))
         }
     }
 
@@ -489,14 +502,10 @@ final class PhotoLifeModel {
         online { model, token in await model.flushWithdrawals(token) }
     }
 
-    /// Before this account's photo data is removed from the iPhone (sign-out): withdraw what it contributed while
-    /// the account can still be reached. When that fails, the next sign-in here finds the source open with nothing
-    /// behind it and withdraws it then (`reconcile`).
-    func withdrawBeforeRemoval() async {
+    func signOutWithdrawal() -> PhotoLifeSignOutWithdrawal? {
         if local.profileOn || local.openCommand != nil { stopContributing(withdraw: true) }
-        let token = session
-        await network?.value
-        if alive(token) { await flushWithdrawals(token) }
+        guard local.hasPendingWithdrawal else { return nil }
+        return PhotoLifeSignOutWithdrawal(deviceID: services.deviceID(), epoch: local.withdrawEpoch, eraseEpochs: local.eraseEpochs)
     }
 
     /// Sends what waits: Delete profile for every device, then this iPhone's own withdrawal.
@@ -534,7 +543,7 @@ final class PhotoLifeModel {
         online { model, token in
             guard let client = model.services.transport() else { return }
             do { let next = try await client.requestProfile(); if model.alive(token) { model.view = next } }
-            catch { if model.alive(token) { model.phase = .failed(Self.message(error)) } }
+            catch { if model.alive(token) { model.phase = .failed(Self.message(error, device: model.device)) } }
         }
     }
 
@@ -628,12 +637,12 @@ final class PhotoLifeModel {
         }
     }
 
-    private static func message(_ error: Error) -> String {
+    private static func message(_ error: Error, device: String) -> String {
         switch (error as? InstantAPIError)?.code {
-        case "ai_consent_required": "Allow AI processing first."
-        case "no_evidence": "There is nothing indexed to write a profile from yet."
-        case "device_not_found": "This iPhone isn't registered yet. Try again in a moment."
-        default: "Couldn't reach Impo. Try again."
+        case "ai_consent_required": String(localized: "Allow AI processing first.")
+        case "no_evidence": String(localized: "There is nothing indexed to write a profile from yet.")
+        case "device_not_found": String(localized: "This \(device) isn't registered yet. Try again in a moment.")
+        default: String(localized: "Couldn't reach Impo. Try again.")
         }
     }
 
@@ -674,6 +683,8 @@ final class PhotoLifeModel {
         guard let command = questionCommand, command.scope == scope else { return nil }
         var message = ChatMessage(id: command.id, role: "user", text: command.text, createdAt: ChatDayContext.parse(command.context.currentDate))
         message.delivery = command.delivery
+        message.startsAgentTurn = true
+        if let receipt = command.receipt { message.trace = MessageTrace(turnId: nil, submissionId: receipt.submissionId) }
         return message
     }
     private func saveQuestion(_ command: PhotoQuestionCommand) throws {
@@ -705,13 +716,13 @@ final class PhotoLifeModel {
         restoreQuestion()
         guard questionRecovery == nil else { return false }
         if let pending = questionCommand, pending.receipt == nil { return false }
-        if let block { asked = Asked(question: question, working: false, failed: block.text); return false }
+        if let block { asked = Asked(question: question, working: false, failed: block.text(device: device)); return false }
         guard let deviceID = services.deviceID(), let scope else { return false }
         let id = "photos-ask:" + UUID().uuidString.lowercased()
         let command = PhotoQuestionCommand(scope: scope, id: id, text: question, deviceID: deviceID, context: .current(),
             delivery: OutgoingDelivery(scope: scope, clientId: id, text: question))
         do { try saveQuestion(command) }
-        catch { asked = Asked(question: question, working: false, failed: "Couldn't save this message. Your draft is kept."); return false }
+        catch { asked = Asked(question: question, working: false, failed: String(localized: "Couldn't save this message. Your draft is kept.")); return false }
         return startQuestion(command)
     }
     private func startQuestion(_ captured: PhotoQuestionCommand) -> Bool {
@@ -725,7 +736,7 @@ final class PhotoLifeModel {
                 let attempt = command.delivery.attempt
                 command.delivery.apply(.attemptFailed, attempt: attempt, code: "storage", retryable: true)
                 questionCommand = command
-                asked = Asked(question: command.text, working: false, failed: "Couldn't save this attempt. Retry this message.")
+                asked = Asked(question: command.text, working: false, failed: String(localized: "Couldn't save this attempt. Retry this message."))
                 return true
             }
         }
@@ -739,6 +750,7 @@ final class PhotoLifeModel {
                     guard let self, self.alive(token), !Task.isCancelled else { return }
                     if let receipt = update.receipt {
                         command.receipt = receipt
+                        ChatTraceLinks.record(scope: command.scope, messageID: receipt.messageId, submissionID: receipt.submissionId)
                         command.delivery.apply(.receiptAccepted, receiptKey: receipt.submissionId, serverMessageId: receipt.messageId)
                         self.questionCommand = command
                         try? self.saveQuestion(command)
@@ -746,7 +758,7 @@ final class PhotoLifeModel {
                     self.asked?.sent = true
                     calls.formUnion(update.toolCalls); text = update.text
                     self.asked?.answer = PhotoLifeRules.withoutPhotoLinks(text)
-                    self.asked?.status = update.toolsRunning ? "Looking through your photos…" : nil
+                    self.asked?.status = update.toolsRunning ? String(localized: "Looking through your photos…") : nil
                 }
                 guard let self, self.alive(token), !Task.isCancelled else { return }
                 let links = PhotoLifeRules.photoLinks(in: text).enumerated().compactMap { number, link -> Asked.Link? in
@@ -761,7 +773,7 @@ final class PhotoLifeModel {
                 command.delivery.apply(.attemptFailed, attempt: attempt, code: (error as? InstantAPIError)?.code ?? "unconfirmed", retryable: true)
                 try? self.saveQuestion(command)
                 self.asked?.working = false
-                self.asked?.failed = (error as? InstantAPIError)?.code == "ai_consent_required" ? PhotoLifeBlock.consentMissing.text : "Couldn't get an answer. Check your connection and try again."
+                self.asked?.failed = (error as? InstantAPIError)?.code == "ai_consent_required" ? PhotoLifeBlock.consentMissing.text(device: self.device) : String(localized: "Couldn't get an answer. Check your connection and try again.")
             }
         }
         return true

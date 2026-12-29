@@ -1,10 +1,55 @@
+import Foundation
 import XCTest
+import InstantClient
 @testable import Instant
 
 @MainActor
 final class AccountAccessTests: XCTestCase {
     private let signedIn = AccountSessionSnapshot(loaded: true, sessionID: "session_A", userID: "user_A", active: true)
     private let signedOut = AccountSessionSnapshot(loaded: true, active: false)
+
+    func testOfflineSignOutJournalSurvivesRelaunchWithItsSessionFenceAndCleanup() throws {
+        let suite = "AccountAccessTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let work = PendingAccountSignOut(endpoint: URL(string: "https://example.test"), sessionID: "old", userID: "alice",
+                                         localIdentity: false, sessions: ["old"], push: nil, revokeWatch: false, photos: nil)
+        OfflineSignOut(defaults: defaults).record(work, scope: "old-scope")
+
+        let relaunched = OfflineSignOut(defaults: defaults)
+        XCTAssertTrue(relaunched.blocks("old"))
+        XCTAssertFalse(relaunched.blocks("new"))
+        XCTAssertTrue(relaunched.hasPendingWork)
+        XCTAssertEqual(relaunched.localCleanup?.scope, "old-scope")
+        relaunched.finishedLocalCleanup()
+        XCTAssertNil(OfflineSignOut(defaults: defaults).localCleanup)
+        XCTAssertTrue(OfflineSignOut(defaults: defaults).blocks("old"))
+    }
+
+    func testOnlyANewerRegistrationForThisInstallationAndEndpointReplacesTheRevoke() throws {
+        let endpoint = try XCTUnwrap(URL(string: "https://example.test"))
+        let otherEndpoint = try XCTUnwrap(URL(string: "https://other.test"))
+        let push = PushSignOutRegistration(installationID: "phone", registrationID: "retired", revision: 5)
+        let work = PendingAccountSignOut(endpoint: endpoint, sessionID: "old", userID: "alice", localIdentity: false,
+                                         sessions: ["old"], push: push, revokeWatch: false, photos: nil)
+        var journal = AccountSignOutJournal()
+        journal.append(work)
+        journal.replacePush(installationID: "other-phone", endpoint: endpoint, revision: 6)
+        journal.replacePush(installationID: "phone", endpoint: otherEndpoint, revision: 6)
+        journal.replacePush(installationID: "phone", endpoint: endpoint, revision: 5)
+        XCTAssertEqual(journal.pending.first?.push, push)
+        journal.replacePush(installationID: "phone", endpoint: endpoint, revision: 6)
+        XCTAssertNil(journal.pending.first?.push)
+        XCTAssertEqual(journal.pending.first?.sessions, ["old"])
+        XCTAssertEqual(journal.signedOutSessions, ["old"])
+    }
+
+    func testPushDeliveryRequiresTheCurrentRegistrationAndAnActiveDevice() {
+        XCTAssertFalse(PushSignOutRegistration.accepts("old", current: "old", suspended: true))
+        XCTAssertFalse(PushSignOutRegistration.accepts("old", current: "new", suspended: false))
+        XCTAssertFalse(PushSignOutRegistration.accepts(nil, current: "new", suspended: false))
+        XCTAssertTrue(PushSignOutRegistration.accepts("NEW", current: "new", suspended: false))
+    }
 
     func testDelayedSDKRestorationReplacesSignInWithTheExistingAccount() async {
         let recovery = AccountAccessRecovery()
@@ -21,40 +66,36 @@ final class AccountAccessTests: XCTestCase {
     func testProfileFailureOffersRetryWithoutReturningToLoginOrSetup() async {
         let recovery = AccountAccessRecovery()
         await recovery.reconcile(signedIn, adopt: { false }, restore: { throw URLError(.notConnectedToInternet) })
-        guard case .failed = recovery.phase else { return XCTFail("A failed read must remain recoverable") }
+        XCTAssertEqual(recovery.phase, .reconnecting)
+        XCTAssertTrue(recovery.isRecovering)
         await recovery.reconcile(signedIn, retry: true, adopt: { false }, restore: { true })
         XCTAssertEqual(recovery.phase, .ready)
         await recovery.reconcile(signedIn, retry: true, adopt: { XCTFail("Foreground must preserve a ready chat"); return false }, restore: { XCTFail(); return false })
         XCTAssertEqual(recovery.phase, .ready)
     }
 
-    /// Someone with only a Family whose Family was open at the last launch: it opens before the profile answers, and
-    /// the answer can only take it away. A failed read is no answer.
-    func testAKeptFamilyOpensAtOnceAndTheProfileCanOnlyTakeItAway() async {
+    func testProfileRestoreKeepsAccessRecoveringUntilAnAnswer() async {
         let recovery = AccountAccessRecovery()
         var continuation: CheckedContinuation<Bool, Never>?
         let task = Task {
-            await recovery.reconcile(signedIn, adopt: { false }, keptFamily: { true }, restore: {
+            await recovery.reconcile(signedIn, adopt: { false }, restore: {
                 await withCheckedContinuation { continuation = $0 }
             })
         }
         while continuation == nil { await Task.yield() }
-        XCTAssertEqual(recovery.phase, .needsSetup, "Open before the profile answers (needsSetup with Family is the Family)")
+        XCTAssertEqual(recovery.phase, .restoring)
+        XCTAssertTrue(recovery.isRecovering)
         continuation?.resume(returning: false)
         await task.value
         XCTAssertEqual(recovery.phase, .needsSetup)
 
         let offline = AccountAccessRecovery()
-        await offline.reconcile(signedIn, adopt: { false }, keptFamily: { true }, restore: { throw URLError(.notConnectedToInternet) })
-        XCTAssertEqual(offline.phase, .needsSetup, "The Family stays open; the profile is read again later")
+        await offline.reconcile(signedIn, adopt: { false }, restore: { throw URLError(.notConnectedToInternet) })
+        XCTAssertEqual(offline.phase, .reconnecting)
 
         let setUpElsewhere = AccountAccessRecovery()
-        await setUpElsewhere.reconcile(signedIn, adopt: { false }, keptFamily: { true }, restore: { true })
+        await setUpElsewhere.reconcile(signedIn, adopt: { false }, restore: { true })
         XCTAssertEqual(setUpElsewhere.phase, .ready)
-
-        let noFamily = AccountAccessRecovery()
-        await noFamily.reconcile(signedIn, adopt: { false }, keptFamily: { false }, restore: { throw URLError(.notConnectedToInternet) })
-        guard case .failed = noFamily.phase else { return XCTFail("Without a kept Family a failed read still offers Retry") }
     }
 
     func testOnlyAnActualUnfinishedProfileStartsSetup() async {
@@ -70,6 +111,8 @@ final class AccountAccessTests: XCTestCase {
         await recovery.reconcile(signedIn, adopt: { true }, restore: { XCTFail(); return false })
         XCTAssertEqual(recovery.phase, .ready)
         await recovery.reconcile(signedOut, adopt: { XCTFail(); return true }, restore: { XCTFail(); return true })
+        XCTAssertTrue(recovery.refused)
+        recovery.signedOut()
         XCTAssertEqual(recovery.phase, .signedOut)
         var pending = signedIn; pending.active = false
         await recovery.reconcile(pending, adopt: { XCTFail(); return true }, restore: { XCTFail(); return true })
@@ -96,19 +139,41 @@ final class AccountAccessTests: XCTestCase {
         let fresh = AccountSessionSnapshot(loaded: false, active: false)
         await recovery.reconcile(fresh, adopt: { XCTFail(); return false }, restore: { XCTFail(); return false })
         XCTAssertEqual(recovery.phase, .signedOut, "Nothing to restore must not wait for Clerk")
-        recovery.loadingFailed()
-        XCTAssertEqual(recovery.phase, .signedOut, "A slow SDK must never replace sign-in with the recovery page")
         var saved = signedIn; saved.loaded = false
         await recovery.reconcile(saved, adopt: { XCTFail(); return false }, restore: { XCTFail(); return false })
-        XCTAssertEqual(recovery.phase, .loading, "A saved session still waits to be restored")
+        XCTAssertEqual(recovery.phase, .reconnecting)
     }
 
-    func testBootstrapTimeoutCanRecoverWhenSDKBecomesReady() async {
+    func testRepeatedBootstrapFailureKeepsAValidSavedAccountUntilSDKBecomesReady() async {
         let recovery = AccountAccessRecovery()
-        recovery.loadingFailed()
-        guard case .failed = recovery.phase else { return XCTFail("Bootstrap needs a retry state") }
+        var saved = signedIn; saved.loaded = false
+        for _ in 0..<8 {
+            await recovery.reconcile(saved, retry: true, adopt: { XCTFail(); return false }, restore: { XCTFail(); return false })
+            recovery.bootstrapRefused(URLError(.timedOut), for: saved)
+            XCTAssertEqual(recovery.phase, .reconnecting)
+            XCTAssertEqual(saved.keptIdentity(matching: "clerk:user_A"), "clerk:user_A")
+            XCTAssertNil(saved.keptIdentity(matching: "clerk:someone-else"))
+        }
         await recovery.reconcile(signedIn, adopt: { true }, restore: { XCTFail(); return false })
         XCTAssertEqual(recovery.phase, .ready)
+    }
+
+    func testOnlyAnAuthenticationRefusalOpensAccountRecovery() async throws {
+        let recovery = AccountAccessRecovery()
+        let decoder = JSONDecoder()
+        let groupRefusal = try decoder.decode(InstantAPIError.self, from: Data(
+            #"{"statusCode":403,"code":"owner_unavailable","message":"","retryable":false}"#.utf8))
+        await recovery.reconcile(signedIn, adopt: { false }, restore: { throw groupRefusal })
+        XCTAssertEqual(recovery.phase, .reconnecting)
+        let authRefusal = try decoder.decode(InstantAPIError.self, from: Data(
+            #"{"statusCode":401,"code":"unauthorized","message":"","retryable":false}"#.utf8))
+        await recovery.reconcile(signedIn, retry: true, adopt: { false }, restore: { throw authRefusal })
+        XCTAssertTrue(recovery.refused)
+        XCTAssertFalse(recovery.isRecovering)
+        var saved = signedIn; saved.loaded = false
+        await recovery.reconcile(saved, adopt: { XCTFail(); return false }, restore: { XCTFail(); return false })
+        recovery.bootstrapRefused(InstantClientError.unexpectedHTTPStatus(401), for: saved)
+        XCTAssertTrue(recovery.refused)
     }
 
     func testSessionExpiryReturnsToLoginWithoutErasingTheOwnersCachedProfile() {

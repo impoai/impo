@@ -21,8 +21,13 @@ val releaseApiUrl = config("impo.release.apiUrl").ifBlank { config("impo.apiUrl"
 val releaseClerkKey = config("impo.release.clerkKey").ifBlank { config("impo.clerkKey") }
 val signingFile = rootProject.file(config("impo.signingProperties").ifBlank { "../.local/android/release/signing.properties" })
 val signing = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
-val releaseVersionCode = config("impo.versionCode").ifBlank { "200" }.toInt()
-val releaseVersionName = config("impo.versionName").ifBlank { "0.1.199" }
+val releaseVersionCode = config("impo.versionCode").ifBlank { "311" }.toInt()
+val releaseVersionName = config("impo.versionName").ifBlank { "0.1.309" }
+val gameRuntime = rootProject.file("../vendor/game-runtime")
+val gameAssets = tasks.register<Sync>("copyGameRuntime") {
+    from(File(gameRuntime, "minigames")) { exclude("gnm/**") }
+    into(layout.buildDirectory.dir("generated/game-runtime/minigames"))
+}
 // Where a release build goes: "apk" (impo.ai, checks impo.ai for updates) or "play" (asks Google Play for updates).
 val distribution = config("impo.distribution")
 require(distribution in setOf("", "apk", "play")) { "impo.distribution must be apk or play" }
@@ -33,6 +38,14 @@ gradle.taskGraph.whenReady {
 android {
     namespace = "ai.impo"
     compileSdk = 36
+    androidResources {
+        generateLocaleConfig = true
+        localeFilters.add("en")
+        localeFilters.addAll(file("src/main/res").listFiles().orEmpty()
+            .filter { it.name.startsWith("values-") && it.resolve("strings.xml").isFile }
+            .map { it.name.removePrefix("values-") })
+        localeFilters.addAll(listOf("zh-rCN", "zh-rTW", "zh-rHK"))
+    }
     defaultConfig {
         applicationId = "ai.impo.android"
         minSdk = 28
@@ -86,11 +99,19 @@ android {
     }
     // A Play build has no photo-library permission and so no photo index (src/play/AndroidManifest.xml).
     if (distribution == "play") sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
+    val channel = distribution.ifBlank { "apk" }
+    sourceSets.getByName("main") {
+        java.srcDir("src/$channel/java"); res.srcDir("src/$channel/res")
+        java.srcDir(File(gameRuntime, "android/ai/impo/minigames"))
+        assets.srcDir(layout.buildDirectory.dir("generated/game-runtime"))
+    }
+    sourceSets.getByName("test").java.srcDir("src/test${channel.replaceFirstChar { it.uppercase() }}/java")
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/LICENSE.md", "META-INF/LICENSE-notice.md") }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
+tasks.named("preBuild") { dependsOn(gameAssets) }
 val firebaseConfigs = listOf("debug", "release").associateWith { variant ->
     val appId = config(if (variant == "debug") "impo.firebase.debug.appId" else "impo.firebase.appId")
     val output = layout.projectDirectory.file("src/$variant/google-services.json")
@@ -157,6 +178,7 @@ dependencies {
     // A release AAR has no Maven POM; these are its upstream runtime dependencies.
     implementation("com.squareup.picasso:picasso:2.8")
     implementation("com.google.code.gson:gson:2.10.1")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.cardview:cardview:1.0.0")
     implementation("androidx.viewpager2:viewpager2:1.0.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
@@ -169,9 +191,9 @@ dependencies {
     implementation("com.google.firebase:firebase-crashlytics")
     implementation("com.google.firebase:firebase-crashlytics-ndk")
     implementation("com.google.firebase:firebase-perf")
-    implementation("com.google.firebase:firebase-config")
     implementation("com.android.billingclient:billing:9.1.0")
     implementation("com.google.android.play:app-update-ktx:2.1.0")
+    implementation("com.google.android.play:review:2.0.2")
     implementation("com.android.installreferrer:installreferrer:2.2")
     implementation(platform("androidx.compose:compose-bom:2026.02.00"))
     implementation("androidx.activity:activity-compose:1.12.4")
@@ -185,6 +207,11 @@ dependencies {
     implementation("androidx.browser:browser:1.9.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.navigation:navigation-compose:2.9.7")
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-transformer:1.11.1")
+    implementation("androidx.media3:media3-effect:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
+    implementation("androidx.media3:media3-container:1.11.1")
     implementation("androidx.datastore:datastore-preferences:1.2.0")
     implementation("androidx.work:work-runtime-ktx:2.11.0")
     implementation("androidx.health.connect:connect-client:1.1.0")
@@ -197,6 +224,7 @@ dependencies {
     implementation("com.clerk:clerk-android-api:1.0.1")
     implementation("com.googlecode.libphonenumber:libphonenumber:9.0.34")
     implementation("com.caverock:androidsvg-aar:1.4")
+    implementation("com.airbnb.android:lottie-compose:6.7.1")
     // A Family's Location tab, trails and photo maps: MapLibre Native with OpenFreeMap tiles (no key; OSM attribution).
     // The OpenGL ES build: `android-sdk` renders with Vulkan and declares Vulkan 1.0 a required feature, so Google
     // Play stopped offering the app to 3,066 devices that had it (Play release 163).

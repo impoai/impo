@@ -1,0 +1,11 @@
+[
+  { "query": "  ", "name": "Climbers", "people": [], "matches": true },
+  { "query": "\u00a0aNnA\u0085", "name": "Smiths", "people": ["Ben", "Anna"], "matches": true },
+  { "query": "café", "name": "Cafe\u0301 Club", "people": [], "matches": true },
+  { "query": "cafe", "name": "Café Club", "people": [], "matches": false },
+  { "query": "ος", "name": "ΟΣ", "people": [], "matches": true },
+  { "query": "资料", "name": "晨跑", "people": ["资料组"], "matches": true },
+  { "query": "資料", "name": "资料组", "people": [], "matches": false },
+  { "query": "Ben Anna", "name": "Smiths", "people": ["Ben", "Anna"], "matches": false },
+  { "query": "book club", "name": "Book-club", "people": [], "matches": false }
+]

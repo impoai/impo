@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_setup_every_day">매일 %1$s</string>
+    <string name="group_setup_every_weekdays">매주 %1$s %2$s</string>
+    <string name="group_setup_scene_question">함께 무엇을 하고 싶으세요?</string>
+    <string name="group_setup_scene_text">이 서클의 에이전트가 맡을 역할을 골라 보세요. 작업과 스킬은 나중에 바꿀 수 있어요.</string>
+    <string name="group_setup_role">Impo의 역할</string>
+    <string name="group_setup_show_all">모두 보기</string>
+    <string name="group_setup_apps">연결할 앱</string>
+    <string name="group_setup_after_setup">설정 후 연결</string>
+    <string name="group_setup_change_later">나중에 서클 설정에서 변경할 수 있어요.</string>
+    <string name="group_setup_setting_up">설정 중…</string>
+    <string name="group_setup_other_scenes">다른 장면</string>
+    <string name="group_setup_apply">한 번에 설정</string>
+    <string name="group_setup_unfinished">서클을 만들었어요. 에이전트 설정을 다시 시도하거나 이 단계를 건너뛰세요.</string>
+    <string name="group_setup_skip">설정 건너뛰기</string>
+    <string name="group_setup_ready">서클이 준비됐어요</string>
+    <string name="group_setup_done_title">서클의 에이전트가 준비됐어요</string>
+    <string name="group_setup_done_detail">Impo가 이 계획에 따라 작업하고 진행 상황을 서클에 공유해요.</string>
+    <string name="group_setup_schedule_limit">이 서클에는 이미 트리거가 10개 있어 더 추가할 수 없어요.</string>
+    <string name="group_setup_schedule_failed">추가되지 않았어요. ‘트리거’에서 다시 시도하세요.</string>
+    <string name="group_setup_skill_added">스킬을 파일에 추가했어요</string>
+    <string name="group_setup_skill_kept">이미 이 서클에 있어요</string>
+    <string name="group_setup_connect_apps">앱 연결</string>
+    <string name="group_setup_connect_footer">개인 계정을 연결하세요. 나중에 서클의 앱에서도 연결할 수 있어요.</string>
+    <string name="group_setup_all_set">설정 완료</string>
+    <string name="group_setup_open_chat">서클 열기</string>
+    <string name="group_setup_with_scene">장면으로 한 번에 설정</string>
+</resources>

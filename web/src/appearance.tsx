@@ -54,6 +54,10 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute("content", materialColors.canvas[resolved === "dark" ? 1 : 0]);
   }, [appearance, resolved]);
+  useEffect(() => {
+    const desktop = (window as { impoDesktop?: { setAppearance?: (value: Appearance) => Promise<unknown> } }).impoDesktop;
+    void desktop?.setAppearance?.(appearance).catch(() => {});
+  }, [appearance]);
   function setAppearance(value: Appearance) {
     setValue(value);
     try {

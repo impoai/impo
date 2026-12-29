@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="message_sync_receiving">收取中…</string>
+    <string name="message_sync_updating">正在接收消息</string>
+    <string name="message_unavailable">消息不可用</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="storage_title">ストレージ</string>
+    <string name="storage_about_size">約%1$s</string>
+    <string name="storage_calculating">計算中…</string>
+    <string name="storage_footer">このデバイス上のImpoのデータです。アプリ本体は含みません。</string>
+    <string name="storage_chat_history">チャット履歴</string>
+    <string name="storage_chat_history_detail">チャットをすぐ開けるよう、ここにメッセージを保存しています。</string>
+    <string name="storage_images_files">画像とファイル</string>
+    <string name="storage_images_files_detail">開いた画像とファイル、およびその他のダウンロード。</string>
+    <string name="storage_other">その他</string>
+    <string name="storage_other_detail">写真モデル、写真インデックス、Rewindの録音、設定。</string>
+    <string name="storage_clear_files">ダウンロード済みの画像とファイルを消去</string>
+    <string name="storage_clear_files_confirm">画像とファイルは、開くときに再びダウンロードされます。</string>
+    <string name="storage_reset_chats">チャットの保存データをリセット</string>
+    <string name="storage_reset_chats_confirm">チャット履歴はサーバーに保存されています。リセット後、最近のメッセージが再びダウンロードされます。</string>
+    <string name="storage_files_cleared">画像とファイルを消去しました。</string>
+    <string name="storage_chats_reset">チャットの保存データをリセットしました。最近のメッセージをダウンロードしています。</string>
+</resources>

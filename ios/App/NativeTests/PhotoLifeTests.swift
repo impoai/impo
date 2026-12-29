@@ -143,7 +143,7 @@ private final class FakeLifeServer: PhotoLifeTransport, @unchecked Sendable {
         XCTAssertEqual(evidence.coverage, PhotoLife.Coverage(indexed: 1840, total: 5400, photos: 1820, videos: 20, screenshots: 0, oldest: "2024-08-01", newest: "2026-11-14", scope: "recent", access: "limited", people: false, places: true, complete: false))
         var chosen = scope; chosen.chosen = true
         XCTAssertEqual(PhotoLifeEvidenceBuilder.build(try decoded(summary()), scope: chosen).coverage.scope, "chosen", "only the photos the person chose")
-        XCTAssertEqual(PhotoLifeProfileLine.coverage(PhotoLifeEvidenceBuilder.build(try decoded(summary()), scope: chosen).coverage, indexedNow: nil)?.contains("only the photos you chose"), true)
+        XCTAssertEqual(PhotoLifeProfileLine.coverage(PhotoLifeEvidenceBuilder.build(try decoded(summary()), scope: chosen).coverage, indexedNow: nil, device: "iPhone")?.contains("only the photos you chose"), true)
         // What goes out names no photo: the identifiers stay in `photos`, on the iPhone.
         let sent = String(decoding: PhotoLifeEvidence.canonical(analysisVersion: evidence.analysisVersion, coverage: evidence.coverage, items: evidence.items), as: UTF8.self)
         for id in ["TOK-1", "TEN-1", "OAK-1", "DOG-1", "L0/001", "t1", "Church"] { XCTAssertFalse(sent.contains(id), "\(id) is in the evidence") }
@@ -246,7 +246,7 @@ private final class FakeLifeServer: PhotoLifeTransport, @unchecked Sendable {
                 throw CocoaError(.fileWriteNoPermission)
             }
             try data.write(to: url, options: .atomic)
-        })) }
+        }), device: "iPhone") }
         let model = make()
         model.use(account)
         return Fixture(model: model, index: index, photos: { made.fake! }, server: server, account: account, base: base, make: make)
@@ -409,7 +409,7 @@ private final class FakeLifeServer: PhotoLifeTransport, @unchecked Sendable {
         await f.model.settle()
         XCTAssertEqual(f.model.pending, .withdrawal)
         XCTAssertEqual(f.server.stored(device)?.open, true, "the server does not know yet")
-        XCTAssertEqual(f.model.pending?.text, "Your profile is hidden here and will be deleted from Impo when this iPhone is online.")
+        XCTAssertEqual(f.model.pending?.text(device: f.model.device), "Your profile is hidden here and will be deleted from Impo when this iPhone is online.")
         // The server is back. Nothing else happens on the iPhone.
         f.server.online = true
         for _ in 0..<500 where f.model.pending != nil { try? await Task.sleep(nanoseconds: 10_000_000) }
@@ -693,22 +693,24 @@ private final class FakeLifeServer: PhotoLifeTransport, @unchecked Sendable {
 
     func testProgressAndProfileWords() {
         var progress = IndexProgress(); progress.completed = 120; progress.total = 5400
-        XCTAssertEqual(PhotoLifeProgress(.indexing(progress: progress)), .reading(done: 120, total: 5400, waiting: nil))
-        XCTAssertTrue(PhotoLifeProgress(.indexing(progress: progress)).usable, "what is read so far is usable")
+        XCTAssertEqual(PhotoLifeProgress(.indexing(progress: progress), device: "iPhone"), .reading(done: 120, total: 5400, waiting: nil))
+        XCTAssertTrue(PhotoLifeProgress(.indexing(progress: progress), device: "iPhone").usable, "what is read so far is usable")
         progress.waitingFor = .coolingDown
-        XCTAssertEqual(PhotoLifeProgress(.indexing(progress: progress)), .reading(done: 120, total: 5400, waiting: "Waiting for the iPhone to cool down"))
+        XCTAssertEqual(PhotoLifeProgress(.indexing(progress: progress), device: "iPhone"), .reading(done: 120, total: 5400, waiting: "Waiting for the iPhone to cool down"))
+        XCTAssertEqual(PhotoLifeProgress(.indexing(progress: progress), device: "iPad"), .reading(done: 120, total: 5400, waiting: "Waiting for the iPad to cool down"))
         var summary = IndexSummary(); summary.indexedCount = 2063
-        XCTAssertEqual([PhotoLifeProgress(.paused(summary: summary)), PhotoLifeProgress(.unfinished(summary: summary)), PhotoLifeProgress(.ready(summary: summary))], [.paused(count: 2063), .unfinished(count: 2063), .upToDate(count: 2063)])
-        XCTAssertFalse(PhotoLifeProgress(.needsPhotoAccess).usable); XCTAssertFalse(PhotoLifeProgress(.downloadingAssets(fraction: 0.5)).usable)
+        XCTAssertEqual([PhotoLifeProgress(.paused(summary: summary), device: "iPhone"), PhotoLifeProgress(.unfinished(summary: summary), device: "iPhone"), PhotoLifeProgress(.ready(summary: summary), device: "iPhone")], [.paused(count: 2063), .unfinished(count: 2063), .upToDate(count: 2063)])
+        XCTAssertFalse(PhotoLifeProgress(.needsPhotoAccess, device: "iPhone").usable); XCTAssertFalse(PhotoLifeProgress(.downloadingAssets(fraction: 0.5), device: "iPhone").usable)
         XCTAssertEqual(PhotoLifeProfileLine.text(status: "running", stale: false, hasContent: false, hidden: 0, pending: nil), "Writing your profile…")
         XCTAssertEqual(PhotoLifeProfileLine.text(status: "pending", stale: true, hasContent: true, hidden: 2, pending: nil), "Updating with your newer photos…")
         XCTAssertEqual(PhotoLifeProfileLine.text(status: "ready", stale: true, hasContent: true, hidden: 0, pending: nil), "Your photos changed. An update is on its way.")
         XCTAssertEqual(PhotoLifeProfileLine.text(status: "ready", stale: false, hasContent: true, hidden: 1, pending: nil), "1 statement is hidden because the photos behind it changed.")
         XCTAssertNil(PhotoLifeProfileLine.text(status: "ready", stale: false, hasContent: true, hidden: 0, pending: nil))
-        XCTAssertEqual(PhotoLifeProfileLine.text(status: "ready", stale: false, hasContent: true, hidden: 0, pending: PhotoLifeModel.Pending.withdrawal.text), PhotoLifeModel.Pending.withdrawal.text)
+        XCTAssertEqual(PhotoLifeProfileLine.text(status: "ready", stale: false, hasContent: true, hidden: 0, pending: PhotoLifeModel.Pending.withdrawal.text(device: "iPhone")), PhotoLifeModel.Pending.withdrawal.text(device: "iPhone"))
         let coverage = PhotoLife.Coverage(indexed: 1840, total: 5400, photos: 1820, videos: 20, screenshots: 0, oldest: nil, newest: nil, scope: "recent", access: "limited", people: false, places: false, complete: false)
-        XCTAssertEqual(PhotoLifeProfileLine.coverage(coverage, indexedNow: 2000), "Based on 1840 photos on this iPhone · 160 newer not included yet · recent photos only · only the photos you selected")
-        XCTAssertEqual(PhotoLifeProfileLine.coverage(coverage, indexedNow: 1840), "Based on 1840 photos on this iPhone · 3560 not read yet · recent photos only · only the photos you selected")
+        XCTAssertEqual(PhotoLifeProfileLine.coverage(coverage, indexedNow: 2000, device: "iPhone"), "Based on 1840 photos on this iPhone · 160 newer not included yet · recent photos only · only the photos you selected")
+        XCTAssertEqual(PhotoLifeProfileLine.coverage(coverage, indexedNow: 1840, device: "iPhone"), "Based on 1840 photos on this iPhone · 3560 not read yet · recent photos only · only the photos you selected")
+        XCTAssertEqual(PhotoLifeProfileLine.coverage(coverage, indexedNow: 1840, device: "iPad"), "Based on 1840 photos on this iPad · 3560 not read yet · recent photos only · only the photos you selected")
     }
 
     /// Someone invited to a Family, without their own Impo and without any Main Chat: opening Photo Recap registers this

@@ -1,8 +1,23 @@
 import XCTest
+import UserNotifications
 import InstantClient
 @testable import Instant
 
 @MainActor final class ClientPermissionsTests: XCTestCase {
+    func testNotificationsRequireAtLeastOnePresentationSurface() {
+        func status(_ authorization: UNAuthorizationStatus, alerts: UNNotificationSetting = .disabled,
+                    lockScreen: UNNotificationSetting = .disabled, center: UNNotificationSetting = .disabled) -> NotificationPermission {
+            SystemNotificationPermission.status(authorization: authorization, alerts: alerts, lockScreen: lockScreen, center: center)
+        }
+        XCTAssertEqual(status(.notDetermined), .notDetermined)
+        XCTAssertEqual(status(.denied), .denied)
+        XCTAssertEqual(status(.authorized), .denied)
+        XCTAssertEqual(status(.authorized, alerts: .enabled), .authorized)
+        XCTAssertEqual(status(.authorized, lockScreen: .enabled), .authorized)
+        XCTAssertEqual(status(.authorized, center: .enabled), .authorized)
+        XCTAssertEqual(status(.provisional), .provisional)
+    }
+
     private func fixture(_ notification: NotificationPermission = .notDetermined, _ location: CityPermission = .notDetermined) -> (ClientPermissions, TestNotifications, TestCity, TestContext, UserDefaults) {
         let defaults = UserDefaults(suiteName: "permissions-test-\(UUID())")!
         let notifications = TestNotifications(notification); let city = TestCity(location)
@@ -19,9 +34,12 @@ import InstantClient
         await model.activate(context: context, forceCity: true)
         XCTAssertEqual(city.requests, []); XCTAssertEqual(context.updates, 0); XCTAssertNil(context.location)
     }
-    func testFirstUseAsksForLocationOnceAndRefreshesOnlyWhenStale() async {
+    func testFirstUseWaitsForAnExplicitLocationRequest() async {
         let (model, _, city, context, _) = fixture()
         await model.activate(context: context)
+        XCTAssertEqual(city.requests, [])
+        XCTAssertNil(context.location)
+        await model.activate(context: context, forceCity: true)
         XCTAssertEqual(city.requests, [true]); XCTAssertEqual(context.location?.source, .device)
         await model.activate(context: context)
         XCTAssertEqual(city.requests.count, 1)
@@ -58,7 +76,7 @@ import InstantClient
         await allowed.activate(context: allowedContext)
         allowedContext.mayAskUnprompted = true
         await allowed.activate(context: allowedContext)
-        XCTAssertEqual(allowedCity.requests, [true], "Once AI is allowed, the first launch ask runs as before")
+        XCTAssertEqual(allowedCity.requests, [], "AI consent does not authorize a location prompt")
     }
 
     /// The app asks for nothing on its own until this launch's profile (or the person's Allow) says AI is allowed.
@@ -90,7 +108,7 @@ import InstantClient
     func testPermissionDeclinedFromSystemPromptGoesToFallback() async {
         let (model, _, city, context, _) = fixture()
         city.denyRequest = true
-        await model.activate(context: context)
+        await model.activate(context: context, forceCity: true)
         XCTAssertEqual(model.cityPermission, .denied); XCTAssertEqual(model.presentation, .city)
         XCTAssertNil(context.location); XCTAssertFalse(model.updatingCity)
     }
@@ -114,7 +132,7 @@ import InstantClient
     }
     func testAllowOnceExpiryDoesNotCauseAnotherAutomaticPrompt() async {
         let (model, notifications, city, context, defaults) = fixture()
-        await model.activate(context: context)
+        await model.activate(context: context, forceCity: true)
         city.authorization = .notDetermined
         let relaunched = ClientPermissions(notifications: notifications, city: city, defaults: defaults)
         relaunched.configure(scope: "account-a")

@@ -6,14 +6,18 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import ai.impo.ui.openSettings
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import ai.impo.ImpoApplication
 import ai.impo.MainActivity
+import ai.impo.client.NotificationChannels
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import ai.impo.ui.EnglishApp
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -25,6 +29,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class PushInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val app get() = context.applicationContext as ImpoApplication
     private val manager get() = context.getSystemService(NotificationManager::class.java)
@@ -37,8 +42,18 @@ class PushInstrumentedTest {
         scenario = ActivityScenario.launch(Intent(context, MainActivity::class.java)
             .setAction("ai.impo.NOTIFICATION.$openedEventId").putExtra("impo.test.api", "http://127.0.0.1:3011"))
         compose.waitUntil(20_000) { app.push.state.value.loaded }
-        scenario.onActivity { for (category in listOf("chat", "tasks", "brief")) app.push.set(category, true) }
+        for (category in listOf("chat", "tasks", "brief")) choose(category, true)
         compose.waitUntil(20_000) { settings().getBoolean("chat") && settings().getBoolean("tasks") && settings().getBoolean("brief") }
+    }
+    private fun choose(category: String, enabled: Boolean) {
+        compose.waitUntil(20_000) { !app.push.state.value.busy }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { app.push.set(category, enabled) }
+        compose.waitUntil(20_000) { app.push.state.value.let { !it.busy && it.preferences.enabled(category) == enabled } }
+    }
+    private fun background() {
+        device.pressHome()
+        compose.waitUntil(10_000) { scenario.state == Lifecycle.State.CREATED }
+        scenario.onActivity { app.push.foreground(false) }
     }
     @After fun close() { manager.cancelAll(); if (::scenario.isInitialized) scenario.close() }
     private fun settings(): JSONObject {
@@ -51,7 +66,7 @@ class PushInstrumentedTest {
         "targetId" to UUID.randomUUID().toString(), "registrationId" to context.getSharedPreferences("impo_push", Context.MODE_PRIVATE).getString("registration", null)!!,
         "expiresAt" to Instant.now().plusSeconds(3600).toString(), "title" to "You have a new reply", "body" to "Tap to read it.")
     @Test fun categorySwitchSyncsAndSurvivesActivityRecreation() {
-        compose.onNodeWithTag("settings.open").performClick()
+        compose.openSettings()
         // Category switches live on the Notifications page, one row below the Settings index.
         compose.onNodeWithTag("settings.notifications").performClick()
         compose.onNodeWithTag("notifications.tasks").performScrollTo().assertIsOn().performClick()
@@ -66,8 +81,8 @@ class PushInstrumentedTest {
         val suppressed = message()
         app.push.receive(suppressed)
         assertTrue(manager.activeNotifications.isEmpty())
-        device.pressHome(); compose.waitForIdle()
-        scenario.onActivity { app.push.foreground(false); app.push.set("tasks", false) }
+        background()
+        choose("tasks", false)
         app.push.receive(message("tasks"))
         app.push.receive(message() + ("expiresAt" to Instant.now().minusSeconds(1).toString()))
         app.push.receive(message() + ("registrationId" to UUID.randomUUID().toString()))
@@ -76,16 +91,16 @@ class PushInstrumentedTest {
         val allowed = message() + ("eventId" to openedEventId)
         app.push.receive(allowed); app.push.receive(allowed)
         compose.waitUntil(5000) { manager.activeNotifications.size == 1 }
-        assertEquals("impo_chat", manager.activeNotifications.single().notification.channelId)
+        assertEquals(NotificationChannels.id("chat"), manager.activeNotifications.single().notification.channelId)
         manager.activeNotifications.single().notification.contentIntent.send()
-        compose.waitUntil(10_000) { app.push.route.value == null && compose.onAllNodesWithTag("chat.input").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { app.push.route.value == null && compose.onAllNodes(hasTestTag("nav.chat") and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("chat.input").assertIsDisplayed()
         // A notification uses its own intent identity; ActivityScenario follows the launch intent.
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { app.push.set("tasks", true) }
+        choose("tasks", true)
     }
 
     @Test fun serverCopyPreservesBriefAndFailureMeaningAndIncompletePayloadCanRetry() {
-        device.pressHome(); compose.waitForIdle()
-        scenario.onActivity { app.push.foreground(false) }
+        background()
         val brief = message("brief") + mapOf("title" to "You have a brief", "body" to "Tap to read it.")
         val failed = message("tasks") + mapOf("title" to "Your task couldn't finish", "body" to "Tap to open the task.")
         app.push.receive(brief - "title")
@@ -101,8 +116,7 @@ class PushInstrumentedTest {
     }
 
     @Test fun notificationsWithCollidingHashCodesKeepSeparateTapDestinations() {
-        device.pressHome(); compose.waitForIdle()
-        scenario.onActivity { app.push.foreground(false) }
+        background()
         val first = "2086b883-938e-4bc6-8022-7dc92935bcb8"
         val second = "e1862e26-21d4-4131-a89d-d6d3ae498841"
         assertEquals(first.hashCode(), second.hashCode())

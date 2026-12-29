@@ -1,5 +1,15 @@
 package ai.impo.ui
 
+import ai.impo.endedLabel
+import ai.impo.interfaceList
+import ai.impo.title
+import ai.impo.text
+import ai.impo.label
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import ai.impo.appString
+import ai.impo.interfaceInteger
+import ai.impo.R
 import ai.impo.client.Gadget
 import ai.impo.client.GadgetLiveState
 import ai.impo.client.GadgetLiveTicket
@@ -84,13 +94,16 @@ import kotlinx.coroutines.launch
  * gadget's commands or hands bigger things to the agent. The phone is the microphone and the
  * speaker; the session runs on the gateway (contracts/client-protocol.md, Gadget Live).
  */
-@Composable fun GadgetLiveScreen(gadget: Gadget, ticket: suspend () -> GadgetLiveTicket, back: () -> Unit) {
+@Composable fun GadgetLiveScreen(gadget: Gadget, ticket: suspend () -> GadgetLiveTicket, back: () -> Unit, fromChat: Boolean = false) {
     val context = LocalContext.current
-    val model = remember(gadget.pairingId) { GadgetLiveModel(context, { ticket().socketUrl }) }
+    val model = remember(gadget.pairingId) { GadgetLiveModel(context, ticket, gadget.name) }
     val state by model.state.collectAsStateWithLifecycle()
     val error by model.error.collectAsStateWithLifecycle()
     val micError by model.micError.collectAsStateWithLifecycle()
+    val micStopped by model.micStopped.collectAsStateWithLifecycle()
     val muted by model.muted.collectAsStateWithLifecycle()
+    val reconnecting by model.reconnecting.collectAsStateWithLifecycle()
+    val debugMode by (context.applicationContext as ai.impo.ImpoApplication).debug.enabled.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> model.microphone(granted) }
     LaunchedEffect(model) {
@@ -99,6 +112,7 @@ import kotlinx.coroutines.launch
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     DisposableEffect(model) { onDispose { model.stop() } }
+    KeepScreenOn(!(state.phase == GadgetLiveState.Phase.ENDED))
 
     // Only the speaking flag is state here; it changes when a voice starts or stops. The 30 Hz level is
     // sampled inside LiveOrb and read only in its graphics layer, so it never recomposes this screen.
@@ -111,22 +125,22 @@ import kotlinx.coroutines.launch
     val phase = when (state.phase) {
         GadgetLiveState.Phase.ENDED -> OrbPhase.ENDED
         GadgetLiveState.Phase.CONNECTING -> OrbPhase.CONNECTING
-        else -> if (speaking) OrbPhase.SPEAKING else if (acting.isNotEmpty()) OrbPhase.ACTING else if (state.phase == GadgetLiveState.Phase.THINKING) OrbPhase.THINKING else OrbPhase.LISTENING
+        else -> if (reconnecting) OrbPhase.CONNECTING else if (speaking) OrbPhase.SPEAKING else if (acting.isNotEmpty()) OrbPhase.ACTING else if (state.phase == GadgetLiveState.Phase.THINKING) OrbPhase.THINKING else OrbPhase.LISTENING
     }
     val phaseLabel = when (phase) {
         OrbPhase.ENDED -> GadgetLiveState.endedLabel(state.endedReason)
-        OrbPhase.CONNECTING -> "Connecting…"
-        OrbPhase.SPEAKING -> "Speaking"
-        OrbPhase.THINKING -> "Thinking"
-        OrbPhase.ACTING -> "Using ${acting.firstOrNull()?.name ?: "the gadget"}"
-        OrbPhase.LISTENING -> if (muted) "Muted" else "Listening"
+        OrbPhase.CONNECTING -> stringResource(if (reconnecting) R.string.live_reconnecting else R.string.gadget_live_connecting)
+        OrbPhase.SPEAKING -> stringResource(R.string.gadget_live_speaking)
+        OrbPhase.THINKING -> stringResource(R.string.gadget_live_thinking)
+        OrbPhase.ACTING -> stringResource(R.string.gadget_live_using_1_s, acting.firstOrNull()?.name ?: appString(R.string.gadget_live_the_gadget))
+        OrbPhase.LISTENING -> stringResource(if (muted) R.string.gadget_live_muted else if (micStopped || micError != null || state.mic == GadgetLiveState.Mic.TAKEN) R.string.live_not_listening else R.string.gadget_live_listening)
     }
     val ended = state.phase == GadgetLiveState.Phase.ENDED
-    fun sendDraft() { model.send(draft); draft = "" }
+    fun sendDraft() { if (model.send(draft)) draft = "" }
 
     Column(Modifier.fillMaxSize().testTag("gadget.live")) {
-        PageHeader("${gadget.name} · Live", back = back, actions = {
-            if (!ended) TextButton(onClick = model::end, modifier = Modifier.testTag("gadget.live.end")) { Text("End", color = Ink, style = MaterialTheme.typography.labelLarge) }
+        PageHeader(stringResource(R.string.gadget_live_1_s_live, gadget.name), back = back, actions = {
+            if (!ended) TextButton(onClick = model::end, modifier = Modifier.testTag("gadget.live.end")) { Text(stringResource(R.string.gadget_live_end), color = Ink, style = MaterialTheme.typography.labelLarge) }
         })
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -137,30 +151,33 @@ import kotlinx.coroutines.launch
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val readings = state.readings.keys.sorted().map { "$it ${GadgetLiveState.describe(state.readings[it]!!)}" }
-                LiveLane("Gadget", Apricot, Modifier.weight(1f)) {
+                LiveLane(stringResource(R.string.gadget_live_gadget), Apricot, Modifier.weight(1f)) {
                     Text(if (readings.isEmpty()) state.name.ifEmpty { gadget.name } else readings.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                    if (acting.isNotEmpty()) Text("Running ${acting.joinToString(", ") { it.name }}", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    if (acting.isNotEmpty()) Text(stringResource(R.string.gadget_live_running_1_s, interfaceList(acting.map { it.name })), style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
-                LiveLane("Agent", Forest, Modifier.weight(1f)) {
-                    Text(working.lastOrNull()?.let { "Working: ${it.task ?: ""}" } ?: "Idle", style = MaterialTheme.typography.bodySmall)
+                LiveLane(stringResource(R.string.common_agent), Forest, Modifier.weight(1f)) {
+                    Text(working.lastOrNull()?.let { stringResource(R.string.gadget_live_working_1_s, it.task ?: "") } ?: stringResource(R.string.gadget_live_idle), style = MaterialTheme.typography.bodySmall)
                     working.lastOrNull()?.text?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 3) }
                 }
             }
             if (!ended) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(draft, { draft = it }, Modifier.weight(1f).testTag("gadget.live.text"), enabled = state.phase != GadgetLiveState.Phase.CONNECTING,
-                    singleLine = true, placeholder = { Text("Type to the gadget", color = Muted) }, shape = RoundedCornerShape(14.dp),
+                    singleLine = true, placeholder = { Text(stringResource(R.string.gadget_live_type_to_the_gadget), color = Muted) }, shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { sendDraft() }),
                     colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = RaisedPaper, unfocusedContainerColor = RaisedPaper, disabledContainerColor = RaisedPaper,
                         unfocusedBorderColor = Border, focusedBorderColor = Forest))
                 Surface(onClick = { model.setMuted(!muted) }, shape = CircleShape, color = if (muted) AccentMuted else RaisedPaper,
                     border = androidx.compose.foundation.BorderStroke(1.dp, Border),
-                    modifier = Modifier.size(48.dp).testTag("gadget.live.mute").semantics { contentDescription = if (muted) "Unmute" else "Mute" }) {
+                    modifier = Modifier.size(48.dp).testTag("gadget.live.mute").semantics { contentDescription = if (muted) appString(R.string.gadget_live_unmute) else appString(R.string.gadget_live_mute) }) {
                     Box(contentAlignment = Alignment.Center) { Icon(if (muted) ImpoIcons.MicOff else ImpoIcons.Mic, null, Modifier.size(20.dp), tint = Ink) }
                 }
             }
-            micError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Muted) }
+            val over = draft.trim().length - GadgetLiveModel.TEXT_LIMIT
+            if (!ended && over > 0) Text(pluralStringResource(R.plurals.composer_over_limit, over, interfaceInteger(over)), style = MaterialTheme.typography.bodySmall, color = Muted,
+                modifier = Modifier.testTag("gadget.live.overLimit"))
+            if (!ended) LiveMicrophoneNotice(micStopped, state.mic == GadgetLiveState.Mic.TAKEN, micError, model::restartMicrophone)
             error?.let { Box(Modifier.testTag("gadget.live.error")) { StatusLine(it, attention = true) } }
-            if (ended) PrimaryCapsule("Back to gadget", back, Modifier.testTag("gadget.live.back"))
+            if (ended) PrimaryCapsule(stringResource(if (fromChat) R.string.call_back_to_chat else R.string.gadget_live_back_to_gadget), back, Modifier.testTag("gadget.live.back"))
             if (state.transcript.isNotEmpty()) Column(Modifier.testTag("gadget.live.transcript"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.transcript.asReversed().forEach { entry ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
@@ -170,12 +187,12 @@ import kotlinx.coroutines.launch
                 }
             }
             if (state.tools.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Eyebrow("Actions")
+                Eyebrow(stringResource(R.string.gadget_live_actions))
                 state.tools.asReversed().take(8).forEach { tool ->
-                    Text(actionLabel(tool), style = MaterialTheme.typography.labelMedium, color = if (tool.state == "failed") MaterialTheme.colorScheme.error else Muted)
+                    Text(actionLabel(tool, debugMode), style = MaterialTheme.typography.labelMedium, color = if (tool.state == "failed") MaterialTheme.colorScheme.error else Muted)
                 }
             }
-            state.latencyMs?.let { Text("Voice latency after you stop talking: $it ms", style = MaterialTheme.typography.labelMedium, color = Muted) }
+            if (debugMode) state.latencyMs?.let { Text(stringResource(R.string.gadget_live_voice_latency_after_you_stop, it), style = MaterialTheme.typography.labelMedium, color = Muted) }
         }
     }
 }
@@ -232,14 +249,14 @@ internal enum class OrbPhase { CONNECTING, LISTENING, THINKING, SPEAKING, ACTING
     }
 }
 
-private fun actionLabel(tool: GadgetLiveTool): String {
+internal fun actionLabel(tool: GadgetLiveTool, debugMode: Boolean): String {
     val mark = when (tool.state) { "running" -> "⏳"; "done" -> "✓"; else -> "✕" }
-    val what = if (tool.lane == "agent") "Agent" else tool.name
+    val what = if (tool.lane == "agent") appString(R.string.common_agent) else tool.name
     val args = if (tool.lane == "gadget") tool.args?.let { " ${GadgetLiveState.describe(it)}" } ?: "" else ""
-    val time = tool.ms?.let { if (it < 1000) " · $it ms" else " · ${"%.1f".format(it / 1000.0)} s" } ?: ""
+    val time = tool.ms?.takeIf { debugMode }?.let { if (it < 1000) appString(R.string.gadget_live_1_s_ms, it) else appString(R.string.gadget_live_1_s_s, "%.1f".format(it / 1000.0)) } ?: ""
     return "$mark $what$args$time"
 }
 
-private fun speaker(who: String) = when (who) { "you" -> "You"; "live" -> "Live"; "gadget" -> "Gadget"; "agent" -> "Agent"; else -> who }
+private fun speaker(who: String) = when (who) { "you" -> appString(R.string.common_you); "live" -> appString(R.string.gadget_live_live); "gadget" -> appString(R.string.gadget_live_gadget); "agent" -> appString(R.string.common_agent); else -> who }
 
 @Composable private fun speakerTint(who: String): Color = when (who) { "gadget" -> Apricot; "agent" -> Forest; else -> Muted }

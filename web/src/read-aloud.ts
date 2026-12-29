@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useSyncExternalStore } from "react";
 import { ApiError, type ImpoClient } from "./api/client";
 
@@ -21,14 +22,16 @@ type Reading = {
   retries: boolean;
   waiting: boolean;
   settle?: () => void;
+  mediaURL?: string;
 };
 let reading: Reading | undefined;
 const listeners = new Set<() => void>();
 const failureListeners = new Set<(messageId: string) => void>();
+const stopListeners = new Set<() => void>();
 /** Auto read asks again after 1 s and then after 3 s when the speech link trails the finish. */
 export const AUTO_READ_RETRY_DELAYS = [1000, 3000];
 /** An empty WAV: playing it inside a tap unlocks the element for later plays. */
-const SILENCE =
+export const SILENCE =
   "data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==";
 
 function set(next: ReadAloud) {
@@ -68,6 +71,7 @@ export function unlockAudio() {
 /** Stops playback; with an ID, only when that reply is the one reading. */
 export function stopReading(messageId?: string) {
   if (messageId && state.messageId !== messageId) return;
+  if (!messageId) stopListeners.forEach((listener) => listener());
   const current = reading;
   reading = undefined;
   current?.controller.abort();
@@ -78,6 +82,7 @@ export function stopReading(messageId?: string) {
     element.removeAttribute("src");
     element.load();
   }
+  if (current?.mediaURL) URL.revokeObjectURL(current.mediaURL);
   if (state.phase !== "idle") set({ phase: "idle" });
 }
 
@@ -150,6 +155,10 @@ export async function startReading(
       }
       if (!active()) return;
     }
+    const blob = await api.media(url, current.controller.signal);
+    if (!active()) return;
+    const mediaURL = URL.createObjectURL(blob);
+    current.mediaURL = mediaURL;
     const audio = player();
     await new Promise<void>((resolve, reject) => {
       current.settle = resolve;
@@ -157,8 +166,8 @@ export async function startReading(
         if (active()) set({ messageId, phase: "playing" });
       };
       audio.onended = () => resolve();
-      audio.onerror = () => reject(new Error("Playback failed"));
-      audio.src = url;
+      audio.onerror = () => reject(new Error(t("readAloud.playbackFailed")));
+      audio.src = mediaURL;
       audio.play().catch(reject);
     });
     if (active()) stopReading();
@@ -177,6 +186,12 @@ export function onReadAloudFailed(listener: (messageId: string) => void) {
     failureListeners.delete(listener);
   };
 }
+export function onReadingStopped(listener: () => void) {
+  stopListeners.add(listener);
+  return () => {
+    stopListeners.delete(listener);
+  };
+}
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => {
@@ -187,6 +202,9 @@ export function useReadAloud(messageId: string): ReadAloudPhase {
   return useSyncExternalStore(subscribe, () =>
     state.messageId === messageId ? state.phase : "idle",
   );
+}
+export function useReadAloudPhase(): ReadAloudPhase {
+  return useSyncExternalStore(subscribe, () => state.phase, () => "idle");
 }
 /** Which reply is reading or loading, if any, and whether Auto read started it. */
 export function readingMessage():

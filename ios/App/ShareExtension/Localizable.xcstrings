@@ -1,0 +1,252 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Couldn't open a shared file. Save it to your iPhone and share it again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open a shared file. Save it to your iPhone and share it again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打不开分享的文件。请将它保存到 iPhone 后再分享。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打不開分享的檔案。請將它儲存到 iPhone 後再分享。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有されたファイルを開けませんでした。iPhoneに保存してから、もう一度共有してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "공유된 파일을 열지 못했어요. iPhone에 저장한 뒤 다시 공유하세요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir un archivo compartido. Guárdalo en tu iPhone y compártelo de nuevo."
+          }
+        }
+      }
+    },
+    "Impo accepts files up to 10 MB.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo accepts files up to 10 MB."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺支持最大 10 MB 的文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾支援最大 10 MB 的檔案。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impoで扱えるファイルは10 MBまでです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo는 최대 10MB 파일을 받을 수 있어요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo acepta archivos de hasta 10 MB."
+          }
+        }
+      }
+    },
+    "Impo couldn't receive this share. Open Impo and attach it from the composer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo couldn't receive this share. Open Impo and attach it from the composer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺未能接收分享内容。请打开应诺，在编辑消息时添加附件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾未能接收分享內容。請開啟應諾，在編輯訊息時新增附件。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impoがこの共有を受け取れませんでした。Impoを開いて、メッセージ入力欄から添付してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo가 이 공유 항목을 받지 못했어요. Impo를 열고 메시지 입력창에서 첨부하세요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo no pudo recibir lo compartido. Abre Impo y adjúntalo desde el campo de mensaje."
+          }
+        }
+      }
+    },
+    "Impo sends up to eight files at a time. The first eight were sent.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo sends up to eight files at a time. The first eight were sent."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应诺一次最多发送 8 个文件。已发送前 8 个。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應諾一次最多傳送 8 個檔案。已傳送前 8 個。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impoが一度に送れるファイルは8件までです。最初の8件を送信しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo는 한 번에 최대 8개의 파일을 보낼 수 있어요. 처음 8개를 보냈어요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo envía hasta ocho archivos a la vez. Se enviaron los primeros ocho."
+          }
+        }
+      }
+    },
+    "Sending to Impo…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending to Impo…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在发送到应诺…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在傳送到應諾…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impoに送信中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo로 보내는 중…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviando a Impo…"
+          }
+        }
+      }
+    },
+    "There was nothing Impo could send in that share.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There was nothing Impo could send in that share."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这次分享没有应诺可以发送的内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這次分享沒有應諾可以傳送的內容。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この共有には、Impoが送れる内容がありませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 공유에는 Impo가 보낼 수 있는 내용이 없었어요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impo no pudo enviar nada de lo que se compartió."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

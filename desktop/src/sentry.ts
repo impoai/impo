@@ -1,17 +1,12 @@
 // Errors and crashes from the main process, and from the renderer through the SDK's injected preload.
-import { app } from 'electron';
+import { app, type BrowserWindow } from 'electron';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as Sentry from '@sentry/electron/main';
-import { crashReasons, errorReportingConfig, expectedMainError, processGoneMessage, redactEvent } from './error-reporting';
+import { crashReasons, errorReportingConfig, expectedMainError, processGoneMessage, redactEvent, windowHangTracker, type HangReport, type WindowKind } from './error-reporting';
 
 let enabled = false;
 
-/**
- * Call before the app is ready. Errors only: no tracing, profiling, screenshots, usage sessions or
- * minidumps, no error message text (`redactEvent`) and no personal data beyond the account id.
- * Sentry 11's `dataCollection` replaces `sendDefaultPii` and collects everything by default.
- */
 export function startErrorReporting() {
   let metadata: unknown;
   try { metadata = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')); } catch { /* No metadata means no reporting. */ }
@@ -29,14 +24,13 @@ export function startErrorReporting() {
     ipcMode: Sentry.IPCMode.Classic,
     integrations: defaults => [
       // Console lines and request breadcrumbs can carry account content, file paths or signed upload URLs.
-      // Minidumps hold process memory, which can include what a person typed or heard.
-      ...defaults.filter(integration => !['MainProcessSession', 'Console', 'ElectronNet', 'NodeFetch', 'LocalVariablesAsync', 'SentryMinidump', 'ChildProcess'].includes(integration.name)),
+      ...defaults.filter(integration => !['MainProcessSession', 'Console', 'ElectronNet', 'NodeFetch', 'LocalVariablesAsync', 'ChildProcess'].includes(integration.name)),
       // Process exits stay breadcrumbs; the crash events below carry the exit code too.
       Sentry.childProcessIntegration({ events: [] }),
     ],
     beforeSend(event, hint) {
       if (expectedMainError(hint.originalException)) return null;
-      return redactEvent(event);
+      return redactEvent(event, hint.originalException);
     },
   });
   enabled = true;
@@ -51,6 +45,16 @@ export function startErrorReporting() {
   };
   app.on('render-process-gone', (_event, _contents, details) => gone('renderer', details.reason, details.exitCode));
   app.on('child-process-gone', (_event, details) => gone(details.type, details.reason, details.exitCode));
+}
+
+export function reportWindowHangs(window: BrowserWindow, kind: WindowKind) {
+  if (!enabled) return;
+  const hangs = windowHangTracker(kind);
+  const send = (report: HangReport | undefined) => {
+    if (report) Sentry.captureMessage(report.message, { level: report.level, tags: report.tags, contexts: report.contexts, fingerprint: report.fingerprint });
+  };
+  window.on('unresponsive', () => send(hangs.unresponsive()));
+  window.on('responsive', () => send(hangs.responsive()));
 }
 
 /** The connected account's internal Impo id (`accountId` from `/profile`); undefined after sign-out. */

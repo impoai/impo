@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="message_sync_receiving">受信中…</string>
+    <string name="message_sync_updating">メッセージを受信中</string>
+    <string name="message_unavailable">メッセージを表示できません</string>
+</resources>

@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { featureNames } from "./feature-names";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,21 +32,21 @@ export default function MyPhotos() {
     <Page
       topTitle={featureNames.photoRecap}
       eyebrow={featureNames.photoRecap}
-      title="Your life in photos"
-      description="Impo reads your photos in the Impo app on iPhone, where they stay, and writes what they show about your life. Only you see your photos. This computer has no photo index: connecting photos, searching them and asking with photos are in Impo on iPhone."
+      title={t("myPhotos.yourLifePhotos")}
+      description={t("myPhotos.impoReadsYourPhotosImpo")}
     >
       <VStack gap={3} data-testid="photo-life">
         {life.isPending ? (
-          <Loading label="Loading your profile…" />
+          <Loading label={t("myPhotos.loadingYourProfile")} />
         ) : !shown ? (
-          <small>Couldn't load your profile. Check your connection.</small>
+          <small>{t("myPhotos.couldnTLoadYourProfile")}</small>
         ) : shown.empty ? (
           <p className="muted" data-testid="photo-life.empty">
-            Nothing here yet. In Impo on iPhone, open Photos and tap Continue.
+            {t("myPhotos.nothingHereYetImpoIphone")}
           </p>
         ) : (
           <VStack className="surface" gap={3} data-testid="photo-life.profile">
-            <h3>About you, from your photos</h3>
+            <h3>{t("myPhotos.aboutYouFromYourPhotos")}</h3>
             {shown.state && <small data-testid="photo-life.state">{shown.state}</small>}
             {shown.summary && statement(shown.summary, "summary")}
             {all || (!shown.summary && shown.count <= 3)
@@ -62,7 +63,7 @@ export default function MyPhotos() {
                 )}
             {(shown.count > 3 || (shown.summary && shown.count > 0)) && (
               <Button
-                label={all ? "Show less" : `Show all ${shown.count} ${shown.count === 1 ? "statement" : "statements"}`}
+                label={all ? t("myPhotos.showLess") : t("myPhotos.showAllStatements", { count: shown.count })}
                 variant="ghost"
                 onClick={() => setAll((open) => !open)}
               />
@@ -73,13 +74,12 @@ export default function MyPhotos() {
               </small>
             ))}
             <small className="muted">
-              Written by AI from evidence. The photos behind each statement open in Impo on the iPhone that holds them;
-              what changed on an iPhone since it last synced is not here yet.
+              {t("myPhotos.writtenByAiFromEvidence")}
             </small>
             <Confirm
-              label="Delete profile"
-              title="Delete the profile Impo wrote from your photos?"
-              description="The profile and the text your iPhones sent are erased from Impo. Photos and indexes stay on the iPhones."
+              label={t("myPhotos.deleteProfile")}
+              title={t("myPhotos.deleteProfileImpoWroteFrom")}
+              description={t("myPhotos.profileTextYourIphonesSent")}
               action={async () => {
                 cache.setQueryData(["/photo-life"], await erasePhotoLife(api, life.data!));
               }}

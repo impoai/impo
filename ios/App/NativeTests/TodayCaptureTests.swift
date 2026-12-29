@@ -150,6 +150,17 @@ import InstantClient
     func testNoCaptureForEmptyOrUnfinishedDay() {
         XCTAssertThrowsError(try TodayCaptureRenderer.export(date: "2026-09-28", briefs: []))
     }
+    func testPostExportUsesTheExplicitFormat() throws {
+        let brief = try XCTUnwrap(TodayPreview.briefs.first { $0.content != nil })
+        let pdf = try TodayCaptureRenderer.export(date: brief.localDate, briefs: [brief], format: .pdf)
+        defer { try? FileManager.default.removeItem(at: pdf) }
+        let image = try TodayCaptureRenderer.export(date: brief.localDate, briefs: [brief], format: .image)
+        defer { try? FileManager.default.removeItem(at: image) }
+        XCTAssertEqual(pdf.pathExtension, "pdf")
+        XCTAssertNotNil(PDFDocument(url: pdf))
+        XCTAssertEqual(image.pathExtension, "png")
+        XCTAssertNotNil(UIImage(contentsOfFile: image.path))
+    }
     func testVeryLongDayExportsCompletePDFInsteadOfClipping() throws {
         let edition = try XCTUnwrap(TodayPreview.briefs.first { $0.kind == "evening" })
         let base = try JSONSerialization.jsonObject(with: JSONEncoder().encode(edition)) as! [String: Any]

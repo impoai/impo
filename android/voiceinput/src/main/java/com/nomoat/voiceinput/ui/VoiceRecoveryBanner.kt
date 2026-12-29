@@ -33,6 +33,7 @@ import com.nomoat.voiceinput.DictationStatus
 import com.nomoat.voiceinput.FileVoiceStore
 import com.nomoat.voiceinput.OkHttpVoiceSocket
 import com.nomoat.voiceinput.StoredDictation
+import com.nomoat.voiceinput.VoiceFailure
 import com.nomoat.voiceinput.VoiceMode
 import com.nomoat.voiceinput.VoiceSession
 import com.nomoat.voiceinput.VoiceSessionOptions
@@ -97,9 +98,12 @@ fun VoiceRecoveryBanner(
     }
     val item = items.firstOrNull() ?: return
 
+    var failure by remember(item.session) { mutableStateOf<String?>(null) }
+
     fun restore() {
         if (busy != null) return
         busy = item.session
+        failure = null
         scope.launch {
             try {
                 var text = item.tidy ?: item.text
@@ -113,7 +117,11 @@ fun VoiceRecoveryBanner(
                     } catch (e: CancellationException) {
                         session?.abandon()
                         throw e
-                    } ?: return@launch
+                    }
+                    if (result == null) {
+                        failure = if (session?.state?.value?.failure == VoiceFailure.Unauthorized) strings.signInAgain else strings.rejected
+                        return@launch
+                    }
                     text = result.text
                 }
                 if (text.isBlank()) return@launch
@@ -132,6 +140,7 @@ fun VoiceRecoveryBanner(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                failure = strings.rejected
             } finally {
                 busy = null
                 refresh++
@@ -163,6 +172,7 @@ fun VoiceRecoveryBanner(
     ) {
         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
             Text(strings.unfinished(dictationMinutes(item.durationMs)), color = colors.content, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            failure?.let { Text(it, color = colors.danger, fontSize = 13.sp) }
             if (preview.isNotEmpty()) Text(preview, color = colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onClick = ::restore, enabled = busy == null) {

@@ -2,51 +2,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setupRows } from "../src/main-chat-opening";
 
-test("the set-up rows follow what the account has connected and recorded", () => {
+test("Personal offers Rewind and connection before group actions", () => {
   assert.deepEqual(
-    setupRows({ connectors: undefined, rewinds: undefined, canRecord: true }),
-    [],
+    setupRows({ connectors: [], canRecord: true, canCreate: true }).map((row) => row.id),
+    ["rewind", "connect", "create", "join"],
   );
   assert.deepEqual(
-    setupRows({ connectors: [], rewinds: 0, canRecord: true }).map(
-      (row) => row.title,
-    ),
-    ["Connect Gmail and Calendar", "Start a Rewind"],
+    setupRows({ connectors: undefined, canRecord: false, canCreate: false }),
+    [
+      { id: "rewind", title: "Capture your day with Rewind", detail: "Record with the iPhone, Android or Mac app" },
+      { id: "join", title: "Join with invite code" },
+    ],
   );
-  assert.deepEqual(
-    setupRows({
-      connectors: [{ toolkit: "gmail", status: "connected" }],
-      rewinds: 2,
-      canRecord: true,
-    }).map((row) => row.title),
-    ["Connect your calendar"],
-  );
-  assert.deepEqual(
-    setupRows({
-      connectors: [
-        { toolkit: "googlecalendar", status: "expired" },
-        { toolkit: "gmail", status: "pending" },
-      ],
-      rewinds: 1,
-      canRecord: true,
-    }).map((row) => row.title),
-    ["Connect Gmail"],
-  );
-  assert.deepEqual(
-    setupRows({
-      connectors: [
-        { toolkit: "gmail", status: "connected" },
-        { toolkit: "googlecalendar", status: "connected" },
-      ],
-      rewinds: 0,
-      canRecord: true,
-    }).map((row) => row.id),
-    ["rewind"],
-  );
-  assert.deepEqual(
-    setupRows({ connectors: undefined, rewinds: 0, canRecord: false }).map(
-      (row) => row.title,
-    ),
-    ["Rewind with Impo on your phone"],
-  );
+});
+
+test("the connection row reflects known Gmail and Calendar connections", () => {
+  const connect = (connectors: Parameters<typeof setupRows>[0]["connectors"]) =>
+    setupRows({ connectors, canRecord: true, canCreate: false }).find((row) => row.id === "connect")?.title;
+  assert.equal(connect(undefined), undefined);
+  assert.equal(connect([]), "Connect Gmail or Calendar");
+  assert.equal(connect([{ toolkit: "gmail", status: "connected" }]), "Connect your calendar");
+  assert.equal(connect([{ toolkit: "googlecalendar", status: "expired" }]), "Connect Gmail");
+  assert.equal(connect([
+    { toolkit: "gmail", status: "connected" },
+    { toolkit: "googlecalendar", status: "connected" },
+  ]), undefined);
+});
+
+test("the connect row carries only logos for apps that still need a connection", () => {
+  const row = setupRows({
+    connectors: [{ toolkit: "googlecalendar", status: "connected" }], canRecord: true, canCreate: false,
+  }).find(({ id }) => id === "connect");
+  assert.deepEqual(row?.toolkits, ["gmail"]);
 });

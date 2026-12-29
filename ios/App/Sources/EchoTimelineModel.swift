@@ -48,7 +48,7 @@ import InstantClient
             stale.formUnion(desired)
             startWorker()
         } catch {
-            if token == generation, !Self.cancelled(error) { indexError = "Couldn't load Rewind. Pull down or tap to retry." }
+            if token == generation, !Self.cancelled(error) { indexError = String(localized: "Couldn't load Rewind. Pull down or tap to retry.") }
         }
     }
 
@@ -66,13 +66,6 @@ import InstantClient
     }
 
     func retry() { failures.subtract(desired); startWorker() }
-
-    func poll(retrying batches: Set<String> = []) {
-        stale.formUnion(desired.filter { records[$0].map {
-            ["pending", "transcribing"].contains($0.status) || $0.batchId.map { batches.contains($0) } == true
-        } ?? false })
-        startWorker()
-    }
 
     func update(_ segment: ListeningSegment) {
         guard positions[segment.id] != nil else { return }

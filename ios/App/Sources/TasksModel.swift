@@ -21,29 +21,16 @@ struct ConversationItem: Identifiable, Equatable, Codable {
     var isRunning: Bool { status == "queued" || status == "in_progress" }
 
     var lastModifiedAt: Date { updatedAt ?? runCompletedAt ?? runStartedAt ?? createdAt }
-
-    func lastModifiedLabel(now: Date = Date()) -> String {
-        RelativeTimeLabel.text(for: lastModifiedAt, now: now)
-    }
-}
-
-/// A conversation row's second line: "2h ago", or "Bob · 2h ago" for someone else's Task in a Family.
-enum ConversationRowText {
-    static func meta(_ item: ConversationItem, now: Date = Date()) -> String {
-        let time = item.lastModifiedLabel(now: now)
-        guard let name = FamilyText.byline(item.author) else { return time }
-        return "\(name) · \(time)"
-    }
 }
 
 /// Relative publication and modification times use the same wording across the app.
 enum RelativeTimeLabel {
     static func text(for date: Date, now: Date = Date()) -> String {
         let seconds = max(0, Int(now.timeIntervalSince(date)))
-        if seconds < 60 { return "Just now" }
-        if seconds < 3600 { return "\(seconds / 60)m ago" }
-        if seconds < 86_400 { return "\(seconds / 3600)h ago" }
-        if seconds < 604_800 { return "\(seconds / 86_400)d ago" }
+        if seconds < 60 { return String(localized: "Just now") }
+        if seconds < 3600 { return String(localized: "\(String(describing: seconds / 60))m ago") }
+        if seconds < 86_400 { return String(localized: "\(String(describing: seconds / 3600))h ago") }
+        if seconds < 604_800 { return String(localized: "\(String(describing: seconds / 86_400))d ago") }
         return relativeFormatter.localizedString(for: date, relativeTo: now)
     }
     // Built once: rows older than a week ask for it on every sidebar redraw. Formatting is thread-safe and the formatter is never mutated.
@@ -72,8 +59,15 @@ final class ConversationsModel {
     var tasks: [ConversationItem] = []
     var schedules: [ScheduledTask] = []
     var scheduleError: String?
-    var schedulesLoading = false
+    private(set) var schedulesLoading = false
+    private(set) var schedulesLoaded = false
     @ObservationIgnored private var scheduleRequest = UUID()
+    private var knownGoals: [UserModel.Thread] = []
+    private var leavingGoals: Set<String> = []
+    private(set) var goalsLoaded = false
+    private(set) var goalError: String?
+    @ObservationIgnored private var goalOrder = ResponseOrder()
+    var goals: [UserModel.Thread] { knownGoals.filter { !leavingGoals.contains($0.id) } }
     var loadError: String?
     private(set) var tasksLoaded = false
     private(set) var tasksLoading = false
@@ -93,9 +87,15 @@ final class ConversationsModel {
     /// Another account's task titles and open conversation never stay on screen.
     func configure(scope: String?) {
         guard scope != self.scope else { return }
+        shelfRefresh.cancelAll()
         self.scope = scope; revision = UUID()
-        tasks = []; schedules = []; scheduleError = nil; schedulesLoading = false; scheduleRequest = UUID(); loadError = nil; route = nil
-        tasksLoaded = false; tasksLoading = false; taskRequest = UUID()
+        let keptTasks = ConversationStore.kept([ConversationItem].self, named: "tasks", scope: scope)
+        let keptSchedules = ConversationStore.kept([ScheduledTask].self, named: "triggers", scope: scope)
+        tasks = keptTasks ?? []; schedules = keptSchedules ?? []
+        scheduleError = nil; schedulesLoading = false; schedulesLoaded = keptSchedules != nil; scheduleRequest = UUID(); loadError = nil; route = nil
+        tasksLoaded = keptTasks != nil; tasksLoading = false; taskRequest = UUID()
+        let keptGoals = ConversationStore.kept([UserModel.Thread].self, named: "goals", scope: scope)
+        knownGoals = keptGoals ?? []; goalsLoaded = keptGoals != nil; goalError = nil; leavingGoals = []; goalOrder = ResponseOrder()
     }
     private struct DemoStore: Codable { var tasks: [ConversationItem]; var threads: [String: [ChatMessage]] }
 
@@ -115,8 +115,18 @@ final class ConversationsModel {
         UserDefaults.standard.set(try? JSONEncoder().encode(DemoStore(tasks: demoTasks, threads: demoThreads)), forKey: Self.demoKey)
     }
 
+    @ObservationIgnored private let shelfRefresh = SharedRefresh<Void>()
+
     func refresh(using app: AppModel) async {
         configure(scope: app.listeningScope)
+        guard let scope, let login = app.listeningAuthorizationID else {
+            await refreshShelf(using: app)
+            return
+        }
+        try? await shelfRefresh.run(login + "|" + scope) { await self.refreshShelf(using: app) }
+    }
+
+    private func refreshShelf(using app: AppModel) async {
         let token = revision
         let request = UUID(); taskRequest = request
         tasksLoading = true
@@ -131,7 +141,7 @@ final class ConversationsModel {
             return
         }
         do {
-            let summaries = try await api.tasks()
+            let (summaries, version) = try await DataVersion.read { try await api.tasks() }
             guard token == revision, request == taskRequest, !Task.isCancelled else { return }
             let values = summaries.filter { $0.status != "idle" }.map { summary in
                 ConversationItem(id: summary.taskId, title: summary.title, status: summary.status,
@@ -140,50 +150,126 @@ final class ConversationsModel {
                          updatedAt: parseDate(summary.updatedAt), scheduleId: summary.scheduleId, author: summary.author,
                          conversationId: summary.conversationId)
             }
-            if tasks != values { tasks = values }
+            if !tasksLoaded || tasks != values {
+                ConversationStore.keep(values, named: "tasks", scope: scope)
+                if tasks != values { tasks = values }
+            }
             if loadError != nil { loadError = nil }
             if !tasksLoaded { tasksLoaded = true }
+            app.sync.applied(SyncResource.tasks, version: version)
         } catch {
             guard token == revision, request == taskRequest, !Task.isCancelled else { return }
-            loadError = "Couldn't load your conversations. Pull to try again."
+            loadError = String(localized: "Couldn't load your tasks. Pull to try again.")
         }
     }
 
     func refreshSchedules(using app: AppModel) async {
         configure(scope: app.listeningScope)
+        let owner = scope
         let request = UUID(); scheduleRequest = request
-        guard let api = app.liveClient() else { schedules = []; scheduleError = "Sign in to use triggers."; return }
+        defer { if request == scheduleRequest { schedulesLoading = false } }
+        guard let api = app.liveClient() else { schedules = []; scheduleError = String(localized: "Sign in to use triggers."); return }
         schedulesLoading = true
+        if scheduleError != nil { scheduleError = nil }
         do {
             let values = try await api.scheduledTasks()
-            guard request == scheduleRequest, scope == app.listeningScope else { return }
-            schedules = values; scheduleError = nil; schedulesLoading = false
+            guard !Task.isCancelled, request == scheduleRequest, owner == app.listeningScope else { return }
+            if !schedulesLoaded || schedules != values {
+                ConversationStore.keep(values, named: "triggers", scope: scope)
+                if schedules != values { schedules = values }
+            }
+            if !schedulesLoaded { schedulesLoaded = true }
         } catch {
-            guard request == scheduleRequest, scope == app.listeningScope else { return }
-            scheduleError = "Couldn't load triggers. Pull to try again."; schedulesLoading = false
+            guard !Task.isCancelled, request == scheduleRequest, owner == app.listeningScope else { return }
+            scheduleError = String(localized: "Couldn't load triggers. Pull to try again.")
         }
+    }
+
+    func refreshGoals(using app: AppModel) async {
+        configure(scope: app.listeningScope)
+        let owner = scope
+        guard let api = app.liveClient() else { knownGoals = []; goalsLoaded = true; return }
+        let ticket = goalOrder.start()
+        do {
+            let values = try await api.userModel().threads.filter { $0.goal != false }
+            guard !Task.isCancelled, owner == scope, goalOrder.accept(ticket) else { return }
+            show(goals: values)
+        } catch {
+            guard !Task.isCancelled, owner == scope, !(error is CancellationError) else { return }
+            if !goalsLoaded { goalError = String(localized: "Couldn't load this. Check your connection and try again.") }
+        }
+    }
+
+    func finishGoal(_ id: String, using app: AppModel) async {
+        await leaveGoal(id, failure: String(localized: "Couldn't save this. Check your connection and try again."), using: app) { _ = try await $0.finishGoal(id) }
+    }
+
+    func removeGoal(_ id: String, using app: AppModel) async {
+        await leaveGoal(id, failure: String(localized: "Couldn't remove this. Check your connection and try again."), using: app) {
+            try await $0.forgetUserModel(.threads, id: id)
+        }
+    }
+
+    private func leaveGoal(_ id: String, failure: String, using app: AppModel, request: (InstantClient) async throws -> Void) async {
+        guard let api = app.liveClient() else { return }
+        let owner = scope
+        leavingGoals.insert(id); goalError = nil
+        do {
+            try await request(api)
+            guard owner == scope else { return }
+            goalOrder.fence()
+            show(goals: knownGoals.filter { $0.id != id })
+            leavingGoals.remove(id)
+        } catch {
+            guard owner == scope else { return }
+            leavingGoals.remove(id); goalError = failure
+        }
+    }
+
+    private func show(goals values: [UserModel.Thread]) {
+        ConversationStore.keep(values, named: "goals", scope: scope)
+        if knownGoals != values { knownGoals = values }
+        goalsLoaded = true; goalError = nil
     }
 
     func pendingCreation(using app: AppModel, source: FeedTaskSource?) -> PendingTaskCreation? {
         guard !app.useLiveBackend || app.listeningScope != nil else { return nil }
         let scope = app.listeningScope ?? "demo"
         guard let stored = creations.read(scope: scope, source: source) else { return nil }
-        return knownCreations[creations.deliveryScope(scope: scope, source: source)].flatMap { $0.id == stored.id ? $0 : nil } ?? stored
+        let current = knownCreations[creations.deliveryScope(scope: scope, source: source)].flatMap { $0.id == stored.id ? $0 : nil } ?? stored
+        return acknowledge(current, scope: scope, app: app) ? nil : current
+    }
+
+    private func acknowledge(_ command: PendingTaskCreation, scope: String, app: AppModel) -> Bool {
+        guard let receipt = command.receipt, scope == app.listeningScope, thread(for: receipt.taskId, app: app).seedCreation(command) else { return false }
+        let lane = creations.deliveryScope(scope: scope, source: command.source)
+        if knownCreations[lane]?.id == command.id { knownCreations.removeValue(forKey: lane) }
+        creations.remove(command, scope: scope)
+        return creations.read(scope: scope, source: command.source)?.id != command.id
     }
 
     func creationRecovery(using app: AppModel, source: FeedTaskSource?) -> String? { creations.recovery(scope: app.listeningScope ?? "demo", source: source) }
+
+    func deleteFailedCreation(_ id: String, using app: AppModel, source: FeedTaskSource?) {
+        guard let scope = app.listeningScope, let saved = pendingCreation(using: app, source: source),
+              saved.id == id, saved.delivery?.phase == .failed else { return }
+        creations.remove(saved, scope: scope)
+    }
     func captureCreation(_ raw: String, using app: AppModel, attachments: [UploadedAttachment], feedSource: FeedTaskSource?) throws -> PendingTaskCreation {
+        guard app.groupWorkAccess.allowsWork else { throw app.groupWorkAccess }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (!text.isEmpty || !attachments.isEmpty), text.utf16.count <= 4000 else { throw ConversationInputError.invalidLength }
+        guard (!text.isEmpty || !attachments.isEmpty), text.utf16.count <= Self.textLimit else { throw ConversationInputError.invalidLength }
         guard !app.useLiveBackend || app.listeningScope != nil else { throw CancellationError() }
         let scope = app.listeningScope ?? "demo"
         let lane = creations.deliveryScope(scope: scope, source: feedSource)
         if let known = knownCreations[lane], creations.read(scope: scope, source: feedSource)?.id == known.id { try creations.update(known, scope: scope) }
         let command = try creations.prepare(scope: scope, text: text, attachments: attachments, source: feedSource)
         knownCreations.removeValue(forKey: lane)
+        if app.useLiveBackend { app.appReview.sent() }
         return command
     }
     func create(_ raw: String, using app: AppModel, attachments: [UploadedAttachment] = [], feedSource: FeedTaskSource? = nil) async throws -> String {
+        guard app.groupWorkAccess.allowsWork else { throw app.groupWorkAccess }
         guard app.liveClient() != nil else {
             let id = UUID().uuidString
             tasks.insert(ConversationItem(id: id, title: raw, status: "in_progress", createdAt: Date(), runStartedAt: Date()), at: 0)
@@ -200,11 +286,13 @@ final class ConversationsModel {
             return id
         }
         guard let api = app.liveClient(), let scope = app.listeningScope else { throw CancellationError() }
-        guard creations.read(scope: scope, source: captured.source)?.id == captured.id else { throw CancellationError() }
+        guard let saved = creations.read(scope: scope, source: captured.source), saved.id == captured.id else { throw CancellationError() }
         let token = revision
         let lane = creations.deliveryScope(scope: scope, source: captured.source)
         var command = knownCreations[lane].flatMap { $0.id == captured.id ? $0 : nil } ?? captured
-        if let receipt = command.receipt { thread(for: receipt.taskId, app: app).seedCreation(command); return receipt.taskId }
+        if let receipt = command.receipt { _ = acknowledge(command, scope: scope, app: app); return receipt.taskId }
+        if let delivery = saved.delivery, delivery.phase == .failed, !delivery.canRetry { throw CancellationError() }
+        guard app.groupWorkAccess.allowsWork else { throw app.groupWorkAccess }
         command.delivery = command.delivery ?? OutgoingDelivery(scope: creations.deliveryScope(scope: scope, source: command.source), clientId: command.id, text: command.text)
         let attempt = (command.delivery?.attempt ?? 0) + 1
         command.delivery?.apply(.attemptStarted, attempt: attempt)
@@ -214,8 +302,9 @@ final class ConversationsModel {
             receipt = try await api.createTask(clientMessageId: command.id, text: command.text, clientContext: command.context,
                 attachmentIds: command.attachments.map(\.id), feedSource: command.source)
         } catch {
+            let failure = OutgoingAdmissionFailure(error)
             let attempt = command.delivery?.attempt
-            command.delivery?.apply(.attemptFailed, attempt: attempt, code: (error as? InstantAPIError)?.code ?? "unconfirmed", retryable: true)
+            command.delivery?.apply(.attemptFailed, attempt: attempt, code: failure.code, retryable: failure.retryable)
             try? creations.update(command, scope: scope)
             throw error
         }
@@ -227,12 +316,77 @@ final class ConversationsModel {
             if creations.read(scope: scope, source: command.source)?.receipt == receipt { knownCreations.removeValue(forKey: lane) }
         }
         guard token == revision, scope == app.listeningScope, !Task.isCancelled else { throw CancellationError() }
-        thread(for: receipt.taskId, app: app).seedCreation(command)
+        _ = acknowledge(command, scope: scope, app: app)
         tasks.removeAll { $0.id == receipt.taskId }
         let now = Date()
         tasks.insert(ConversationItem(id: receipt.taskId, title: command.text, status: "queued", createdAt: now, runStartedAt: now,
                                       conversationId: receipt.conversationId), at: 0)
         return receipt.taskId
+    }
+
+    static let textLimit = 32_768
+
+    func queuedCreationScope(using app: AppModel, source: FeedTaskSource?) -> String? {
+        app.listeningScope.map { creations.deliveryScope(scope: $0, source: source) + ".outbox" }
+    }
+
+    func queueCreation(_ raw: String, using app: AppModel, attachments: [UploadedAttachment], uploads: [ComposerUpload],
+                       source: FeedTaskSource?) throws -> String {
+        guard app.groupWorkAccess.allowsWork else { throw app.groupWorkAccess }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (!text.isEmpty || !attachments.isEmpty || !uploads.isEmpty), text.utf16.count <= Self.textLimit, !text.contains("\0") else {
+            throw ConversationInputError.invalidLength
+        }
+        guard let scope = queuedCreationScope(using: app, source: source), let current = app.listeningScope else { throw CancellationError() }
+        app.chatOutbox.restore(scope)
+        adoptSavedCreation(using: app, source: source)
+        guard creations.read(scope: current, source: source) == nil else { throw CancellationError() }
+        let id = UUID().uuidString
+        let entry = ChatSend(delivery: OutgoingDelivery(scope: scope, clientId: id, text: text), context: currentClientContext(),
+                             files: attachments.map(ChatSend.File.ready) + uploads.map { .local($0.file) }, feedSource: source)
+        try app.chatOutbox.enqueue(entry, uploads: uploads, scope: scope, uploadScope: current)
+        sendQueuedCreation(using: app, source: source)
+        app.appReview.sent()
+        return id
+    }
+
+    func adoptSavedCreation(using app: AppModel, source: FeedTaskSource?) {
+        guard app.useLiveBackend, let current = app.listeningScope, let scope = queuedCreationScope(using: app, source: source),
+              let saved = pendingCreation(using: app, source: source), saved.receipt == nil, UUID(uuidString: saved.id) != nil else { return }
+        var delivery = saved.delivery ?? OutgoingDelivery(scope: scope, clientId: saved.id, text: saved.text)
+        delivery.scope = scope
+        delivery.apply(.restored)
+        let entry = ChatSend(delivery: delivery, context: saved.context, files: saved.attachments.map(ChatSend.File.ready), feedSource: saved.source)
+        guard (try? app.chatOutbox.adopt(entry, voice: nil, scope: scope)) != nil else { return }
+        knownCreations.removeValue(forKey: creations.deliveryScope(scope: current, source: source))
+        creations.remove(saved, scope: current)
+    }
+
+    func sendQueuedCreation(using app: AppModel, source: FeedTaskSource?) {
+        guard app.groupWorkAccess.allowsWork, let scope = queuedCreationScope(using: app, source: source), let home = app.listeningScope,
+              let api = app.listeningClient(), let authorization = app.listeningAuthorizationID else { return }
+        app.chatOutbox.drain(scope, client: api, check: { [weak app] in
+            try Task.checkCancellation()
+            guard app?.listeningAuthorizationID == authorization, app?.groupWorkAccess.allowsWork == true else { throw CancellationError() }
+        }, keep: app.uploadCache(scope: home), submit: { entry, api, check in
+            try check()
+            let receipt = try await api.createTask(clientMessageId: entry.id, text: entry.delivery.text, clientContext: entry.context,
+                attachmentIds: entry.readyFiles.map(\.id), feedSource: entry.feedSource)
+            return ChatSend.Receipt(messageID: receipt.messageId, submissionID: receipt.submissionId, task: receipt)
+        }, accepted: { [weak app, weak self] entry in
+            guard let app, app.listeningAuthorizationID == authorization, let receipt = entry.receipt?.task else { return }
+            ChatTraceLinks.record(scope: "\(home)|task|\(receipt.taskId)", messageID: receipt.messageId, submissionID: receipt.submissionId)
+            if app.listeningScope == home, let self { Task { await self.refresh(using: app) } }
+        })
+    }
+
+    func openQueuedCreation(_ entry: ChatSend, using app: AppModel, source: FeedTaskSource?) {
+        guard let scope = queuedCreationScope(using: app, source: source), entry.delivery.scope == scope,
+              let receipt = entry.receipt?.task else { return }
+        let command = PendingTaskCreation(id: entry.id, text: entry.delivery.text, attachments: entry.readyFiles,
+            context: entry.context, source: entry.feedSource, delivery: entry.delivery, receipt: receipt)
+        if thread(for: receipt.taskId, app: app).seedCreation(command) { app.chatOutbox.removeAccepted(entry.id, scope: scope) }
+        route = .detail(receipt.taskId)
     }
 
     /// A presenter's content closure runs on every render of the presenter; the page keeps the
@@ -244,7 +398,7 @@ final class ConversationsModel {
         if let lastThread, lastThread.key == key { return lastThread.thread }
         let listed = tasks.first { $0.id == taskId }
         let title = listed?.title ?? ""
-        let thread = if let api = app.liveClient() { ConversationThreadModel(taskId: taskId, title: title, backend: .live(api), storeScope: app.listeningScope, asksForUsage: app.debugMode, conversationId: listed?.conversationId) }
+        let thread = if let api = app.liveClient() { ConversationThreadModel(taskId: taskId, title: title, backend: .live(api), storeScope: app.listeningScope, asksForUsage: app.debugMode, conversationId: listed?.conversationId, app: app) }
             else { ConversationThreadModel(taskId: taskId, title: title, backend: .demo(self)) }
         lastThread = (key, thread)
         return thread
@@ -260,7 +414,7 @@ final class ConversationsModel {
         // A reopened page can start a second follower; only an unanswered request gets a reply.
         if !Task.isCancelled, demoThreads[taskId]?.last?.role == "user" {
             demoThreads[taskId, default: []].append(ChatMessage(role: "assistant",
-                text: "This is an offline Demo. Sign in to continue this conversation with your agent."))
+                text: String(localized: "This is an offline Demo. Sign in to continue this task with your agent.")))
             setStatus(taskId, "completed", completed: Date())
         }
         return demoThreads[taskId] ?? []
@@ -282,9 +436,9 @@ enum ConversationInputError: LocalizedError {
     case invalidLength, pendingCreation, unreadableSavedMessages
     var errorDescription: String? {
         switch self {
-        case .invalidLength: "Start the conversation in 4,000 characters or fewer."
+        case .invalidLength: String(localized: "Start the task in 32,768 characters or fewer.")
         case .unreadableSavedMessages: OutgoingStoredJSON.recoveryMessage
-        case .pendingCreation: "Your previous message hasn't been confirmed. Reopen this draft and send it again before editing it."
+        case .pendingCreation: String(localized: "Your previous message hasn't been confirmed. Reopen this draft and send it again before editing it.")
         }
     }
 }
@@ -338,6 +492,10 @@ struct TaskCreationStore {
         guard recovery(scope: scope, source: source) == nil else { return }
         defaults.removeObject(forKey: key(scope: scope, source: source))
     }
+    func remove(_ command: PendingTaskCreation, scope: String) {
+        guard read(scope: scope, source: command.source)?.id == command.id else { return }
+        clear(scope: scope, source: command.source)
+    }
 }
 
 /// A conversation loads history, follows active replies and accepts follow-up messages.
@@ -358,17 +516,24 @@ final class ConversationThreadModel {
     var branch: ConversationBranch?
     /// The reader's role while this conversation's gadget has members (contracts/gadget-sharing.md).
     var access: ConversationAccess?
-    var draft = ""
+    var draft = "" {
+        didSet {
+            guard let storeScope, let draftKey, oldValue != draft else { return }
+            if let app, app.listeningScope != storeScope { return }
+            if draft.isEmpty { ConversationStore.dropKept(draftKey, scope: storeScope) }
+            else { ConversationStore.keep(draft, named: draftKey, scope: storeScope) }
+        }
+    }
     var draftAttachments: [UploadedAttachment] = []
+    var composerError: String?
+    private(set) var stoppingReply = false
     var status = "queued"
     var startedAt: Date?
     var connection: ChatConnection?
     /// Intermediate steps of the run in progress; shown while it runs, then dropped.
     var steps: [StreamStep] = []
     var isRunning: Bool { status == "queued" || status == "in_progress" }
-    var isSending = false
-    var hasPendingInput: Bool { pendingInput != nil }
-    var showsThinking: Bool { OutgoingDelivery.showsThinking(outgoing: pendingInput?.delivery?.phase, running: isRunning) }
+    private(set) var replySlots: [ChatReplySlot] = []
     private struct PendingInput: Codable, Equatable {
         let id: String
         let text: String
@@ -378,7 +543,8 @@ final class ConversationThreadModel {
     }
     private var acceptedInputs: [PendingInput] = []
     private var pendingInput: PendingInput?
-    @ObservationIgnored private var shownMessages: [String: (source: StoreMessage, message: ChatMessage)] = [:]
+    @ObservationIgnored private var feed = ChatTimelineFeed()
+    @ObservationIgnored private(set) var listEvent = "open"
     @ObservationIgnored private var operationID = UUID()
     private var pendingKey: String? {
         storeScope.map { "instant.taskInput." + SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() + "." + taskId }
@@ -408,7 +574,10 @@ final class ConversationThreadModel {
             } else { acceptedStorageUnreadable = true }
         }
     }
-    func reloadSavedMessages() { restoreSavedMessages(); stop(); start() }
+    func reloadSavedMessages() {
+        if let scope = outboxScope { app?.chatOutbox.restore(scope, retry: true) }
+        restoreSavedMessages(); stop(); start()
+    }
     @discardableResult private func saveAcceptedInputs() -> Bool {
         guard let key = pendingKey else { return true }
         if let raw = UserDefaults.standard.object(forKey: key + ".accepted") {
@@ -449,12 +618,36 @@ final class ConversationThreadModel {
     /// This conversation's messages and runs, and who may change each message (contracts/message-store.md).
     @ObservationIgnored private var conversation = MessageStore()
     @ObservationIgnored private let storeScope: String?
+    @ObservationIgnored private weak var app: AppModel?
+    @ObservationIgnored private var pageOpen = false
+    private var outboxScope: String? { storeScope.map { source == .task ? "\($0)|task|\(taskId)" : $0 } }
+    private var draftKey: String? {
+        guard source == .task else { return nil }
+        let id = SHA256.hash(data: Data(taskId.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "task-draft-" + id
+    }
+    var visibleMessages: [ChatMessage] {
+        var rows = ChatTimelineRows.rows(messages, slots: replySlots)
+        if case .demo = backend, isRunning {
+            var thinking = ChatMessage(id: "task.thinking", role: "assistant", text: "", status: "streaming", createdAt: nil)
+            thinking.replyOpen = true
+            rows.append(thinking)
+        }
+        guard let scope = outboxScope else { return rows }
+        return ChatTraceLinks.project(ChatTimelineRows.overlay(rows, local: app?.chatOutbox.messages(scope) ?? []), scope: scope)
+    }
+    var outboxRecovery: String? { outboxScope.flatMap { app?.chatOutbox.recovery($0) } }
+    var hasSendingInput: Bool {
+        guard let scope = outboxScope else { return false }
+        return app?.chatOutbox.entries(scope).contains { $0.delivery.phase == .preparing || $0.delivery.phase == .sending } ?? false
+    }
     private(set) var isLoadingOlder = false
+    private(set) var olderHistoryFailed = false
     /// Whether the server had more below the last page it sent; used when nothing is stored.
     @ObservationIgnored private var serverHasOlder = false
 
     init(taskId: String, title: String, backend: Backend, storeScope: String? = nil, asksForUsage: Bool = false, source: Source = .task,
-         conversationId: String? = nil, initialDelivery: PendingTaskCreation? = nil) {
+         conversationId: String? = nil, initialDelivery: PendingTaskCreation? = nil, app: AppModel? = nil) {
         self.taskId = taskId
         self.source = source
         self.conversationId = conversationId
@@ -462,6 +655,8 @@ final class ConversationThreadModel {
         self.title = title
         self.backend = backend
         self.storeScope = storeScope
+        self.app = app
+        if let draftKey { draft = ConversationStore.kept(String.self, named: draftKey, scope: storeScope) ?? "" }
         restoreSavedMessages()
         if let initialDelivery { seedCreation(initialDelivery) }
     }
@@ -511,40 +706,59 @@ final class ConversationThreadModel {
 
     private func keep(_ page: Page, in store: ConversationStore?) { store?.store(messages: page.messages, raw: page.rawMessages) }
 
-    func start(transmitPending: Bool = false) {
+    func start() {
+        pageOpen = true
+        if let scope = outboxScope { app?.chatOutbox.restore(scope) }
+        adoptSavedInput()
         guard followTask == nil else { return }
         let token = UUID(); operationID = token; changedDuringFollow = false
         if let pending = pendingInput, pending.delivery?.phase == .accepted, let receipt = pending.delivery?.receiptKey {
             acceptedInputs.removeAll { $0.id == pending.id }; acceptedInputs.append(pending)
             if saveAcceptedInputs() { _ = savePending(nil) }
-            isSending = false; show()
+            show("restore")
             followTask = Task { await follow(conversation.followed(receipt)) }
             return
         }
-        if !transmitPending, var pending = pendingInput {
+        if var pending = pendingInput {
             pending.delivery = pending.delivery ?? OutgoingDelivery(scope: pendingKey ?? taskId, clientId: pending.id, text: pending.text)
             pending.delivery?.apply(.restored); savePending(pending)
         }
-        show()
-        if transmitPending, var pending = pendingInput {
-            pending.delivery = pending.delivery ?? OutgoingDelivery(scope: pendingKey ?? taskId, clientId: pending.id, text: pending.text)
-            let attempt = (pending.delivery?.attempt ?? 0) + 1
-            pending.delivery?.apply(.attemptStarted, attempt: attempt)
-            savePending(pending)
-            isSending = true
-            show()
-            followTask = Task { await transmit(pending, token: token) }
-        } else { followTask = Task { await follow() } }
+        show("restore")
+        followTask = Task { await follow() }
     }
-    func retryPending() { stop(); start(transmitPending: true) }
-    func seedCreation(_ command: PendingTaskCreation) {
-        guard let receipt = command.receipt, receipt.taskId == taskId, !acceptedInputs.contains(where: { $0.id == command.id }) else { return }
+
+    private func adoptSavedInput() {
+        guard let app, let scope = outboxScope, let home = storeScope, app.listeningScope == home,
+              let pending = pendingInput, pending.delivery?.phase != .accepted, UUID(uuidString: pending.id) != nil else { return }
+        var delivery = pending.delivery ?? OutgoingDelivery(scope: scope, clientId: pending.id, text: pending.text)
+        delivery.scope = scope
+        delivery.apply(.restored)
+        let entry = ChatSend(delivery: delivery, context: pending.context, files: pending.attachments.map(ChatSend.File.ready))
+        guard (try? app.chatOutbox.adopt(entry, voice: nil, scope: scope)) != nil else { return }
+        _ = savePending(nil)
+    }
+
+    func canDeleteFailed(_ id: String) -> Bool {
+        isQueued(id) || (pendingInput?.id == id && pendingInput?.delivery?.phase == .failed)
+    }
+
+    func deleteFailed(_ id: String) {
+        if isQueued(id) { handleQueuedMessage(id, delete: true); return }
+        guard app == nil || app?.listeningScope == storeScope, canDeleteFailed(id), savePending(nil) else { return }
+        feed.discard(id)
+        show("delete")
+    }
+    @discardableResult func seedCreation(_ command: PendingTaskCreation) -> Bool {
+        guard let receipt = command.receipt, receipt.taskId == taskId else { return false }
+        if let scope = outboxScope { ChatTraceLinks.record(scope: scope, messageID: receipt.messageId, submissionID: receipt.submissionId) }
+        guard !acceptedInputs.contains(where: { $0.id == command.id }) else { return saveAcceptedInputs() }
         conversationId = receipt.conversationId
         let pending = PendingInput(id: command.id, text: command.text, attachments: command.attachments, context: command.context, delivery: command.delivery)
         acceptedInputs.append(pending)
-        _ = saveAcceptedInputs()
+        let saved = saveAcceptedInputs()
         _ = conversation.followed(receipt.submissionId)
-        show()
+        show("receipt")
+        return saved
     }
 
 
@@ -567,78 +781,115 @@ final class ConversationThreadModel {
     }
 
     func stop() {
+        pageOpen = false
         // Leaving the page only closes the subscription; the server keeps running the task.
-        operationID = UUID(); isSending = false
+        operationID = UUID()
         followTask?.cancel()
         followTask = nil
     }
 
-    func send(_ raw: String, attachments: [UploadedAttachment] = []) -> Bool {
+    var canStopReply: Bool { if case .live = backend { return isRunning && !conversation.active.isEmpty }; return false }
+
+    func stopReply() {
+        guard !stoppingReply, case .live(let api) = backend, let app,
+              let scope = app.listeningScope, scope == storeScope,
+              let authorization = app.listeningAuthorizationID, !conversation.active.isEmpty else { return }
+        let submissions = conversation.active
+        stoppingReply = true
+        composerError = nil
+        Task {
+            defer { stoppingReply = false }
+            do {
+                for id in submissions {
+                    guard app.listeningScope == scope, app.listeningAuthorizationID == authorization else { return }
+                    _ = try await api.cancelSubmission(id)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                if app.listeningScope == scope, app.listeningAuthorizationID == authorization {
+                    composerError = String(localized: "Couldn't stop the reply. Try again.")
+                }
+            }
+            if pageOpen, app.listeningScope == scope, app.listeningAuthorizationID == authorization { changed() }
+        }
+    }
+
+    func send(_ raw: String, attachments: [UploadedAttachment] = [], uploads: [ComposerUpload] = []) -> Bool {
+        guard app?.groupWorkAccess.allowsWork != false else { return false }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (!text.isEmpty || !attachments.isEmpty), !isSending, pendingInput == nil, deliveryRecovery == nil, text.utf16.count <= 32_768 else { return false }
-        stop()
+        guard (!text.isEmpty || !attachments.isEmpty || !uploads.isEmpty),
+              deliveryRecovery == nil, text.utf16.count <= 32_768, !text.contains("\0") else { return false }
         switch backend {
+        case .live:
+            guard let app, let scope = outboxScope, let home = storeScope, app.listeningScope == home else { return false }
+            app.chatOutbox.restore(scope)
+            adoptSavedInput()
+            let entry = ChatSend(delivery: OutgoingDelivery(scope: scope, clientId: UUID().uuidString, text: text),
+                                 context: currentClientContext(), files: attachments.map(ChatSend.File.ready) + uploads.map { .local($0.file) },
+                                 afterSequence: conversation.messages.last?.sequence)
+            do { try app.chatOutbox.enqueue(entry, uploads: uploads, scope: scope, uploadScope: home) }
+            catch let full as ChatOutboxFull { composerError = full.errorDescription; return false }
+            catch { composerError = String(localized: "Couldn't save your message on this device."); return false }
+            composerError = nil
+            show("send")
+            sendFromOutbox()
+            app.appReview.sent()
         case .demo(let tasks):
+            guard uploads.isEmpty else { return false }
+            stop()
             messages.append(ChatMessage(role: "user", text: text))
             status = "in_progress"
             followTask = Task {
                 messages = await tasks.demoReply(taskId, to: text)
                 status = "completed"
             }
-        case .live:
-            var pending = PendingInput(id: UUID().uuidString, text: text, attachments: attachments, context: currentClientContext())
-            pending.delivery = OutgoingDelivery(scope: pendingKey ?? taskId, clientId: pending.id, text: text)
-            guard savePending(pending) else { return false }
-            messages.append(ChatMessage(id: pending.id, role: "user", text: text, files: attachments.map(\.deliveredFile), createdAt: ChatDayContext.parse(pending.context.currentDate)))
-            start(transmitPending: true)
         }
         return true
     }
 
-    private func transmit(_ original: PendingInput, token: UUID) async {
-        guard case .live(let api) = backend else { return }
-        let pending = acceptedInputs.first { $0.id == original.id && $0.delivery?.phase == .accepted } ?? original
-        do {
-            if pending.delivery?.phase == .accepted, let receipt = pending.delivery?.receiptKey {
-                isSending = false
-                await follow(conversation.followed(receipt))
-                return
-            }
+    func isQueued(_ id: String) -> Bool {
+        guard let scope = outboxScope else { return false }
+        return app?.chatOutbox.entries(scope).contains { $0.id == id } ?? false
+    }
+
+    func handleQueuedMessage(_ id: String, delete: Bool = false) {
+        guard let app, let scope = outboxScope, app.listeningScope == storeScope else { return }
+        guard delete || app.groupWorkAccess.allowsWork else { return }
+        let changed = delete ? app.chatOutbox.delete(id, scope: scope) : app.chatOutbox.retry(id, scope: scope, after: conversation.messages.last?.sequence)
+        guard changed else { composerError = String(localized: "Couldn't save your message on this device."); return }
+        composerError = nil
+        if delete { feed.discard(id) }
+        show(delete ? "delete" : "outbox")
+        sendFromOutbox()
+    }
+
+    private func sendFromOutbox() {
+        guard case .live = backend, let app, let scope = outboxScope, let authorization = app.listeningAuthorizationID,
+              app.groupWorkAccess.allowsWork, let home = storeScope, app.listeningScope == home, let api = app.listeningClient() else { return }
+        let source = source, taskId = taskId
+        app.chatOutbox.drain(scope, client: api, check: { [weak app] in
+            try Task.checkCancellation()
+            guard app?.listeningAuthorizationID == authorization, app?.groupWorkAccess.allowsWork == true else { throw CancellationError() }
+        }, keep: app.uploadCache(scope: home), submit: { entry, api, check in
+            try check()
             let receipt = switch source {
-            case .task: try await api.sendTaskMessage(taskId, clientMessageId: pending.id, text: pending.text,
-                clientContext: pending.context, attachmentIds: pending.attachments.map(\.id), steer: true)
-            case .mainChat: try await api.sendMessage(clientMessageId: pending.id, text: pending.text,
-                clientContext: pending.context, attachmentIds: pending.attachments.map(\.id))
+            case .task: try await api.sendTaskMessage(taskId, clientMessageId: entry.id, text: entry.delivery.text,
+                clientContext: entry.context, attachmentIds: entry.readyFiles.map(\.id), steer: true)
+            case .mainChat: try await api.sendMessage(clientMessageId: entry.id, text: entry.delivery.text,
+                clientContext: entry.context, attachmentIds: entry.readyFiles.map(\.id))
             }
-            var accepted = pending
-            accepted.delivery?.apply(.receiptAccepted, receiptKey: receipt.submissionId, serverMessageId: receipt.messageId)
-            acceptedInputs.removeAll { $0.id == pending.id }
-            acceptedInputs.append(accepted)
-            var canPersist = true
-            if let key = pendingKey {
-                canPersist = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(PendingInput.self, from: $0) }?.id == pending.id
-                if canPersist { restoreSavedMessages() }
-                else if let raw = UserDefaults.standard.object(forKey: key), (raw as? Data).flatMap({ try? JSONDecoder().decode(PendingInput.self, from: $0) }) == nil { pendingStorageUnreadable = true }
-            }
-            if canPersist {
-                let persisted = saveAcceptedInputs()
-                if pendingInput?.id == pending.id { _ = savePending(persisted ? nil : accepted) }
-            }
-            guard token == operationID, !Task.isCancelled else { return }
-            isSending = false
-            messages.removeAll { $0.id == pending.id }
-            let effects = conversation.followed(receipt.submissionId)
-            show()
-            await follow(effects)
-        } catch {
-            guard token == operationID, !Task.isCancelled else { return }
-            var failed = pending
-            failed.delivery?.apply(.attemptFailed, attempt: pending.delivery?.attempt, code: (error as? InstantAPIError)?.code ?? "unconfirmed", retryable: true)
-            savePending(failed)
-            isSending = false
-            show()
-            await follow()
-        }
+            return ChatSend.Receipt(messageID: receipt.messageId, submissionID: receipt.submissionId)
+        }, accepted: { [weak self, weak app] entry in
+            guard let app, app.listeningAuthorizationID == authorization, let receipt = entry.receipt, let submission = receipt.submissionID else { return }
+            ChatTraceLinks.record(scope: scope, messageID: receipt.messageID, submissionID: submission)
+            guard let self, self.pageOpen, app.listeningScope == home else { return }
+            self.stop()
+            self.pageOpen = true
+            let following = self.conversation.followed(submission)
+            self.show("receipt")
+            self.followTask = Task { await self.follow(following) }
+        })
     }
 
     private func follow(_ initial: [StoreEffect] = []) async {
@@ -653,6 +904,13 @@ final class ConversationThreadModel {
             if !Task.isCancelled { status = "completed" }
         case .live(let api):
             let operation = operationID
+            defer {
+                if operation == operationID {
+                    feed.settle(conversation)
+                    listEvent = "settle"
+                    showTimeline()
+                }
+            }
             var effects = initial
             var failures = 0
             while !Task.isCancelled {
@@ -674,14 +932,18 @@ final class ConversationThreadModel {
                 }
                 failures = 0
                 connection = Self.connection(conversation.connection)
-                show()
+                show("read")
                 if !tailRead { tailRead = true }
                 var follow: [String] = []
                 for case .subscribe(let id) in effects where conversation.active.contains(id) && !follow.contains(id) { follow.append(id) }
                 effects = []
                 if follow.isEmpty {
                     // Every run this conversation follows stopped after repeated broken streams.
-                    if conversation.working { connection = .unreachable; return }
+                    if conversation.working {
+                        connection = .unreachable
+                        if operation == operationID { followTask = nil }
+                        return
+                    }
                     // A change noticed during this read: read again. Otherwise the next notice starts a new read.
                     if changedDuringFollow { changedDuringFollow = false; continue }
                     if operation == operationID { followTask = nil }
@@ -710,18 +972,22 @@ final class ConversationThreadModel {
                 conversation.streamUpdated(submissionId, now: Date().formatted(.iso8601), snapshot: StreamSnapshot(state))
                 connection = Self.connection(conversation.connection)
                 steps = state.done ? [] : state.steps
-                show()
+                show("stream")
+                if state.done, pageOpen, let app {
+                    if state.status == "failed" || !state.errors.isEmpty { app.appReview.showedError() }
+                    else if state.status == "completed", !state.aborted { app.appReview.completed(.task(taskId)) }
+                }
             }
             try Task.checkCancellation()
             effects = conversation.streamEnded(submissionId, outcome: .finished)
         } catch {
             let cancelled = Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
             effects = conversation.streamEnded(submissionId, outcome: cancelled ? .aborted : .broken)
-            if cancelled { show(); return nil }
+            if cancelled { show("stream"); return nil }
             connection = Self.connection(conversation.connection)
         }
         steps = []
-        show()
+        show("stream")
         return effects
     }
 
@@ -735,23 +1001,25 @@ final class ConversationThreadModel {
 
     /// Shows the store's messages, then input not yet accepted. The run is in progress while the
     /// store has an active run; otherwise the status is how the last reply ended.
-    private func show() {
-        // A message the store did not change keeps its converted value, so a delta changes one element (docs/ios-rendering.md rule 5).
-        var converted: [String: (source: StoreMessage, message: ChatMessage)] = [:]
-        let stored = conversation.messages.map { source in
-            let message = shownMessages[source.id].flatMap { $0.source == source ? $0.message : nil } ?? ChatMessage(source)
-            converted[source.id] = (source, message)
-            return message
-        }
-        shownMessages = converted
-        let local = (acceptedInputs + (pendingInput.map { [$0] } ?? [])).map { pending in
+    private func show(_ event: String = "update") {
+        listEvent = event
+        let stored = feed.read(conversation)
+        var local = (acceptedInputs + (pendingInput.map { [$0] } ?? [])).map { pending in
             var message = ChatMessage(id: pending.id, role: "user", text: pending.text, files: pending.attachments.map(\.deliveredFile), createdAt: ChatDayContext.parse(pending.context.currentDate))
             var delivery = pending.delivery ?? OutgoingDelivery(scope: pendingKey ?? taskId, clientId: pending.id, text: pending.text)
             if pending.delivery == nil { delivery.apply(.restored) }
             message.delivery = delivery
+            message.startsAgentTurn = true
+            if delivery.phase == .accepted, let id = delivery.receiptKey { message.trace = MessageTrace(turnId: nil, submissionId: id) }
             return message
         }
-        messages = ChatDeliveryProjection.project(stored.filter(\.isListed), local: local)
+        if let scope = outboxScope {
+            ChatTraceLinks.learn(stored, scope: scope)
+            app?.chatOutbox.reconcile(stored, scope: scope)
+            local += app?.chatOutbox.messages(scope) ?? []
+        }
+        feed.send(local, conversation)
+        showTimeline()
         let previous = acceptedInputs.count
         acceptedInputs.removeAll { pending in stored.contains { message in
             pending.delivery?.matches(.init(scope: pending.delivery!.scope, id: message.id, role: message.role, clientId: message.clientMessageId)) == true
@@ -759,10 +1027,15 @@ final class ConversationThreadModel {
         } }
         if previous != acceptedInputs.count { _ = saveAcceptedInputs() }
         if !hasOlderMessages, let first = conversation.messages.first { startedAt = parseDate(first.createdAt) }
-        guard !isSending else { return }
         if conversation.working { status = "in_progress"; return }
         let last = conversation.messages.last { $0.role == "assistant" }?.status
         status = last == "failed" ? "failed" : last == "cancelled" ? "cancelled" : "completed"
+    }
+
+    private func showTimeline() {
+        let shown = feed.rows()
+        messages = shown.messages
+        if replySlots != shown.slots { replySlots = shown.slots }
     }
 
     /// Shows what this iPhone stored at once, then reads the newest page, or the newest stored
@@ -774,7 +1047,7 @@ final class ConversationThreadModel {
             let cached = store.latest()
             conversation.restored(cached.map(StoreMessage.init))
             if let first = cached.first { hasOlderMessages = !store.reachedStart || !store.before(first.sequence, limit: 1).isEmpty }
-            show()
+            show("stored")
         }
         var effects: [StoreEffect] = []
         var after = store?.readAfter(conversation)
@@ -812,13 +1085,14 @@ final class ConversationThreadModel {
 
     /// Loads the page before the oldest visible message, from this iPhone when
     /// it has it and from the server otherwise.
-    func loadOlder() {
-        guard case .live(let api) = backend, hasOlderMessages, !isLoadingOlder,
+    func loadOlder(retry: Bool = false) {
+        guard case .live(let api) = backend, hasOlderMessages, !isLoadingOlder, retry || !olderHistoryFailed,
               let oldest = messages.compactMap(\.sequence).min() else { return }
         let store = store
         let read = UUID().uuidString
         conversation.readStarted(read)
         isLoadingOlder = true
+        olderHistoryFailed = false
         olderTask = Task { [self] in
             defer { isLoadingOlder = false; olderTask = nil }
             var older = store?.before(oldest) ?? []
@@ -831,12 +1105,13 @@ final class ConversationThreadModel {
                     serverHasOlder = page.hasMore
                     older = page.messages + older
                 } catch {
+                    if !Task.isCancelled { olderHistoryFailed = true }
                     if older.isEmpty { conversation.olderRead(read, messages: []); return }
                 }
             }
             guard !Task.isCancelled else { conversation.olderRead(read, messages: []); return }
             conversation.olderRead(read, messages: older.map(StoreMessage.init))
-            show()
+            show("older")
             let first = messages.compactMap(\.sequence).min() ?? oldest
             if let store { hasOlderMessages = !store.reachedStart || !store.before(first, limit: 1).isEmpty }
             else { hasOlderMessages = serverHasOlder }
@@ -859,7 +1134,7 @@ final class ConversationThreadModel {
             }
             keep(page, in: store)
             conversation.olderRead(read, messages: page.messages.map(StoreMessage.init))
-            show()
+            show("older")
         })
     }
 }

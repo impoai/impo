@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_games_title">小游戏</string>
+    <string name="mini_game_open_failed">无法打开这款游戏。</string>
+    <string name="mini_game_score">本局得分</string>
+    <string name="mini_game_downloading">正在下载游戏…</string>
+    <string name="mini_game_unavailable">这款游戏暂时无法打开。</string>
+    <string name="mini_game_play_again">再来一局</string>
+    <string name="mini_game_sent_to">已发送到 %1$s</string>
+    <string name="mini_game_send_score_to">发成绩到「%1$s」</string>
+    <string name="mini_game_send_score_to_group">把成绩发到群里</string>
+    <string name="mini_game_webview_fps">WebView %1$d 帧/秒</string>
+    <string name="mini_game_send_failed">成绩发送失败，请重试。</string>
+    <string name="mini_game_join">加入对局</string>
+    <string name="mini_game_play_now">开始游戏</string>
+    <string name="mini_game_play">开始游戏</string>
+    <string name="moments_update_suggestion">请更新应诺以打开这条建议。</string>
+    <string name="mini_game_start_group">发起群对局</string>
+    <string name="mini_game_new_round_notice">新开一局会邀请「%1$s」的成员，结束后自动把结果发到群里。</string>
+    <string name="mini_game_join_notice">对局结束后，结果会自动发到「%1$s」。</string>
+    <string name="mini_game_no_auto_share">成绩不会自动分享。</string>
+    <string name="mini_game_skip">不分享</string>
+    <string name="mini_game_camera_title">“%1$s”想使用相机</string>
+    <string name="mini_game_camera_body">游戏过程中，游戏能看到相机画面。画面只留在这部手机上，不会保存，也不会收录声音。</string>
+    <string name="mini_game_camera_use">使用相机</string>
+    <string name="mini_game_camera_off">应诺的相机权限已关闭</string>
+    <string name="mini_game_camera_off_body">“%1$s”想使用相机。你可以在系统设置中为应诺开启。</string>
+</resources>

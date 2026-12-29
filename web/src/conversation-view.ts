@@ -1,11 +1,12 @@
 import type { ConversationState } from "./api/conversation";
 import { needsMessageHydration, terminal } from "./api/types";
+import { unreadReply } from "./api/task-result";
 import type { Message } from "./api/types";
 import { quietReply } from "./gadget-conversation";
 
 /** The return-to-latest badge counts incoming agent replies, never user messages. */
 export function countsAsUnread(message: Message): boolean {
-  return message.role === "assistant" && !quietReply(message);
+  return unreadReply(message) && !quietReply(message);
 }
 
 /**
@@ -15,13 +16,27 @@ export function countsAsUnread(message: Message): boolean {
  */
 export class ConversationFeed {
   private listeners = new Set<() => void>();
-  constructor(private state: ConversationState) {}
+  private summaryListeners = new Set<() => void>();
+  private summary: ConversationSummary;
+  constructor(private state: ConversationState) {
+    this.summary = conversationSummary(state);
+  }
   get = () => this.state;
-  set(state: ConversationState) {
+  getSummary = () => this.summary;
+  set = (state: ConversationState) => {
     if (state === this.state) return;
     this.state = state;
+    const summary = conversationSummary(state, this.summary);
+    if (summary !== this.summary) {
+      this.summary = summary;
+      this.summaryListeners.forEach((listener) => listener());
+    }
     this.listeners.forEach((listener) => listener());
-  }
+  };
+  subscribeSummary = (listener: () => void) => {
+    this.summaryListeners.add(listener);
+    return () => { this.summaryListeners.delete(listener); };
+  };
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -35,7 +50,9 @@ export interface ConversationSummary {
   loading: boolean;
   recoveringEmpty: boolean;
   connection?: ConversationState["connection"];
+  syncStatus?: ConversationState["syncStatus"];
   conversationId?: string;
+  keptReadSequence?: number;
   title?: string;
   /** Active submission ids, joined: equal strings mean the same runs. */
   active: string;
@@ -45,6 +62,7 @@ export interface ConversationSummary {
   restoring: boolean;
   /** The highest sequence of a finished message, or 0. */
   newestFinished: number;
+  refreshingHistory: boolean;
   branch?: ConversationState["branch"];
   access?: ConversationState["access"];
 }
@@ -58,18 +76,23 @@ export function conversationSummary(
   for (const message of state.messages)
     if (terminal(message.status) && message.sequence > newestFinished)
       newestFinished = message.sequence;
+  const hasMessages = state.messages.length > 0 || !!state.gaps?.length;
+  const hasKeptHistory = state.keptReadSequence !== undefined && hasMessages;
   const next: ConversationSummary = {
-    loading: state.loading,
-    recoveringEmpty: !!state.recoveringEmpty,
+    loading: state.loading && !hasKeptHistory,
+    recoveringEmpty: !!state.recoveringEmpty && !hasKeptHistory,
     connection: state.connection,
+    syncStatus: state.syncStatus,
     conversationId: state.conversationId,
+    keptReadSequence: state.keptReadSequence,
     title: state.title,
     active: state.active.join(","),
     working: state.active.length > 0,
-    hasMessages: state.messages.length > 0,
+    hasMessages,
     restoring:
-      state.messages.length > 0 && state.messages.every(needsMessageHydration),
+      !hasKeptHistory && state.messages.length > 0 && state.messages.every(needsMessageHydration),
     newestFinished,
+    refreshingHistory: !!state.refreshingHistory,
     branch: state.branch,
     access: state.access,
   };
@@ -79,4 +102,8 @@ export function conversationSummary(
     )
     ? previous
     : next;
+}
+
+export function awaitingOpeningHistory(state: Pick<ConversationState, "catchingUp" | "keptReadSequence">) {
+  return !!state.catchingUp && state.keptReadSequence === undefined;
 }

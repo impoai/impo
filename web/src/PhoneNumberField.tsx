@@ -1,3 +1,5 @@
+import { useInterfaceLanguage } from "./i18n/react";
+import { t } from "./i18n/runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { Popover } from "@astryxdesign/core/Popover";
@@ -11,7 +13,7 @@ import {
   type CountryCode,
 } from "./phone-number";
 
-const locale = navigator.language || "en";
+
 
 /** Flag and calling code on the left, the national number on the right: the same field on every client. */
 export function PhoneNumberField({
@@ -27,51 +29,20 @@ export function PhoneNumberField({
   onEnter?(): void;
   autoFocus?: boolean;
 }) {
-  const all = useMemo(() => countries(locale), []);
-  const current = all.find((entry) => entry.code === country) ?? all[0];
-  const [picking, setPicking] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="phone-field">
       <span className="phone-field-label" id="phone-field-label">
-        Phone number
+        {t("phoneNumberField.phoneNumber")}
       </span>
       <div className="phone-field-row">
-        <Popover
-          isOpen={picking}
-          onOpenChange={setPicking}
-          placement="below"
-          alignment="start"
-          width={320}
-          padding={0}
-          label="Country or region"
-          content={
-            <CountryList
-              countries={all}
-              selected={country}
-              onSelect={(code) => {
-                setPicking(false);
-                onChange(code, typePhone(code, text).text);
-                input.current?.focus();
-              }}
-            />
-          }
-        >
-          {(trigger) => (
-            <button
-              {...trigger}
-              type="button"
-              className="phone-field-country"
-              aria-label={`Country or region: ${current.name} ${current.dial}`}
-            >
-              <span className="phone-field-flag" aria-hidden="true">
-                {current.flag}
-              </span>
-              <span>{current.dial}</span>
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-          )}
-        </Popover>
+        <CountryPicker
+          country={country}
+          onSelect={(code) => {
+            onChange(code, typePhone(code, text).text);
+            input.current?.focus();
+          }}
+        />
         <input
           ref={input}
           className="phone-field-number"
@@ -95,6 +66,49 @@ export function PhoneNumberField({
         />
       </div>
     </div>
+  );
+}
+
+export function CountryPicker({ country, onSelect }: { country: CountryCode; onSelect(code: CountryCode): void }) {
+  const { language } = useInterfaceLanguage();
+  const all = useMemo(() => countries(language), [language]);
+  const current = all.find((entry) => entry.code === country) ?? all[0];
+  const [picking, setPicking] = useState(false);
+  return (
+    <Popover
+      isOpen={picking}
+      onOpenChange={setPicking}
+      placement="below"
+      alignment="start"
+      width={320}
+      padding={0}
+      label={t("phoneNumberField.countryOrRegion")}
+      content={
+        <CountryList
+          countries={all}
+          selected={country}
+          onSelect={(code) => {
+            setPicking(false);
+            onSelect(code);
+          }}
+        />
+      }
+    >
+      {(trigger) => (
+        <button
+          {...trigger}
+          type="button"
+          className="phone-field-country"
+          aria-label={t("phoneNumberField.countryOrRegionNameDial", { name: current.name, dial: current.dial })}
+        >
+          <span className="phone-field-flag" aria-hidden="true">
+            {current.flag}
+          </span>
+          <span>{current.dial}</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      )}
+    </Popover>
   );
 }
 
@@ -143,8 +157,8 @@ function CountryList({
         <Search size={16} aria-hidden="true" />
         <input
           ref={search}
-          placeholder="Search countries"
-          aria-label="Search countries"
+          placeholder={t("phoneNumberField.searchCountries")}
+          aria-label={t("phoneNumberField.searchCountries")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -160,7 +174,7 @@ function CountryList({
         )}
         {rest.map(row)}
         {!pinned.length && !rest.length && (
-          <li className="country-empty">No matches</li>
+          <li className="country-empty">{t("phoneNumberField.noMatches")}</li>
         )}
       </ul>
     </div>
@@ -180,7 +194,7 @@ export function CodeField({
   return (
     <div className="phone-field">
       <span className="phone-field-label" id="code-field-label">
-        Code
+        {t("phoneNumberField.code")}
       </span>
       <input
         className="code-field"

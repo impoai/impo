@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_template_name_example">Ej.: Noche de juegos del fin de semana</string>
+    <string name="smart_group_cover_slogan">Un agente cerca de ti</string>
+    <string name="smart_group_personal_title">Este es tu propio Impo.</string>
+    <string name="smart_group_personal_body">Aquí solo estamos tú e Impo. Cuéntale lo que necesitas hacer o inicia Rewind para registrar tu día.</string>
+    <string name="smart_group_start_rewind">Iniciar Rewind</string>
+    <string name="smart_group_who_is_it_for">¿Para quién es?</string>
+    <string name="smart_group_audience_family">Familia</string>
+    <string name="smart_group_audience_friends">Amigos</string>
+    <string name="smart_group_audience_work">Trabajo</string>
+    <string name="smart_group_audience_club">Club</string>
+    <string name="smart_group_example_family">Los Smith</string>
+    <string name="smart_group_example_friends">Nuestros amigos</string>
+    <string name="smart_group_example_work">Nuestro equipo</string>
+    <string name="smart_group_example_club">Nuestro club</string>
+    <string name="smart_group_create_and_invite">Crear e invitar</string>
+    <string name="smart_group_invited_by">%1$s te invitó</string>
+    <string name="smart_group_invited">Estás invitado</string>
+    <string name="smart_group_moments_title">Momentos de este grupo</string>
+    <string name="group_rules_shared_chat">Todos los miembros del círculo pueden ver sus mensajes y archivos</string>
+    <string name="group_rules_private_join">Tus chats personales, fotos y Rewind siguen siendo privados</string>
+    <string name="group_rules_location_private">Tu ubicación se oculta hasta que la compartas</string>
+    <string name="group_rules_ask_logo">Toca el logo de Impo para preguntarle</string>
+    <string name="group_rules_ask_visible">Todos ven la pregunta y la respuesta</string>
+    <string name="group_rules_ask_return">Tócalo de nuevo para volver al chat</string>
+    <string name="group_rules_move_use">Todos en el grupo pueden usarlo</string>
+    <string name="group_rules_move_shares">Quienes tenían acceso compartido lo pierden</string>
+    <string name="group_rules_move_back">No puedes volver a moverlo a Personal</string>
+    <string name="group_rules_photos_visible">Todos en el grupo ven las fotos que compartes</string>
+    <string name="group_rules_photos_ask">Pueden preguntarle a Impo sobre ellas</string>
+    <string name="group_rules_photos_originals">Los originales quedan en tu teléfono</string>
+    <string name="group_rules_moments_empty">Aquí aparece lo importante para este grupo.</string>
+    <string name="group_rules_moments_connect">Conecta un calendario o correo</string>
+    <string name="group_rules_managers_only">Solo el propietario y los administradores pueden cambiar esto</string>
+    <string name="group_rules_connections">Todos en el grupo pueden usar estas apps con Impo</string>
+    <string name="group_rules_logins">Todos en el grupo pueden pedirle a Impo que inicie sesión con estas cuentas</string>
+    <string name="group_rules_language">Solo para este grupo</string>
+    <string name="group_rules_knowledge">Todos en el grupo pueden verlo y editarlo</string>
+    <string name="group_rules_location_on">Todos en el grupo te ven en el mapa</string>
+    <string name="group_rules_location_off">Nadie en el grupo ve tu ubicación</string>
+    <string name="group_rules_delete">Borra todo el contenido del grupo para todos. No se puede deshacer.</string>
+    <string name="group_rules_invite_access">Cualquiera con el código puede unirse hasta el %1$s.</string>
+</resources>

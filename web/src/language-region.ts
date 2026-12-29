@@ -1,40 +1,19 @@
 // Account language and region (contracts/client-protocol.md, "Language and region").
-// The interface language is per client and never leaves the device.
 import { useEffect, useRef } from "react";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { saveProfile, useSession } from "./session";
 import type { Profile, ProfileRegion } from "./api/types";
 
-export const accountLanguages = [
-  { tag: "en-US", name: "English" },
-  { tag: "zh-CN", name: "简体中文" },
-  { tag: "zh-TW", name: "繁體中文" },
-  { tag: "ja-JP", name: "日本語" },
-  { tag: "ko-KR", name: "한국어" },
-  { tag: "es-ES", name: "Español" },
-  { tag: "fr-FR", name: "Français" },
-  { tag: "de-DE", name: "Deutsch" },
-  { tag: "pt-BR", name: "Português" },
-] as const;
+import { interfaceLanguages, matchInterfaceLanguage } from "./i18n/languages";
+import { interfaceLanguage } from "./i18n/runtime";
+
+export const accountLanguages = interfaceLanguages;
 
 export const languageName = (tag: string) =>
   accountLanguages.find((language) => language.tag === tag)?.name ?? tag;
 
-/** Maps a device language to the account list: Chinese by script, then region; others by language subtag. */
-export function matchLanguage(tag: string | undefined): string {
-  const parts = (tag ?? "").replaceAll("_", "-").toLowerCase().split("-");
-  if (parts[0] === "zh")
-    return parts.includes("hant") ||
-      (!parts.includes("hans") &&
-        parts.some((part) => ["tw", "hk", "mo"].includes(part)))
-      ? "zh-TW"
-      : "zh-CN";
-  return (
-    accountLanguages.find(
-      (language) => language.tag.split("-")[0].toLowerCase() === parts[0],
-    )?.tag ?? "en-US"
-  );
-}
+export const matchLanguage = (tag: string | undefined) =>
+  matchInterfaceLanguage(tag ? [tag] : []);
 
 export interface DeviceRegion {
   language: string | undefined;
@@ -90,7 +69,7 @@ export function withAlso(
 }
 
 /** A region format's name, such as "English (United States)". */
-export function localeName(tag: string, displayLocale?: string) {
+export function localeName(tag: string, displayLocale: string = interfaceLanguage()) {
   try {
     return (
       new Intl.DisplayNames(displayLocale, {
@@ -108,7 +87,7 @@ export function localeName(tag: string, displayLocale?: string) {
  * login session and the next one after the window returns to the foreground.
  * A failed load never syncs, so a lookup error cannot overwrite the account.
  */
-export function useRegionSync(profile: UseQueryResult<Profile>) {
+export function useRegionSync(profile: UseQueryResult<Profile>, enabled = true) {
   const { api } = useSession();
   const cache = useQueryClient();
   // 0 asks for the next successful load; undefined means nothing is due.
@@ -134,6 +113,7 @@ export function useRegionSync(profile: UseQueryResult<Profile>) {
   }, []);
   useEffect(() => {
     if (
+      !enabled ||
       !profile.data ||
       !profile.isSuccess ||
       due.current === undefined ||
@@ -147,5 +127,5 @@ export function useRegionSync(profile: UseQueryResult<Profile>) {
     saveProfile(api, cache, patch, () => mounted.current).catch((error) =>
       console.warn("Language and region sync failed", error),
     );
-  }, [api, cache, profile.data, profile.isSuccess, profile.dataUpdatedAt]);
+  }, [api, cache, enabled, profile.data, profile.isSuccess, profile.dataUpdatedAt]);
 }

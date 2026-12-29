@@ -1,5 +1,9 @@
 package ai.impo.ui
 
+import ai.impo.appQuantity
+import ai.impo.appString
+import androidx.compose.ui.res.stringResource
+import ai.impo.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -87,11 +91,11 @@ internal fun needsLinksPrompt(state: AppState, includeDevelopment: Boolean = fal
         modifier = Modifier.testTag("links.prompt")) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 22.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             BrandTile(56.dp)
-            PageHeading("Help me get to know you.", subtitle = "Share a public profile or two. ${state.profile.assistantName} will look you up and tailor its suggestions to what you do. Only public pages are read.")
+            PageHeading(stringResource(R.string.profile_links_help_me_get_to_know), subtitle = stringResource(R.string.profile_links_share_a_public_profile_or, state.profile.agentName))
             ProfileLinksForm(draft, { draft = it }, enabled = !busy)
             ErrorNotice(state.errors["profile"])
-            PrimaryCapsule(if (saving) "Saving…" else "Save", { saving = true; vm.saveLinks(draft) { onDone() } }, Modifier.testTag("links.prompt.save"), enabled = !draft.isEmpty && !busy)
-            QuietCapsule("Not now", { vm.skipLinksPrompt(); onDone() }, Modifier.testTag("links.prompt.skip"), enabled = !saving)
+            PrimaryCapsule(if (saving) stringResource(R.string.common_saving) else stringResource(R.string.common_save), { saving = true; vm.saveLinks(draft) { onDone() } }, Modifier.testTag("links.prompt.save"), enabled = !draft.isEmpty && !busy)
+            QuietCapsule(stringResource(R.string.common_not_now), { vm.skipLinksPrompt(); onDone() }, Modifier.testTag("links.prompt.skip"), enabled = !saving)
         }
     }
     LaunchedEffect(state.errors["profile"]) { if (state.errors["profile"] != null) saving = false }
@@ -100,12 +104,15 @@ internal fun needsLinksPrompt(state: AppState, includeDevelopment: Boolean = fal
 internal val profileLinksSaver get() = linksSaver
 
 internal fun researchStatusText(assistant: String, research: ProfileResearch): String = when (research.kind) {
-    ProfileResearch.Status.PENDING, ProfileResearch.Status.RUNNING -> "$assistant is looking you up to personalize its help…"
-    ProfileResearch.Status.COMPLETED -> if (research.found == false) "Nothing public matched these links yet. Add another profile or look again later." else {
+    ProfileResearch.Status.PENDING, ProfileResearch.Status.RUNNING -> appString(R.string.profile_links_1_s_is_looking_you, assistant)
+    ProfileResearch.Status.COMPLETED -> if (research.found == false) appString(R.string.profile_links_nothing_public_matched_these_links) else {
         val day = research.completedAt?.let { runCatching { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.parse(it).atZone(ZoneId.systemDefault())) }.getOrNull() }
-        "$assistant looked you up${if (day != null) " on $day" else ""}: ${research.facts.size} facts saved in Memory."
+        appQuantity(R.plurals.profile_research_facts, research.facts.size, research.facts.size).let { facts ->
+            if (day == null) appString(R.string.profile_research_summary, assistant, facts)
+            else appString(R.string.profile_research_summary_dated, assistant, day, facts)
+        }
     }
-    ProfileResearch.Status.FAILED -> "$assistant could not look you up this time. Edit a link or look again."
+    ProfileResearch.Status.FAILED -> appString(R.string.profile_links_1_s_could_not_look, assistant)
     ProfileResearch.Status.NONE -> ""
 }
 
@@ -115,11 +122,11 @@ internal fun researchStatusText(assistant: String, research: ProfileResearch): S
     if (research.inProgress) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("chat.research.progress"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Forest)
-            Text("$assistantName is getting to know you from your links…", style = MaterialTheme.typography.labelMedium, color = Muted)
+            Text(stringResource(R.string.profile_links_1_s_is_getting_to, assistantName), style = MaterialTheme.typography.labelMedium, color = Muted)
         }
     } else if (research.kind == ProfileResearch.Status.COMPLETED && research.suggestions.isNotEmpty()) {
         Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Based on what I found about you", style = MaterialTheme.typography.titleLarge, color = Ink)
+            Text(stringResource(R.string.profile_links_based_on_what_i_found), style = MaterialTheme.typography.titleLarge, color = Ink)
             research.summary?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Muted, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             research.suggestions.forEachIndexed { index, suggestion ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled) { choose(research, index) }

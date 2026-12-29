@@ -1,3 +1,4 @@
+import { t } from "./language";
 import type { DesktopState } from '../../contracts/desktop';
 import { HELPER_NAME, type MacHelper } from './native/mac-helper';
 
@@ -64,7 +65,7 @@ export class ComputerUseLifecycle {
 
   async ensure(): Promise<void> {
     if (this.recovery) return this.recovery;
-    if (!await this.helper.ready()) throw new Error(`${HELPER_NAME} could not start. ${this.helper.failure()}`);
+    if (!await this.helper.ready()) throw new Error(t("desktop.computerUseLifecycle.helperNameCouldNotStart", { HELPER_NAME, otherValue: this.helper.failure() }));
     await this.helper.status();
   }
 
@@ -74,7 +75,7 @@ export class ComputerUseLifecycle {
     const operation = (async () => {
       await previous?.catch(() => undefined);
       await recovery;
-      if (session !== this.session) throw new Error('Computer session changed');
+      if (session !== this.session) throw new Error(t("desktop.computerUseLifecycle.computerSessionChanged"));
       await request();
     })();
     const pending = operation.finally(() => { if (this.permissionRequest === pending) this.permissionRequest = undefined; });
@@ -91,13 +92,13 @@ export class ComputerUseLifecycle {
   /** A fresh process sees updated Screen Recording grants. Never interrupt a Rewind. */
   recover(): Promise<void> {
     if (this.recovery) return this.recovery;
-    if (this.recordingActive()) return Promise.reject(new Error('Finish the current Rewind before restarting Impo Computer Use.'));
+    if (this.recordingActive()) return Promise.reject(new Error(t("desktop.computerUseLifecycle.finishCurrentRewindBeforeRestarting")));
     const request = this.permissionRequest, session = this.session;
     const recovery = (async () => {
       if (request) await request.catch(() => undefined);
-      if (session !== this.session) throw new Error('Computer session changed');
-      if (this.recordingActive()) throw new Error('Finish the current Rewind before restarting Impo Computer Use.');
-      if (!await this.helper.restart()) throw new Error(`${HELPER_NAME} could not restart. ${this.helper.failure()}`);
+      if (session !== this.session) throw new Error(t("desktop.computerUseLifecycle.computerSessionChanged"));
+      if (this.recordingActive()) throw new Error(t("desktop.computerUseLifecycle.finishCurrentRewindBeforeRestarting"));
+      if (!await this.helper.restart()) throw new Error(t("desktop.computerUseLifecycle.helperNameCouldNotRestart", { HELPER_NAME, otherValue: this.helper.failure() }));
       await this.helper.status();
     })();
     this.recovery = recovery.finally(() => { this.recovery = undefined; });

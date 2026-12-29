@@ -34,6 +34,15 @@ export const materialColors = {
   warning: ["#975424", "#F0B689"],
 } satisfies Record<string, [string, string]>;
 
+export const chapterTones = [
+  ["#1E7A4C", "#7CD3A4"], ["#B23A8A", "#F08AD0"], ["#B9601A", "#F2A867"],
+  ["#1F63B8", "#7FB4F5"], ["#6A47B8", "#B59CF0"],
+] as const;
+
+export const connectorLogoColors = [
+  "#365E47", "#355783", "#694B82", "#8A4C51", "#7B522A", "#326366", "#664D43", "#4E586C",
+] as const;
+
 export const interfaceFallbacks =
   'BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica, "Apple Color Emoji", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol"';
 export const interfaceFont = `-apple-system, ${interfaceFallbacks}`;

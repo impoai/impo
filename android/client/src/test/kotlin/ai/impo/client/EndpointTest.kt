@@ -90,8 +90,7 @@ class EndpointTest {
             server.enqueue(MockResponse().setBody("""{"segment":{"id":"record","clientSegmentId":"client-segment","startedAt":"now","endedAt":"later","status":"transcribed","transcript":""}}""")); assertEquals("record", client.updateEchoLabel("record", "Home").id)
             server.enqueue(MockResponse().setBody("""{"status":"deleted"}""")); client.deleteEchoRecord("record")
             server.enqueue(MockResponse().setBody("""{"batchId":"batch","sequence":1,"status":"new_future_state"}""")); assertEquals("new_future_state", client.batchStatus("batch").status)
-            server.enqueue(MockResponse().setResponseCode(202).setBody("""{"status":"retry_requested"}""")); client.retryBatch("batch")
-            val requests = (1..9).map { server.takeRequest() }
+            val requests = (1..8).map { server.takeRequest() }
             assertEquals(setOf("timeZone"), requests[0].requestUrl!!.queryParameterNames)
             assertEquals(setOf("ids"), requests[2].requestUrl!!.queryParameterNames)
             assertEquals(setOf("limit", "cursor", "direction"), requests[3].requestUrl!!.queryParameterNames)

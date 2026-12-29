@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forward_action">転送</string>
+    <string name="forward_to">転送先</string>
+    <string name="forward_my_impo">自分のImpo</string>
+    <string name="forward_selected_count">%1$d件を選択中</string>
+    <string name="forward_message_count">%1$d件のメッセージ</string>
+    <string name="forward_delete_title">%1$d件のメッセージを削除しますか？</string>
+    <string name="forward_delete_one_title">このメッセージを削除しますか？</string>
+    <string name="forward_delete_body">削除すると、誰もこれらのメッセージを見られなくなります。</string>
+    <string name="forward_failed">転送できませんでした。もう一度お試しください。</string>
+    <string name="forward_files_dropped">最初の8件のファイルだけを追加しました。</string>
+    <string name="forward_limit">一度に転送できるのは30件までです。</string>
+    <string name="forward_forwarding">転送中…</string>
+    <string name="forward_opening">開いています…</string>
+    <string name="forward_sent_to">%1$sに送信しました</string>
+    <string name="forward_continue_my_impo">自分のImpoで続ける</string>
+    <string name="group_picture_title">サークルの画像</string>
+    <string name="group_picture_faces">メンバーの写真を使う</string>
+    <string name="group_picture_change">サークルの画像を変更</string>
+    <string name="group_picture_invalid">この画像は使えません。別の画像を選んでください。</string>
+    <string name="group_picture_files">ファイルを選ぶ</string>
+</resources>

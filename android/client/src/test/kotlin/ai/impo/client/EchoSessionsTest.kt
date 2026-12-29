@@ -50,18 +50,12 @@ class EchoSessionsTest {
             catch (expected: ApiException) { assertEquals("session_conflict", expected.code) }
         }
     }
-    @Test fun existingOnlyIsSerializedWithoutChangingTheSessionIdentity() = runBlocking {
-        MockWebServer().use { server ->
-            val client = ImpoClient(server.url("/").toString(), StaticTokenProvider("alice", "alice"), true)
-            val id = "6d3f7a9e-2b4c-4d8e-9f10-1a2b3c4d5e6f"
-            server.enqueue(MockResponse().setBody("""{"session":{"id":"$id","startedAt":"2026-11-06T10:00:00Z","status":"ended"}}"""))
-            client.startEchoSession(id, Instant.parse("2026-11-06T10:00:00Z"), Instant.parse("2026-11-06T11:00:00Z"), "UTC", existingOnly = true)
-            val request = server.takeRequest()
-            assertEquals("POST", request.method); assertEquals("/api/v1/listening/sessions", request.path)
-            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-            assertEquals(true, body["existingOnly"]!!.jsonPrimitive.boolean)
-            assertEquals(id, body["sessionId"]!!.jsonPrimitive.content)
-        }
+    @Test fun aSessionDecodesWithoutTheRemovedSpeakerPassFields() {
+        val session = ProtocolJson.decodeFromString<EchoSession>("""{"id":"s","startedAt":"t","status":"summarized","transcriptionUsage":{"version":1,"coverage":"complete","confirmedMilliseconds":60000,"realtimeMilliseconds":60000,"confirmedRequests":2,"models":["m"]},"speakerLabels":{"revision":3,"items":[]}}""")
+        assertEquals(0L, session.transcriptionUsage!!.speakerMilliseconds); assertEquals(0, session.transcriptionUsage!!.rejectedRequests)
+        assertEquals(0, session.speakerLabels!!.passRevision); assertNull(session.speakers)
+        assertEquals(RewindTranscriptionUsage(coverage = "complete", confirmedMilliseconds = 60_000, realtimeMilliseconds = 60_000, confirmedRequests = 2,
+            models = listOf("m")), session.transcriptionUsage)
     }
 
     @Test fun notesAndRecordsCarryTheOptionalSessionId() {

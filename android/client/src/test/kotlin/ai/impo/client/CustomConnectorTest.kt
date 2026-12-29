@@ -43,4 +43,11 @@ class CustomConnectorTest {
             assertEquals("DELETE", server.takeRequest().method)
         } finally { server.shutdown() }
     }
+
+    @Test fun skippedToolsAreReadAndAbsentFieldMeansNone() {
+        val row = """"toolkit":"mcp_1","kind":"custom_mcp","name":"Files","status":"connected","toolCount":2"""
+        val current = ProtocolJson.decodeFromString<Connector>("""{$row,"skippedTools":[{"name":"bad tool","reason":"invalid_name"},{"name":"search","reason":"duplicate_name"}]}""")
+        assertEquals(listOf(SkippedTool("bad tool", "invalid_name"), SkippedTool("search", "duplicate_name")), current.skippedTools)
+        assertTrue(ProtocolJson.decodeFromString<Connector>("{$row}").skippedTools.isEmpty())
+    }
 }

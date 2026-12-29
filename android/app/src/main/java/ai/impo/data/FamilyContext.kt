@@ -1,5 +1,10 @@
 package ai.impo.data
 
+import ai.impo.R
+import ai.impo.interfaceList
+import ai.impo.appQuantity
+import ai.impo.appString
+import ai.impo.title
 import ai.impo.client.OwnerContext
 
 // The active context on this device (contracts/family.md, Active context).
@@ -11,7 +16,7 @@ internal fun profileClosesFamily(context: ActiveContext?, saved: AccountProfileS
 
 /** The device policies a person sets for their phone; they stay the same in every context. */
 internal fun UserSettings.withDevicePolicies(from: UserSettings): UserSettings = copy(
-    wifiOnly = from.wifiOnly, recordingLocation = from.recordingLocation,
+    recordingLocation = from.recordingLocation,
     calendarEnabled = from.calendarEnabled, healthEnabled = from.healthEnabled, contactsEnabled = from.contactsEnabled,
 )
 
@@ -47,16 +52,16 @@ internal class ContextProfilePreferences(private val base: ProfilePreferences, p
     /** "2 Rewind recordings and 1 message from The Smiths haven't synced." */
     val summary: String get() {
         val parts = listOfNotNull(
-            rewinds.takeIf { it > 0 }?.let { "$it Rewind ${if (it == 1) "recording" else "recordings"}" },
-            messages.takeIf { it > 0 }?.let { "$it ${if (it == 1) "message" else "messages"}" })
-        val verb = if (rewinds + messages == 1) "hasn't" else "haven't"
-        return "${parts.joinToString(" and ")} from ${name.trim().ifEmpty { "your group" }} $verb synced."
+            rewinds.takeIf { it > 0 }?.let { appQuantity(R.plurals.group_waiting_recordings, it, it) },
+            messages.takeIf { it > 0 }?.let { appQuantity(R.plurals.group_waiting_messages, it, it) })
+        return appQuantity(R.plurals.group_waiting_summary, rewinds + messages, interfaceList(parts),
+            name.trim().ifEmpty { appString(R.string.group_settings_your_group) })
     }
     private val one: Boolean get() = rewinds + messages == 1
     /** The card's second sentence. */
-    val keptNote: String get() = if (one) "It stays on this phone until you retry or delete it." else "They stay on this phone until you retry or delete them."
+    val keptNote: String get() = appString(if (one) R.string.group_waiting_kept else R.string.group_waiting_kept_multiple)
     /** The Delete confirmation's detail. */
-    val deleteDetail: String get() = "$summary Deleting removes ${if (one) "it" else "them"} from this phone. ${if (one) "It" else "They"} never reached the group and can't be recovered."
+    val deleteDetail: String get() = appString(if (one) R.string.group_waiting_delete else R.string.group_waiting_delete_multiple, summary)
 }
 /** What losing a Family leaves behind: a record only when something is still waiting; it replaces an older one. */
 internal fun strandedAfterLoss(existing: List<StrandedFamily>, lost: StrandedFamily): List<StrandedFamily> =

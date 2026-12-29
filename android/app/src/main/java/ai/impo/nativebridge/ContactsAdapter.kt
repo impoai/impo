@@ -1,5 +1,7 @@
 package ai.impo.nativebridge
 
+import ai.impo.appString
+import ai.impo.R
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -27,7 +29,7 @@ internal class ContactsAdapter(private val context: Context) {
     /** `Website` has no framework label helper; these mirror its type constants. */
     private fun websiteLabel(type: Int, custom: String?): String? = when (type) {
         Website.TYPE_CUSTOM -> custom; Website.TYPE_HOMEPAGE -> "Homepage"; Website.TYPE_BLOG -> "Blog"; Website.TYPE_PROFILE -> "Profile"
-        Website.TYPE_HOME -> "Home"; Website.TYPE_WORK -> "Work"; Website.TYPE_FTP -> "FTP"; Website.TYPE_OTHER -> "Other"; else -> null
+        Website.TYPE_HOME -> appString(R.string.common_home); Website.TYPE_WORK -> "Work"; Website.TYPE_FTP -> "FTP"; Website.TYPE_OTHER -> "Other"; else -> null
     }
 
     suspend fun search(arguments: JsonElement): JsonObject {

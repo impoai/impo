@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import type { Measurement, Runtime } from "@impoai/agenui-web";
@@ -77,7 +78,7 @@ async function loadRuntime() {
       credentials: "omit",
     }).then((response) => {
       if (!response.ok)
-        throw new Error("Could not load the interactive renderer");
+        throw new Error(t("generatedUISurface.thisInteractiveContentCouldNot"));
       return response.arrayBuffer();
     }),
     import("@impoai/agenui-web"),

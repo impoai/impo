@@ -34,3 +34,53 @@ export function personalSessionToken(
     return getToken({ skipCache: refresh });
   };
 }
+
+export type KeptLogin = { account: string; sessionId: string };
+const keptLoginKey = "impo:kept-login";
+
+export function readKeptLogin(storage: Pick<Storage, "getItem"> | undefined): KeptLogin | undefined {
+  try {
+    const value = JSON.parse(storage?.getItem(keptLoginKey) ?? "null");
+    if (typeof value?.account === "string" && typeof value.sessionId === "string" &&
+        /^[\w-]{1,128}$/.test(value.account) && /^[\w-]{1,128}$/.test(value.sessionId))
+      return { account: value.account, sessionId: value.sessionId };
+  } catch {}
+}
+
+export function writeKeptLogin(login: KeptLogin | undefined, storage: Pick<Storage, "setItem" | "removeItem"> | undefined) {
+  try {
+    if (login) storage?.setItem(keptLoginKey, JSON.stringify(login));
+    else storage?.removeItem(keptLoginKey);
+  } catch {}
+}
+
+export const matchesLogin = (a: KeptLogin, b: KeptLogin) => a.account === b.account && a.sessionId === b.sessionId;
+
+export type PushRevocation = { installationId: string; registrationId: string };
+export type PendingSignOut = KeptLogin & { push?: PushRevocation };
+export const signOutKey = (sessionId: string) => `impo:sign-out:${sessionId}`;
+
+export function readPendingSignOut(storage: Pick<Storage, "getItem"> | undefined, identity: KeptLogin): PendingSignOut | undefined {
+  try {
+    const value = JSON.parse(storage?.getItem(signOutKey(identity.sessionId)) ?? "null");
+    if (value && matchesLogin(value, identity)) {
+      const push = value.push;
+      return typeof push?.installationId === "string" && typeof push.registrationId === "string"
+        ? { ...identity, push: { installationId: push.installationId, registrationId: push.registrationId } }
+        : identity;
+    }
+  } catch {}
+}
+
+export function keepPendingSignOut(storage: Pick<Storage, "setItem" | "removeItem"> | undefined, work: PendingSignOut, done = false) {
+  try {
+    const key = signOutKey(work.sessionId);
+    if (done) storage?.removeItem(key);
+    else storage?.setItem(key, JSON.stringify(work));
+  } catch {}
+}
+
+export function clerkRestoreDecision(loaded: boolean, status: string, account?: string | null, sessionId?: string | null) {
+  if (!loaded || status !== "ready") return "keep";
+  return account && sessionId ? "signed-in" : "signed-out";
+}

@@ -84,6 +84,6 @@ enum PhoneNumbers {
 
     /// A mobile example in national format, used as the placeholder.
     static func example(_ region: String) -> String {
-        utility.getFormattedExampleNumber(forCountry: region, ofType: .mobile, withFormat: .national, withPrefix: false) ?? "Phone number"
+        utility.getFormattedExampleNumber(forCountry: region, ofType: .mobile, withFormat: .national, withPrefix: false) ?? String(localized: "Phone number")
     }
 }

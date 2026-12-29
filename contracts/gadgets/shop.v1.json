@@ -1,0 +1,15 @@
+{
+ "version": 1,
+ "products": [
+  {
+   "id": "tennis-dog",
+   "languages": ["zh"],
+   "name": "网球小狗",
+   "summary": "AI 智能机器狗，会陪练、会互动、可编程",
+   "price": "¥369 起",
+   "seller": "乐丫丫数智科技",
+   "image": "https://impo.ai/gadgets/shop/v1/tennis-dog.jpg",
+   "url": "https://impo.ai/gadgets/shop/v1/tennis-dog/"
+  }
+ ]
+}

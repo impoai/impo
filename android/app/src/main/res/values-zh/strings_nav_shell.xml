@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_shell_chat">聊天</string>
+    <string name="nav_shell_more">更多</string>
+    <string name="nav_shell_search_groups">搜索群</string>
+    <string name="nav_shell_join_with_code">用邀请码加入</string>
+    <string name="nav_shell_create_or_join">创建或加入圈子</string>
+    <string name="nav_shell_just_you">只有你</string>
+    <string name="nav_shell_just_you_and_1">只有你和%1$s</string>
+    <string name="nav_shell_people_with_agent_2">%1$s · %2$s在群里</string>
+    <string name="nav_shell_with_agent_1">智能体：%1$s</string>
+    <string name="nav_shell_me_detail">账户、通知、语言</string>
+    <string name="nav_shell_me_settings">我的设置</string>
+    <string name="nav_shell_groups">群</string>
+    <string name="nav_shell_clear_search">清除搜索内容</string>
+    <string name="nav_shell_no_matching_groups">没有找到符合条件的群</string>
+    <string name="nav_shell_group_invitations">圈子邀请</string>
+    <string name="nav_shell_back_to_groups">返回群列表</string>
+    <string name="nav_shell_members_invite">成员与邀请</string>
+    <string name="nav_shell_agent_settings">智能体设置</string>
+    <string name="nav_shell_rewind_recording">正在录制回放</string>
+    <string name="nav_shell_agent_working_1">%1$s正在处理任务</string>
+    <string name="nav_shell_one_task_running_1">1 项任务进行中 · %1$s</string>
+    <string name="nav_shell_tasks_running_2">%1$d 项任务进行中 · %2$s</string>
+    <string name="nav_shell_new_task_replies_1">任务有新回复 · %1$s</string>
+    <string name="nav_shell_agent_settings_1">%1$s设置</string>
+    <string name="nav_shell_sign_in_failed">无法登录，请再试一次。</string>
+    <string name="nav_shell_app_language">界面语言</string>
+    <string name="nav_shell_app_language_name">简体中文</string>
+    <string name="nav_shell_app_language_footer">更改应诺的界面语言。</string>
+    <string name="nav_shell_app_language_footer_phone">应诺界面使用这台手机的语言，可在手机的「设置」中更改。</string>
+    <string name="nav_shell_no_invites">暂无邀请</string>
+    <string name="nav_shell_reply_language">回复语言</string>
+    <string name="nav_shell_reply_language_detail">智能体回复时使用的语言。</string>
+    <string name="nav_shell_also_understands">也能听懂</string>
+    <string name="nav_shell_also_understands_detail">语音输入也能识别这些语言。</string>
+    <string name="nav_shell_personal_region_detail">这些设置适用于你的个人智能体。地区决定日期和数字的格式，时区决定动态的生成时间。</string>
+    <string name="nav_shell_location_sets_city">你提出请求时，会设置个人智能体的城市。回放期间也会添加地点。坐标只保存在你的手机上。</string>
+    <string name="nav_shell_invite_to_start_chatting">邀请成员加入后即可开始聊天。</string>
+    <string name="nav_shell_agent_speaking">应诺正在说话</string>
+    <string name="nav_shell_minimize_rewind_controls">缩小回放控制</string>
+    <string name="nav_shell_expand_rewind_controls">展开回放控制</string>
+</resources>

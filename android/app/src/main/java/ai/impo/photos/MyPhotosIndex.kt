@@ -1,5 +1,7 @@
 package ai.impo.photos
 
+import ai.impo.appString
+import ai.impo.R
 import ai.impo.BuildConfig
 import android.content.Context
 import android.database.ContentObserver
@@ -585,21 +587,21 @@ data class PhotoSearchPage(val matches: List<Match> = emptyList(), val total: In
             val plan = response.plan
             val matches = response.results.map { result ->
                 val reason = when {
-                    !result.matchedText.isNullOrEmpty() -> "Text in the photo: “${result.matchedText!!.take(60)}”"
-                    result.relevance != null && result.labels.isNotEmpty() -> "Shows ${result.labels.first().lowercase()}"
-                    result.relevance != null -> "Looks like “${plan.visualText}”"
+                    !result.matchedText.isNullOrEmpty() -> appString(R.string.my_photos_index_text_in_the_photo_1, result.matchedText!!.take(60))
+                    result.relevance != null && result.labels.isNotEmpty() -> appString(R.string.my_photos_index_shows_1_s, result.labels.first().lowercase())
+                    result.relevance != null -> appString(R.string.my_photos_index_looks_like_1_s, plan.visualText)
                     else -> null
                 }
                 Match(result.assetID, reason, result.duplicates.size)
             }
             val read = buildList {
                 addAll(plan.placeNames)
-                plan.unknownPlace?.let { add("no photos in $it") }
-                plan.dayRanges.take(2).forEach { add(it.label.ifEmpty { if (it.start == it.end) it.start else "${it.start} to ${it.end}" }) }
+                plan.unknownPlace?.let { add(appString(R.string.my_photos_index_no_photos_in_1_s, it)) }
+                plan.dayRanges.take(2).forEach { add(it.label.ifEmpty { if (it.start == it.end) it.start else appString(R.string.my_photos_index_1_s_to_2_s, it.start, it.end) }) }
                 addAll(plan.includeKinds.map { if (it == MediaKind.photo) "photos" else if (it == MediaKind.video) "videos" else "screenshots" }.sorted())
                 if (plan.favoritesOnly) add("favorites")
                 if (plan.selfie == true) add("selfies")
-                if (plan.groupOfPeople) add("with people")
+                if (plan.groupOfPeople) add(appString(R.string.my_photos_index_with_people))
             }
             return PhotoSearchPage(matches, response.totalCount, read.takeIf { it.isNotEmpty() }?.joinToString(" · "))
         }

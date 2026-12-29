@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_save_to_photos">Guardar en Fotos</string>
+    <string name="image_saved">Guardado</string>
+    <string name="image_save_failed">No se pudo guardar la imagen. Intenta de nuevo.</string>
+    <string name="image_save_denied">Permite que Impo agregue fotos en Configuración y luego intenta de nuevo.</string>
+    <string name="image_open_qr_code">Abrir código QR</string>
+    <string name="image_code_open_link">¿Abrir este enlace?</string>
+    <string name="image_code_text">Texto del código QR</string>
+    <string name="group_event_you_joined">Te uniste al grupo</string>
+    <string name="group_event_joined">%1$s se unió al grupo</string>
+    <string name="group_event_you_owner">Ahora eres el propietario del grupo</string>
+    <string name="group_event_owner">%1$s es ahora el propietario del grupo</string>
+    <string name="group_event_you_renamed">Cambiaste el nombre del grupo a “%1$s”</string>
+    <string name="group_event_renamed">%1$s cambió el nombre del grupo a “%2$s”</string>
+    <string name="report_action">Denunciar</string>
+    <string name="report_this_group">Denunciar este grupo</string>
+    <string name="report_reason_harassment">Acoso</string>
+    <string name="report_reason_illegal">Contenido ilegal</string>
+    <string name="report_reason_spam">Spam</string>
+    <string name="report_reason_other">Otros</string>
+    <string name="report_why">¿Por qué lo denuncias?</string>
+    <string name="report_note_hint">Añade una nota (opcional)</string>
+    <string name="report_submit">Enviar</string>
+    <string name="report_team_only">Solo el equipo de Impo ve las denuncias.</string>
+    <string name="report_received">Gracias, recibimos tu denuncia.</string>
+</resources>

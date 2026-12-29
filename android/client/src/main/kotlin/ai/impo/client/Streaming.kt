@@ -57,19 +57,27 @@ class SseParser(private val maximumEventBytes: Int = 1_048_576) {
 }
 @Serializable data class ToolState(val toolCallId: String, val name: String, val input: JsonElement, val output: JsonElement? = null, val error: String? = null)
 @Serializable data class DeviceRequest(val schemaVersion: Int, val invocationId: String, val toolCallId: String, val deviceId: String, val expiresAt: String)
+sealed interface StepActivity {
+    data class Text(val value: String) : StepActivity
+    data class Command(val command: String) : StepActivity
+    data class Tool(val name: String) : StepActivity
+    data class Search(val query: String) : StepActivity
+    data object Thinking : StepActivity
+    data object Update : StepActivity
+}
+
 @Serializable data class StreamStep(val id: String, val kind: String, val title: String, val status: String, val detail: String? = null, val result: String? = null) {
-    /** Recover the action summary from older servers that send category-only titles. */
-    val activitySummary: String get() {
+    val activity: StepActivity get() {
         fun oneLine(value: String) = value.trim().replace(Regex("\\s+"), " ")
         val label = oneLine(title)
         val context = oneLine(detail.orEmpty())
-        if (context.isEmpty()) return label
-        return when (kind to label.lowercase()) {
-            "command" to "run command" -> "Running " + oneLine(detail.orEmpty().lineSequence().firstOrNull { it.isNotBlank() }.orEmpty())
-            "tool" to "use tool" -> "Using $context"
-            "search" to "search the web" -> "Searching the web: $context"
-            "reasoning" to "thinking", "reasoning" to "thinking…", "note" to "update" -> context
-            else -> label
+        return when (kind to label.lowercase(java.util.Locale.ROOT)) {
+            "command" to "run command" -> StepActivity.Command(oneLine(detail.orEmpty().lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()))
+            "tool" to "use tool" -> StepActivity.Tool(context)
+            "search" to "search the web" -> StepActivity.Search(context)
+            "reasoning" to "thinking", "reasoning" to "thinking…" -> if (context.isEmpty()) StepActivity.Thinking else StepActivity.Text(context)
+            "note" to "update" -> if (context.isEmpty()) StepActivity.Update else StepActivity.Text(context)
+            else -> StepActivity.Text(label)
         }
     }
 }

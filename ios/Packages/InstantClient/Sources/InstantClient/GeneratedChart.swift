@@ -8,7 +8,7 @@ public struct GeneratedChart: Decodable, Sendable {
     public let series: [Series]
     public var count: Int { series.first?.data.count ?? 0 }
     public func label(_ index: Int) -> String { xAxis?[index] ?? series.first?.data[index].label ?? String(index + 1) }
-    public func name(_ index: Int) -> String { series[index].name.flatMap { $0.isEmpty ? nil : $0 } ?? "Series \(index + 1)" }
+    public func name(_ index: Int) -> String { series[index].name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Series \(String(describing: index + 1))", bundle: .module) }
     public static func parse(type: String, data: Data) -> GeneratedChart? {
         guard ["line", "bar", "pie", "donut"].contains(type),
               let chart = try? JSONDecoder().decode(Self.self, from: data), chart.series.count <= 8,

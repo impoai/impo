@@ -50,6 +50,6 @@ public struct ClientAction: Codable, Equatable, Sendable, Identifiable {
         guard capability == "impo_open_link", let host = targetURL?.host?.lowercased() else { return false }
         return host == "youtu.be" || host == "youtube.com" || host.hasSuffix(".youtube.com")
     }
-    public var title: String { capability == "impo_navigate" ? "Get directions" : isVideo ? "Open video" : "Open link" }
+    public var title: String { capability == "impo_navigate" ? String(localized: "Get directions", bundle: .module) : isVideo ? String(localized: "Open video", bundle: .module) : String(localized: "Open link", bundle: .module) }
     public var detail: String { capability == "impo_navigate" ? parameters["destination"]?.string ?? "" : targetURL?.host ?? "" }
 }

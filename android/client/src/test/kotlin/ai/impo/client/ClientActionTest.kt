@@ -33,7 +33,7 @@ class ClientActionTest {
         val part = reducer.state.tools.single().part()
         val history = ConversationMessage("message", "assistant", 1, "", "completed", "2026-10-03T00:00:00Z", listOf(part, part))
         assertEquals(1, history.actions.size)
-        assertEquals("Open video", history.actions.single().title)
+        assertTrue(history.actions.single().isVideo)
         assertTrue(reducer.state.deviceRequests.isEmpty())
         assertTrue(history.copy(role = "user").actions.isEmpty())
         assertNull(ClientAction.from("cloud_tool", output()))

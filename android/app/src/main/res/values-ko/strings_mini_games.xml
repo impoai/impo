@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_games_title">미니 게임</string>
+    <string name="mini_game_open_failed">이 게임을 열 수 없어요.</string>
+    <string name="mini_game_score">점수</string>
+    <string name="mini_game_downloading">게임 다운로드 중…</string>
+    <string name="mini_game_unavailable">지금은 이 게임을 이용할 수 없습니다.</string>
+    <string name="mini_game_play_again">한 번 더</string>
+    <string name="mini_game_sent_to">%1$s에 보냈어요</string>
+    <string name="mini_game_send_score_to">%1$s에 점수 보내기</string>
+    <string name="mini_game_send_score_to_group">그룹에 점수 보내기</string>
+    <string name="mini_game_webview_fps">WebView %1$d fps</string>
+    <string name="mini_game_send_failed">점수를 보내지 못했어요. 다시 시도하세요.</string>
+    <string name="mini_game_join">게임 참가</string>
+    <string name="mini_game_play_now">게임 시작</string>
+    <string name="mini_game_play">플레이</string>
+    <string name="moments_update_suggestion">이 추천을 열려면 Impo를 업데이트하세요.</string>
+    <string name="mini_game_start_group">그룹 대전 시작</string>
+    <string name="mini_game_new_round_notice">새 게임을 시작하면 「%1$s」에 초대장이 전송되고, 게임이 끝나면 결과가 자동으로 공유돼요.</string>
+    <string name="mini_game_join_notice">게임이 끝나면 결과가 「%1$s」에 자동으로 공유돼요.</string>
+    <string name="mini_game_no_auto_share">점수는 자동으로 공유되지 않아요.</string>
+    <string name="mini_game_skip">공유하지 않기</string>
+    <string name="mini_game_camera_title">“%1$s”에서 카메라를 사용하려고 해요</string>
+    <string name="mini_game_camera_body">플레이하는 동안 게임이 카메라 화면을 사용해요. 화면은 이 휴대폰에만 머물고 저장되지 않아요. 소리는 사용하지 않아요.</string>
+    <string name="mini_game_camera_use">카메라 사용</string>
+    <string name="mini_game_camera_off">Impo의 카메라가 꺼져 있어요</string>
+    <string name="mini_game_camera_off_body">“%1$s”에서 카메라를 사용하려고 해요. 설정에서 Impo의 카메라를 켤 수 있어요.</string>
+</resources>

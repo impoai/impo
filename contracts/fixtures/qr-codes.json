@@ -1,0 +1,22 @@
+{
+  "generator": "swift scripts/generate-qr-fixtures.swift contracts/fixtures",
+  "cases": [
+    { "name": "invite card", "image": "qr-invite-card.png", "codes": ["https://impo.ai/join/ABCD-EF23"], "expected": { "action": "invite", "value": "ABCD-EF23" } },
+    { "name": "invite card at 640 px", "image": "qr-invite-card-640.png", "codes": ["https://impo.ai/join/ABCD-EF23"], "expected": { "action": "invite", "value": "ABCD-EF23" } },
+    { "name": "plain URL", "image": "qr-url.png", "codes": ["https://example.com/menu?table=4"], "expected": { "action": "link", "value": "https://example.com/menu?table=4" } },
+    { "name": "text", "image": "qr-text.png", "codes": ["Table 4: order at the counter"], "expected": { "action": "text", "value": "Table 4: order at the counter" } },
+    { "name": "no code", "image": "qr-none.png", "codes": [], "expected": null },
+    { "name": "two codes, the invite second", "image": "qr-two-codes.png", "codes": ["https://example.com/a", "https://impo.ai/join/WXYZ-2345"], "expected": { "action": "invite", "value": "WXYZ-2345" } },
+    { "name": "two links take the first", "codes": ["https://example.com/first", "https://example.com/second"], "expected": { "action": "link", "value": "https://example.com/first" } },
+    { "name": "the app's invite link", "codes": ["ai.impo://join?code=abcd-ef23"], "expected": { "action": "invite", "value": "ABCD-EF23" } },
+    { "name": "www invite link", "codes": ["https://www.impo.ai/join/abcdef23"], "expected": { "action": "invite", "value": "ABCD-EF23" } },
+    { "name": "an impo.ai page that is not an invite", "codes": ["https://impo.ai/download"], "expected": { "action": "link", "value": "https://impo.ai/download" } },
+    { "name": "a join link with an impossible code", "codes": ["https://impo.ai/join/OOOO-1111"], "expected": { "action": "link", "value": "https://impo.ai/join/OOOO-1111" } },
+    { "name": "plain http", "codes": ["http://example.com"], "expected": { "action": "link", "value": "http://example.com" } },
+    { "name": "spaces around a link", "codes": ["  https://example.com/x\n"], "expected": { "action": "link", "value": "https://example.com/x" } },
+    { "name": "mail address", "codes": ["mailto:hello@example.com"], "expected": { "action": "text", "value": "mailto:hello@example.com" } },
+    { "name": "script", "codes": ["javascript:alert(1)"], "expected": { "action": "text", "value": "javascript:alert(1)" } },
+    { "name": "Wi-Fi", "codes": ["WIFI:T:WPA;S:Cafe;P:guest1234;;"], "expected": { "action": "text", "value": "WIFI:T:WPA;S:Cafe;P:guest1234;;" } },
+    { "name": "an empty code is skipped", "codes": ["", "https://example.com/next"], "expected": { "action": "link", "value": "https://example.com/next" } }
+  ]
+}

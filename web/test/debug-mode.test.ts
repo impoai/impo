@@ -11,27 +11,12 @@ Object.assign(globalThis, {
     removeItem: (key: string) => values.delete(key),
   },
 });
-const { debugMode, debugTapCounter } = await import("../src/debug-mode.ts");
+const { debugMode } = await import("../src/debug-mode.ts");
 const { ImpoClient } = await import("../src/api/client.ts");
 const { ConversationController } = await import("../src/api/conversation.ts");
 const { MemoryConversationCache } = await import(
   "../src/api/conversation-cache.ts"
 );
-
-test("seven taps within two seconds of each other switch Debug mode", (t) => {
-  values.clear();
-  let now = 10_000;
-  t.mock.method(Date, "now", () => now);
-  const tap = debugTapCounter();
-  for (let i = 0; i < 6; i++, now += 1500) assert.equal(tap(), undefined);
-  now += 1000; // a pause longer than two seconds starts the count again
-  for (let i = 0; i < 6; i++, now += 100) assert.equal(tap(), undefined);
-  assert.equal(tap(), true);
-  assert.equal(debugMode.enabled(), true);
-  for (let i = 0; i < 6; i++) assert.equal(tap(), undefined);
-  assert.equal(tap(), false);
-  assert.equal(debugMode.enabled(), false);
-});
 
 test("conversation reads ask for usage only while Debug mode is on", async () => {
   values.clear();
@@ -54,7 +39,7 @@ test("conversation reads ask for usage only while Debug mode is on", async () =>
   debugMode.setEnabled(false);
   assert.deepEqual(paths, [
     `/api/v1/conversation?beforeSequence=${Number.MAX_SAFE_INTEGER}&limit=10`,
-    "/api/v1/tasks/t/conversation?afterSequence=4&limit=10&usage=true",
+    "/api/v1/tasks/t/conversation?afterSequence=4&limit=100&usage=true",
   ]);
 });
 
@@ -95,7 +80,7 @@ test("Debug mode hydrates cached Main Chat and task replies, including older cac
           conversationId: "c",
           messages: page.map((m) =>
             m.role === "assistant" && url.searchParams.has("usage")
-              ? { ...m, usage }
+              ? { ...m, usage, trace: { turnId: `turn_${m.id}`, submissionId: "s" } }
               : m,
           ),
           activeSubmissions: [],
@@ -119,6 +104,10 @@ test("Debug mode hydrates cached Main Chat and task replies, including older cac
       assert.equal(requests.at(-1)!.searchParams.get("afterSequence"), "20");
       assert.equal(controller.state.messages.filter((m) => m.usage).length, 5);
       assert.deepEqual(controller.state.messages.at(-1)!.usage, usage);
+      assert.deepEqual(controller.state.messages.at(-1)!.trace, {
+        turnId: "turn_m30",
+        submissionId: "s",
+      });
       // The immutable cache still contains the original content without debug metadata.
       assert.equal(
         (await cache.latest()).some((m) => m.usage),

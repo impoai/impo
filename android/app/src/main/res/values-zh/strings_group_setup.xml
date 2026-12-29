@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_setup_every_day">每天 %1$s</string>
+    <string name="group_setup_every_weekdays">每%1$s %2$s</string>
+    <string name="group_setup_scene_question">你们想一起做什么？</string>
+    <string name="group_setup_scene_text">为这个圈子的智能体选择一个角色。之后可以随时调整它的任务和技能。</string>
+    <string name="group_setup_role">应诺的角色</string>
+    <string name="group_setup_show_all">展开全部</string>
+    <string name="group_setup_apps">要连接的应用</string>
+    <string name="group_setup_after_setup">设置后连接</string>
+    <string name="group_setup_change_later">之后可以在圈子设置里修改。</string>
+    <string name="group_setup_setting_up">正在设置…</string>
+    <string name="group_setup_other_scenes">换个场景</string>
+    <string name="group_setup_apply">一键设置</string>
+    <string name="group_setup_unfinished">圈子已创建。你可以重新设置智能体，也可以跳过这一步。</string>
+    <string name="group_setup_skip">跳过设置</string>
+    <string name="group_setup_ready">圈子已创建</string>
+    <string name="group_setup_done_title">圈子的智能体已就绪</string>
+    <string name="group_setup_done_detail">应诺会按计划执行任务，把进展发到圈子里。</string>
+    <string name="group_setup_schedule_limit">这个圈子已有 10 个触发器，无法再添加。</string>
+    <string name="group_setup_schedule_failed">未添加，请到“自动任务”里再试。</string>
+    <string name="group_setup_skill_added">技能已加入文件</string>
+    <string name="group_setup_skill_kept">已在这个圈子里</string>
+    <string name="group_setup_connect_apps">连接应用</string>
+    <string name="group_setup_connect_footer">请用自己的账号连接，也可以稍后在圈子的「应用」中连接。</string>
+    <string name="group_setup_all_set">设置好了</string>
+    <string name="group_setup_open_chat">打开圈子</string>
+    <string name="group_setup_with_scene">用场景一键设置</string>
+</resources>

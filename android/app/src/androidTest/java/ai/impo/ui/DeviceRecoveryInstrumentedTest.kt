@@ -8,16 +8,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import ai.impo.client.ClientNotice
 import ai.impo.client.DeviceRecovery
 import ai.impo.client.DeviceRecoveryState
 import ai.impo.data.Appearance
 import org.junit.Assert.assertEquals
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class) class DeviceRecoveryInstrumentedTest {
     @get:Rule val compose = createComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private val request = DeviceRecovery("request", "main", "reply", "phone", "impo_get_health_summary",
         "Continue reading Health", "Read the Health records you requested.", "pending", "2026-10-16T00:00:00Z", "2026-10-23T00:00:00Z")
 
@@ -37,9 +40,10 @@ import org.junit.runner.RunWith
         var continued = 0; var reviewed = 0
         val state = mutableStateOf(DeviceRecoveryState(listOf(request), loaded = true))
         val appearance = mutableStateOf(Appearance.Light)
+        val capable = mutableStateOf(true)
         compose.setContent { ImpoTheme(appearance.value) {
             Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding().padding(vertical = 24.dp)) {
-                state.value.recoveries.forEach { DeviceRecoveryLine(it, state.value, "phone", true, { continued++ }, {}, { reviewed++ }) }
+                state.value.recoveries.forEach { DeviceRecoveryLine(it, state.value, "phone", true, { continued++ }, {}, { reviewed++ }, canContinue = capable.value) }
             }
         } }
         for (mode in listOf(Appearance.Light, Appearance.Dark)) {
@@ -47,12 +51,15 @@ import org.junit.runner.RunWith
             compose.onNodeWithTag("device-recovery.continue.request").assertIsEnabled()
             saveAppearanceScreenshot("device-recovery-${mode.value}.png")
         }
+        compose.onNodeWithTag("device-recovery.access.request").assertDoesNotExist()
         compose.onNodeWithTag("device-recovery.continue.request").assertIsEnabled().performClick()
         compose.runOnIdle {
             assertEquals(1, continued)
-            state.value = state.value.copy(actionErrors = mapOf("request" to "Review this device's Health permissions in Connections."))
+            state.value = state.value.copy(actionErrors = mapOf("request" to ClientNotice.Server("Review this device's Health permissions in Connections.")))
+            capable.value = false
         }
         compose.onNodeWithText("Review this device's Health permissions in Connections.").assertIsDisplayed()
+        compose.onNodeWithTag("device-recovery.continue.request").assertIsNotEnabled()
         compose.onNodeWithText("Review access").performClick()
         compose.runOnIdle { assertEquals(1, reviewed); state.value = state.value.copy(recoveries = emptyList(), actionErrors = emptyMap()) }
         compose.onNodeWithTag("device-recovery.request").assertDoesNotExist()

@@ -1,3 +1,7 @@
+import { interfaceDate, interfaceLanguage, interfaceTime, t } from "./i18n/runtime";
+
+const deviceTimeZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export function messageDate(createdAt: unknown) {
   if (typeof createdAt !== "string") return undefined;
   // API timestamps are instants, not locale-dependent dates. Date's permissive
@@ -24,10 +28,6 @@ export function messageDate(createdAt: unknown) {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-// en-US short dates ("Sep 30, 2026") from local fields: a list renders every row's
-// separator per update, and an Intl.DateTimeFormat per call costs more than the row.
-const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /** Calendar grouping follows the reader's local time, including DST boundaries. */
 export function messageDay(
   createdAt: string | null | undefined,
@@ -47,26 +47,54 @@ export function messageDay(
     key: day,
     label:
       day === key(now)
-        ? "Today"
+        ? t("messageTime.today")
         : day === key(yesterday)
-          ? "Yesterday"
-          : `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`,
+          ? t("messageTime.yesterday")
+          : interfaceDate(date, { month: "short", day: "numeric", year: "numeric", timeZone: deviceTimeZone() }),
   };
 }
 
-/** Unknown timestamps do not break a known day's run or create a date. */
-export function messageDaySeparator(
+export type HourCycle = "h11" | "h12" | "h23" | "h24";
+
+const localDayNumber = (date: Date) =>
+  Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+
+function timeLabel(date: Date, daysAgo: number, thisYear: number, hourCycle: "h12" | "h23", timeZone: string) {
+  const time = interfaceTime(date, { hour: "numeric", minute: "2-digit", hourCycle, timeZone });
+  if (daysAgo <= 0) return time;
+  if (daysAgo === 1) return t("messageTime.yesterdayTime", { time });
+  if (daysAgo <= 6)
+    return t("messageTime.weekday", { day: interfaceDate(date, { weekday: "long", timeZone }), time });
+  const day = interfaceDate(date, {
+    month: "numeric",
+    day: "numeric",
+    timeZone,
+    ...(date.getFullYear() !== thisYear ? { year: "numeric" } : {}),
+  });
+  return t("common.timeAndDate", { date: day, time });
+}
+
+export function messageTimeLabels(
   messages: readonly { createdAt?: string | null }[],
-  index: number,
-  now = new Date(),
-) {
-  const day = messageDay(messages[index]?.createdAt, now);
-  if (!day) return undefined;
-  for (let previous = index - 1; previous >= 0; previous--) {
-    const known = messageDay(messages[previous].createdAt, now);
-    if (known) return known.key === day.key ? undefined : day;
-  }
-  return day;
+  now: Date,
+  hourCycle: HourCycle,
+): (string | undefined)[] {
+  const today = localDayNumber(now);
+  const thisYear = now.getFullYear();
+  const timeZone = deviceTimeZone();
+  const displayCycle = hourCycle === "h11" || hourCycle === "h12" ? "h12" : "h23";
+  let labelAt = 0;
+  let labelDay: number | undefined;
+  return messages.map((message) => {
+    const date = messageDate(message.createdAt);
+    if (!date) return undefined;
+    const at = date.getTime();
+    const day = localDayNumber(date);
+    if (day === labelDay && at - labelAt < 300_000) return undefined;
+    labelAt = at;
+    labelDay = day;
+    return timeLabel(date, today - day, thisYear, displayCycle, timeZone);
+  });
 }
 
 /** Calendar arithmetic, rather than 24 hours, handles both DST transitions. */
@@ -74,12 +102,23 @@ export function nextLocalMidnight(now: Date) {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
 }
 
-export function localCalendarRevision(now: Date) {
-  return [
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    now.getTimezoneOffset(),
-    Intl.DateTimeFormat().resolvedOptions().timeZone,
-  ].join(":");
+export type MessageCalendar = { now: Date; hourCycle: HourCycle; revision: string };
+
+export function localCalendar(now = new Date()): MessageCalendar {
+  const { timeZone, hourCycle = "h23" } = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+  }).resolvedOptions();
+  return {
+    now,
+    hourCycle,
+    revision: [
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      now.getTimezoneOffset(),
+      timeZone,
+      hourCycle,
+      interfaceLanguage(),
+    ].join(":"),
+  };
 }

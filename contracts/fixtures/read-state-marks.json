@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "about": "contracts/read-state.md, Marks: every client computes these counts with one function and runs every case. For each case also check mainChat + sidebar = total and that the spaces counts add up to total.",
+  "about": "contracts/read-state.md, Marks: every client computes these counts with one function and runs every case. For each case also check mainChat + sidebar = total (plus the open space's own count when it is muted) and that the counts of the spaces that are not muted add up to total. A case's optional todayNew lists the spaces whose Today has new posts (each space's todayNew; a space not listed has false). A case's optional muted lists the Groups the person muted (each space's muted): such a space counts on its own row and, while it is open, on its own entries, never in otherSpaces, otherSpacesNew or total. otherSpacesMark and sidebarButtonMark are the marks of \"Other spaces\" and of the sidebar button (closed, More without its dot): \"none\", \"dot\" or the count. On every case, with More's dot false and true, also check the Paths invariant: any other space's Spaces page row marked, unless that space is muted => otherSpacesMark is not none; otherSpacesMark not none, or More's dot, or sidebar > 0 => sidebarButtonMark is not none; a mark is a count exactly when its count is above 0.",
   "cases": [
     {
       "name": "A Conversation's unread shows on the sidebar button, not only on its row",
@@ -11,7 +11,8 @@
         { "sessionId": "task-1", "ownerId": "personal", "taskId": "t1", "place": "conversation", "unreadCount": 1 }
       ],
       "expect": {
-        "mainChat": 1, "gadgets": 0, "conversations": 1, "otherSpaces": 0, "sidebar": 1, "total": 2,
+        "mainChat": 1, "gadgets": 0, "conversations": 1, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 1, "total": 2,
+        "otherSpacesMark": "none", "sidebarButtonMark": 1,
         "spaces": { "personal": 2, "family-a": 0 },
         "sessions": { "main-p": 1, "task-1": 1 }
       }
@@ -24,7 +25,8 @@
         { "sessionId": "task-1", "ownerId": "personal", "taskId": "t1", "place": "conversation", "unreadCount": 1 }
       ],
       "expect": {
-        "mainChat": 0, "gadgets": 0, "conversations": 1, "otherSpaces": 0, "sidebar": 1, "total": 1,
+        "mainChat": 0, "gadgets": 0, "conversations": 1, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 1, "total": 1,
+        "otherSpacesMark": "none", "sidebarButtonMark": 1,
         "spaces": { "personal": 1 },
         "sessions": { "task-1": 1 }
       }
@@ -38,7 +40,8 @@
         { "sessionId": "task-1", "ownerId": "personal", "taskId": "t1", "place": "conversation", "unreadCount": 3 }
       ],
       "expect": {
-        "mainChat": 0, "gadgets": 2, "conversations": 3, "otherSpaces": 0, "sidebar": 5, "total": 5,
+        "mainChat": 0, "gadgets": 2, "conversations": 3, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 5, "total": 5,
+        "otherSpacesMark": "none", "sidebarButtonMark": 5,
         "spaces": { "personal": 5 },
         "sessions": { "gadget-1": 2, "task-1": 3 }
       }
@@ -52,7 +55,8 @@
         { "sessionId": "task-b", "ownerId": "family-b", "taskId": "t3", "place": "conversation", "unreadCount": 1 }
       ],
       "expect": {
-        "mainChat": 0, "gadgets": 0, "conversations": 0, "otherSpaces": 4, "sidebar": 4, "total": 4,
+        "mainChat": 0, "gadgets": 0, "conversations": 0, "otherSpaces": 4, "otherSpacesNew": false, "sidebar": 4, "total": 4,
+        "otherSpacesMark": 4, "sidebarButtonMark": 4,
         "spaces": { "personal": 0, "family-a": 3, "family-b": 1 },
         "sessions": { "main-a": 3, "task-b": 1 }
       }
@@ -67,7 +71,8 @@
         { "sessionId": "shared-gadget", "ownerId": "personal", "taskId": "t5", "place": "gadget", "unreadCount": 1 }
       ],
       "expect": {
-        "mainChat": 0, "gadgets": 0, "conversations": 1, "otherSpaces": 3, "sidebar": 4, "total": 4,
+        "mainChat": 0, "gadgets": 0, "conversations": 1, "otherSpaces": 3, "otherSpacesNew": false, "sidebar": 4, "total": 4,
+        "otherSpacesMark": 3, "sidebarButtonMark": 4,
         "spaces": { "personal": 3, "family-a": 1 },
         "sessions": { "task-a": 1, "main-p": 2, "shared-gadget": 1 }
       }
@@ -81,7 +86,8 @@
         { "sessionId": "gadget-a", "ownerId": "family-a", "taskId": "t6", "place": "gadget", "unreadCount": 1 }
       ],
       "expect": {
-        "mainChat": 4, "gadgets": 1, "conversations": 0, "otherSpaces": 0, "sidebar": 1, "total": 5,
+        "mainChat": 4, "gadgets": 1, "conversations": 0, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 1, "total": 5,
+        "otherSpacesMark": "none", "sidebarButtonMark": 1,
         "spaces": { "personal": 0, "family-a": 5 },
         "sessions": { "main-a": 4, "gadget-a": 1 }
       }
@@ -95,7 +101,8 @@
         { "sessionId": "main-p", "ownerId": "personal", "taskId": null, "place": "mainChat", "unreadCount": 1 }
       ],
       "expect": {
-        "mainChat": 1, "gadgets": 0, "conversations": 0, "otherSpaces": 0, "sidebar": 0, "total": 1,
+        "mainChat": 1, "gadgets": 0, "conversations": 0, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 0, "total": 1,
+        "otherSpacesMark": "none", "sidebarButtonMark": "none",
         "spaces": { "personal": 1 },
         "sessions": { "main-p": 1 }
       }
@@ -110,7 +117,8 @@
         { "sessionId": "task-2", "ownerId": "personal", "taskId": "t2", "place": "conversation", "unreadCount": 0 }
       ],
       "expect": {
-        "mainChat": 100, "gadgets": 0, "conversations": 100, "otherSpaces": 0, "sidebar": 100, "total": 200,
+        "mainChat": 100, "gadgets": 0, "conversations": 100, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 100, "total": 200,
+        "otherSpacesMark": "none", "sidebarButtonMark": 100,
         "spaces": { "personal": 200 },
         "sessions": { "main-p": 100, "task-1": 100 }
       }
@@ -124,9 +132,117 @@
         { "sessionId": "task-1", "ownerId": "personal", "taskId": "t1", "unreadCount": 1 }
       ],
       "expect": {
-        "mainChat": 2, "gadgets": 0, "conversations": 1, "otherSpaces": 0, "sidebar": 1, "total": 3,
+        "mainChat": 2, "gadgets": 0, "conversations": 1, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 1, "total": 3,
+        "otherSpacesMark": "none", "sidebarButtonMark": 1,
         "spaces": { "personal": 3 },
         "sessions": { "main-p": 2, "task-1": 1 }
+      }
+    },
+    {
+      "name": "Only new posts in another space: Other spaces and the sidebar button show a dot, the badge stays 0",
+      "open": "personal",
+      "spaces": ["personal", "family-a", "family-b"],
+      "todayNew": ["family-a"],
+      "sessions": [],
+      "expect": {
+        "mainChat": 0, "gadgets": 0, "conversations": 0, "otherSpaces": 0, "otherSpacesNew": true, "sidebar": 0, "total": 0,
+        "otherSpacesMark": "dot", "sidebarButtonMark": "dot",
+        "spaces": { "personal": 0, "family-a": 0, "family-b": 0 },
+        "sessions": {}
+      }
+    },
+    {
+      "name": "New posts in the open space are not another space's",
+      "open": "family-a",
+      "spaces": ["personal", "family-a"],
+      "todayNew": ["family-a"],
+      "sessions": [
+        { "sessionId": "main-p", "ownerId": "personal", "taskId": null, "place": "mainChat", "unreadCount": 1 }
+      ],
+      "expect": {
+        "mainChat": 0, "gadgets": 0, "conversations": 0, "otherSpaces": 1, "otherSpacesNew": false, "sidebar": 1, "total": 1,
+        "otherSpacesMark": 1, "sidebarButtonMark": 1,
+        "spaces": { "personal": 1, "family-a": 0 },
+        "sessions": { "main-p": 1 }
+      }
+    },
+    {
+      "name": "A Group's visible reply failure counts and a silent gadget reply leaves no mark",
+      "open": "family-a",
+      "spaces": ["personal", "family-a"],
+      "sessions": [
+        { "sessionId": "group-main", "ownerId": "family-a", "taskId": null, "place": "mainChat", "unreadCount": 1 },
+        { "sessionId": "silent-gadget", "ownerId": "personal", "taskId": "t7", "place": "gadget", "unreadCount": 0 }
+      ],
+      "expect": {
+        "mainChat": 1, "gadgets": 0, "conversations": 0, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 0, "total": 1,
+        "otherSpacesMark": "none", "sidebarButtonMark": "none",
+        "spaces": { "personal": 0, "family-a": 1 },
+        "sessions": { "group-main": 1 }
+      }
+    },
+    {
+      "name": "A muted Group counts on its own row only: not in Other spaces and not in the badge",
+      "open": "personal",
+      "spaces": ["personal", "family-a", "family-b"],
+      "muted": ["family-a"],
+      "sessions": [
+        { "sessionId": "main-p", "ownerId": "personal", "taskId": null, "place": "mainChat", "unreadCount": 1 },
+        { "sessionId": "main-a", "ownerId": "family-a", "taskId": null, "place": "mainChat", "unreadCount": 3 },
+        { "sessionId": "main-b", "ownerId": "family-b", "taskId": null, "place": "mainChat", "unreadCount": 2 }
+      ],
+      "expect": {
+        "mainChat": 1, "gadgets": 0, "conversations": 0, "otherSpaces": 2, "otherSpacesNew": false, "sidebar": 2, "total": 3,
+        "otherSpacesMark": 2, "sidebarButtonMark": 2,
+        "spaces": { "personal": 1, "family-a": 3, "family-b": 2 },
+        "sessions": { "main-p": 1, "main-a": 3, "main-b": 2 }
+      }
+    },
+    {
+      "name": "Only a muted Group has unread: nothing outside it is marked and the badge is 0",
+      "open": "personal",
+      "spaces": ["personal", "family-a"],
+      "muted": ["family-a"],
+      "sessions": [
+        { "sessionId": "main-a", "ownerId": "family-a", "taskId": null, "place": "mainChat", "unreadCount": 5 },
+        { "sessionId": "task-a", "ownerId": "family-a", "taskId": "t8", "place": "conversation", "unreadCount": 1 }
+      ],
+      "expect": {
+        "mainChat": 0, "gadgets": 0, "conversations": 0, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 0, "total": 0,
+        "otherSpacesMark": "none", "sidebarButtonMark": "none",
+        "spaces": { "personal": 0, "family-a": 6 },
+        "sessions": { "main-a": 5, "task-a": 1 }
+      }
+    },
+    {
+      "name": "Inside a muted Group its own entries count, the badge does not, and other spaces still do",
+      "open": "family-a",
+      "spaces": ["personal", "family-a"],
+      "muted": ["family-a"],
+      "sessions": [
+        { "sessionId": "main-a", "ownerId": "family-a", "taskId": null, "place": "mainChat", "unreadCount": 4 },
+        { "sessionId": "task-a", "ownerId": "family-a", "taskId": "t8", "place": "conversation", "unreadCount": 1 },
+        { "sessionId": "main-p", "ownerId": "personal", "taskId": null, "place": "mainChat", "unreadCount": 2 }
+      ],
+      "expect": {
+        "mainChat": 4, "gadgets": 0, "conversations": 1, "otherSpaces": 2, "otherSpacesNew": false, "sidebar": 3, "total": 2,
+        "otherSpacesMark": 2, "sidebarButtonMark": 3,
+        "spaces": { "personal": 2, "family-a": 5 },
+        "sessions": { "main-a": 4, "task-a": 1, "main-p": 2 }
+      }
+    },
+    {
+      "name": "A muted Group's new posts give Other spaces no dot",
+      "open": "personal",
+      "spaces": ["personal", "family-a", "family-b"],
+      "muted": ["family-a"],
+      "todayNew": ["family-a"],
+      "sessions": [],
+      "expect": {
+        "mainChat": 0, "gadgets": 0, "conversations": 0, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 0, "total": 0,
+        "otherSpacesMark": "none", "sidebarButtonMark": "none",
+        "spaces": { "personal": 0, "family-a": 0, "family-b": 0 },
+        "sessions": {}
       }
     },
     {
@@ -135,7 +251,8 @@
       "spaces": ["personal", "family-a"],
       "sessions": [],
       "expect": {
-        "mainChat": 0, "gadgets": 0, "conversations": 0, "otherSpaces": 0, "sidebar": 0, "total": 0,
+        "mainChat": 0, "gadgets": 0, "conversations": 0, "otherSpaces": 0, "otherSpacesNew": false, "sidebar": 0, "total": 0,
+        "otherSpacesMark": "none", "sidebarButtonMark": "none",
         "spaces": { "personal": 0, "family-a": 0 },
         "sessions": {}
       }

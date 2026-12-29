@@ -64,6 +64,9 @@ object ImageUploadRules {
         else -> false
     }
 
+    /** Whether a file too large to read whole, starting with [start], may be animated: every GIF, and a WebP or PNG that says so. */
+    fun mayBeAnimatedWhenLarge(start: ByteArray): Boolean = isGif(start) || isAnimated(start)
+
     private fun text(bytes: ByteArray, at: Int, length: Int): String? =
         if (at < 0 || at + length > bytes.size) null else String(bytes, at, length, Charsets.ISO_8859_1)
     private fun isGif(bytes: ByteArray) = text(bytes, 0, 6).let { it == "GIF87a" || it == "GIF89a" }

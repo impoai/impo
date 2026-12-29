@@ -10,7 +10,7 @@ struct SharedLinksView: View {
     @State private var stopping: Set<String> = []
 
     var body: some View {
-        SettingsPage(title: "Shared links", space: true) {
+        SettingsPage(title: String(localized: "Shared links"), space: true) {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpace.s4) {
                     Text("Anyone with one of these links can see what you shared. Stop sharing to turn a link off.")
@@ -44,12 +44,12 @@ struct SharedLinksView: View {
             Text(share.title).font(AppFont.body).foregroundStyle(InstantStyle.ink).lineLimit(2)
             Text(Self.detail(share)).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
             HStack(spacing: AppSpace.s4) {
-                Button { ShareLinkSheet.present(share) } label: { ImpoLabel("Share", icon: "share") }
+                Button { ShareLinkSheet.present(share) } label: { ImpoLabel(String(localized: "Share"), icon: "share") }
                     .accessibilityIdentifier("shares.share.\(share.id)")
-                Button { if let url = URL(string: share.url) { UIApplication.shared.open(url) } } label: { ImpoLabel("Open", icon: "arrow-up-right") }
+                Button { if let url = URL(string: share.url) { UIApplication.shared.open(url) } } label: { ImpoLabel(String(localized: "Open"), icon: "arrow-up-right") }
                     .accessibilityIdentifier("shares.open.\(share.id)")
                 Spacer(minLength: 0)
-                Button(stopping.contains(share.id) ? "Stopping…" : "Stop sharing") { stop(share) }
+                Button(stopping.contains(share.id) ? String(localized: "Stopping…") : String(localized: "Stop sharing")) { stop(share) }
                     .disabled(stopping.contains(share.id))
                     .accessibilityIdentifier("shares.stop.\(share.id)")
             }.buttonStyle(TextButtonStyle()).font(AppFont.ui)
@@ -59,14 +59,14 @@ struct SharedLinksView: View {
 
     /// "Reply · Nov 1, 2026".
     static func detail(_ share: Share) -> String {
-        let kind = switch share.kind { case "rewind": "Rewind"; case "post": FeatureNames.moments; default: "Reply" }
+        let kind = switch share.kind { case "rewind": String(localized: "Rewind"); case "post": FeatureNames.moments; default: String(localized: "Reply") }
         guard let date = ServerDate.parse(share.createdAt) else { return kind }
         return "\(kind) · \(date.formatted(date: .abbreviated, time: .omitted))"
     }
 
     @MainActor private func load() async {
         let scope = model.listeningScope
-        guard let client = model.liveClient() else { loading = false; error = "Sign in to see your shared links."; return }
+        guard let client = model.liveClient() else { loading = false; error = String(localized: "Sign in to see your shared links."); return }
         loading = true
         defer { if model.listeningScope == scope { loading = false } }
         do {
@@ -74,7 +74,7 @@ struct SharedLinksView: View {
             guard !Task.isCancelled, model.listeningScope == scope else { return }
             shares = loaded; error = nil
         } catch {
-            if !Task.isCancelled, model.listeningScope == scope { self.error = "Couldn't load your shared links. Check your connection and try again." }
+            if !Task.isCancelled, model.listeningScope == scope { self.error = String(localized: "Couldn't load your shared links. Check your connection and try again.") }
         }
     }
 
@@ -91,7 +91,7 @@ struct SharedLinksView: View {
                 shares.removeAll { $0.id == share.id }
             } catch {
                 guard model.listeningScope == scope else { return }
-                self.error = "Couldn't stop sharing. Try again."
+                self.error = String(localized: "Couldn't stop sharing. Try again.")
             }
         }
     }

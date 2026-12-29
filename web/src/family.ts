@@ -1,16 +1,24 @@
-import { featureNames } from "./feature-names";
+import { interfaceLanguage, t } from "./i18n/runtime";
 import { ApiError } from "./api/client";
 import type { ConversationAccess, Message } from "./api/types";
+import type { GroupActivity } from "./group-activity";
+import type { LastMessage } from "./space-last-message";
+import type { GroupPicture } from "./group-picture";
 
 // Family (contracts/family.md, contracts/family-everyday.md). The rules and copy follow iOS (FamilyText,
 // FamilyRules, OwnerSwitchText and SettingsText) and Android.
 
+export type FamilyRole = "owner" | "admin" | "member";
 /** A context the person can switch to; `ownerId` is the value for `Impo-Owner`. */
 export interface OwnerContext {
   ownerId: string;
   kind: "personal" | "family";
   name: string;
-  role: "owner" | "member" | null;
+  role: FamilyRole | null;
+  lastActivityAt?: string | null;
+  lastMessage?: LastMessage | null;
+  picture?: GroupPicture | null;
+  boosted?: boolean;
 }
 export interface FamilyPerson {
   userId: string;
@@ -22,25 +30,32 @@ export interface Family {
   id: string;
   name: string;
   /** The reader's role: "owner" is the Family owner. */
-  role: "owner" | "member";
+  role: FamilyRole;
   owner: FamilyPerson;
   members: number;
+  memberLimit?: number;
   pending: number;
   createdAt: string;
   /** Whether the reader shares their location with the Family (contracts/family-everyday.md, Map). */
   sharesLocation?: boolean;
   /** How much of the reader's photo library they share with the Family; set on iPhone only (Photos). */
   photoSharing?: "off" | "chosen" | "recent" | "year" | "all";
+  muted?: boolean;
+  picture?: GroupPicture | null;
+  boosted: boolean;
+  boosts: number;
 }
 export interface FamilyMember {
   id: string;
   status: "active" | "pending";
-  role: "owner" | "member";
+  role: FamilyRole;
+  boosts: number;
   person: FamilyPerson | null;
   contact: string | null;
   invitedAt: string | null;
   joinedAt: string | null;
   expiresAt: string | null;
+  delivery?: "app" | "email" | "text" | null;
 }
 export interface FamilyInvite {
   id: string;
@@ -49,9 +64,9 @@ export interface FamilyInvite {
   invitedAt: string;
   expiresAt: string;
 }
-/** A new invite's one-time code (contracts/family-everyday.md, Invite codes). */
-export interface InviteCode {
+export interface GroupCode {
   value: string;
+  link: string;
   expiresAt: string;
 }
 /** Who wrote a message or an item in a Family context; absent in Personal. */
@@ -65,30 +80,34 @@ export type Author =
     }
   | { kind: "gadget"; pairingId: string; name: string; self: false };
 
-/** `GET /family`: the Family the header names, else the first; `canCreate` is true for a super admin. */
 export interface FamilyRead {
   family: Family | null;
   canCreate?: boolean;
-  creationRequiresPro?: boolean;
+}
+
+export function groupInviteRequired(role: Family["role"] | undefined, count: number | undefined) {
+  return role === "owner" && count !== undefined && count < 2;
+}
+
+export function groupMemberCount(
+  kept: number | undefined,
+  summary?: { count: number; at: number },
+  roster?: { members: FamilyMember[]; at: number },
+) {
+  if (roster && (!summary || roster.at >= summary.at)) return activeMembers(roster.members).length;
+  return summary?.count ?? kept;
 }
 
 export const NAME_LIMIT = 60;
-/** contracts/family.md: at most 10 members and pending invites, the Family owner not counted. */
-export const MEMBER_LIMIT = 10;
+export const MEMBER_LIMIT = 100;
 
 /** The Family feature is visible only when the profile says so; without it the app is unchanged. */
 export const familyEnabled = (profile: { family?: boolean } | undefined) =>
   profile?.family === true;
 
-/** "Create a Family" shows when the server says so: a super admin, also while in Families. */
-export const canCreateFamily = (read: FamilyRead | undefined) => read?.canCreate === true;
-
-/** Every Family in a context list, oldest first, as the server lists them; more than one only for a super admin. */
 export const familyContexts = (contexts: OwnerContext[] | undefined) =>
   (contexts ?? []).filter((c) => c.kind === "family");
 
-/** Whether the person may join a Family now: one each, except a super admin, who may be in several. */
-export const mayJoin = (inFamily: boolean, canCreate: boolean) => !inFamily || canCreate;
 
 export const sameOwner = (a: string | undefined, b: string | undefined) =>
   (a?.toLowerCase() ?? "") === (b?.toLowerCase() ?? "");
@@ -101,18 +120,18 @@ export const isOwnerUnavailable = (error: unknown) =>
 // --- The switch (contracts/family-everyday.md, One app, one owner at a time) -----------------------------------
 
 export const switchText = {
-  personal: "Personal",
-  family: "Group",
-  onlyYou: "Only you",
-  setUp: "Set up your own Impo",
-  create: "Create a group",
-  settings: "Group settings",
+  get personal() { return t("family.personal"); },
+  get family() { return t("settings.group"); },
+  get onlyYou() { return t("family.onlyYou"); },
+  get setUp() { return t("family.setYourOwnImpo"); },
+  get create() { return t("circle.create"); },
+  get settings() { return t("spaceMore.groupInfo"); },
 };
 
 /** The people count under a Family's name. */
 export function peopleLine(count: number) {
-  if (count === 0) return "Everyone in it";
-  return count === 1 ? "1 person" : `${count} people`;
+  if (count === 0) return t("family.everyone");
+  return t("family.people", { count });
 }
 
 export function familyRow(inFamily: boolean, invite: FamilyInvite | undefined, canCreate: boolean): string | undefined {
@@ -145,45 +164,38 @@ export function switchRows(input: {
   familyOnly: boolean;
   /** The Families to switch to: the listed contexts, else the Family read, else the open one. */
   families: { id: string; name: string }[];
-  /** The Family whose members `people` counts. */
-  shownFamily: string | undefined;
-  people: number;
+  groupActivity?: GroupActivity;
+  peopleOf?: (family: string) => number | undefined;
   invite: FamilyInvite | undefined;
   canCreate: boolean;
 }): SwitchRow[] {
   const rows: SwitchRow[] = [];
   if (!input.familyOnly)
     rows.push({ kind: "personal", title: switchText.personal, detail: switchText.onlyYou, selected: !input.owner });
-  for (const family of input.families)
+  const activity = (id: string) => input.groupActivity?.get(id.toLowerCase()) ?? -Infinity;
+  const families = [...input.families].sort((a, b) => {
+    const first = activity(a.id);
+    const second = activity(b.id);
+    return first === second ? 0 : second - first;
+  });
+  for (const family of families) {
+    const people = input.peopleOf?.(family.id);
     rows.push({
       kind: "family",
       id: family.id,
       title: family.name,
-      detail: sameOwner(family.id, input.shownFamily) ? peopleLine(input.people) : switchText.family,
+      detail: people === undefined ? switchText.family : peopleLine(people),
       selected: sameOwner(family.id, input.owner),
     });
+  }
   if (input.familyOnly) rows.push({ kind: "setUp", title: switchText.setUp });
   const inFamily = input.families.length > 0;
   const row = familyRow(inFamily, input.invite, input.canCreate);
   if (row) rows.push({ kind: "familyPage", title: row });
-  if (inFamily && input.canCreate) rows.push({ kind: "create", title: switchText.create });
+  if (input.canCreate && row !== switchText.create) rows.push({ kind: "create", title: switchText.create });
   return rows;
 }
 
-export function familySettingsShown(
-  owner: string | undefined,
-  contexts: OwnerContext[] | undefined,
-  kept: Family["role"] | undefined,
-  read: Pick<Family, "id" | "role"> | null | undefined,
-): boolean {
-  if (!owner) return false;
-  const listed = contexts ? familyContexts(contexts).find((c) => sameOwner(c.ownerId, owner))?.role : kept;
-  const role = listed ?? (read && sameOwner(read.id, owner) ? read.role : undefined);
-  return role === "owner";
-}
-
-/** A Family's picture in the top bar draws the first three faces of its look (contracts/family-everyday.md). */
-export const SWITCH_FACES = 3;
 /** The least the switch's name keeps on the bar's centre before the row moves between the buttons instead. */
 export const SWITCH_MIN_NAME = 64;
 export const SETTINGS_CLEARANCE = 8;
@@ -234,59 +246,31 @@ export function switchFamilies(
 
 // --- Navigation per owner -------------------------------------------------------------------------------------
 
-export function spaceNavigation(inFamily: boolean) {
-  return {
-    main: inFamily ? ["/", "/gadgets", "/location", "/feed"] : ["/", "/gadgets", "/rewind", "/feed"],
-    group: inFamily ? "Group space" : "Your space",
-    space: ["/triggers", "/connections", "/photos"],
-    photos: featureNames.photoRecap,
-    dock: inFamily ? ["/", "/location", "/feed"] : ["/", "/rewind", "/feed"],
-    rewind: !inFamily,
-  };
-}
-
 /** A page that belongs to the other kind of space opens Main Chat instead. */
 export function pageAvailable(path: string, inFamily: boolean) {
+  if (path === "/rewind/start") return true;
   if (path === "/rewind" || path.startsWith("/rewind/")) return !inFamily;
-  if (path === "/location") return inFamily;
+  if (path === "/location" || path === "/toymix") return inFamily;
+  if (path === "/feed") return false;
   return true;
 }
 
 // --- Names, people and roles -------------------------------------------------------------------------------------
 
 export const familyText = {
-  personal: "Personal",
-  family: "Group",
-  invalidName: "Enter a name of 1 to 60 characters.",
-  codeInvite: "Invite with a code",
-  inviteHint:
-    "You get a code to send to one person, any way you like. They enter it in Impo and join, however they sign in. A code works once and lasts 14 days.",
-  codeShownOnce:
-    "This code is shown only now. If it gets lost, open Options beside the invite and choose New code.",
-  unavailable: "This group is no longer available. You're back in Personal.",
+  get personal() { return t("family.personal"); },
+  get family() { return t("settings.group"); },
+  get invalidName() { return t("family.enterName160Characters"); },
   /** For someone with only a Family: there is no Personal space to be back in. */
-  unavailableWithoutPersonal: "This group is no longer available.",
-  familyLeft: "You're back in Personal.",
-  dissolveTitle: "Delete this group?",
-  deleteHint: "Deletes everything in the group for everyone in it.",
-  about:
-    "Everyone here shares one chat, Moments, gadgets and connections, and each message shows who sent it. Rewind and your Personal space stay only yours.",
-  createIntro:
-    "A group is an invite-only space with shared chat, Moments, gadgets and connections. Start one for your family. Your Personal space and Rewind stay yours.",
-  sharedBilling:
-    "Your Personal space and every group you own share the same subscription and weekly usage allowance.",
-  /** Joining or creating a Family turns location sharing on (contracts/family-everyday.md, Map); the same copy as iOS and Android. */
-  locationTitle: "Your location:",
-  locationDetail: (family: string) =>
-    `everyone in ${family} sees where you are when you open ${family} on your phone, and where you went while its Home is open. You can turn off Share my location in Group settings.`,
-  dissolveWarning:
-    "All Group Main Chat messages, Conversations, Memories, Rewinds, Gadgets, Connections and files will be deleted for every member. This cannot be undone.",
-  leaveWarning: "You lose access at once. Everything you wrote stays in the group.",
-  removeWarning: "They lose access at once. Everything they wrote stays in the group.",
-  notInFamily: "You're not in a group.",
-  noFamilyYet: "You're not in a group. When someone invites you, the invite shows here.",
-  seatsFull: "A group can have up to 10 members and invites.",
-  oneFamily: "Leave your current group before you join another.",
+  get unavailableWithoutPersonal() { return t("family.thisGroupNoLongerAvailable2"); },
+  get dissolveTitle() { return t("family.deleteThisGroup"); },
+  get about() { return t("groupRules.sharedChat"); },
+  get dissolveWarning() { return t("groupRules.delete"); },
+  get leaveWarning() { return t("family.youLoseAccessAtOnce"); },
+  get removeWarning() { return t("family.theyLoseAccessAtOnce"); },
+  get notInFamily() { return t("family.youReNotGroup"); },
+  get noFamilyYet() { return t("family.youReNotGroupWhen"); },
+  get seatsFull() { return t("family.thisGroupFullGroupCan"); },
 };
 
 /**
@@ -296,17 +280,10 @@ export const familyText = {
 export const hasPersonal = (profile: { onboarded: boolean } | undefined, keptFamilyOnly: boolean) =>
   profile ? profile.onboarded : !keptFamilyOnly;
 
-/**
- * What the person is told when the open Family goes (contracts/family.md, Active context; iOS
- * AppModel.lostFamilyNotice): it is no longer available (403 `owner_unavailable`, the gate closed, or it is no longer
- * listed), or they left or deleted it. Someone with only a Family has no Personal space to go back to, so their
- * notice never says they are back in it; after leaving they get none.
- */
-export function lostFamilyNotice(reason: "unavailable", personal: boolean): string;
-export function lostFamilyNotice(reason: "left", personal: boolean): string | undefined;
-export function lostFamilyNotice(reason: "unavailable" | "left", personal: boolean): string | undefined {
-  if (reason === "left") return personal ? familyText.familyLeft : undefined;
-  return personal ? familyText.unavailable : familyText.unavailableWithoutPersonal;
+export function lostFamilyNotice(reason: "unavailable"): string;
+export function lostFamilyNotice(reason: "left"): undefined;
+export function lostFamilyNotice(reason: "unavailable" | "left"): string | undefined {
+  return reason === "left" ? undefined : familyText.unavailableWithoutPersonal;
 }
 
 /**
@@ -331,61 +308,41 @@ export function allow(refused: RefusedFamilies, owner: string): RefusedFamilies 
   return next;
 }
 
-/**
- * The Family that someone with only a Family is put into by itself: the first listed, else the one read, never one
- * that refused during this launch, even while `/contexts` still lists it. Without this, such a Family would be left
- * and entered again without end. Undefined when there is none to enter.
- */
 export function autoEnterFamily(
   contexts: OwnerContext[] | undefined,
   family: Pick<Family, "id"> | null | undefined,
   refused: RefusedFamilies,
 ): string | undefined {
   const open = (owner: string) => !refused.has(owner.toLowerCase());
-  return familyContexts(contexts).find((c) => open(c.ownerId))?.ownerId ?? (family && open(family.id) ? family.id : undefined);
+  if (contexts) return familyContexts(contexts).find((c) => open(c.ownerId))?.ownerId;
+  return family && open(family.id) ? family.id : undefined;
 }
 
-export const expires = (date: string) => `Expires ${date}`;
-export const open = (name: string) => `Open ${name}`;
-export const joinedOffer = (name: string) => `You're in ${name}. Open it now, or later from the top of Main Chat.`;
+export const expires = (date: string) => t("family.expiresDate", { date });
+export const open = (name: string) => t("family.openName", { name });
+export const joinedOffer = (name: string) => t("family.youReNameOpenNow", { name });
 /** The member list's heading: the people who joined, without invites that still wait. */
-export const people = (count: number) => (count === 1 ? "1 person" : `${count} people`);
-export const invitedBy = (invite: FamilyInvite) => `${invite.from.name} invited you to ${invite.family.name}`;
+export const people = (count: number) => t("family.people", { count });
+export const invitedBy = (invite: FamilyInvite) => t("family.invitedBy", { person: invite.from.name, group: invite.family.name });
 
 // What a page says while a Family is open, where the person could otherwise share something without knowing.
-export const connectionsNote = (family: string) =>
-  `Connections made here belong to ${family}. Everyone in it can ask the agent to use them, also an account you connect yourself.`;
-export const loginsNote = (family: string) =>
-  `These logins belong to ${family}. Its agent can sign in with them for anyone in the group.`;
-export const photosNote = (family: string) => `Only you see your photos. ${family} and its agent never do.`;
-export const agentNote = (family: string) =>
-  `This agent belongs to ${family}. Everyone in the group talks to it, and a change here changes it for all of you.`;
-export const aboutNote = (family: string) =>
-  `What the agent knows about ${family}. Everyone in the group can read and correct it. Your name, languages and city under Profile stay your own.`;
+export const connectionsNote = () => t("groupRules.connections");
+export const loginsNote = () => t("groupRules.logins");
+export const photosNote = (family: string) => t("family.onlyYouSeeYourPhotos", { family });
+export const aboutNote = () => t("groupRules.knowledge");
 
 /** Settings rows that follow the open space (iOS SettingsText). */
 export const settingsText = {
-  about: (family?: string) => (family ? `About ${family}` : "About you"),
+  about: (family?: string) => (family ? t("family.aboutFamily", { family }) : t("family.aboutYou")),
   aboutDetail: (agent: string, family?: string) =>
     family
-      ? `What ${agent} knows about the group, shared with everyone in it, and your own name and languages`
-      : `What ${agent} knows about you, your languages and your saved logins`,
+      ? t("groupRules.knowledge")
+      : t("family.whatAgentKnowsAboutYou", { agent }),
   linksDetail: (family?: string) =>
-    family ? "Public links to the group's replies, Rewinds and posts" : "Replies, Rewinds and posts you made public",
-  agent: (family?: string) => (family ? "Group agent" : "Your agent"),
-  agentNameQuestion: (family?: string) =>
-    family ? "What should the group call its agent?" : "What should I call your agent?",
+    family ? t("family.publicLinksGroupSReplies") : t("family.repliesRewindsPostsYouMade"),
+  agent: (family?: string) => (family ? t("family.groupAgent") : t("family.yourAgent")),
   aboutIntro: (agent: string, family?: string) =>
-    family ? aboutNote(family) : `What ${agent} understands about you. Correct anything that is wrong.`,
-  /** "The Smiths · 3 people", or what the person can do without a Family. */
-  familyDetail: (family: Family | null | undefined, invites: number, canCreate: boolean) =>
-    family
-      ? `${family.name} · ${people(family.members)}`
-      : invites
-        ? "You have a group invite"
-        : canCreate
-          ? "Create a group to share a chat, Moments and gadgets"
-          : "Join a group with an invite code",
+    family ? aboutNote() : t("family.whatAgentUnderstandsAboutYou", { agent }),
 };
 
 /** The server's rule (contracts/family.md): 1–60 characters after trimming, no NUL. */
@@ -402,78 +359,59 @@ export function initials(name: string) {
 }
 
 const isOwnerRow = (member: FamilyMember) => member.role === "owner";
-/** Only the Family owner invites. */
-export const canInvite = (family: Family | null | undefined) => family?.role === "owner";
-/** The Family owner removes members and cancels invites; nobody removes the Family owner or themselves. */
+export const isManager = (role: FamilyRole | null | undefined) => role === "owner" || role === "admin";
+export const canInvite = (family: Family | null | undefined) => isManager(family?.role);
+const isOtherMember = (member: FamilyMember) =>
+  member.status === "active" && !isOwnerRow(member) && member.person?.self !== true;
 export const canRemove = (member: FamilyMember, family: Family | null | undefined) =>
-  family?.role === "owner" && !isOwnerRow(member) && member.person?.self !== true;
-export const canLeave = (family: Family | null | undefined) => !!family && family.role !== "owner";
+  isManager(family?.role) && isOtherMember(member);
+export const canChangeRole = canRemove;
+export const canTransferTo = (member: FamilyMember, family: Family | null | undefined) =>
+  family?.role === "owner" && isOtherMember(member);
 export const canDissolve = (family: Family | null | undefined) => family?.role === "owner";
-/** Members and pending invites the Family owner may still add. */
-export const seatsLeft = (members: FamilyMember[]) =>
-  Math.max(0, MEMBER_LIMIT - members.filter((m) => !isOwnerRow(m)).length);
 
-/** A member row's name: the person, the contact an invite went to, else a code invite. */
-export function memberTitle(member: FamilyMember): string {
-  if (member.person) return member.person.name;
-  return member.contact ?? familyText.codeInvite;
-}
-export function memberDetail(member: FamilyMember, formatDate = shortDate) {
-  if (member.status === "pending" && member.expiresAt) {
-    const date = formatDate(member.expiresAt);
-    if (date) return expires(date);
-  }
-  if (isOwnerRow(member)) return "Group owner";
-  return member.status === "pending" ? "Invited" : "Member";
+export const activeMembers = (members: FamilyMember[]) => members.filter((member) => member.status === "active");
+export const pendingMembers = (members: FamilyMember[]) => members.filter((member) => member.status === "pending")
+  .sort((a, b) => (b.invitedAt ?? "").localeCompare(a.invitedAt ?? ""));
+
+export const memberTitle = (member: FamilyMember) => member.person?.name || t("family.impoUser");
+export const pendingTitle = (member: FamilyMember) => member.person?.name || member.contact || t("family.impoUser");
+export const memberDetail = (member: FamilyMember) =>
+  member.status === "pending" ? t("family.invited") : isOwnerRow(member) ? t("family.groupOwner")
+    : member.role === "admin" ? t("family.admin") : t("family.member");
+
+export function withMemberRole(members: FamilyMember[], changed: FamilyMember) {
+  return members.map((member) => member.id === changed.id ? { ...member, ...changed } : member);
 }
 export function shortDate(iso: string) {
   const at = Date.parse(iso);
-  return Number.isFinite(at) ? new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
+  return Number.isFinite(at) ? new Date(at).toLocaleDateString(interfaceLanguage(), { month: "short", day: "numeric", year: "numeric" }) : "";
 }
-
-/**
- * What the Family owner sends to the person they invite, in any app. It has to make sense on its own to someone
- * who has never heard of Impo.
- */
-export function inviteMessage(from: string, family: string, code: string, expiresOn?: string) {
-  const who = from.trim();
-  return [
-    `${who ? `${who} invited you` : "You're invited"} to join “${family}” on Impo. Your group has a shared chat, Moments and an agent.`,
-    "",
-    `Tap to join: ${inviteLink(code)}`,
-    "",
-    `No Impo yet? The link shows how to get it. Then open Impo: it finds this invite, or tap “I have an invite code” and type ${code}.`,
-    "Sign in any way: phone number, Apple, Google or email.",
-    "",
-    `The code works once${expiresOn ? ` and is good until ${expiresOn}` : ""}.`,
-  ].join("\n");
-}
-/** Every code also has a link (contracts/family-everyday.md, Invite links). */
-export const inviteLink = (code: string) => `https://impo.ai/join/${code}`;
 
 const familyErrors: Record<string, string> = {
-  invalid_name: familyText.invalidName,
-  family_owner_only: "Only the group owner can do that.",
+  get invalid_name() { return familyText.invalidName; },
   // Only what is true for everyone: the notice that comes with the switch says where the person is now.
-  owner_unavailable: familyText.unavailableWithoutPersonal,
-  not_found: "This is no longer available.",
-  family_exists: "You're already in a group.",
-  already_member: "That person is already in the group or has an invite.",
-  already_in_family: "You're already in a group. Leave it before you join another.",
+  get owner_unavailable() { return familyText.unavailableWithoutPersonal; },
+  get not_found() { return t("family.thisNoLongerAvailable"); },
+  get family_exists() { return t("family.youReAlreadyGroup"); },
+  get already_member() { return t("family.thatPersonAlreadyGroupOr"); },
+  get already_in_family() { return t("familyJoin.youReAlreadyGroupLeave"); },
+  get family_creation_limit() { return t("family.youCanOwn5Groups"); },
   member_limit: familyText.seatsFull,
-  family_owner_cannot_leave: "The group owner can't leave. Delete the group instead.",
-  family_owner: "You own a group. Delete it in Settings > Group before you delete your account.",
-  already_family_gadget: "This gadget already belongs to the group.",
-  family_gadget: "Group gadgets can't be shared person to person.",
-  family_unavailable: "Group is unavailable right now. Please try again.",
-  family_required: "Open the group first, then try again.",
+  get family_owner() { return t("family.youOwnGroupDeleteSettings"); },
+  get already_family_gadget() { return t("family.thisGadgetAlreadyBelongsGroup"); },
+  get family_gadget() { return t("family.groupGadgetsCanTBe"); },
+  get family_unavailable() { return t("family.groupUnavailableRightNowPlease"); },
+  get family_required() { return t("family.openGroupFirstThenTry"); },
 };
 
 /** The message for a Family error by its code; any other error shows the server's message. */
-export function familyErrorMessage(error: unknown, fallback = "Something went wrong. Please try again."): string {
+export function familyErrorMessage(error: unknown, fallback = t("family.somethingWentWrongPleaseTry")): string {
   if (error instanceof ApiError) {
+    if (error.code === "family_owner_only")
+      return error.message && error.message !== t("client.requestCouldNotComplete") ? error.message : t("family.onlyManagerCanDo");
     if (familyErrors[error.code]) return familyErrors[error.code]!;
-    if (!error.status) return "Couldn't reach Impo. Check your connection and try again.";
+    if (!error.status) return t("family.couldnTReachImpoCheck");
     return error.message || fallback;
   }
   return error instanceof Error ? error.message : fallback;
@@ -548,7 +486,7 @@ export function othersAuthor(
 /** "Started by Alice", for a list row someone else started. */
 export const startedBy = (author: AuthorLike | undefined | null) => {
   const name = authorLabel(author);
-  return name ? `Started by ${name}` : undefined;
+  return name ? t("family.startedByName", { name }) : undefined;
 };
 
 /**
@@ -557,27 +495,15 @@ export const startedBy = (author: AuthorLike | undefined | null) => {
  */
 export const recordedBy = (author: AuthorLike | undefined | null) => {
   const name = authorLabel(author);
-  return name ? `Recorded by ${name}` : undefined;
+  return name ? t("family.recordedByName", { name }) : undefined;
 };
 
 // --- Gadgets ------------------------------------------------------------------------------
 
-export const moveGadgetLabel = (family: Pick<Family, "name">) =>
-  `Move to ${family.name}`;
-export const moveGadgetTitle = (
-  gadget: { name: string },
-  family: Pick<Family, "name">,
-) => `Move ${gadget.name} to ${family.name}?`;
-export const moveGadgetDescription = (
-  gadget: { name: string },
-  family: Pick<Family, "name">,
-) =>
-  `Everyone in ${family.name} can use and manage ${gadget.name}, and its agent knows the group's context. It stays paired. People you shared it with lose access, its earlier conversation stays in Personal, and you cannot move it back.`;
-
 const moveErrors: Record<string, string> = {
-  not_found: "Only the person who paired this gadget can move it.",
-  owner_unavailable: "You are no longer in this group.",
-  already_family_gadget: "This gadget is already in the group.",
+  get not_found() { return t("family.onlyPersonWhoPairedThis"); },
+  get owner_unavailable() { return t("family.youAreNoLongerThis"); },
+  get already_family_gadget() { return t("family.thisGadgetAlreadyGroup"); },
 };
 export function moveGadgetError(error: unknown): string {
   if (error instanceof ApiError && moveErrors[error.code])

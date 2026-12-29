@@ -1,5 +1,6 @@
 package ai.impo.ui
 
+import ai.impo.title
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.Orientation

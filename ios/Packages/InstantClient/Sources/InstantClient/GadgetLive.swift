@@ -1,7 +1,7 @@
 import Foundation
 
 /// A Live session running on a gadget (contracts/client-protocol.md, Gadget Live).
-public struct GadgetLive: Decodable, Equatable, Sendable {
+public struct GadgetLive: Codable, Equatable, Sendable {
     /// "app" or "gadget": who started it.
     public let by: String
     public let startedAt: String
@@ -16,9 +16,9 @@ public struct GadgetLiveTicket: Decodable, Equatable, Sendable {
     public let expiresIn: Int
     public let live: GadgetLive?
 
-    public var socketURL: URL? {
+    public func socketURL(client: String) -> URL? {
         guard var components = URLComponents(string: url) else { return nil }
-        components.queryItems = [URLQueryItem(name: "ticket", value: ticket)]
+        components.queryItems = [URLQueryItem(name: "ticket", value: ticket), URLQueryItem(name: "client", value: client)]
         return components.url
     }
 }
@@ -234,15 +234,15 @@ public struct GadgetLiveState: Equatable, Sendable {
     /// Why a Live ended, in the person's terms. The same words as the Web client.
     public static func endedLabel(_ reason: String?) -> String {
         switch reason {
-        case "voice": return "Ended by voice"
-        case "app", nil: return "Ended"
-        case "gadget": return "Ended on the gadget"
-        case "gadget_offline": return "The gadget went offline"
-        case "max_duration": return "Reached the 15 minute limit"
-        case "no_app": return "Ended: nobody was listening"
-        case "brain_lost", "brain_unavailable": return "Live is unavailable right now"
-        case "admin": return "Ended by Impo"
-        case let other?: return "Ended: \(other.replacingOccurrences(of: "_", with: " "))"
+        case "voice": return String(localized: "Ended by voice", bundle: .module)
+        case "app", nil: return String(localized: "Ended", bundle: .module)
+        case "gadget": return String(localized: "Ended on the gadget", bundle: .module)
+        case "gadget_offline": return String(localized: "The gadget went offline", bundle: .module)
+        case "max_duration": return String(localized: "Reached the 15 minute limit", bundle: .module)
+        case "no_app": return String(localized: "Ended: nobody was listening", bundle: .module)
+        case "brain_lost", "brain_unavailable": return String(localized: "Live is unavailable right now", bundle: .module)
+        case "admin": return String(localized: "Ended by Impo", bundle: .module)
+        case let other?: return String(localized: "Ended: \(String(describing: other.replacingOccurrences(of: "_", with: " ")))", bundle: .module)
         }
     }
 }

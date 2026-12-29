@@ -96,11 +96,14 @@ enum CrashReporting {
 import Foundation
 import FirebaseCore
 import FirebaseCrashlytics
+import MetricKit
 
 @MainActor enum CrashReporting {
     enum Diagnostic: String {
         case integrationCheck = "integration_check"
     }
+
+    private static var metricKit: MetricKitSubscriber?
 
     static var collectionEnabled: Bool {
         #if DEBUG
@@ -113,10 +116,28 @@ import FirebaseCrashlytics
     }
 
     static func start() {
-        guard FirebaseApp.app() != nil else { return }
+        let configured = FirebaseApp.app() != nil
+        if collectionEnabled || ProcessInfo.processInfo.arguments.contains("--hang-probe") {
+            let info = Bundle.main.infoDictionary ?? [:]
+            HangProbe.shared.start(version: info["CFBundleShortVersionString"] as? String ?? "?", build: info["CFBundleVersion"] as? String ?? "?")
+        }
+        if collectionEnabled {
+            ChatOpenMonitor.reporter = { stall in
+                ListeningDiagnostics.shared.record("chat.open_stall", [
+                    "stage": stall.checkpoint.rawValue, "ms": String(stall.unresponsiveMS),
+                ])
+                if configured { Crashlytics.crashlytics().record(error: stall.error) }
+            }
+        }
+        guard configured else { return }
         let sdk = Crashlytics.crashlytics()
         sdk.setCrashlyticsCollectionEnabled(collectionEnabled)
         sdk.setCustomValue("ios", forKey: "client_surface")
+        if collectionEnabled, metricKit == nil {
+            let subscriber = MetricKitSubscriber()
+            metricKit = subscriber
+            MXMetricManager.shared.add(subscriber)
+        }
         #if DEBUG
         if collectionEnabled {
             record(.integrationCheck)

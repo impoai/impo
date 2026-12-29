@@ -4,380 +4,514 @@ import XCTest
 @testable import Instant
 
 @MainActor final class CompletedEchoTests: XCTestCase {
-    func testLateStartReceiptPreservesStopAndSealedManifest() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CompletedEchoProtocol.self]
-        let http = URLSession(configuration: config); addTeardownBlock { http.invalidateAndCancel() }
-        let client = InstantClient(baseURL: URL(string: "https://completed-echo.invalid")!, bearerToken: "test", session: http)
-        CompletedEchoProtocol.requests.reset(); CompletedEchoProtocol.requests.allow(); CompletedEchoProtocol.requests.holdStart()
-        var capture: FinishingCapture?
-        let model = ListeningModel(storageRoot: root, captureFactory: { store, _ in let next = FinishingCapture(store: store); capture = next; return next },
-            requestPermission: { true }, isAppActive: { true }, observeAudio: false, observeNetwork: false)
-        model.configure(scope: "late-start", client: client); model.start(length: 3600)
-        addTeardownBlock { await model.drain() }
-        try await eventually { model.isRecording && CompletedEchoProtocol.requests.hasHeldStart }
-        model.stop(); try await eventually { capture?.waiting == true }
-        let store = EchoSessionStore(store: try ListeningStore(scope: "late-start", root: root))
-        var stopped = try XCTUnwrap(store.sessions().first)
-        XCTAssertNotNil(stopped.endedAt)
-        stopped.liveBatchIds = [UUID().uuidString.lowercased()]; try store.save(stopped)
-        CompletedEchoProtocol.requests.releaseStart()
-        try await eventually { (try? store.sessions().first?.registered) == true }
-        let acknowledged = try XCTUnwrap(store.sessions().first)
-        XCTAssertEqual(acknowledged.endedAt, stopped.endedAt)
-        XCTAssertEqual(acknowledged.liveBatchIds, stopped.liveBatchIds)
-        CompletedEchoProtocol.requests.reset()
-        capture?.finish(); try await eventually { !model.isFinishing }
-        // Stop queued sync work before the fixture invalidates its HTTP session.
-        model.configure(scope: nil, client: nil)
-    }
-
-    /// Finished audio uploads while recording; the manifest written on stop declares those parts with the rest,
-    /// an unacknowledged upload is never removed, and the end closes the original manifest.
-    func testPhoneUploadsWhileRecordingAndClosesTheManifestAfterCaptureFinalization() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CompletedEchoProtocol.self]
-        let http = URLSession(configuration: config); addTeardownBlock { http.invalidateAndCancel() }
-        let client = InstantClient(baseURL: URL(string: "https://completed-echo.invalid")!, bearerToken: "test", session: http)
-        CompletedEchoProtocol.requests.reset()
-        var capture: FinishingCapture?
-        let model = ListeningModel(storageRoot: root, captureFactory: { store, _ in let next = FinishingCapture(store: store); capture = next; return next },
-            requestPermission: { true }, isAppActive: { true }, observeAudio: false, observeNetwork: false)
-        model.configure(scope: "complete-test", client: client)
-        addTeardownBlock { await model.drain() }
-        model.start(length: 3600)
-        try await eventually { model.isRecording }
-        try await eventually { CompletedEchoProtocol.requests.paths.contains("/api/v1/listening/sessions") }
-        XCTAssertEqual(CompletedEchoProtocol.requests.count, 1, "The session is announced at start, nothing else")
-        let offlineStore = try ListeningStore(scope: "complete-test", root: root)
-        for _ in 0..<3 { await model.sync(force: false, live: true) }
-        XCTAssertTrue(try ListeningBatchStore(store: offlineStore).batches().isEmpty, "Offline heartbeats must not scan and seal live audio")
-        XCTAssertEqual(try offlineStore.recordings().count, 1, "The original audio stays recoverable while offline")
-        model.networkChanged(.wifi)
-        await model.sync(); await model.sync(force: false)
-        XCTAssertEqual(CompletedEchoProtocol.requests.count, 1, "A completed-session sync does nothing while recording")
-        let store = try ListeningStore(scope: "complete-test", root: root)
-        XCTAssertEqual(try store.recordings().count, 1)
-        // Offline: the finished audio is sealed and declared, but stays on the iPhone.
-        await model.sync(force: true, live: true)
-        let announced = try XCTUnwrap(EchoSessionStore(store: store).sessions().first)
-        XCTAssertEqual(announced.liveBatchIds?.count, 1); XCTAssertNil(announced.batchIds)
-        XCTAssertEqual(try store.recordings().count, 1, "An unacknowledged upload is never removed")
-        let bytes = try Data(contentsOf: ListeningBatchStore(store: store).payloadURL(announced.liveBatchIds![0]))
-        // Online: the same part uploads while recording and its audio leaves the iPhone.
-        CompletedEchoProtocol.requests.reset(); CompletedEchoProtocol.requests.allow()
-        await model.sync(force: true, live: true)
-        XCTAssertTrue(try store.recordings().isEmpty); XCTAssertTrue(try ListeningBatchStore(store: store).batches().isEmpty)
-        XCTAssertEqual(CompletedEchoProtocol.requests.paths.filter { $0.hasSuffix("/listening/batches") }.count, 1)
-        CompletedEchoProtocol.requests.reset(); CompletedEchoProtocol.requests.allow()
-        model.stop()
-        try await eventually { capture?.waiting == true }
-        await model.sync()
-        XCTAssertEqual(CompletedEchoProtocol.requests.count, 0, "Stop must drain the writer before registration")
-        capture?.finish()
-        try await eventually { (try? EchoSessionStore(store: store).sessions().first?.synced) == true }
-        let completed = try XCTUnwrap(EchoSessionStore(store: store).sessions().first)
-        XCTAssertEqual(completed.batchIds, announced.liveBatchIds, "The manifest declares the parts uploaded while recording")
-        XCTAssertEqual(CompletedEchoProtocol.requests.paths.filter { $0.hasSuffix("/listening/batches") }.count, 0, "Nothing uploads twice")
-        XCTAssertTrue(CompletedEchoProtocol.requests.paths.contains { $0.hasSuffix("/end") })
-        XCTAssertTrue(model.localSessions.isEmpty)
-        _ = bytes
-        // A reopened app finds nothing left to do.
-        CompletedEchoProtocol.requests.reset(); CompletedEchoProtocol.requests.allow()
-        let reopened = ListeningModel(storageRoot: root, observeAudio: false, observeNetwork: false)
-        reopened.configure(scope: "complete-test", client: client)
-        addTeardownBlock { await reopened.drain() }
-        await reopened.sync()
-        XCTAssertEqual(CompletedEchoProtocol.requests.paths.filter { $0.hasSuffix("/listening/batches") || $0.hasSuffix("/end") }.count, 0)
-        reopened.configure(scope: nil, client: nil)
-        model.configure(scope: nil, client: nil)
-    }
-    func testConflictingSessionDoesNotBlockAnotherReadySession() async throws {
-        try await checkIndependentSessions(failurePath: "/listening/sessions", status: 409, code: "session_conflict")
-    }
-
-    func testFailedBatchDoesNotBlockAnotherReadySession() async throws {
-        try await checkIndependentSessions(failurePath: "/listening/batches", status: 409, code: "batch_conflict")
-    }
-
-    func testUnrelatedGoneResponseKeepsAudioAndContinuesOtherSessions() async throws {
-        try await checkIndependentSessions(failurePath: "/listening/batches", status: 410, code: "expired")
-    }
-
-    func testExactDeletedBatchResponseMayRemoveOwnedAudio() async throws {
-        try await checkIndependentSessions(failurePath: "/listening/batches", status: 410, code: "batch_deleted", retained: false)
-    }
-
-    func testMissingAcknowledgedSessionNeverUsesACreatingStart() async throws {
-        try await checkIndependentSessions(failurePath: "/listening/sessions", status: 404, code: "session_unknown", registered: true)
-    }
-
-    func testDiscardedAcknowledgedSessionKeepsAudioAndNeverUsesACreatingStart() async throws {
-        try await checkIndependentSessions(failurePath: "/listening/sessions", status: 410, code: "session_deleted", registered: true)
-    }
-
-    func testOldServerRejectingExistingOnlyKeepsAudioAndDoesNotDowngradeTheRequest() async throws {
-        try await checkIndependentSessions(failurePath: "/listening/sessions", status: 400, code: "invalid_request", registered: true)
-    }
-
-    func testHeldAcceptedReceiptAfterSameOwnerReloginKeepsAudioBeforeReconfiguration() async throws {
-        try await checkHeldLoginReceipt(deleted: false, replaceLogin: true)
-    }
-
-    func testHeldDeletedBatchAfterSameOwnerReloginKeepsAudioBeforeReconfiguration() async throws {
-        try await checkHeldLoginReceipt(deleted: true, replaceLogin: true)
-    }
-
-    func testSameLoginClientRefreshDoesNotInvalidateHeldReceipt() async throws {
-        try await checkHeldLoginReceipt(deleted: false, replaceLogin: false)
-    }
-
-    func testWatchAuthenticationRestoredPreservesLiveLoginBindingBeforeReconfiguration() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let suite = "CompletedEchoTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CompletedEchoProtocol.self]
-        let http = URLSession(configuration: config); addTeardownBlock { http.invalidateAndCancel() }
-        let app = AppModel(defaults: defaults, session: http)
-        app.backendURL = "http://completed-echo.local:3001"
-        app.useLiveBackend = true
-        let scope = try XCTUnwrap(app.listeningScope)
-        let store = try ListeningStore(scope: scope, root: root)
-        let sessions = EchoSessionStore(store: store), queue = ListeningBatchStore(store: store)
-        let at = Date().addingTimeInterval(-7200), id = UUID().uuidString.lowercased()
-        var saved = LocalEchoSession(id: id, startedAt: at, plannedEndAt: at.addingTimeInterval(3600), timeZone: "UTC", endedAt: at.addingTimeInterval(60))
-        saved.registered = true; try sessions.save(saved)
-        let audioID = UUID().uuidString.lowercased(), audio = Data([2, 7, 1])
-        try store.save(PendingRecording(id: audioID, startedAt: at, endedAt: at.addingTimeInterval(30), hasSpeech: true, ready: true, listeningSessionId: id))
-        try audio.write(to: store.audioURL(audioID))
-        let model = ListeningModel(storageRoot: root, observeAudio: false, observeNetwork: false)
-        let authorizationID = app.listeningAuthorizationID
-        model.configure(scope: app.listeningScope, client: app.listeningClient(), authorizationID: authorizationID,
-            isCurrent: { authorizationID != nil && app.listeningAuthorizationID == authorizationID })
-        let watch = WatchBridge(store: try WatchQuestionStore(directory: root.appendingPathComponent("watch-questions")))
-        watch.attach(model, model: app)
-        watch.authenticationRestored()
-        addTeardownBlock { await model.drain() }
-        CompletedEchoProtocol.requests.reset(); CompletedEchoProtocol.requests.allow(); CompletedEchoProtocol.requests.holdBatch(deleted: false)
-        let sync = Task { await model.sync(force: true) }
-        try await eventually { CompletedEchoProtocol.requests.hasHeldBatch }
-        let batchID = try XCTUnwrap(queue.batches().first?.batchId)
-        app.useLiveBackend = false
-        CompletedEchoProtocol.requests.releaseBatch()
-        await sync.value
-        XCTAssertEqual(try Data(contentsOf: store.audioURL(audioID)), audio)
-        XCTAssertEqual(try queue.batches().first?.batchId, batchID)
-        XCTAssertFalse(try XCTUnwrap(sessions.sessions().first).synced)
-        XCTAssertFalse(CompletedEchoProtocol.requests.paths.contains { $0.hasSuffix("/end") })
-        app.useLiveBackend = true
-        watch.authenticationRestored()
-        CompletedEchoProtocol.requests.reset(); CompletedEchoProtocol.requests.allow()
-        await model.sync(force: true)
-        XCTAssertTrue(try store.recordings().isEmpty)
-        XCTAssertTrue(try XCTUnwrap(sessions.sessions().first).synced)
-        model.configure(scope: nil, client: nil)
-    }
-
-    private func checkHeldLoginReceipt(deleted: Bool, replaceLogin: Bool) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let scope = "same-owner-login", store = try ListeningStore(scope: scope, root: root)
-        let sessions = EchoSessionStore(store: store), queue = ListeningBatchStore(store: store)
-        let at = Date().addingTimeInterval(-7200), id = UUID().uuidString.lowercased()
-        var saved = LocalEchoSession(id: id, startedAt: at, plannedEndAt: at.addingTimeInterval(3600), timeZone: "UTC", endedAt: at.addingTimeInterval(60))
-        saved.registered = true; try sessions.save(saved)
-        let audioID = UUID().uuidString.lowercased(), audio = Data([3, 1, 4])
-        try store.save(PendingRecording(id: audioID, startedAt: at, endedAt: at.addingTimeInterval(30), hasSpeech: true, ready: true, listeningSessionId: id))
-        try audio.write(to: store.audioURL(audioID))
-        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CompletedEchoProtocol.self]
-        let http = URLSession(configuration: config); addTeardownBlock { http.invalidateAndCancel() }
-        let client = InstantClient(baseURL: URL(string: "https://completed-echo.invalid")!, bearerToken: "synthetic", session: http)
-        let model = ListeningModel(storageRoot: root, observeAudio: false, observeNetwork: false)
-        var login = "login-one"
-        model.configure(scope: scope, client: client, authorizationID: login, isCurrent: { login == "login-one" })
-        addTeardownBlock { await model.drain() }
-        CompletedEchoProtocol.requests.reset(); CompletedEchoProtocol.requests.allow(); CompletedEchoProtocol.requests.holdBatch(deleted: deleted)
-        let sync = Task { await model.sync(force: true) }
-        try await eventually { CompletedEchoProtocol.requests.hasHeldBatch }
-        let batchID = try XCTUnwrap(queue.batches().first?.batchId)
-        if replaceLogin {
-            // No configure callback runs before the old response. Cleanup must read the live login.
-            login = "login-two"
-        } else {
-            model.configure(scope: scope, client: client, authorizationID: login, isCurrent: { login == "login-one" })
+    func testConsentAndPlanRefusalStopCaptureAndKeepAudioLocal() async throws {
+        let cases: [(Int, String, String, Bool)] = [
+            (402, "subscription_required", RewindCopy.freeLimit, true),
+            (403, "ai_consent_required", RewindCopy.consentRequired, false),
+        ]
+        for (status, code, message, paywall) in cases {
+            let f = try fixture()
+            f.server.start = .hold
+            f.configure(); f.model.start(length: 3600)
+            try await eventually { f.model.isRecording && f.server.holding == 1 }
+            let part = try f.capture.emit()
+            f.server.start = .status(status, code); f.server.release()
+            try await f.ended()
+            XCTAssertEqual(f.model.notice, message)
+            XCTAssertEqual(f.model.paywallRequested, paywall)
+            XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions"])
+            XCTAssertEqual(try f.sessions().first?.delivery?.state, .unavailable)
+            XCTAssertTrue(f.hasAudio(part))
         }
-        CompletedEchoProtocol.requests.releaseBatch()
-        await sync.value
-        if replaceLogin {
-            XCTAssertEqual(try Data(contentsOf: store.audioURL(audioID)), audio)
-            XCTAssertEqual(try queue.batches().first?.batchId, batchID)
-            XCTAssertFalse(try XCTUnwrap(sessions.sessions().first).synced)
-            XCTAssertFalse(CompletedEchoProtocol.requests.paths.contains { $0.hasSuffix("/end") })
-            // The new login reuses the owner's original queue and immutable identity.
-            model.configure(scope: scope, client: client, authorizationID: login, isCurrent: { login == "login-two" })
-            CompletedEchoProtocol.requests.reset(); CompletedEchoProtocol.requests.allow()
-            await model.sync(force: true)
-        }
-        XCTAssertTrue(try store.recordings().isEmpty)
-        XCTAssertTrue(try XCTUnwrap(sessions.sessions().first).synced)
-        model.configure(scope: nil, client: nil)
     }
 
-    private func checkIndependentSessions(failurePath: String, status: Int, code: String, retained: Bool = true, registered: Bool = false) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let scope = "isolated-sessions"
-        let store = try ListeningStore(scope: scope, root: root), sessionStore = EchoSessionStore(store: try ListeningStore(scope: scope, root: root))
-        let start = Date().addingTimeInterval(-7200)
-        let ids = [UUID().uuidString.lowercased(), UUID().uuidString.lowercased()]
-        var audioIDs: [String] = []
-        for (index, id) in ids.enumerated() {
-            let at = start.addingTimeInterval(Double(index) * 3600)
-            var session = LocalEchoSession(id: id, startedAt: at, plannedEndAt: at.addingTimeInterval(3600), timeZone: "UTC", endedAt: at.addingTimeInterval(60))
-            session.registered = registered; try sessionStore.save(session)
-            let audioID = UUID().uuidString.lowercased(); audioIDs.append(audioID)
-            try store.save(PendingRecording(id: audioID, startedAt: at, endedAt: at.addingTimeInterval(30), hasSpeech: true, ready: true, listeningSessionId: id))
-            try Data([1, 2, 3]).write(to: store.audioURL(audioID))
-        }
-        IndependentEchoProtocol.configure(session: ids[0], path: failurePath, status: status, code: code)
-        let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [IndependentEchoProtocol.self]
-        let http = URLSession(configuration: configuration); addTeardownBlock { http.invalidateAndCancel() }
-        let client = InstantClient(baseURL: URL(string: "https://independent-echo.invalid")!, bearerToken: "synthetic", session: http)
-        let model = ListeningModel(storageRoot: root, observeAudio: false, observeNetwork: false)
-        model.configure(scope: scope, client: client)
-        addTeardownBlock { await model.drain() }
-        await model.sync(force: true)
-        let sessions = try sessionStore.sessions()
-        XCTAssertEqual(sessions.first { $0.id == ids[1] }?.synced, true, "The other session completes in the same pass")
-        XCTAssertEqual(sessions.first { $0.id == ids[0] }?.synced, !retained)
-        XCTAssertEqual(FileManager.default.fileExists(atPath: store.audioURL(audioIDs[0]).path), retained)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: store.audioURL(audioIDs[1]).path))
-        if retained { XCTAssertNotNil(model.uploadError, "A successful session must not clear another session's failure") }
-        if registered {
-            let starts = IndependentEchoProtocol.requests.filter { $0.method == "POST" && $0.path.hasSuffix("/listening/sessions") }
-            XCTAssertEqual(Set(starts.compactMap(\.sessionId)), Set(ids), "Both acknowledged sessions must attempt manifest adoption")
-            XCTAssertTrue(starts.allSatisfy { $0.existingOnly }, "Every registration POST for an acknowledged session must be existingOnly")
-        }
-        model.configure(scope: nil, client: nil)
+    func testCaptureStartsDuringRegistrationAndSendsPartsInOrderAfterIt() async throws {
+        let f = try fixture()
+        f.server.start = .hold
+        f.configure(); f.model.networkChanged(.wifi)
+        f.model.start(length: 3600)
+        try await eventually { f.model.isRecording && f.server.holding == 1 }
+        let session = try XCTUnwrap(f.sessions().first)
+        XCTAssertEqual(session.id, f.sessionID); XCTAssertNil(session.endedAt)
+        XCTAssertEqual(session.delivery?.state, .waiting)
+        let first = try f.capture.emit(), second = try f.capture.emit()
+        try await eventually { f.model.pending.count == 2 }
+        XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions"])
+        f.server.start = .accept; f.server.release()
+        try await eventually { f.server.uploadedParts == [first, second] }
+        XCTAssertEqual(try f.sessions().first?.delivery?.state, .registered)
+        XCTAssertTrue(f.model.isRecording)
     }
 
-    private func eventually(_ predicate: () -> Bool) async throws {
-        for _ in 0..<300 { if predicate() { return }; try await Task.sleep(for: .milliseconds(10)) }
-        XCTFail("Timed out waiting for completed-session lifecycle")
+    func testOfflineStartKeepsAudioAfterStopAndRetriesTheIdenticalRegistration() async throws {
+        let f = try fixture()
+        f.server.start = .offline
+        f.configure()
+        f.model.start(length: 3600)
+        try await eventually { f.model.isRecording && f.server.starts.count == 1 }
+        let first = try f.capture.emit(), second = try f.capture.emit()
+        f.model.stop()
+        try await f.ended()
+        XCTAssertTrue(f.hasAudio(first)); XCTAssertTrue(f.hasAudio(second))
+        XCTAssertEqual(try f.sessions().first?.delivery?.state, .waiting)
+        XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions"])
+
+        f.server.start = .accept
+        f.model.networkChanged(.wifi)
+        try await eventually { f.server.endReasons == ["manual"] && (try? f.sessions().isEmpty) == true }
+        XCTAssertEqual(f.server.starts.count, 2)
+        XCTAssertEqual(f.server.starts.first, f.server.starts.last, "The same capture identity survives a failed request")
+        XCTAssertEqual(f.server.uploadedParts, [first, second])
+        XCTAssertEqual(Array(f.server.posts.suffix(2)), ["/api/v1/listening/batches",
+            "/api/v1/listening/sessions/\(f.server.starts.last?["sessionId"] ?? "")/end"])
+        XCTAssertFalse(f.hasAudio(first)); XCTAssertFalse(f.hasAudio(second))
+    }
+
+    func testRelaunchRecoversQueuedAudioForItsAccountAndUploadsBeforeEnd() async throws {
+        let f = try fixture()
+        let started = Date().addingTimeInterval(-120)
+        let id = UUID().uuidString.lowercased()
+        try EchoSessionStore(store: f.store).save(LocalEchoSession(id: id, startedAt: started, plannedEndAt: started.addingTimeInterval(3600),
+            timeZone: "UTC", delivery: RewindLocalDelivery(audioChoice: nil)))
+        var scoped = f.store; scoped.sessionId = id
+        let writer = ListeningSegmentWriter(store: scoped, origin: started)
+        try writer.handle(.begin(sample: 0, audio: [Float](repeating: 0.1, count: 16_000), overlap: 0))
+        try writer.handle(.end(sample: 16_000))
+        let part = try XCTUnwrap(f.store.recordings().first?.id)
+        try ListeningBatchStore(store: f.store).seal(completedSessionIDs: [id])
+
+        var unfinished: ListeningSegmentWriter? = ListeningSegmentWriter(store: scoped, origin: started.addingTimeInterval(30))
+        try unfinished?.handle(.begin(sample: 0, audio: [Float](repeating: 0.1, count: 16_000), overlap: 0))
+        unfinished = nil
+        let rawPart = try XCTUnwrap(f.store.recordings().last?.id)
+        XCTAssertNotEqual(part, rawPart)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: f.store.rawURL(rawPart).path))
+
+        f.configure(scope: "another-" + f.scope)
+        try await eventually { f.model.localSessions.isEmpty }
+        XCTAssertTrue(f.hasAudio(part))
+        XCTAssertTrue(f.server.posts.isEmpty)
+
+        f.configure()
+        f.model.networkChanged(.wifi)
+        try await eventually { f.server.endReasons == ["manual"] && (try? f.sessions().isEmpty) == true }
+        XCTAssertFalse(f.model.isRecording)
+        XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions", "/api/v1/listening/batches",
+            "/api/v1/listening/batches", "/api/v1/listening/sessions/\(id)/end"])
+        XCTAssertEqual(f.server.uploadedParts, [part, rawPart])
+        XCTAssertFalse(f.hasAudio(part))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: f.store.rawURL(rawPart).path))
+    }
+
+    func testAClosedRegistrationNeverUploadsOrDiscardsQueuedAudio() async throws {
+        let f = try fixture()
+        f.server.start = .hold
+        f.configure(); f.model.start(length: 3600)
+        try await eventually { f.model.isRecording && f.server.holding == 1 }
+        let id = try XCTUnwrap(f.sessionID), part = try f.capture.emit()
+        f.model.stop()
+        f.server.start = .closed; f.server.release()
+        try await eventually { f.model.localSessions.first?.delivery?.state == .unavailable && !f.model.isFinishing }
+        XCTAssertTrue(f.hasAudio(part))
+        XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions"])
+        f.model.deleteUnavailableRewind(id)
+        XCTAssertTrue(try f.sessions().isEmpty)
+        XCTAssertFalse(f.hasAudio(part))
+    }
+
+    func testPartsUploadWhileRecordingAndAFailureIsShown() async throws {
+        let f = try fixture()
+        try await f.begin()
+        let first = try f.capture.emit()
+        try await eventually { f.server.uploadedParts == [first] && (try? f.store.recordings().isEmpty) == true }
+        XCTAssertFalse(f.hasAudio(first)); XCTAssertFalse(f.model.partsFailing)
+        f.server.parts = .offline
+        let second = try f.capture.emit()
+        try await eventually { f.model.partsFailing }
+        XCTAssertTrue(f.hasAudio(second), "A part that failed while recording stays for the next attempt")
+        XCTAssertTrue(f.model.isRecording, "A failing upload never pauses the recording")
+        f.server.parts = .accept
+        f.model.networkChanged(.offline); XCTAssertTrue(f.model.partsFailing)
+        f.model.networkChanged(.wifi)
+        try await eventually { !f.model.partsFailing && f.server.uploadedParts == [first, second] }
+        XCTAssertFalse(f.hasAudio(second))
+        XCTAssertTrue(f.server.endReasons.isEmpty)
+    }
+
+    func testOnlyTheDeletedBatchResponseDropsAPart() async throws {
+        let f = try fixture()
+        try await f.begin()
+        f.server.parts = .status(410, "gone")
+        let part = try f.capture.emit()
+        try await eventually { f.model.partsFailing }
+        XCTAssertTrue(f.hasAudio(part), "Another 410 is a failure, not a refusal of this part")
+        f.server.parts = .status(410, "batch_deleted")
+        f.model.networkChanged(.offline); f.model.networkChanged(.wifi)
+        try await eventually { !f.model.partsFailing && (try? f.store.recordings().isEmpty) == true }
+        XCTAssertFalse(f.hasAudio(part)); XCTAssertTrue(try ListeningBatchStore(store: f.store).batches().isEmpty)
+        XCTAssertTrue(f.server.uploadedParts.isEmpty); XCTAssertTrue(f.model.isRecording)
+    }
+
+    func testStopKeepsTheAudioAndSendsItLaterWhenUploadsFail() async throws {
+        let f = try fixture()
+        try await f.begin()
+        f.server.parts = .offline
+        let part = try f.capture.emit()
+        try await eventually { f.model.partsFailing }
+        let id = try XCTUnwrap(f.sessionID)
+        f.model.stop()
+        XCTAssertFalse(f.model.isListening); XCTAssertEqual(f.model.endingSessionID, id)
+        try await f.ended()
+        XCTAssertTrue(f.server.endReasons.isEmpty, "The end waits for the last part")
+        XCTAssertEqual(f.model.notice, RewindCopy.queuedToSync)
+        XCTAssertTrue(f.hasAudio(part)); XCTAssertEqual(f.model.localSessions.map(\.id), [id])
+        f.server.parts = .accept
+        f.model.networkChanged(.offline); f.model.networkChanged(.wifi)
+        try await eventually { f.server.endReasons == ["manual"] && (try? f.sessions().isEmpty) == true }
+        XCTAssertEqual(f.server.uploadedParts, [part])
+        XCTAssertEqual(f.server.posts.last, "/api/v1/listening/sessions/\(id)/end")
+        XCTAssertFalse(f.hasAudio(part)); XCTAssertTrue(try f.store.recordings().isEmpty)
+        XCTAssertTrue(try ListeningBatchStore(store: f.store).batches().isEmpty)
+    }
+
+    func testStopDoesNotWaitForAHangingUpload() async throws {
+        let f = try fixture(stopBudget: (0.3, 2))
+        try await f.begin()
+        f.server.parts = .hold
+        let part = try f.capture.emit()
+        try await eventually { f.server.holding == 1 }
+        let stopped = Date()
+        f.model.stop()
+        try await f.ended()
+        XCTAssertLessThan(Date().timeIntervalSince(stopped), 2.5, "The end does not wait for an upload that hangs")
+        XCTAssertTrue(f.server.endReasons.isEmpty)
+        XCTAssertTrue(f.hasAudio(part)); XCTAssertEqual(try f.sessions().count, 1)
+        XCTAssertEqual(f.model.notice, RewindCopy.queuedToSync)
+    }
+
+    func testStopUploadsTheRemainingPartsBeforeTheEnd() async throws {
+        let f = try fixture()
+        f.finalParts = 1
+        try await f.begin()
+        f.model.networkChanged(.offline)
+        let part = try f.capture.emit()
+        try await eventually { f.model.pending.count == 1 }
+        XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions"])
+        let id = try XCTUnwrap(f.sessionID)
+        f.model.stop()
+        try await f.ended()
+        let last = try XCTUnwrap(f.capture.finalPartIDs.first)
+        XCTAssertEqual(f.server.uploadedParts, [part, last], "Stop uploads the queued part and the final part in capture order")
+        XCTAssertEqual(f.server.posts.last, "/api/v1/listening/sessions/\(id)/end")
+        XCTAssertEqual(f.server.posts.filter { $0.hasSuffix("/end") }.count, 1)
+        XCTAssertNil(f.model.notice)
+        XCTAssertFalse(f.hasAudio(part)); XCTAssertFalse(f.hasAudio(last)); XCTAssertTrue(try f.sessions().isEmpty)
+    }
+
+    func testFailedEndIsSentLaterWithoutAnyAudio() async throws {
+        let f = try fixture()
+        try await f.begin()
+        f.server.end = .offline
+        let part = try f.capture.emit()
+        try await eventually { f.server.uploadedParts == [part] }
+        let id = try XCTUnwrap(f.sessionID)
+        f.model.stop()
+        try await f.ended()
+        XCTAssertFalse(f.hasAudio(part), "Audio the server has does not stay on the phone")
+        XCTAssertTrue(try f.store.recordings().isEmpty)
+        let waiting = try XCTUnwrap(f.sessions().first)
+        XCTAssertEqual(waiting.id, id); XCTAssertNotNil(waiting.endedAt)
+        XCTAssertTrue(f.model.localSessions.isEmpty, "An ended Rewind is never shown as waiting to sync")
+        f.server.end = .accept
+        let sent = f.server.posts.count
+        f.model.flushSessionEnds()
+        try await eventually { (try? f.sessions().isEmpty) == true }
+        XCTAssertEqual(Array(f.server.posts.dropFirst(sent)), ["/api/v1/listening/sessions/\(id)/end"])
+    }
+
+    func testAudioOfAnEarlierRunIsDeletedAndOnlyItsEndIsSent() async throws {
+        let f = try fixture()
+        let now = Date(), sessions = EchoSessionStore(store: f.store)
+        let open = LocalEchoSession(id: UUID().uuidString.lowercased(), startedAt: now.addingTimeInterval(-600), plannedEndAt: now.addingTimeInterval(3000), timeZone: "UTC")
+        let ended = LocalEchoSession(id: UUID().uuidString.lowercased(), startedAt: now.addingTimeInterval(-7200), plannedEndAt: now.addingTimeInterval(-3600), timeZone: "UTC",
+            endedAt: now.addingTimeInterval(-3600), reason: .duration)
+        let expired = LocalEchoSession(id: UUID().uuidString.lowercased(), startedAt: now.addingTimeInterval(-262_800), plannedEndAt: now.addingTimeInterval(-259_200), timeZone: "UTC",
+            endedAt: now.addingTimeInterval(-259_200))
+        for session in [open, ended, expired] { try sessions.save(session) }
+        var parts: [String] = []
+        for index in 0..<2 {
+            let start = now.addingTimeInterval(Double(index) * 30 - 600)
+            let item = PendingRecording(id: UUID().uuidString.lowercased(), startedAt: start, endedAt: start.addingTimeInterval(30), ready: true, listeningSessionId: open.id)
+            try f.store.save(item); try Data([1, 2, 3]).write(to: f.store.audioURL(item.id)); parts.append(item.id)
+            if index == 0 { try ListeningBatchStore(store: f.store).seal(completedSessionIDs: [open.id]) }
+        }
+        XCTAssertEqual(try ListeningBatchStore(store: f.store).batches().count, 1)
+        f.configure(); f.model.networkChanged(.wifi)
+        try await eventually { f.server.posts.count == 2 && (try? f.sessions().isEmpty) == true }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions/\(ended.id)/end", "/api/v1/listening/sessions/\(open.id)/end"],
+            "An end that is more than a day late is dropped")
+        XCTAssertEqual(f.server.endReasons, ["duration", "manual"])
+        XCTAssertTrue(f.server.uploadedParts.isEmpty, "Audio of an earlier run is never uploaded")
+        for part in parts { XCTAssertFalse(f.hasAudio(part)) }
+        XCTAssertTrue(try f.store.recordings().isEmpty); XCTAssertTrue(try ListeningBatchStore(store: f.store).batches().isEmpty)
+        XCTAssertTrue(f.model.pending.isEmpty); XCTAssertTrue(f.model.localSessions.isEmpty)
+        XCTAssertEqual(f.model.notice, RewindCopy.stoppedWhenClosed)
+    }
+
+    func testConsentAndPlanRefusalOfAPartStopTheRewind() async throws {
+        let cases: [(RewindServer.Reply, String, Bool)] = [
+            (.status(403, "ai_consent_required"), "Allow AI processing in Impo to use Rewind.", false),
+            (.status(402, "subscription_required"), "Impo Free records up to 1 hour. Choose 1 hour, or upgrade to Impo Pro for longer Rewinds.", true),
+        ]
+        for (reply, message, paywall) in cases {
+            let f = try fixture()
+            try await f.begin()
+            f.server.parts = reply
+            let part = try f.capture.emit()
+            try await f.ended()
+            XCTAssertEqual(f.server.endReasons, ["manual"])
+            XCTAssertEqual(f.model.notice, message, "The refusal is shown, not a connection message")
+            XCTAssertEqual(f.model.paywallRequested, paywall)
+            XCTAssertFalse(f.hasAudio(part)); XCTAssertTrue(try f.sessions().isEmpty)
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(f.server.posts.filter { $0.hasSuffix("/listening/batches") }.count, 2, "Once while recording and once at stop")
+        }
+    }
+
+    func testAChangedLoginStopsTheRewindAndUploadsNothingMore() async throws {
+        let f = try fixture()
+        try await f.begin()
+        f.model.networkChanged(.offline)
+        let part = try f.capture.emit()
+        try await eventually { f.model.pending.count == 1 }
+        let id = try XCTUnwrap(f.sessionID)
+        f.loginIsCurrent = false
+        f.model.configure(scope: nil, client: nil)
+        await f.model.drain()
+        XCTAssertFalse(f.model.isListening)
+        XCTAssertFalse(f.model.isRecording)
+        XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions"], "Nothing is sent with a login that is no longer current")
+        XCTAssertFalse(f.hasAudio(part)); XCTAssertTrue(try f.store.recordings().isEmpty)
+        XCTAssertEqual(try f.sessions().map(\.id), [id])
+        f.loginIsCurrent = true
+        f.configure()
+        try await eventually { f.server.endReasons == ["manual"] && (try? f.sessions().isEmpty) == true }
+        XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions", "/api/v1/listening/sessions/\(id)/end"])
+        XCTAssertNil(f.model.notice)
+    }
+
+    func testChangedLoginDuringFinalUploadDoesNotSendEnd() async throws {
+        let f = try fixture()
+        try await f.begin()
+        let id = try XCTUnwrap(f.sessionID)
+        f.model.networkChanged(.offline)
+        try f.capture.emit()
+        try await eventually { f.model.pending.count == 1 }
+        f.server.parts = .hold
+        f.model.stop()
+        try await eventually { f.server.holding == 1 }
+        XCTAssertEqual(f.server.posts, ["/api/v1/listening/sessions", "/api/v1/listening/batches"])
+
+        f.loginIsCurrent = false
+        f.model.configure(scope: nil, client: nil)
+        f.server.parts = .accept
+        f.server.release()
+        await f.model.drain()
+
+        XCTAssertFalse(f.model.isRecording)
+        XCTAssertTrue(f.server.endReasons.isEmpty)
+        XCTAssertEqual(try f.sessions().map(\.id), [id])
+        f.loginIsCurrent = true
+        f.configure()
+        try await eventually { f.server.endReasons == ["manual"] && (try? f.sessions().isEmpty) == true }
+    }
+
+    private func fixture(stopBudget: (uploads: TimeInterval, end: TimeInterval) = (RewindStopBudget.uploads, RewindStopBudget.end)) throws -> RewindFixture {
+        let fixture = try RewindFixture(stopBudget: stopBudget)
+        addTeardownBlock { await fixture.close() }
+        return fixture
     }
 }
 
-private final class FinishingCapture: ListeningCaptureSession, @unchecked Sendable {
+@MainActor private func eventually(_ predicate: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+    for _ in 0..<300 { if predicate() { return }; try await Task.sleep(for: .milliseconds(10)) }
+    XCTFail("Timed out waiting for the Rewind", file: file, line: line)
+}
+
+@MainActor private final class RewindFixture {
+    let root: URL
+    let scope: String
     let store: ListeningStore
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<String?, Never>?
-    var waiting: Bool { lock.withLock { continuation != nil } }
-    var isReceivingAudio: Bool { true }
-    init(store: ListeningStore) { self.store = store }
-    func start() async throws {
-        let item = PendingRecording(id: UUID().uuidString.lowercased(), startedAt: Date().addingTimeInterval(-90), endedAt: Date().addingTimeInterval(-60), hasSpeech: true, ready: true, listeningSessionId: store.sessionId)
-        try store.save(item); try Data([1, 2, 3]).write(to: store.audioURL(item.id))
+    let server = RewindServer()
+    private let http: URLSession
+    private let client: InstantClient
+    private(set) var model: ListeningModel!
+    private(set) var captures: [PartCapture] = []
+    var loginIsCurrent = true
+    var finalParts = 0
+
+    init(stopBudget: (uploads: TimeInterval, end: TimeInterval)) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let scope = "rewind-" + UUID().uuidString.lowercased(), host = "rewind-\(UUID().uuidString.lowercased()).invalid"
+        self.root = root; self.scope = scope
+        store = try ListeningStore(scope: scope, root: root)
+        RewindProtocol.register(host, server)
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [RewindProtocol.self]
+        http = URLSession(configuration: config)
+        client = InstantClient(baseURL: URL(string: "https://\(host)")!, bearerToken: "test", session: http)
+        model = ListeningModel(storageRoot: root, captureFactory: { [unowned self] store, update in
+            let capture = PartCapture(store: store, update: update, finalParts: self.finalParts)
+            self.captures.append(capture)
+            return capture
+        }, requestPermission: { true }, isAppActive: { true }, observeAudio: false, observeNetwork: false, stopBudget: stopBudget)
     }
-    func stop(deactivateSession: Bool) async -> String? {
-        await withCheckedContinuation { next in lock.withLock { continuation = next } }
+
+    var capture: PartCapture { captures[captures.count - 1] }
+    var sessionID: String? { model.listeningSessionID?.uuidString.lowercased() }
+    func sessions() throws -> [LocalEchoSession] { try EchoSessionStore(store: store).sessions() }
+    func hasAudio(_ id: String) -> Bool { FileManager.default.fileExists(atPath: store.audioURL(id).path) }
+
+    func configure(scope: String? = nil) {
+        model.configure(scope: scope ?? self.scope, client: client, authorizationID: "login", isCurrent: { [unowned self] in self.loginIsCurrent })
     }
-    func finish() { let next = lock.withLock { let value = continuation; continuation = nil; return value }; next?.resume(returning: nil) }
-}
-private final class CompletedEchoProtocol: URLProtocol, @unchecked Sendable {
-    final class Requests: @unchecked Sendable {
-        private let lock = NSLock(); private var value = 0; private var accepting = false; private var seen: [String] = []
-        private var holdingStart = false
-        private var heldStart: CompletedEchoProtocol?
-        private var holdingBatch = false
-        private var heldBatch: CompletedEchoProtocol?
-        private var deletedBatch = false
-        var hasHeldBatch: Bool { lock.withLock { heldBatch != nil } }
-        func holdBatch(deleted: Bool) { lock.withLock { holdingBatch = true; deletedBatch = deleted } }
-        func holdBatchIfNeeded(_ request: CompletedEchoProtocol) -> Bool {
-            lock.withLock {
-                guard holdingBatch, request.request.url?.path == "/api/v1/listening/batches" else { return false }
-                holdingBatch = false; heldBatch = request; return true
-            }
-        }
-        func releaseBatch() {
-            let (request, deleted) = lock.withLock { let value = (heldBatch, deletedBatch); heldBatch = nil; return value }
-            request?.replyBatch(deleted: deleted)
-        }
-        var hasHeldStart: Bool { lock.withLock { heldStart != nil } }
-        func holdStart() { lock.withLock { holdingStart = true } }
-        func holdIfNeeded(_ request: CompletedEchoProtocol) -> Bool {
-            lock.withLock {
-                guard holdingStart, request.request.url?.path == "/api/v1/listening/sessions" else { return false }
-                holdingStart = false; heldStart = request; return true
-            }
-        }
-        func releaseStart() {
-            let request = lock.withLock { let request = heldStart; heldStart = nil; return request }
-            _ = request?.replyEchoLifecycleIfNeeded()
-        }
-        var count: Int { lock.withLock { value } }
-        var paths: [String] { lock.withLock { seen } }
-        func add(_ path: String) { lock.withLock { value += 1; seen.append(path) } }
-        var accepts: Bool { lock.withLock { accepting } }
-        func allow() { lock.withLock { accepting = true } }
-        func reset() { lock.withLock { value = 0; accepting = false; seen = []; holdingStart = false; heldStart = nil; holdingBatch = false; heldBatch = nil; deletedBatch = false } }
+
+    func begin() async throws {
+        configure(); model.networkChanged(.wifi)
+        model.start(length: 3600)
+        try await eventually { self.model.isRecording && self.model.localSessions.first?.isRegistered == true }
     }
-    static let requests = Requests()
-    override class func canInit(with request: URLRequest) -> Bool { ["completed-echo.invalid", "completed-echo.local"].contains(request.url?.host) }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        Self.requests.add(request.url?.path ?? "")
-        if Self.requests.holdIfNeeded(self) { return }
-        guard Self.requests.accepts else { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
-        if replyEchoLifecycleIfNeeded() { return }
-        if Self.requests.holdBatchIfNeeded(self) { return }
-        guard request.url?.path.hasSuffix("/listening/batches") == true else {
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(#"{"error":{"code":"not_found","message":"Synthetic route not found","retryable":false}}"#.utf8))
-            client?.urlProtocolDidFinishLoading(self)
-            return
-        }
-        replyBatch(deleted: false)
+
+    func ended() async throws {
+        try await eventually { !self.model.isListening && !self.model.isFinishing && self.model.endingSessionID == nil }
     }
-    func replyBatch(deleted: Bool) {
-        let body = listeningTestRequestBody(request)
-        let response: [String: Any] = deleted ? ["error": ["code": "batch_deleted", "message": "Synthetic deletion", "retryable": false]]
-            : ["batchId": body["batchId"]!, "streamId": body["streamId"]!, "sequence": body["sequence"]!, "status": "accepted"]
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: deleted ? 410 : 202, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: response)); client?.urlProtocolDidFinishLoading(self)
+
+    func close() async {
+        server.shutDown()
+        model.stop()
+        await model.drain()
+        http.invalidateAndCancel()
+        try? FileManager.default.removeItem(at: root)
+        UserDefaults.standard.removeObject(forKey: "impo.echo.sessionLength.\(scope)")
     }
-    override func stopLoading() {}
 }
 
-/// Routes two independent saved sessions; no real transport, microphone or account is used.
-private final class IndependentEchoProtocol: URLProtocol, @unchecked Sendable {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var failure: (session: String, path: String, status: Int, code: String)?
-    nonisolated(unsafe) private static var seen: [(method: String, path: String, sessionId: String?, existingOnly: Bool)] = []
-    static var requests: [(method: String, path: String, sessionId: String?, existingOnly: Bool)] { lock.withLock { seen } }
-    static func configure(session: String, path: String, status: Int, code: String) {
-        lock.withLock { failure = (session, path, status, code); seen = [] }
+private final class PartCapture: ListeningCaptureSession, @unchecked Sendable {
+    private let store: ListeningStore
+    private let update: @Sendable (ListeningCapture.Update) -> Void
+    private let finalParts: Int
+    private let lock = NSLock()
+    private var count = 0
+    private var last: [String] = []
+    var isReceivingAudio: Bool { true }
+    var finalPartIDs: [String] { lock.withLock { last } }
+    init(store: ListeningStore, update: @escaping @Sendable (ListeningCapture.Update) -> Void, finalParts: Int) {
+        self.store = store; self.update = update; self.finalParts = finalParts
     }
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "independent-echo.invalid" }
+    func start() async throws { }
+    func stop(deactivateSession: Bool) async -> String? {
+        let ids = (0..<finalParts).compactMap { _ in try? write() }
+        lock.withLock { last += ids }
+        return nil
+    }
+    @discardableResult func emit() throws -> String {
+        let id = try write()
+        update(.saved)
+        return id
+    }
+    private func write() throws -> String {
+        let index = lock.withLock { count += 1; return count }
+        let id = UUID().uuidString.lowercased(), start = Date().addingTimeInterval(Double(index) * 30 - 3600)
+        try store.save(PendingRecording(id: id, startedAt: start, endedAt: start.addingTimeInterval(30), ready: true, listeningSessionId: store.sessionId))
+        try Data([1, 2, 3]).write(to: store.audioURL(id))
+        return id
+    }
+}
+
+private final class RewindServer: @unchecked Sendable {
+    enum Reply { case accept, closed, status(Int, String), offline, hold }
+    private let lock = NSLock()
+    private var replies: [String: Reply] = [:]
+    private var seen: [String] = []
+    private var reasons: [String] = []
+    private var accepted: [String] = []
+    private var registrations: [[String: String]] = []
+    private var held: [RewindProtocol] = []
+    var start: Reply { get { reply("start") } set { set("start", newValue) } }
+    var parts: Reply { get { reply("parts") } set { set("parts", newValue) } }
+    var end: Reply { get { reply("end") } set { set("end", newValue) } }
+    var posts: [String] { lock.withLock { seen } }
+    var starts: [[String: String]] { lock.withLock { registrations } }
+    var endReasons: [String] { lock.withLock { reasons } }
+    var uploadedParts: [String] { lock.withLock { accepted } }
+    var holding: Int { lock.withLock { held.count } }
+    private func reply(_ key: String) -> Reply { lock.withLock { replies[key] ?? .accept } }
+    private func set(_ key: String, _ value: Reply) { lock.withLock { replies[key] = value } }
+    private static func kind(_ path: String) -> String { path.hasSuffix("/listening/batches") ? "parts" : path.hasSuffix("/end") ? "end" : "start" }
+
+    func receive(_ request: RewindProtocol, path: String, body: [String: Any]) -> Reply {
+        lock.withLock {
+            seen.append(path)
+            if Self.kind(path) == "start" { registrations.append(body.compactMapValues { $0 as? String }) }
+            if path.hasSuffix("/end"), let reason = body["reason"] as? String { reasons.append(reason) }
+            let reply = replies[Self.kind(path)] ?? .accept
+            if case .hold = reply { held.append(request) }
+            return reply
+        }
+    }
+    func uploaded(_ body: [String: Any]) {
+        let ids = (body["items"] as? [[String: Any]] ?? []).compactMap { $0["segmentId"] as? String }
+        lock.withLock { accepted += ids }
+    }
+    func forget(_ request: RewindProtocol) { lock.withLock { held.removeAll { $0 === request } } }
+    func release() {
+        let waiting = lock.withLock {
+            let waiting = held.map { ($0, replies[Self.kind($0.request.url?.path ?? "")] ?? .accept) }
+            held = []
+            return waiting
+        }
+        for (request, reply) in waiting { request.answer(reply) }
+    }
+    func shutDown() {
+        lock.withLock { replies = ["start": .offline, "parts": .offline, "end": .offline] }
+        release()
+    }
+}
+
+private final class RewindProtocol: URLProtocol, @unchecked Sendable {
+    private final class Registry: @unchecked Sendable { let lock = NSLock(); var servers: [String: RewindServer] = [:] }
+    private static let registry = Registry()
+    static func register(_ host: String, _ server: RewindServer) { registry.lock.withLock { registry.servers[host] = server } }
+    private var server: RewindServer? { request.url?.host.flatMap { host in Self.registry.lock.withLock { Self.registry.servers[host] } } }
+    private var body: [String: Any] = [:]
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasPrefix("rewind-") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() { server?.forget(self) }
     override func startLoading() {
-        let body = listeningTestRequestBody(request)
-        Self.lock.withLock { Self.seen.append((request.httpMethod ?? "GET", request.url?.path ?? "", body["sessionId"] as? String, body["existingOnly"] as? Bool == true)) }
-        if let fail = Self.lock.withLock({ Self.failure }), request.url?.path.hasSuffix(fail.path) == true,
-           body["sessionId"] as? String == fail.session {
-            let response: [String: Any] = ["error": ["code": fail.code, "message": "Synthetic session failure", "retryable": false]]
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: fail.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: response)); client?.urlProtocolDidFinishLoading(self)
+        guard request.httpMethod == "POST", let server, let path = request.url?.path else {
+            if !replyEchoLifecycleIfNeeded() { respond(404, ["error": ["code": "not_found", "message": "Synthetic route not found", "retryable": false]]) }
             return
         }
-        if replyEchoLifecycleIfNeeded() { return }
-        let response: [String: Any] = ["batchId": body["batchId"]!, "streamId": body["streamId"]!, "sequence": body["sequence"]!, "status": "accepted"]
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 202, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: response)); client?.urlProtocolDidFinishLoading(self)
+        body = listeningTestRequestBody(request)
+        answer(server.receive(self, path: path, body: body))
     }
-    override func stopLoading() {}
+    func answer(_ reply: RewindServer.Reply) {
+        switch reply {
+        case .hold: break
+        case .offline: client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+        case .closed:
+            respond(200, ["session": ["id": body["sessionId"] ?? "", "startedAt": body["startedAt"] ?? "",
+                "plannedEndAt": body["plannedEndAt"] ?? "", "endedAt": body["startedAt"] ?? "",
+                "status": "empty", "endReason": "abandoned", "recordingCount": 0, "timeZone": "UTC"]])
+        case .status(let status, let code): respond(status, ["error": ["code": code, "message": "Synthetic failure", "retryable": false]])
+        case .accept:
+            guard request.url?.path.hasSuffix("/listening/batches") == true else { _ = replyEchoLifecycleIfNeeded(); return }
+            server?.uploaded(body)
+            respond(202, ["status": "accepted", "batchId": body["batchId"] ?? "", "streamId": body["streamId"] ?? "", "sequence": body["sequence"] ?? 0])
+        }
+    }
+    private func respond(_ status: Int, _ body: [String: Any]) {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: body)); client?.urlProtocolDidFinishLoading(self)
+    }
 }

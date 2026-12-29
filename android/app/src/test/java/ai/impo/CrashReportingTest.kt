@@ -26,4 +26,19 @@ class CrashReportingTest {
         while (result != null) { count++; result = result.cause }
         assertEquals(8, count)
     }
+
+    @Test fun nonFatalReportGroupsByCodeAndCarriesTypesWithoutText() {
+        val cause = java.io.IOException("notes.m4a?token=secret", IllegalStateException("private reply"))
+        val result = nonFatalReport("rewind_end_failed", cause, "status=503 code=unavailable")
+        assertEquals("rewind_end_failed status=503 code=unavailable", result.message)
+        assertEquals("rewind_end_failed", result.stackTrace.single().methodName)
+        assertEquals("ai.impo.NonFatal", result.stackTrace.single().className)
+        assertEquals(java.io.IOException::class.java.name, result.cause?.message)
+        assertArrayEquals(cause.stackTrace, result.cause?.stackTrace)
+        assertFalse(result.stackTraceToString().contains("secret"))
+        assertFalse(result.stackTraceToString().contains("private"))
+        assertEquals("rewind_no_parts", nonFatalReport("rewind_no_parts", null, " ").message)
+        assertNull(nonFatalReport("rewind_no_parts", null, null).cause)
+        assertNotEquals(nonFatalReport("rewind_no_parts", null, null).stackTrace.single(), result.stackTrace.single())
+    }
 }

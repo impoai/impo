@@ -1,11 +1,15 @@
 package ai.impo.data
 
+import ai.impo.appString
+import ai.impo.R
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class Appearance(val value: String, val title: String) {
-    System("system", "System"), Light("light", "Light"), Dark("dark", "Dark");
+enum class Appearance(val value: String, private val titleId: Int) {
+    System("system", R.string.common_system), Light("light", R.string.common_light), Dark("dark", R.string.common_dark);
+    val title get() = appString(titleId)
+
     fun isDark(systemDark: Boolean) = this == Dark || (this == System && systemDark)
     companion object {
         fun from(value: String?) = entries.firstOrNull { it.value == value } ?: System

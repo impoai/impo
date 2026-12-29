@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_too_large">この動画は圧縮後 %1$s MBです。上限は200 MBです。動画を短くするか、分けて送信してください。</string>
+    <string name="video_would_be_too_large">この動画は圧縮後に約%1$s MBになる見込みです。上限は200 MBです。動画を短くするか、分けて送信してください。</string>
+    <string name="video_remove_to_send">動画を取り除くと、メッセージだけを送信できます。</string>
+    <string name="video_cant_send">この動画は送信できません</string>
+    <string name="video_reading">動画を読み込み中…</string>
+    <string name="video_preparing_progress">動画を圧縮中… %1$s</string>
+    <string name="video_uploading_progress">動画をアップロード中… %1$s</string>
+    <string name="video_couldnt_use">その動画を使えませんでした。もう一度選んでください。</string>
+    <string name="video_preparing">動画を準備中</string>
+    <string name="video_tile">動画、%1$s</string>
+    <string name="video_play">動画 %1$d/%2$d を再生、%3$s</string>
+    <string name="video_save_failed">この動画を写真に保存できませんでした。</string>
+    <string name="video_save_denied">動画を保存するには、設定でImpoに写真への追加を許可してください。</string>
+    <string name="video_download_failed">この動画をダウンロードできませんでした。接続を確認して、もう一度お試しください。</string>
+    <string name="video_play_failed">この動画を再生できませんでした。</string>
+    <string name="video_check_connection">接続を確認して、もう一度お試しください。</string>
+    <string name="video_loading">動画を読み込んでいます…</string>
+    <string name="camera_take_photo">写真を撮る</string>
+    <string name="camera_record_video">動画を撮る</string>
+    <string name="group_list_kind_video">[動画]</string>
+    <string name="group_info_chat_files">画像とファイル</string>
+</resources>

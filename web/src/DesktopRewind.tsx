@@ -1,12 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { t } from "./i18n/runtime";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Menu, Square } from "lucide-react";
+import { BookOpen, ChevronDown, Menu, Square } from "lucide-react";
 import { useSwitchSpace } from "./FamilyContext";
-import {
-  desktopRewindHours,
-  type DesktopRewindState,
-} from "../../contracts/desktop";
+import { StripCell } from "./StarredCircles";
+import type { DesktopRewindState } from "../../contracts/desktop";
+import { rewindClock, rewindShortcutAction } from "./rewind-controls";
 import {
   VStack,
   HStack,
@@ -27,6 +27,16 @@ type RewindConnection = {
 const RewindContext = createContext<RewindConnection>({
   update: () => undefined,
 });
+
+export const useDesktopRewind = () => useContext(RewindContext);
+
+export const bridgeError = (error: unknown) =>
+  new Error(
+    String((error as Error | undefined)?.message || error).replace(
+      /^Error invoking remote method '[^']+': (?:Error: )?/,
+      "",
+    ),
+  );
 
 export function DesktopRewindProvider({ ready, children }: { ready: boolean; children: ReactNode }) {
   const bridge = window.impoDesktop;
@@ -90,56 +100,53 @@ export function DesktopRewindControl({
 }) {
   const bridge = window.impoDesktop;
   const { state, update: setState } = useContext(RewindContext);
-  const [hours, setHours] = useState<string>("1");
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [confirming, setConfirming] = useState(false);
-  const hasRecovery = !!state?.recovery && (state.recovery.pendingSessions > 0 || state.recovery.blockedSessions > 0 || state.recovery.legacySessions > 0);
-  if (!bridge?.rewindState || !state || (!state.available && !hasRecovery)) return null;
-  const action = async (run: () => Promise<DesktopRewindState>) => {
+  if (!bridge?.rewindState || !state?.available) return null;
+  const stop = async () => {
     setError(undefined);
     setBusy(true);
     try {
-      setState(await run());
+      setState(await bridge.rewindStop());
     } catch (error) {
-      setError(error);
+      setError(bridgeError(error));
     } finally {
       setBusy(false);
     }
   };
   const recording = state.status === "recording" || state.status === "ending";
-  const needsScreen =
-    state.permissions.screen !== "granted" && state.status === "idle";
   const sourceWords = (value: string, name: string) =>
     value === "on"
       ? name
       : value === "off"
-        ? `${name} off`
-        : `${name} unavailable`;
+        ? t("desktopRewind.sourceOff", { source: name })
+        : t("desktopRewind.sourceUnavailable", { source: name });
   return (
     <VStack as="section" gap={4} className="desktop-rewind">
-      {state.available && (recording ? (
+      {recording ? (
         <>
           <p className="status" role="status">
             {state.activity}
           </p>
           {state.sources && (
             <small className="note-hint">
-              {sourceWords(state.sources.systemAudio, "Mac audio")} ·{" "}
-              {sourceWords(state.sources.microphone, "microphone")}
+              {sourceWords(state.sources.systemAudio, t("desktopRewind.macAudio"))} ·{" "}
+              {sourceWords(state.sources.microphone, t("desktopRewind.microphone"))}
             </small>
           )}
           <HStack gap={2} wrap="wrap">
-            {state.sessionId && (
+            {state.sessionId && !state.registrationPending && (
               <Button
-                label="Open live notes"
+                label={t("desktopRewind.openLiveNotes")}
                 variant="secondary"
                 icon={<BookOpen />}
                 onClick={() => openSession(state.sessionId!)}
               />
             )}
             <Button
-              label="Stop Rewind"
+              label={t("desktopRewind.stopRewind")}
               variant="destructive"
               icon={<Square />}
               isDisabled={busy || state.status === "ending"}
@@ -149,91 +156,21 @@ export function DesktopRewindControl({
         </>
       ) : (
         <>
-          <HStack
-            gap={2}
-            wrap="wrap"
-            vAlign="center"
-            role="group"
-            aria-label="Rewind for"
-          >
-            <small className="rewind-choices-label">Rewind for</small>
-            {desktopRewindHours.map((value) => (
-              <Button
-                key={value}
-                label={`${value} hour${value === 1 ? "" : "s"}`}
-                variant={String(value) === hours ? "primary" : "secondary"}
-                aria-pressed={String(value) === hours}
-                onClick={() => setHours(String(value))}
-              />
-            ))}
-          </HStack>
           <Button
-            label="Start Rewind on this Mac"
+            label={t("desktopRewind.startRewindThisMac")}
             variant="primary"
             width="100%"
             icon={<RewindMark />}
-            isLoading={busy || state.status === "starting"}
-            onClick={() =>
-              // Rewind records only in Personal (contracts/family-everyday.md): never a Family owner.
-              void action(() => bridge.rewindStart({ hours: Number(hours) }))
-            }
+            isLoading={state.status === "starting"}
+            data-testid="echo.start"
+            onClick={() => navigate("/rewind/start")}
           />
-          <small className="note-hint">
-            Records what plays on this Mac — a meeting heard in your headphones
-            included — together with the microphone. Notes are written as it
-            goes. Rewind stops by itself after this long, or earlier when you
-            stop it.
-          </small>
           {!!state.activity && (
             <p className="note-hint" role="status">
               {state.activity}
             </p>
           )}
-          {needsScreen && (
-            <HStack gap={3} wrap="wrap" vAlign="center">
-              <p className="status attention">
-                Mac audio needs Screen Recording for Impo Computer Use
-                {state.permissions.screen === "denied"
-                  ? " (currently off)"
-                  : ""}
-                .
-              </p>
-              <Button
-                label="Allow screen recording"
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  void action(async () => {
-                    await bridge.permission("screen");
-                    return bridge.rewindState();
-                  })
-                }
-              />
-            </HStack>
-          )}
         </>
-      ))}
-      {state.recovery && hasRecovery && (
-        <VStack gap={3} as="section" aria-label="Saved Rewind audio">
-          {(state.recovery.pendingSessions > 0 || state.recovery.blockedSessions > 0) && (
-            <p className="status attention" role="status">
-              {state.recovery.message ?? `${state.recovery.pendingSessions} saved Rewind${state.recovery.pendingSessions === 1 ? "" : "s"} waiting to sync.`}
-            </p>
-          )}
-          {state.recovery.legacySessions > 0 && (
-            <p className="note-hint" role="status">
-              Recordings from an older version are saved on this Mac. Their account and upload identity could not be verified, so automatic sync is unavailable.
-            </p>
-          )}
-          <HStack gap={3} wrap="wrap">
-            {bridge.rewindRetryUploads && state.recovery.pendingSessions > 0 && (
-              <Button label="Retry sync" variant="secondary" isDisabled={busy} onClick={() => void action(() => bridge.rewindRetryUploads!())} />
-            )}
-            {bridge.rewindRevealSavedAudio && (
-              <Button label="Show saved files" variant="secondary" isDisabled={busy} onClick={() => void bridge.rewindRevealSavedAudio!().catch(setError)} />
-            )}
-          </HStack>
-        </VStack>
       )}
       {!!(error || state.error) && (
         <ErrorNotice error={error || new Error(state.error)} />
@@ -243,7 +180,7 @@ export function DesktopRewindControl({
           onClose={() => setConfirming(false)}
           onStop={() => {
             setConfirming(false);
-            void action(() => bridge.rewindStop());
+            void stop();
           }}
         />
       )}
@@ -252,13 +189,14 @@ export function DesktopRewindControl({
 }
 
 /** As on iOS and Android: a running Rewind stops from the app only after "Stop Rewind?". */
-function StopRewindDialog({
+export function StopRewindDialog({
   onClose,
   onStop,
 }: {
   onClose: () => void;
   onStop: () => void;
 }) {
+  const { state } = useDesktopRewind();
   return (
     <Dialog
       isOpen
@@ -267,15 +205,20 @@ function StopRewindDialog({
       width="calc(var(--spacing-10) * 10)"
     >
       <DialogHeader
-        title="Stop Rewind?"
+        title={t("desktopRewind.stopRewind2")}
         onOpenChange={(open) => !open && onClose()}
       />
       <DialogBody gap={4}>
-        <p className="muted">Impo finishes the notes from what it heard so far.</p>
+        <p className="muted">{t("desktopRewind.impoFinishesNotesFromWhat")}</p>
+        {state?.unsavedMs !== undefined && (
+          <p className="status attention" role="alert">
+            {t("desktopRewind.stopDeletesAudio", { minutes: Math.round(state.unsavedMs / 60_000) })}
+          </p>
+        )}
       </DialogBody>
       <DialogFooter>
-        <Button label="Keep going" variant="secondary" onClick={onClose} />
-        <Button label="Stop Rewind" variant="destructive" onClick={onStop} />
+        <Button label={t("desktopRewind.keepGoing")} variant="secondary" onClick={onClose} />
+        <Button label={t("desktopRewind.stopRewind")} variant="destructive" onClick={onStop} />
       </DialogFooter>
     </Dialog>
   );
@@ -293,13 +236,59 @@ export function DesktopRewindCache() {
   return null;
 }
 
-const elapsed = (startedAt?: string) => {
-  const seconds = startedAt
-    ? Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000) || 0)
-    : 0;
-  const part = (n: number) => String(n).padStart(2, "0");
-  return `${part(Math.floor(seconds / 3600))}:${part(Math.floor(seconds / 60) % 60)}:${part(seconds % 60)}`;
-};
+function useRewindClock(state: DesktopRewindState | undefined, active: boolean) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return state ? rewindClock(state, Date.now()) : "";
+}
+
+export function GroupListRewindButton({ strip = false }: { strip?: boolean }) {
+  const { state } = useDesktopRewind();
+  const action = rewindShortcutAction(state?.status);
+  const clock = useRewindClock(state, action === "live");
+  const clockId = useId();
+  const navigate = useNavigate();
+  const switchSpace = useSwitchSpace();
+  if (!window.impoDesktop?.rewindStart || state?.available === false) return null;
+  const open = () => {
+    if (action === "live") switchSpace(undefined, () => navigate("/rewind"));
+    else if (action === "start") navigate("/rewind/start");
+  };
+  if (strip)
+    return (
+      <span className="star-cell">
+        <StripCell label={action === "live" ? <span id={clockId} className="rewind-countdown">{clock}</span> : t("app.rewind")} dims={action !== "live"}>
+          <Button label={action === "live" ? t("desktopRewind.inProgress") : t("app.rewind")} variant="toolbar" isIconOnly
+            isLoading={action === "starting"} icon={<RewindMark size={26} />} onClick={open} data-testid="groups.rewind"
+            aria-describedby={action === "live" ? clockId : undefined} />
+          {action === "live" && <span className="rewind-record-dot" aria-hidden="true" />}
+        </StripCell>
+      </span>
+    );
+  return (
+    <Button
+      label={action === "live" ? t("desktopRewind.inProgress") : t("app.rewind")}
+      variant="toolbar"
+      className="group-list-rewind"
+      isLoading={action === "starting"}
+      isIconOnly={action !== "live"}
+      icon={action === "live" ? undefined : <span className="centre-tab-icon rewind-tab-icon"><RewindMark size={22} /></span>}
+      data-testid="groups.rewind"
+      aria-describedby={action === "live" ? clockId : undefined}
+      onClick={open}
+    >
+      {action === "live" && <RecordingCountdown id={clockId} clock={clock} />}
+    </Button>
+  );
+}
+
+function RecordingCountdown({ id, clock }: { id: string; clock: string }) {
+  return <span id={id} className="rewind-countdown"><span className="rewind-record-dot" aria-hidden="true" />{clock}</span>;
+}
 
 /**
  * Loudness history drawn as square pixels, with the geometry and age fade of
@@ -368,9 +357,29 @@ function PixelWave({
 export function DesktopRewindWindow() {
   const bridge = window.impoDesktop;
   const { state, update } = useContext(RewindContext);
-  if (!bridge || !state?.available || (state.status !== "recording" && state.status !== "ending")) return null;
+  const active = !!state?.available && (state.status === "recording" || state.status === "ending");
+  const wasActive = useRef(false);
+  const [stopNotice, setStopNotice] = useState<string>();
+  useEffect(() => {
+    if (active) setStopNotice(undefined);
+    else if (wasActive.current) setStopNotice(state?.error);
+    wasActive.current = active;
+  }, [active, state?.error]);
+  if (!bridge || !state) return null;
+  if (active)
+    return (
+      <FloatingRewind key={state.sessionId} state={state} stop={async () => update(await bridge.rewindStop())} />
+    );
+  if (!stopNotice) return null;
   return (
-    <FloatingRewind key={state.sessionId} state={state} stop={async () => update(await bridge.rewindStop())} />
+    <VStack className="rewind-overlay">
+      <VStack as="section" aria-label={t("desktop.rewind.rewindStopped")} className="rewind-window" gap={3} padding={3} width="calc(var(--spacing-10) * 8)">
+        <p className="status attention" role="alert">{stopNotice}</p>
+        <HStack hAlign="end">
+          <Button label={t("desktopRewind.ok")} variant="secondary" size="sm" onClick={() => setStopNotice(undefined)} />
+        </HStack>
+      </VStack>
+    </VStack>
   );
 }
 
@@ -395,101 +404,180 @@ const moveByKey: Record<string, Point> = {
   ArrowRight: { x: 16, y: 0 },
 };
 
+const compactRewindKey = "impo:compact-rewind-controls";
+
+function storedCompactRewind() {
+  try { return localStorage.getItem(compactRewindKey) === "1"; }
+  catch { return false; }
+}
+
 function FloatingRewind({ state, stop }: { state: DesktopRewindState; stop: () => Promise<void> }) {
   const navigate = useNavigate();
   const switchSpace = useSwitchSpace();
   const [levels, setLevels] = useState<number[]>([]);
-  const [, tick] = useState(0);
+  const clock = useRewindClock(state, true);
+  const clockId = useId();
   const [error, setError] = useState<unknown>();
   const [confirming, setConfirming] = useState(false);
   const [position, setPosition] = useState<Point>();
+  const [compact, setCompact] = useState(storedCompactRewind);
   const panelRef = useRef<HTMLElement>(null);
-  const drag = useRef<{ pointer: number; grab: Point } | null>(null);
+  const drag = useRef<{ pointer: number; grab: Point; start: Point } | null>(null);
+  const moved = useRef(false);
+  const modeButton = useRef<HTMLButtonElement>(null);
+  const focusModeButton = useRef(false);
+
+  const changeMode = (next: boolean) => {
+    focusModeButton.current = true;
+    setCompact(next);
+    try { localStorage.setItem(compactRewindKey, next ? "1" : "0"); } catch {}
+  };
+  const microphoneLost = state.status === "recording" && !!state.sources?.microphone.startsWith("error");
+  useEffect(() => {
+    if (microphoneLost) setCompact(false);
+  }, [microphoneLost]);
+  const macSound = state.status === "recording" ? state.sources?.systemAudio : undefined;
+  const lastMacSound = useRef(macSound);
+  useEffect(() => {
+    if (lastMacSound.current === "on" && macSound?.startsWith("error")) setCompact(false);
+    lastMacSound.current = macSound;
+  }, [macSound]);
+  useEffect(() => {
+    if (focusModeButton.current) {
+      focusModeButton.current = false;
+      modeButton.current?.focus({ preventScroll: true });
+    }
+  }, [compact]);
+
   useEffect(() => {
     setLevels((previous) => [...previous.slice(-31), state.level]);
   }, [state]);
   useEffect(() => {
-    const timer = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  useEffect(() => {
     const panel = panelRef.current;
     if (!panel?.parentElement) return;
     const observer = new ResizeObserver(() => {
-      setPosition((previous) => previous && windowPosition(panel, previous));
+      setPosition((previous) => {
+        if (!previous) return previous;
+        const next = windowPosition(panel, previous);
+        return next.x === previous.x && next.y === previous.y ? previous : next;
+      });
     });
     observer.observe(panel);
     observer.observe(panel.parentElement);
     return () => observer.disconnect();
   }, []);
 
+  const dragHandlers = {
+    onPointerDown(event: PointerEvent<HTMLButtonElement>) {
+      const panel = panelRef.current;
+      if (!panel || event.button !== 0 || drag.current) return;
+      const { left, top } = panel.getBoundingClientRect();
+      const start = { x: event.clientX, y: event.clientY };
+      moved.current = false;
+      drag.current = { pointer: event.pointerId, grab: { x: start.x - left, y: start.y - top }, start };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove(event: PointerEvent<HTMLButtonElement>) {
+      const panel = panelRef.current;
+      const held = drag.current;
+      if (!panel?.parentElement || held?.pointer !== event.pointerId) return;
+      if (!moved.current && Math.hypot(event.clientX - held.start.x, event.clientY - held.start.y) < 5) return;
+      moved.current = true;
+      const { left, top } = panel.parentElement.getBoundingClientRect();
+      setPosition(windowPosition(panel, { x: event.clientX - left - held.grab.x, y: event.clientY - top - held.grab.y }));
+    },
+    onLostPointerCapture(event: PointerEvent<HTMLButtonElement>) {
+      if (drag.current?.pointer === event.pointerId) drag.current = null;
+    },
+    onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+      const panel = panelRef.current;
+      const delta = moveByKey[event.key];
+      if (!panel || !delta) return;
+      event.preventDefault();
+      const current = currentPosition(panel);
+      setPosition(windowPosition(panel, { x: current.x + delta.x, y: current.y + delta.y }));
+    },
+  };
+
   return (
-    <VStack className="rewind-overlay">
+    <VStack className="rewind-overlay" data-compact={compact || undefined}>
       <VStack
         as="section"
-        aria-label="Personal Rewind"
+        aria-label={t("desktopRewind.personalRewind")}
         className="rewind-window"
         ref={panelRef}
         style={position ? { left: position.x, top: position.y, right: "auto" } : undefined}
         gap={1}
       >
-        <HStack gap={1} padding={1} vAlign="center">
+        {compact ? (
           <Button
-            label="Move Rewind window"
-            tooltip="Drag or use the arrow keys to move Rewind"
-            icon={<Menu />}
-            isIconOnly
+            ref={modeButton}
+            label={t("desktopRewind.expandControls")}
+            tooltip={t("desktopRewind.expandControls")}
             variant="ghost"
+            className="rewind-pill-button"
+            aria-describedby={clockId}
             style={{ cursor: "grab", touchAction: "none" }}
-            onPointerDown={(event) => {
-              const panel = panelRef.current;
-              if (!panel || event.button !== 0 || drag.current) return;
-              const { left, top } = panel.getBoundingClientRect();
-              drag.current = { pointer: event.pointerId, grab: { x: event.clientX - left, y: event.clientY - top } };
-              event.currentTarget.setPointerCapture(event.pointerId);
+            onClick={(event) => {
+              if (!moved.current || event.detail === 0) changeMode(false);
             }}
-            onPointerMove={(event) => {
-              const panel = panelRef.current;
-              const held = drag.current;
-              if (!panel?.parentElement || held?.pointer !== event.pointerId) return;
-              const { left, top } = panel.parentElement.getBoundingClientRect();
-              setPosition(windowPosition(panel, { x: event.clientX - left - held.grab.x, y: event.clientY - top - held.grab.y }));
-            }}
-            onLostPointerCapture={(event) => { if (drag.current?.pointer === event.pointerId) drag.current = null; }}
-            onKeyDown={(event) => {
-              const panel = panelRef.current;
-              const delta = moveByKey[event.key];
-              if (!panel || !delta) return;
-              event.preventDefault();
-              const current = currentPosition(panel);
-              setPosition(windowPosition(panel, { x: current.x + delta.x, y: current.y + delta.y }));
-            }}
-          />
-          <Button
-            label="Open live Rewind notes in Personal"
-            variant="ghost"
-            icon={<RewindMark size={24} />}
-            isDisabled={!state.sessionId}
-            onClick={() => {
-              if (state.sessionId) switchSpace(undefined, () => navigate(`/rewind?note=${state.sessionId}`));
-            }}
+            {...dragHandlers}
           >
-            <VStack as="span" hAlign="start">
-              <strong>Rewind</strong>
-              <small className="rewind-clock">{state.status === "ending" ? state.activity : elapsed(state.startedAt)}</small>
-            </VStack>
+            <RecordingCountdown id={clockId} clock={clock} />
           </Button>
-          <PixelWave levels={levels} speaking={state.level > 0.05} />
-          <Button
-            label="Stop Rewind"
-            icon={<Square />}
-            isIconOnly
-            variant="secondary"
-            isDisabled={state.status === "ending"}
-            onClick={() => setConfirming(true)}
-          />
-        </HStack>
-        {!!error && <ErrorNotice error={error} />}
+        ) : (
+          <>
+            <HStack gap={1} padding={1} vAlign="center">
+              <Button
+                label={t("desktopRewind.moveRewindWindow")}
+                tooltip={t("desktopRewind.dragOrUseArrowKeys")}
+                icon={<Menu />}
+                isIconOnly
+                variant="ghost"
+                style={{ cursor: "grab", touchAction: "none" }}
+                {...dragHandlers}
+              />
+              <Button
+                label={t("desktopRewind.openLiveRewindNotesPersonal")}
+                variant="ghost"
+                icon={<RewindMark size={24} />}
+                isDisabled={!state.sessionId || state.registrationPending}
+                onClick={() => {
+                  if (state.sessionId) switchSpace(undefined, () => navigate(`/rewind?note=${state.sessionId}`));
+                }}
+              >
+                <VStack as="span" hAlign="start">
+                  <strong>{t("app.rewind")}</strong>
+                  <small className="rewind-clock">{state.status === "ending" ? state.activity : clock}</small>
+                </VStack>
+              </Button>
+              <PixelWave levels={levels} speaking={state.level > 0.05} />
+              <Button
+                ref={modeButton}
+                label={t("desktopRewind.minimizeControls")}
+                tooltip={t("desktopRewind.minimizeControls")}
+                icon={<ChevronDown />}
+                isIconOnly
+                variant="ghost"
+                onClick={() => changeMode(true)}
+              />
+              <Button
+                label={t("desktopRewind.stopRewind")}
+                icon={<Square />}
+                isIconOnly
+                variant="secondary"
+                isDisabled={state.status === "ending"}
+                onClick={() => setConfirming(true)}
+              />
+            </HStack>
+            {!!state.error && state.status === "recording" && (
+              <VStack padding={2}>
+                <p className="status attention" role="alert">{state.error}</p>
+              </VStack>
+            )}
+            {!!error && <ErrorNotice error={error} />}
+          </>
+        )}
         {confirming && (
           <StopRewindDialog
             onClose={() => setConfirming(false)}
@@ -499,7 +587,7 @@ function FloatingRewind({ state, stop }: { state: DesktopRewindState; stop: () =
               try {
                 await stop();
               } catch (failure) {
-                setError(failure);
+                setError(bridgeError(failure));
               }
             }}
           />

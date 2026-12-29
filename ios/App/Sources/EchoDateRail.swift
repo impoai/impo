@@ -41,10 +41,10 @@ struct EchoDateRail: View {
                 Button("By day") { byMonth = false }.accessibilityIdentifier("echo.rail.days")
             } label: {
                 VStack(spacing: AppSpace.s1) {
-                    Text(byMonth ? "Month" : "Day").font(AppFont.scaled(10, weight: .medium))
+                    Text(byMonth ? String(localized: "Month") : String(localized: "Day")).font(AppFont.scaled(10, weight: .medium))
                     ImpoIcon("chevron.down", size: 9)
                 }.frame(width: 48, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Date navigation: \(byMonth ? "months" : "days")")
+            }.accessibilityLabel("Date navigation: \(byMonth ? String(localized: "months") : String(localized: "days"))")
                 .accessibilityIdentifier("echo.rail.granularity")
             GeometryReader { geometry in
                 let travel = max(1, geometry.size.height - 44)
@@ -83,8 +83,8 @@ struct EchoDateRail: View {
                         })
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Rewind date scrubber")
-                    .accessibilityValue(stops[safe: selected].map { EchoDates.label($0.date, month: byMonth) } ?? "No dates")
-                    .accessibilityHint("Swipe up or down to move through \(byMonth ? "months" : "days")")
+                    .accessibilityValue(stops[safe: selected].map { EchoDates.label($0.date, month: byMonth) } ?? String(localized: "No dates"))
+                    .accessibilityHint("Swipe up or down to move through \(byMonth ? String(localized: "months") : String(localized: "days"))")
                     .accessibilityAdjustableAction { direction in
                         let next = min(max(0, selected + (direction == .increment ? 1 : -1)), max(0, stops.count - 1))
                         if let stop = stops[safe: next] { jump(stop.date) }

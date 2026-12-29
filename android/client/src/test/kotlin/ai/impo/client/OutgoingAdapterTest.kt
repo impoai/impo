@@ -15,6 +15,61 @@ class OutgoingAdapterTest {
         OkHttpClient.Builder().retryOnConnectionFailure(false).readTimeout(2, TimeUnit.SECONDS).build())
     private fun history(id: String? = null) = """{"conversationId":"conversation","messages":${if (id == null) "[]" else """[{"id":"canonical","clientMessageId":"$id","role":"user","sequence":17,"text":"Hello","status":"completed"}]"""},"activeSubmissions":[],"hasMore":false,"nextAfterSequence":17,"nextBeforeSequence":17}"""
     private fun storedHistory(canonical: Boolean = false) = """{"conversationId":"conversation","messages":[{"id":"prior","role":"assistant","sequence":1,"text":"Normal history","status":"completed"}${if (canonical) """,{"id":"canonical","role":"user","sequence":2,"text":"Accepted text","status":"completed"}""" else ""}],"activeSubmissions":[],"hasMore":false,"nextAfterSequence":2,"nextBeforeSequence":1}"""
+    @Test fun interruptedUploadResumesTheExactSendInItsOriginalSpace() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory().toFile()
+        val accountId = "alice|owner:original-group"
+        val firstFile = OutgoingAttachment("first", "First.png", "image/png", 3)
+        val middleFile = DeliveredFile("upload_ready", "Second.pdf", "application/pdf", 2)
+        val lastFile = OutgoingAttachment("last", "Third.pdf", "application/pdf", 1)
+        val batch = OutgoingAttachments("original-origin", "original-group", listOf(firstFile, lastFile))
+        val ids = listOf(firstFile.id, "ready", lastFile.id)
+        val progress = CompletableDeferred<Unit>()
+        val historyGate = java.util.concurrent.CountDownLatch(1)
+        try { MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = if (request.method == "POST")
+                    MockResponse().setResponseCode(201).setBody("""{"messageId":"sent","sequence":7,"text":"Hello"}""")
+                else { historyGate.await(5, TimeUnit.SECONDS); MockResponse().setBody(history()) }
+            }
+            val client = ImpoClient(server.url("/").toString(), StaticTokenProvider("token", accountId), true, owner = batch.ownerId)
+            val original = FileConversationOutboxStore(directory)
+            val first = ConversationSession(client, accountId, store = original, scope = this,
+                attachmentUploader = OutgoingAttachmentUploader { progress.complete(Unit); awaitCancellation() })
+            var staged = false
+            val send = launch {
+                first.send("Hello", ids, MainChatRoute.Members, groupFiles = listOf(firstFile.file, middleFile, lastFile.file),
+                    uploads = batch, stage = { staged = true }) { assertTrue(staged) }
+            }
+            try {
+                withTimeout(5_000) { progress.await() }
+                assertEquals(0, server.requestCount)
+            } finally { first.close(); send.join() }
+
+            val reopened = FileConversationOutboxStore(directory)
+            assertTrue(reopened.waitingUploads("other-origin").isEmpty())
+            val saved = reopened.waitingUploads(batch.origin).single()
+            val preview = ImagePreview("preview", 10, 20)
+            val resumed = ConversationSession(client, accountId, store = reopened, scope = this,
+                attachmentUploader = OutgoingAttachmentUploader {
+                    assertEquals(batch, it)
+                    listOf(firstFile.file.copy(preview = preview), lastFile.file)
+                })
+            try {
+                assertTrue(resumed.resumeUploads(saved.clientMessageId))
+                val files = reopened.loadDeliveries(accountId, null).single().groupFiles
+                assertEquals(listOf(firstFile.file.fileId, middleFile.fileId, lastFile.file.fileId), files.map { it.fileId })
+                assertEquals(preview, files.first().preview)
+                historyGate.countDown()
+                assertFalse(resumed.resumeUploads(saved.clientMessageId))
+                val request = server.takeRequest(2, TimeUnit.SECONDS)!!
+                assertEquals("original-group", request.getHeader("Impo-Owner"))
+                val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+                assertEquals(saved.clientMessageId, body.getValue("clientMessageId").jsonPrimitive.content)
+                assertEquals(ids, body.getValue("attachmentIds").jsonArray.map { it.jsonPrimitive.content })
+            } finally { historyGate.countDown(); resumed.close() }
+        } } finally { directory.deleteRecursively() }
+    }
+
     @Test fun rowPrecedesPreparationAndHistoryCannotDiscardFailedWorkflowAdmission() = runBlocking {
         val server = MockWebServer(); val posts = CopyOnWriteArrayList<String>(); val accept = AtomicBoolean(false)
         server.dispatcher = object : Dispatcher() {
@@ -62,6 +117,33 @@ class OutgoingAdapterTest {
             reopened.close()
         } finally { session.close(); owner.cancel(); server.shutdown() }
     }
+    @Test fun definitiveRefusalCanBeDismissedWithoutRepostingOrRemovingHistory() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(storedHistory()))
+            server.enqueue(MockResponse().setResponseCode(422)
+                .setBody("""{"error":{"code":"invalid_message","message":"Attachment is invalid","retryable":false}}"""))
+            val store = MemoryConversationOutboxStore()
+            val session = ConversationSession(client(server), "alice", store = store, scope = this)
+            try {
+                session.refresh()
+                session.send("Keep the rest of the conversation")
+                val rejected = session.state.value.outgoing.single().delivery
+                assertEquals("failed", rejected.phase)
+                assertFalse(rejected.canRetry)
+                assertEquals("Attachment is invalid", session.state.value.sendError)
+                session.retryPending()
+                session.dismissFailed("different-request")
+                assertEquals(rejected.clientId, store.load("alice", null)?.clientMessageId)
+
+                session.dismissFailed(rejected.clientId)
+                assertEquals(2, server.requestCount)
+                assertTrue(session.state.value.outgoing.isEmpty())
+                assertNull(store.load("alice", null))
+                assertEquals(listOf("prior"), session.state.value.messages.map { it.id })
+            } finally { session.close() }
+        }
+    }
+
     @Test fun failedLocalStorageDoesNotConsumeTheComposerOrPost() = runBlocking {
         val server = MockWebServer(); server.start()
         val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -104,9 +186,9 @@ class OutgoingAdapterTest {
         val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val memory = MemoryConversationOutboxStore(); var failCleanup = true
         val store = object : ConversationOutboxStore by memory {
-            override suspend fun remove(accountId: String, taskId: String?) {
+            override suspend fun removeMessage(accountId: String, taskId: String?, clientMessageId: String) {
                 if (failCleanup) { failCleanup = false; throw java.io.IOException("Cleanup unavailable") }
-                memory.remove(accountId, taskId)
+                memory.removeMessage(accountId, taskId, clientMessageId)
             }
         }
         val client = ImpoClient(server.url("/").toString(), StaticTokenProvider("token", "alice"), true, owner = "family")

@@ -1,5 +1,11 @@
 package ai.impo.ui
 
+import ai.impo.localePattern
+import ai.impo.title
+import ai.impo.detail
+import ai.impo.text
+import ai.impo.label
+import ai.impo.appString
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,7 +61,10 @@ import ai.impo.R
     val unreadRed: Color = Color(0xFFFF3B30),
     // The reader's own message bubble (contracts/family.md, Own message colour): forest in light, a lighter green with
     // dark text in dark mode, as in WeChat.
-    val ownBubble: Color = Color(0xFF264D3D), val onOwnBubble: Color = Color(0xFFF9FBF6),
+    val ownBubble: Color = Color(0xFF264D3D), val onOwnBubble: Color = Color(0xFFF9FBF6), val ownBubbleHandle: Color = Color(0xFF5BA57A),
+    val faceFill: Color = Color(0xFFD3E8D5), val faceInitials: Color = Color(0xFF264D3D),
+    val summonMarkSurface: Color = Color(0xFFFFFFFF),
+    val proMark: Color = Color(0xFFA87A2E),
 )
 // Materials palette from the October component study (docs/design/component-study/theme.ts), shared with iOS and Web:
 // warm paper sheets and a forest accent. Reading cards let the frosted water show through.
@@ -76,7 +85,8 @@ val DarkImpoColors = ImpoColors(
     icon = Color(0xFFB1BEB3), iconStrong = Color(0xFFD1E0D2), accentMuted = Color(0xFF35463A), borderStrong = Color(0x4DD5E3D1),
     destructive = Color(0xFFF4ABA0), onDestructive = Color(0xFF371A16), record = Color(0xFFF19C8E), rewindWell = Color(0xFFD4DED3),
     glass = Color(0x801C322A), glassEdge = Color(0x2EC9DCC0), floatShadow = Color(0x33000000), unreadRed = Color(0xFFFF453A),
-    ownBubble = Color(0xFF5BA57A), onOwnBubble = Color(0xFF0E1F16))
+    ownBubble = Color(0xFF5BA57A), onOwnBubble = Color(0xFF0E1F16), ownBubbleHandle = Color(0xFFF9FBF6),
+    faceFill = Color(0xFF2D4B3B), faceInitials = Color(0xFFC3D8C6), summonMarkSurface = Color(0xFFF3F1EC), proMark = Color(0xFFA88B57))
 val LocalImpoColors = staticCompositionLocalOf { LightImpoColors }
 /** Five tones shared with iOS (InstantStyle.tone) and Web: Rewind chapters, and each Family member's pin, face and route. */
 private val lightTones = listOf(Color(0xFF1E7A4C), Color(0xFFB23A8A), Color(0xFFB9601A), Color(0xFF1F63B8), Color(0xFF6A47B8))
@@ -93,6 +103,7 @@ val Border: Color @Composable get() = LocalImpoColors.current.border
 val Sage: Color @Composable get() = LocalImpoColors.current.sage
 val OwnBubble: Color @Composable get() = LocalImpoColors.current.ownBubble
 val OnOwnBubble: Color @Composable get() = LocalImpoColors.current.onOwnBubble
+val OwnBubbleHandle: Color @Composable get() = LocalImpoColors.current.ownBubbleHandle
 val Apricot: Color @Composable get() = LocalImpoColors.current.apricot
 val QuietIcon: Color @Composable get() = LocalImpoColors.current.icon
 val AccentMuted: Color @Composable get() = LocalImpoColors.current.accentMuted
@@ -146,13 +157,11 @@ val AccentMuted: Color @Composable get() = LocalImpoColors.current.accentMuted
             ), shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(22.dp), large = RoundedCornerShape(22.dp), extraLarge = RoundedCornerShape(24.dp)), content = content)
     }
 }
-// Stable API indices match iOS; picker order keeps the Impo look first.
-val avatarResources = listOf(R.drawable.avatar_moss, R.drawable.avatar_mist, R.drawable.avatar_tide, R.drawable.avatar_impo, R.drawable.avatar_stone, R.drawable.avatar_dusk)
-val avatarChoices = listOf(3, 0, 1, 2, 4, 5)
+internal const val ChatTextSp = 17f
+internal const val ChatLineSp = 26f
+internal const val ChatReplyLeading = 1.6f
+internal val ChatText = androidx.compose.ui.text.TextStyle(fontSize = ChatTextSp.sp, lineHeight = ChatLineSp.sp, letterSpacing = 0.sp)
 internal val AgentLookShape = RoundedCornerShape(28)
-/** Index 3 is the frosted Impo look, named like the app (productName). */
-internal val avatarLookNames = listOf("Moss", "Mist", "Tide", null, "Stone", "Dusk")
-@Composable fun avatarName(index: Int): String = avatarLookNames.getOrNull(index) ?: productName()
 /**
  * The product name in the device's language: app_name, 应诺 on a Chinese device and Impo elsewhere, the
  * name under the app icon. Wherever the name stands alone (wordmark, sidebar, version line); English
@@ -161,17 +170,20 @@ internal val avatarLookNames = listOf("Moss", "Mist", "Tide", null, "Stone", "Du
 @Composable fun productName(): String = stringResource(R.string.app_name)
 /** The Latin wordmark is set tight; Chinese characters keep their natural spacing. */
 fun wordmarkLetterSpacing(name: String): TextUnit = if (name.all { it.code < 128 }) (-0.065).em else 0.em
-/** Unknown or unsupported looks use the same default as stored look 3. */
-internal fun avatarResource(index: Int) = avatarResources.getOrElse(index) { R.drawable.avatar_impo }
-@Composable fun AssistantAvatar(index: Int = 3, size: Int = 42, description: String? = "Agent avatar") {
+internal fun avatarResource(dark: Boolean) = if (dark) R.drawable.avatar_impo_dark else R.drawable.avatar_impo
+@Composable fun AssistantAvatar(size: Int = 42, description: String? = stringResource(R.string.theme_agent_avatar)) {
     Box(Modifier.size(size.dp).clip(AgentLookShape).border(.5.dp, Border, AgentLookShape), contentAlignment = Alignment.Center) {
-        Image(painterResource(avatarResource(index)), description, Modifier.fillMaxSize())
+        Image(painterResource(avatarResource(LocalImpoColors.current.paper.luminance() < .5f)), description, Modifier.fillMaxSize())
     }
 }
 /** Floating glass surface of iOS `instantGlass`: translucent paper, a light edge and a soft drop shadow. */
 fun Modifier.impoGlass(colors: ImpoColors, shape: androidx.compose.ui.graphics.Shape): Modifier =
     shadow(7.dp, shape, clip = false, ambientColor = colors.floatShadow, spotColor = colors.floatShadow)
         .background(colors.glass, shape).border(1.dp, colors.glassEdge, shape)
+internal val ForestBarShape = RoundedCornerShape(30.dp)
+internal fun Modifier.impoForest(colors: ImpoColors): Modifier =
+    shadow(9.dp, ForestBarShape, clip = false, ambientColor = colors.floatShadow, spotColor = colors.floatShadow)
+        .background(colors.forest, ForestBarShape).border(1.dp, colors.onForest.copy(alpha = .14f), ForestBarShape)
 internal val GlassCircleSize = 44.dp
 /** iOS CircleButton: a 44dp glass circle with a 19dp icon; forest when selected. */
 @Composable fun GlassCircleButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String?, onClick: () -> Unit,
@@ -191,26 +203,31 @@ internal val GlassCircleSize = 44.dp
     Box(modifier.size(GlassCircleSize).impoGlass(colors, CircleShape).clip(CircleShape)
         .then(if (on) Modifier.background(colors.forest) else Modifier)
         .toggleable(on, role = androidx.compose.ui.semantics.Role.Switch) { onToggle() }
-        .semantics { contentDescription = label; stateDescription = if (on) "On" else "Off" }, contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = label; stateDescription = appString(if (on) R.string.common_on else R.string.common_off) }, contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(19.dp), tint = if (on) colors.onForest else colors.iconStrong)
     }
 }
 /** iOS TopBar: optional glass back circle, centred 15sp semibold title, trailing glass controls; 60dp tall. */
 /** [space]: in a Family, its name under the title (contracts/family-everyday.md: outside Main Chat the app only names it). */
-@Composable fun PageHeader(title: String, subtitle: String? = null, back: (() -> Unit)? = null, space: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
+@Composable fun PageHeader(title: String, subtitle: String? = null, back: (() -> Unit)? = null, space: String? = null, actions: (@Composable RowScope.() -> Unit)? = null) {
+    val titleInset = when {
+        actions != null && space == null -> 104.dp
+        actions != null || back != null -> 56.dp
+        else -> 0.dp
+    }
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-            Column(Modifier.padding(horizontal = if (space != null) 56.dp else 104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                if (space != null) Text(space, style = MaterialTheme.typography.labelMedium, color = Muted, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { contentDescription = "In $space" }.testTag("page.space"))
+            Column(Modifier.padding(horizontal = titleInset), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.semantics { heading() })
+                if (space != null) Text(space, style = MaterialTheme.typography.labelMedium, color = Muted,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.semantics { contentDescription = appString(R.string.theme_in_1_s, space) }.testTag("page.space"))
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (back != null) GlassCircleButton(ImpoIcons.ArrowLeft, "Back", back)
+                if (back != null) GlassCircleButton(ImpoIcons.ArrowLeft, stringResource(R.string.common_back), back)
                 Spacer(Modifier.weight(1f))
-                actions()
+                actions?.invoke(this)
             }
         }
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Muted,
@@ -280,17 +297,18 @@ internal val GlassCircleSize = 44.dp
     }
 }
 @Composable fun ErrorNotice(message: String?, retry: (() -> Unit)? = null) {
+    NoteReviewError(message)
     if (message != null) Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(message, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            if (retry != null) IconButton(onClick = retry) { Icon(ImpoIcons.RefreshCw, "Retry") }
+            if (retry != null) IconButton(onClick = retry) { Icon(ImpoIcons.RefreshCw, stringResource(R.string.common_retry)) }
         }
     }
 }
 @Composable fun BusyLine(busy: Boolean) { if (busy) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ImpoLoading() } }
 fun humanStatus(status: String) = status.replace('_', ' ').replaceFirstChar(Char::uppercase)
 fun shortDate(value: String): String = runCatching {
-    java.time.Instant.parse(value).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MMM d · HH:mm"))
+    java.time.Instant.parse(value).atZone(java.time.ZoneId.systemDefault()).format(localePattern("MMMdjm"))
 }.getOrDefault(value)
 
 /** A reply is one translucent card, including its files, widgets and action row. */

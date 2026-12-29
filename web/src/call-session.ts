@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { record, type Message } from "./api/types";
 import { liveMinutes } from "./gadget-conversation";
 
@@ -36,9 +37,9 @@ export function callSession(message: Message): CallSession | undefined {
 }
 
 export const callLabel = (startedAt: string, endedAt: string) =>
-  `Call · ${liveMinutes(startedAt, endedAt)} min`;
+  t("callSession.duration", { minutes: liveMinutes(startedAt, endedAt) });
 
 export const callTranscriptLine = (
   line: CallSession["transcript"][number],
   name: string,
-) => `${line.who === "person" ? "You" : name}: ${line.text}`;
+) => t("common.nameAndText", { name: line.who === "person" ? t("settings.you") : name, text: line.text });

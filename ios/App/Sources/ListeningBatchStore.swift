@@ -91,7 +91,6 @@ struct ListeningBatchStore {
                     let item = available[position]
                     let duration = item.endedAt.timeIntervalSince(item.startedAt)
                     if !items.isEmpty && ((item.listeningSessionId ?? state.streamId) != session || items.count >= 16 || seconds + duration > 301) { break }
-                    guard item.requiresVAD != true || item.speechAnalysis != nil else { break }
                     let audio = try Data(contentsOf: store.audioURL(item.id))
                     guard audio.count <= 1_048_576, duration <= 301 else { throw ListeningBatchError.recordingTooLarge }
                     if !items.isEmpty && bytes + audio.count > 1_048_576 { break }
@@ -116,6 +115,21 @@ struct ListeningBatchStore {
             for id in batch.segmentIDs { try store.remove(id) }
             // Counter was durable before this payload became uploadable.
             for url in [payloadURL(batch.batchId), metadataURL(batch.batchId)] where FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        }
+    }
+    func discard(sessionID: String) {
+        Self.lock.withLock {
+            for batch in (try? batches()) ?? [] where batch.sessionId == sessionID {
+                for url in [payloadURL(batch.batchId), metadataURL(batch.batchId)] { try? FileManager.default.removeItem(at: url) }
+            }
+        }
+    }
+    func discardAll(except sessionIDs: Set<String>) throws {
+        try Self.lock.withLock {
+            let retained = sessionIDs.isEmpty ? [] : try batches().filter { sessionIDs.contains($0.sessionId) }
+            let keptFiles = Set(retained.flatMap { [payloadURL($0.id).lastPathComponent, metadataURL($0.id).lastPathComponent] })
+            let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+            for url in files where url.lastPathComponent != "state.json" && !keptFiles.contains(url.lastPathComponent) { try? FileManager.default.removeItem(at: url) }
         }
     }
     func verify(_ receipt: ListeningBatchReceipt, for batch: StoredListeningBatch) throws {

@@ -5,6 +5,7 @@ import InstantClient
 @MainActor @Observable
 final class EchoSessionsModel {
     var items: [EchoSession] = []
+    private(set) var reviewCompleted: UUID?
     var loading = false
     /// The running load asks for an earlier page; only that one shows progress under a full list.
     private(set) var loadingMore = false
@@ -41,6 +42,10 @@ final class EchoSessionsModel {
             if more {
                 items += page.sessions.filter { !ids.contains($0.id) }; cursor = page.nextCursor
             } else {
+                let processing = Set(items.filter(\.isProcessing).map(\.id))
+                if page.sessions.contains(where: { processing.contains($0.id) && $0.status == "summarized" && $0.noteId != nil }) {
+                    reviewCompleted = UUID()
+                }
                 // A status refresh must not drop earlier pages while the user is reading them.
                 let tail = page.sessions.last.map { boundary in items.filter {
                     $0.startedAt < boundary.startedAt || ($0.startedAt == boundary.startedAt && $0.id < boundary.id)
@@ -49,6 +54,6 @@ final class EchoSessionsModel {
                 if tail.isEmpty { cursor = page.nextCursor }
             }
             error = nil; loaded = true
-        } catch { if token == generation, request == refreshRequest, !Task.isCancelled { self.error = "Couldn't load Rewinds. Pull to retry." } }
+        } catch { if token == generation, request == refreshRequest, !Task.isCancelled { self.error = String(localized: "Couldn't load Rewinds. Pull to retry.") } }
     }
 }

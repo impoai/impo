@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_shell_chat">チャット</string>
+    <string name="nav_shell_more">その他</string>
+    <string name="nav_shell_search_groups">グループを検索</string>
+    <string name="nav_shell_join_with_code">コードで参加</string>
+    <string name="nav_shell_create_or_join">サークルを作成または参加</string>
+    <string name="nav_shell_just_you">自分だけ</string>
+    <string name="nav_shell_just_you_and_1">あなたと%1$sだけ</string>
+    <string name="nav_shell_people_with_agent_2">%1$s · %2$sも参加</string>
+    <string name="nav_shell_with_agent_1">%1$sと</string>
+    <string name="nav_shell_me_detail">アカウント、通知、言語</string>
+    <string name="nav_shell_me_settings">自分の設定</string>
+    <string name="nav_shell_groups">グループ</string>
+    <string name="nav_shell_clear_search">検索をクリア</string>
+    <string name="nav_shell_no_matching_groups">一致するグループはありません</string>
+    <string name="nav_shell_group_invitations">サークルへの招待</string>
+    <string name="nav_shell_back_to_groups">グループに戻る</string>
+    <string name="nav_shell_members_invite">メンバーと招待</string>
+    <string name="nav_shell_agent_settings">エージェントの設定</string>
+    <string name="nav_shell_rewind_recording">Rewind録音中</string>
+    <string name="nav_shell_agent_working_1">%1$sがタスクを実行中です</string>
+    <string name="nav_shell_one_task_running_1">実行中のタスク1件 · %1$s</string>
+    <string name="nav_shell_tasks_running_2">実行中のタスク%1$d件 · %2$s</string>
+    <string name="nav_shell_new_task_replies_1">タスクに新しい返信 · %1$s</string>
+    <string name="nav_shell_agent_settings_1">%1$sの設定</string>
+    <string name="nav_shell_sign_in_failed">ログインできませんでした。もう一度お試しください。</string>
+    <string name="nav_shell_app_language">アプリの言語</string>
+    <string name="nav_shell_app_language_name">日本語</string>
+    <string name="nav_shell_app_language_footer">Impoの画面の言語を変更します。</string>
+    <string name="nav_shell_app_language_footer_phone">Impoの画面には、このスマートフォンの言語が使われます。変更するには、スマートフォンの設定を開いてください。</string>
+    <string name="nav_shell_no_invites">招待なし</string>
+    <string name="nav_shell_reply_language">返信の言語</string>
+    <string name="nav_shell_reply_language_detail">エージェントが返信に使う言語。</string>
+    <string name="nav_shell_also_understands">ほかに理解できる言語</string>
+    <string name="nav_shell_also_understands_detail">音声入力は、これらの言語も認識します。</string>
+    <string name="nav_shell_personal_region_detail">これらの設定は、個人のエージェントに適用されます。地域とタイムゾーンは、日付、数値、モーメントに使われます。</string>
+    <string name="nav_shell_location_sets_city">ユーザーが頼んだときに個人のエージェントの都市を設定し、Rewindがオンの間はRewindに場所を追加します。座標はスマートフォンに残ります。</string>
+    <string name="nav_shell_invite_to_start_chatting">誰かを招待して、チャットを始めましょう。</string>
+    <string name="nav_shell_agent_speaking">Impoが話しています</string>
+    <string name="nav_shell_minimize_rewind_controls">Rewindのコントロールを最小化</string>
+    <string name="nav_shell_expand_rewind_controls">Rewindのコントロールを展開</string>
+</resources>

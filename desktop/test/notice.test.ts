@@ -42,7 +42,11 @@ test('one native notification per session: a newer one replaces it, and a read c
   shown.clear('s1');
   shown.forget('s2', other);
   assert.equal(shown.size, 0);
-  const last = shown.show('s3', made('last'));
+  const chat = shown.show('s1', made('chat'), 'chat');
+  const last = shown.show('s3', made('last'), 'tasks');
+  shown.clearCategory('chat');
+  assert.equal(chat.closed, true);
+  assert.equal(last.closed, false);
   shown.clearAll();
   assert.equal(last.closed, true);
   assert.equal(shown.size, 0);

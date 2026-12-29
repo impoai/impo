@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="storage_title">存储空间</string>
+    <string name="storage_about_size">约 %1$s</string>
+    <string name="storage_calculating">正在计算…</string>
+    <string name="storage_footer">应诺在这台设备上的数据，不含应用本身。</string>
+    <string name="storage_chat_history">聊天记录</string>
+    <string name="storage_chat_history_detail">保存在这台设备上的消息，让聊天能立即打开。</string>
+    <string name="storage_images_files">图片和文件</string>
+    <string name="storage_images_files_detail">你打开过的图片和文件，以及其他下载内容。</string>
+    <string name="storage_other">其他</string>
+    <string name="storage_other_detail">照片模型、照片索引、回放录音和设置。</string>
+    <string name="storage_clear_files">清理图片和文件缓存</string>
+    <string name="storage_clear_files_confirm">图片和文件会在你打开时重新下载。</string>
+    <string name="storage_reset_chats">重置聊天记录</string>
+    <string name="storage_reset_chats_confirm">聊天记录保存在服务器上。重置后会重新下载最近的消息。</string>
+    <string name="storage_files_cleared">图片和文件缓存已清理。</string>
+    <string name="storage_chats_reset">聊天记录已重置，正在下载最近的消息。</string>
+</resources>

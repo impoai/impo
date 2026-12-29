@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -27,7 +28,6 @@ struct EchoComplicationProvider: TimelineProvider {
 
 struct EchoComplicationView: View {
     @Environment(\.widgetFamily) private var family
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.widgetRenderingMode) private var renderingMode
     let entry: EchoComplicationEntry
     var body: some View {
@@ -52,15 +52,15 @@ struct EchoComplicationView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Start a one-hour Rewind")
         case .accessoryCorner:
-            mark(size: 28).widgetLabel { Text("Rewind 1h") }
+            mark(size: 28).widgetLabel { Text("Rewind 1h").minimumScaleFactor(0.7) }
         case .accessoryInline:
-            Label { Text("Rewind 1 hour") } icon: { inlineMark }
+            Label { Text("Rewind 1 hour").minimumScaleFactor(0.7) } icon: { InlineFeatureMark(feature: .rewind) }
         default:
             HStack(spacing: 8) {
                 mark(size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rewind").font(.headline)
-                    Text("Rewind 1 hour").font(.caption).foregroundStyle(.secondary)
+                    Text("Rewind 1 hour").font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
                 }
             }
         }
@@ -74,21 +74,21 @@ struct EchoComplicationView: View {
                 AccessoryWidgetBackground()
                 VStack(spacing: 1) {
                     mark(size: 22)
-                    Text("Paused").font(.system(size: 10, weight: .semibold, design: .rounded)).minimumScaleFactor(0.6).lineLimit(1)
+                    Text("Paused").font(.system(size: 10, weight: .semibold, design: .rounded)).minimumScaleFactor(0.7).lineLimit(2)
                 }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Rewind paused. Open Impo")
         case .accessoryCorner:
-            mark(size: 28).widgetLabel { Text("Paused") }
+            mark(size: 28).widgetLabel { Text("Paused").minimumScaleFactor(0.7) }
         case .accessoryInline:
-            Label { Text("Rewind paused") } icon: { inlineMark }
+            Label { Text("Rewind paused").minimumScaleFactor(0.7) } icon: { InlineFeatureMark(feature: .rewind) }
         default:
             HStack(spacing: 8) {
                 mark(size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rewind").font(.headline)
-                    Text("Paused · open Impo").font(.caption).foregroundStyle(.secondary)
+                    Text("Paused · open Impo").font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
                 }
             }
         }
@@ -108,7 +108,7 @@ struct EchoComplicationView: View {
         case .accessoryCorner:
             mark(size: 28).widgetLabel { remaining(countdown).monospacedDigit() }
         case .accessoryInline:
-            Label { remaining(countdown).monospacedDigit() } icon: { inlineMark }
+            Label { remaining(countdown).monospacedDigit() } icon: { InlineFeatureMark(feature: .rewind) }
         default:
             HStack(spacing: 8) {
                 mark(size: 36)
@@ -130,8 +130,14 @@ struct EchoComplicationView: View {
         FeatureMark(feature: .rewind, size: size, showsBackground: renderingMode == .fullColor)
     }
 
-    @ViewBuilder private var inlineMark: some View {
-        let image = ImpoFeature.rewind.image(size: 16, scale: displayScale)
+}
+
+private struct InlineFeatureMark: View {
+    @Environment(\.displayScale) private var displayScale
+    let feature: ImpoFeature
+
+    var body: some View {
+        let image = feature.image(size: 16, scale: displayScale)
         if #available(watchOS 11.0, *) {
             image.widgetAccentedRenderingMode(.fullColor)
         } else {
@@ -162,15 +168,15 @@ struct AskImpoComplicationView: View {
                     mark(size: 42)
                 }
             case .accessoryCorner:
-                mark(size: 28).widgetLabel { Text("Ask Impo") }
+                mark(size: 28).widgetLabel { Text("Ask Impo").minimumScaleFactor(0.7) }
             case .accessoryInline:
-                Label { Text("Ask Impo") } icon: { ImpoFeature.impo.image }
+                Label { Text("Ask Impo").minimumScaleFactor(0.7) } icon: { InlineFeatureMark(feature: .impo) }
             default:
                 HStack(spacing: 8) {
                     mark(size: 36)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Ask Impo").font(.headline)
-                        Text("Tap to talk").font(.caption).foregroundStyle(.secondary)
+                        Text("Ask Impo").font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                        Text("Tap to talk").font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
                     }
                 }
             }
@@ -194,10 +200,42 @@ struct AskImpoComplication: Widget {
     }
 }
 
+@available(watchOS 26.0, *)
+struct AskImpoControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "ai.impo.control.ask") {
+            ControlWidgetButton(action: OpenWatchCaptureIntent(.ask)) {
+                Label("Ask Impo", systemImage: "mic.fill")
+            }
+            .tint(.green)
+        }
+        .displayName("Ask Impo")
+        .description("Ask with your voice. Impo sends it when you stop talking.")
+    }
+}
+
+@available(watchOS 26.0, *)
+struct StartRewindControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "ai.impo.control.rewind") {
+            ControlWidgetButton(action: OpenWatchCaptureIntent(.rewind)) {
+                Label("Record with Rewind", systemImage: "backward.fill")
+            }
+            .tint(.red)
+        }
+        .displayName("Record with Rewind")
+        .description("Start a one-hour Rewind on this watch.")
+    }
+}
+
 @main
 struct ImpoWatchWidgets: WidgetBundle {
     var body: some Widget {
         EchoComplication()
         AskImpoComplication()
+        if #available(watchOS 26.0, *) {
+            AskImpoControl()
+            StartRewindControl()
+        }
     }
 }

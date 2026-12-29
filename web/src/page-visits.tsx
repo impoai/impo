@@ -3,6 +3,7 @@ import { createContext, useContext, useState } from "react";
 export const PageVisit = createContext({
   active: true,
   generation: 0,
+  entry: 0,
   returning: false,
   preservesViewport: false,
   reveal: () => {},

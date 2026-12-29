@@ -12,26 +12,32 @@ import kotlinx.serialization.json.JsonObject
     val share: GadgetShare? = null, val location: GadgetLocation? = null,
     /** Every command the gadget accepts, in the gateway's order, each with the prototype the server made
      *  (contracts/client-protocol.md, Gadgets). Older servers omit it. */
-    val commands: List<GadgetCommandInfo>? = null) {
+    val commands: List<GadgetCommandInfo>? = null,
+    /** The events the gadget reports, as it describes itself (iOS `GadgetEvent`). Older servers omit it. */
+    val events: List<GadgetEventInfo>? = null) {
     val locationLabel: String? get() = location?.label
     /** Shared with this account by its owner: it uses the gadget but cannot rename, unpair, share or set it up. */
     val isMember: Boolean get() = share?.isMember == true
     /** "Shared by Ana", "Shared with 2 people" or null. */
-    val shareLabel: String? get() = gadgetShareLabel(share)
     val isOfficial: Boolean get() = origin == "official"
     /** A gadget with a known origin and a bound product. Unknown origins and missing fields are not set up. */
     val isSetUp: Boolean get() = product != null && (origin == "official" || origin == "custom")
-    /** "Impo Desk · Official · Dev", "Impo Desk · Official", "Lamp · Custom" or "Custom · Not set up". */
-    val originLabel: String get() = when {
-        !isSetUp || product == null -> "Custom · Not set up"
-        !isOfficial -> "${product.name} · Custom"
-        else -> listOfNotNull(product.name, "Official", "Dev".takeIf { environment == "dev" }).joinToString(" · ")
-    }
+
 }
 /** One command a gadget accepts. [prototype] is monospace text, often several lines, shown exactly as given. */
 @Serializable data class GadgetCommandInfo(val name: String, val description: String = "", val prototype: String)
+/** One event a gadget reports. [title] is the name as words, as iOS shows it: "button_pressed" reads "Button Pressed". */
+@Serializable data class GadgetEventInfo(val name: String, val description: String = "") {
+    val title: String get() = name.replace('_', ' ').split(' ').joinToString(" ") { word ->
+        word.lowercase(java.util.Locale.ROOT).replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
+    }
+}
 @Serializable data class GadgetProduct(val id: String, val name: String)
-@Serializable data class GadgetsResponse(val gadgets: List<Gadget>)
+/** [incomplete]: a source of the list could not be read, so gadgets of that source are missing here but were not removed. */
+@Serializable data class GadgetsResponse(val gadgets: List<Gadget>, val incomplete: Boolean = false) {
+    /** The list to show: this answer, and when it is incomplete also the gadgets already [shown] that it does not name. */
+    fun over(shown: List<Gadget>): List<Gadget> = if (!incomplete) gadgets else gadgets + shown.filter { old -> gadgets.none { it.pairingId == old.pairingId } }
+}
 @Serializable data class GadgetConversation(val taskId: String)
 
 fun isValidGadgetName(name: String): Boolean {
@@ -56,12 +62,6 @@ fun liveChoice(gadgets: List<Gadget>): LiveChoice {
         1 -> LiveChoice.Start(online.single())
         else -> LiveChoice.Pick(online)
     }
-}
-
-val LiveChoice.notice: String? get() = when (this) {
-    LiveChoice.NonePaired -> "Pair a gadget to go Live with it."
-    LiveChoice.NoneOnline -> "None of your gadgets is online."
-    else -> null
 }
 
 /** City inferred from the connection IP; the circle is a visual approximation, not measured accuracy. */

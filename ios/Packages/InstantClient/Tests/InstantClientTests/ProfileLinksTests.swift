@@ -3,6 +3,25 @@ import XCTest
 @testable import InstantClient
 
 final class ProfileLinksTests: XCTestCase {
+    func testRequiredAccountNameDistinguishesMissingFromUnknown() {
+        XCTAssertFalse(AccountNameRules.needsName(nil))
+        XCTAssertTrue(AccountNameRules.needsName(""))
+        XCTAssertTrue(AccountNameRules.needsName("  \n"))
+        XCTAssertFalse(AccountNameRules.needsName(" Ada "))
+    }
+
+    func testAccountNameValidationUsesTheProfileLimit() {
+        XCTAssertEqual(AccountNameRules.validName(" Ada Lin \n"), "Ada Lin")
+        XCTAssertNil(AccountNameRules.validName("  \t"))
+        XCTAssertNil(AccountNameRules.validName("Ada\u{0}Lin"))
+        XCTAssertNotNil(AccountNameRules.validName(String(repeating: "🦊", count: 50)))
+        XCTAssertNil(AccountNameRules.validName(String(repeating: "🦊", count: 51)))
+        XCTAssertEqual(AccountNameRules.signInName(first: " Ada ", last: " Lin "), "Ada Lin")
+        XCTAssertEqual(AccountNameRules.signInName(first: nil, last: " Lin "), "Lin")
+        XCTAssertEqual(AccountNameRules.signInName(first: nil, last: nil), "")
+        XCTAssertEqual(AccountNameRules.signInName(first: String(repeating: "🦊", count: 51), last: nil).utf16.count, 100)
+    }
+
     func testCustomInstructionsDistinguishMissingEmptyAndMultilineValues() throws {
         for value in ["", "Lead with the conclusion.\nState uncertainty.", "🙂"] {
             let data = try JSONSerialization.data(withJSONObject: ["onboarded": true, "customInstructions": value])

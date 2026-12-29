@@ -89,7 +89,7 @@ final class GadgetSharingTests: XCTestCase {
         XCTAssertEqual(members.map(\.removeAction), ["Remove", "Remove", "Cancel invite", "Cancel invite"])
         XCTAssertEqual(GadgetSharingText.removeTitle(members[0]), "Remove Ada?")
         XCTAssertEqual(GadgetSharingText.removeTitle(members[2]), "Remove gr•••@example.com?")
-        XCTAssertEqual(GadgetSharingText.removeMessage(gadget: "Desk"), "They lose access to Desk and its conversation.")
+        XCTAssertEqual(GadgetSharingText.removeMessage(gadget: "Desk"), "They lose access to Desk and its task.")
         XCTAssertEqual(GadgetSharingText.shareTitle("Desk"), "Share Desk")
         XCTAssertEqual(GadgetSharingText.shareHelp("Desk"), "They can talk to Desk, use Live and control it. Only you can rename, share or remove it.")
         XCTAssertEqual(GadgetSharingText.leaveTitle("Desk"), "Leave Desk?")

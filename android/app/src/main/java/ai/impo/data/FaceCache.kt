@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -30,7 +31,7 @@ object FaceCache {
     private val memory = object : LruCache<String, Bitmap>(8 * 1024 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
     private val loading = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val http by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).followRedirects(true).build() }
+    private val http by lazy { ai.impo.client.NetworkTraffic.shared.install(OkHttpClient.Builder()).callTimeout(20, TimeUnit.SECONDS).followRedirects(true).build() }
     private val changes = MutableStateFlow(0L)
     /** Bumped when a face arrives; a picture reads it to draw that face in place of its initial. */
     val revision: StateFlow<Long> = changes.asStateFlow()
@@ -57,6 +58,12 @@ object FaceCache {
                 if (bitmap != null) { memory.put(url, bitmap); changes.update { it + 1 } }
             } finally { loading.remove(url) }
         }
+    }
+
+    suspend fun original(context: Context, url: String): File = withContext(Dispatchers.IO) {
+        val file = file(context, url)
+        if (!allowed(url) || decode(file) == null && fetch(url, file) == null) throw IOException()
+        file
     }
 
     /** Signing out drops what this device kept of the account's people. */

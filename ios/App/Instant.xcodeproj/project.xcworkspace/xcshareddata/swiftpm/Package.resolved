@@ -41,7 +41,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ReByteAI/conversation-ui.git",
       "state" : {
-        "revision" : "1d8bd957c4ee039105111b26fbb9983afa915a05"
+        "revision" : "d0781ed2b1332908049d63e84a94b8893e359050"
       }
     },
     {
@@ -123,6 +123,15 @@
       "state" : {
         "revision" : "a0bc79961d7be727d258d33d5a6b2f1023270ba1",
         "version" : "1.22.5"
+      }
+    },
+    {
+      "identity" : "lottie-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/airbnb/lottie-spm",
+      "state" : {
+        "revision" : "0aff16288f8dc1e3dab35cbf5cf45979673fd3df",
+        "version" : "4.6.1"
       }
     },
     {
@@ -210,7 +219,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/nomoat/voice-input",
       "state" : {
-        "revision" : "1d68815b08a1037d5da62ff23ccf406cc2cde137"
+        "revision" : "98c19a224bea827e2c5162c9904ed58a111fb64e"
       }
     }
   ],

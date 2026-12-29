@@ -9,22 +9,18 @@ struct EchoSessionsLibrary<Lead: View>: View {
     @Environment(ListeningModel.self) private var listening
     @Environment(\.primaryPageActive) private var pageActive
     @State private var selected: EchoSelection?
-    @State private var showSync = false
+    @State private var deletingLocal: LocalEchoSession?
+    @State private var showSettings = false
     /// The start/stop action, owned by the tab.
     @ViewBuilder var lead: Lead
     private var model: EchoSessionsModel { listening.sessions }
     /// The Rewind recording now stays a local row; every other Rewind the server lists opens from its server row,
     /// including one whose last audio is still uploading.
     private var visibleSessions: [EchoSession] {
-        let recording = Set(listening.localSessions.filter { $0.endedAt == nil }.map(\.id))
+        let recording = Set(listening.localSessions.map(\.id))
         return model.items.filter { $0.isVisibleRewind && !recording.contains($0.id) }
     }
-    /// Rewinds this iPhone has not finished sending; local rows only for those the server does not list yet.
-    private var uploading: Set<String> { Set(listening.localSessions.filter { $0.endedAt != nil }.map(\.id)) }
-    private var localRows: [LocalEchoSession] {
-        let listed = Set(model.items.map(\.id))
-        return listening.localSessions.filter { $0.endedAt == nil || !listed.contains($0.id) }
-    }
+    private var localRows: [LocalEchoSession] { listening.localSessions }
     /// Consecutive Rewinds of one calendar day share an eyebrow; order is unchanged.
     private var days: [(label: String, sessions: [EchoSession])] {
         var result: [(label: String, sessions: [EchoSession])] = []
@@ -37,38 +33,49 @@ struct EchoSessionsLibrary<Lead: View>: View {
     }
     static func dayLabel(_ date: Date) -> String {
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if calendar.isDateInToday(date) { return String(localized: "Today") }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
         return date.formatted(.dateTime.weekday(.wide).month(.wide).day())
     }
     var body: some View {
         VStack(spacing: 0) {
-            TopBar(title: "Rewind") {
-                NotificationPermissionButton()
-                CircleButton(symbol: "sliders-horizontal", label: "Rewind settings") { showSync = true }
-                    .accessibilityIdentifier("echo.sync-options")
+            if app.rewindAvailable {
+                HStack {
+                    Spacer()
+                    CircleButton(symbol: "sliders-horizontal", label: String(localized: "Rewind settings")) { showSettings = true }
+                        .accessibilityIdentifier("rewind.settings")
+                }.padding(.horizontal, AppLayout.pageInset)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: AppSpace.s4) {
-                        // The mark and the lede share one row; the toolbar already names the tab.
-                        HStack(alignment: .center, spacing: AppSpace.s3) {
-                            ImpoFeature.rewind.image.resizable().scaledToFit().frame(width: 38, height: 38).accessibilityHidden(true)
-                            Text("Start a Rewind now. Return to the details later.").font(AppFont.body).foregroundStyle(InstantStyle.muted)
-                                .fixedSize(horizontal: false, vertical: true)
+                        if app.rewindAvailable, !listening.isListening {
+                            HStack(alignment: .center, spacing: AppSpace.s3) {
+                                ImpoFeature.rewind.image.resizable().scaledToFit().frame(width: 38, height: 38).accessibilityHidden(true)
+                                Text("Start a Rewind now. Return to the details later.").font(AppFont.body).foregroundStyle(InstantStyle.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         lead
                     }.padding(.top, AppSpace.s3).padding(.bottom, AppSpace.s5)
-                    if !localRows.isEmpty { SectionEyebrow(text: "On this device").padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s1) }
+                    if !localRows.isEmpty { SectionEyebrow(text: String(localized: "On this device")).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s1) }
                     ForEach(localRows) { session in
-                        // A recording in progress opens its live note; audio still waiting to upload stays a local row.
-                        Button { if session.endedAt == nil { selected = EchoSelection(id: session.id) } } label: {
-                            row(icon: session.endedAt == nil ? "audio-lines" : "arrow.up.circle",
-                                caption: [session.startedAt.formatted(date: .abbreviated, time: .shortened), RewindReading.duration(session.startedAt, session.endedAt)].compactMap { $0 }.joined(separator: " · "),
-                                title: session.endedAt == nil ? "Rewind in progress" : (session.source == "Recovered" ? "Recovered Rewind" : "Saved Rewind"),
-                                detail: session.endedAt == nil ? "Notes are written while Rewind is on. Open to follow along." : "Saved locally · waiting to sync",
-                                chevron: session.endedAt == nil)
-                        }.buttonStyle(RowPressStyle()).disabled(session.endedAt != nil).accessibilityIdentifier("echo.local.\(session.id)")
+                        if session.endedAt == nil, session.isRegistered {
+                            Button { selected = EchoSelection(id: session.id) } label: {
+                                localRow(session, detail: listening.activeSyncStatus ?? String(localized: "Notes are written while Rewind is on. Open to follow along."))
+                            }.buttonStyle(RowPressStyle()).accessibilityIdentifier("echo.local.\(session.id)")
+                        } else {
+                            HStack {
+                                localRow(session, detail: session.delivery?.state == .unavailable ? RewindCopy.queuedUnavailable : RewindCopy.queuedToSync)
+                                    .accessibilityIdentifier("echo.local.\(session.id)")
+                                if session.delivery?.state == .unavailable {
+                                    Button("Retry") { listening.retryUnavailableRewind(session.id) }
+                                        .buttonStyle(TextButtonStyle()).accessibilityIdentifier("echo.local.retry")
+                                    Button("Delete", role: .destructive) { deletingLocal = session }
+                                        .buttonStyle(TextButtonStyle())
+                                }
+                            }
+                        }
                     }
                     ForEach(days, id: \.sessions.first?.id) { day in
                         if !day.label.isEmpty { SectionEyebrow(text: day.label).padding(.top, AppSpace.s4).padding(.bottom, AppSpace.s1) }
@@ -78,7 +85,7 @@ struct EchoSessionsLibrary<Lead: View>: View {
                                 Button { selected = EchoSelection(id: session.id) } label: {
                                     row(icon: "book-open",
                                         caption: RewindReading.caption(session),
-                                        title: session.title ?? "Rewind", usage: app.debugMode ? (session.transcriptionUsage?.displayText ?? "Transcription audio: unavailable for this Rewind.") : nil, detail: session.completionMessages.first ?? session.summary ?? (uploading.contains(session.id) ? "Sending the last audio…" : session.statusLabel), chevron: true)
+                                        title: session.title ?? String(localized: "Rewind"), usage: app.debugMode ? (session.transcriptionUsage?.displayText ?? String(localized: "Transcription audio: unavailable for this Rewind.")) : nil, detail: session.completionMessages.first ?? session.summary ?? (listening.endingSessionID == session.id ? String(localized: "Sending the last audio…") : session.statusLabel), chevron: true)
                                 }.buttonStyle(RowPressStyle()).accessibilityIdentifier("echo.session.\(session.id)")
                             }
                         }.padding(AppSpace.s1).paperSurface()
@@ -100,21 +107,42 @@ struct EchoSessionsLibrary<Lead: View>: View {
             }.scrollIndicators(.hidden)
                 .overlay(alignment: .top) { ScrollTopFade() }
                 .accessibilityIdentifier("echo.sessions")
-                .refreshable { await listening.sync(); await model.refresh() }
+                .refreshable { await model.refresh() }
         }.foregroundStyle(InstantStyle.ink)
             .primaryPageTask { if !model.loaded { await model.refresh() } }
             // Sessions starting, ending and summarizing arrive as `rewind` notices (contracts/sync.md).
             .syncs([SyncResource.rewind]) { await model.refresh() }
             .onChange(of: pageActive, initial: true) { _, _ in openRequestedNote() }
             .onChange(of: app.rewindNoteToOpen) { _, _ in openRequestedNote() }
+            .confirmationDialog("Delete this Rewind from this device?", isPresented: Binding(
+                get: { deletingLocal != nil }, set: { if !$0 { deletingLocal = nil } }
+            ), titleVisibility: .visible) {
+                if let deletingLocal {
+                    Button("Delete", role: .destructive) { listening.deleteUnavailableRewind(deletingLocal.id) }
+                }
+            } message: {
+                Text("This permanently deletes the audio saved on this device.")
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsPage(title: String(localized: "Rewind settings")) {
+                    PanelScroll { RewindAudioSetting() }
+                }.swipeToDismiss().primaryPagePresentation()
+            }
             .fullScreenCover(item: $selected) { EchoNoteReader(model: listening.notes, id: $0.id).swipeToDismiss().primaryPagePresentation(fullScreen: true) }
-            .sheet(isPresented: $showSync) { EchoSyncSettings().swipeToDismiss().primaryPagePresentation() }
+    }
+
+    private func localRow(_ session: LocalEchoSession, detail: String) -> some View {
+        row(icon: "audio-lines",
+            caption: [session.startedAt.formatted(date: .abbreviated, time: .shortened), RewindReading.duration(session.startedAt, session.endedAt)].compactMap { $0 }.joined(separator: " · "),
+            title: session.endedAt == nil ? String(localized: "Rewind in progress") : String(localized: "Rewind"),
+            detail: detail, chevron: session.endedAt == nil && session.isRegistered)
     }
 
     private func openRequestedNote() {
-        guard pageActive, app.rewindAvailable, let id = app.rewindNoteToOpen else { return }
+        guard pageActive, let id = app.rewindNoteToOpen,
+              app.rewindAvailable || listening.activeRewind?.ownerID == app.activeOwnerID else { return }
         app.rewindNoteToOpen = nil
-        guard id == listening.listeningSessionID?.uuidString.lowercased() else { return }
+        guard listening.localSessions.contains(where: { $0.id == id && $0.endedAt == nil && $0.isRegistered }) else { return }
         selected = EchoSelection(id: id)
     }
 
@@ -138,22 +166,21 @@ extension EchoSession {
     var sourceIncomplete: Bool { transcriptionIncomplete == true || (missingBatchCount ?? 0) > 0 }
     var completionMessages: [String] {
         var messages: [String] = []
-        if (missingBatchCount ?? 0) > 0 { messages.append("Some audio hasn't reached Impo. Sync this Rewind from the device that recorded it.") }
-        else if sourceIncomplete { messages.append("Some audio couldn't be transcribed. This transcription is incomplete.") }
-        if chaptersIncomplete == true { messages.append("Some chapters couldn't be completed. The available transcription is still shown.") }
-        if speakers?.fallbackReason == "empty_second_pass" { messages.append("Speaker processing could not preserve all available speech. The original transcription is shown.") }
+        if (missingBatchCount ?? 0) > 0 { messages.append(String(localized: "Some audio didn't reach Impo and wasn't saved.")) }
+        else if sourceIncomplete { messages.append(String(localized: "Some audio couldn't be transcribed. This transcription is incomplete.")) }
+        if chaptersIncomplete == true { messages.append(String(localized: "Some chapters couldn't be completed. The available transcription is still shown.")) }
         return messages
     }
     var isVisibleRewind: Bool { status != "empty" || !completionMessages.isEmpty }
-    var emptyTranscriptionText: String { sourceIncomplete || status == "failed" ? "No transcription is available yet." : "No speech was detected." }
+    var emptyTranscriptionText: String { sourceIncomplete || status == "failed" ? String(localized: "No transcription is available yet.") : String(localized: "No speech was detected.") }
     var statusLabel: String {
         if let message = completionMessages.first { return message }
         return switch status {
-        case "recording": "Rewind is on · notes are written as you go"
-        case "ended", "summarizing": "Preparing the summary…"
-        case "empty": "No speech was detected."
-        case "failed": "Summary couldn't be completed. Open to view the transcription."
-        default: "Summary ready"
+        case "recording": String(localized: "Rewind is on · notes are written as you go")
+        case "ended", "summarizing": String(localized: "Preparing the summary…")
+        case "empty": String(localized: "No speech was detected.")
+        case "failed": String(localized: "Summary couldn't be completed. Open to view the transcription.")
+        default: String(localized: "Summary ready")
         }
     }
 }
@@ -167,27 +194,41 @@ struct EchoCompletionNotices: View {
     }
 }
 
+struct EchoRetry: View {
+    let model: EchoNotesModel
+    let session: EchoSession
+    var body: some View {
+        if session.canRetry == true {
+            VStack(alignment: .leading, spacing: AppSpace.s2) {
+                Button("Try again") { Task { await model.retry(session.id) } }
+                    .buttonStyle(SecondaryButtonStyle()).fixedSize().disabled(model.retrying).accessibilityIdentifier("echo.session.retry")
+                if let error = model.retryError { Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
+            }
+        }
+    }
+}
+
 /// The existing Rewind timeline typography and spacing, with unabridged text in reading order.
 /// Rows of the reader's lazy stack: readable paragraphs with speaker changes.
 struct EchoTranscription: View {
     let session: EchoSession
+    var paragraphs: [RewindParagraph]? = nil
+    var player: RewindAudioPlayer? = nil
+    var audible = false
     var body: some View {
         Group {
             EchoCompletionNotices(session: session)
             if let sources = session.transcription ?? session.live?.transcription {
                 if session.transcription == nil {
-                    Text(session.status == "recording" ? "Transcription so far. It continues while Rewind is on." : "Transcription so far. The rest is still being processed.")
+                    Text(session.status == "recording" ? String(localized: "Transcription so far. It continues while Rewind is on.") : String(localized: "Transcription so far. The rest is still being processed."))
                         .font(AppFont.ui).foregroundStyle(InstantStyle.muted).padding(.bottom, AppSpace.s4).accessibilityIdentifier("echo.transcription.partial")
                 }
-                if sources.isEmpty { Text(session.sourceIncomplete || !session.isProcessing ? session.emptyTranscriptionText : "Nothing transcribed yet.").foregroundStyle(InstantStyle.muted) }
-                ForEach(RewindReading.paragraphs(session)) { paragraph in
-                    VStack(alignment: .leading, spacing: AppSpace.s2) {
-                        if paragraph.showSpeaker { EchoSpeakerBadge(label: RewindReading.speaker(paragraph.source, session)) }
-                        Text(paragraph.text).font(AppFont.body).lineSpacing(9).fixedSize(horizontal: false, vertical: true)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, AppSpace.s5)
-                        .accessibilityIdentifier("echo.transcription.\(paragraph.id)")
+                if sources.isEmpty { Text(session.sourceIncomplete || !session.isProcessing ? session.emptyTranscriptionText : String(localized: "Nothing transcribed yet.")).foregroundStyle(InstantStyle.muted) }
+                ForEach(paragraphs ?? RewindReading.paragraphs(session)) { paragraph in
+                    RewindParagraphRow(paragraph: paragraph, speaker: paragraph.showSpeaker ? RewindReading.speaker(paragraph.source, session) : nil,
+                                       player: player, audible: audible)
                 }
-            } else { Text(session.sourceIncomplete || !session.isProcessing ? session.emptyTranscriptionText : "The full transcription will appear here when processing finishes.").foregroundStyle(InstantStyle.muted) }
+            } else { Text(session.sourceIncomplete || !session.isProcessing ? session.emptyTranscriptionText : String(localized: "The full transcription will appear here when processing finishes.")).foregroundStyle(InstantStyle.muted) }
         }.textSelection(.enabled)
     }
 

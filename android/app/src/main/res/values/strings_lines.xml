@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_save_to_photos">Save to Photos</string>
+    <string name="image_saved">Saved</string>
+    <string name="image_save_failed">Couldn\'t save the image. Please try again.</string>
+    <string name="image_save_denied">Allow Impo to add photos in Settings, then try again.</string>
+    <string name="image_open_qr_code">Open QR code</string>
+    <string name="image_code_open_link">Open this link?</string>
+    <string name="image_code_text">QR code text</string>
+    <string name="group_event_you_joined">You joined the group</string>
+    <string name="group_event_joined">%1$s joined the group</string>
+    <string name="group_event_you_owner">You are now the group owner</string>
+    <string name="group_event_owner">%1$s is now the group owner</string>
+    <string name="group_event_you_renamed">You renamed the group to “%1$s”</string>
+    <string name="group_event_renamed">%1$s renamed the group to “%2$s”</string>
+    <string name="report_action">Report</string>
+    <string name="report_this_group">Report this group</string>
+    <string name="report_reason_harassment">Harassment</string>
+    <string name="report_reason_illegal">Illegal content</string>
+    <string name="report_reason_spam">Spam</string>
+    <string name="report_reason_other">Other</string>
+    <string name="report_why">Why are you reporting this?</string>
+    <string name="report_note_hint">Add a note (optional)</string>
+    <string name="report_submit">Submit</string>
+    <string name="report_team_only">Only the Impo team sees reports.</string>
+    <string name="report_received">Thanks, we received your report.</string>
+</resources>

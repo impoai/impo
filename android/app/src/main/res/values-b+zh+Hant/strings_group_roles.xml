@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_transfer_choose_owner">選擇新群主</string>
+    <string name="group_transfer_confirm_title">將 %1$s 設為群主？</string>
+    <string name="group_transfer_make_owner">設為群主</string>
+    <string name="group_transfer_and_leave">轉讓後退出群</string>
+    <string name="group_transfer_limit">%1$s 已是 30 個群的群主，無法再接管這個群。</string>
+    <string name="group_admin_make">設為管理員</string>
+    <string name="group_admin_remove">取消管理員</string>
+    <string name="group_admin_confirm_title">將%1$s設為管理員？</string>
+    <string name="group_admin_confirm_body">管理員擁有和群主一樣的權限，但不能轉讓或刪除群。</string>
+    <string name="group_set_by_owner_named">由群主 %1$s 設定</string>
+    <string name="group_set_by_owner">由群主設定</string>
+    <string name="vault_saved_by">由 %1$s 儲存</string>
+    <string name="vault_agent_cant_sign_in_with_it">智慧體將無法再用這條資訊登入。</string>
+    <string name="trigger_created_by">由 %1$s 建立</string>
+    <string name="connector_connected_by">由 %1$s 連結</string>
+    <string name="group_start_with">和%1$s一起建立圈子</string>
+    <string name="group_pair_name">%1$s和%2$s</string>
+    <string name="group_pro_member">應諾 Pro 會員</string>
+    <string name="group_message_from">來自 %1$s</string>
+</resources>

@@ -44,7 +44,7 @@
   <key>LSRequiresIPhoneOS</key>
   <true/>
   <key>NSLocationWhenInUseUsageDescription</key>
-  <string>When you ask something that depends on where you are, such as places near you, Impo reads your location once and sends it with the place name to Impo and its AI services to answer you. Impo also keeps your city for Moments; for that, only the city name is sent. If you're in a group, every member sees where the others are on the group's map: when you open the group, and while its Home is open, it sends your location to Impo for your group and the group's agent. You can turn this off with Share my location in Group settings.</string>
+  <string>When you ask something that depends on where you are, such as places near you, Impo reads your location once and sends it with the place name to Impo and its AI services to answer you. Impo also keeps your city for Moments; for that, only the city name is sent. When you turn on Share my location, Impo sends your location while you have the group open so its members can see you on the map.</string>
   <key>UIApplicationSceneManifest</key>
   <dict>
     <key>UIApplicationSupportsMultipleScenes</key>
@@ -79,17 +79,29 @@
   <array><string>ai.impo.photolife.update</string><string>ai.impo.photolife.indexing.*</string></array>
   <key>NSSupportsLiveActivities</key>
   <true/>
+  <key>NSUserActivityTypes</key>
+  <array><string>ai.impo.watch.message</string></array>
   <key>CFBundleURLTypes</key>
   <array><dict>
     <key>CFBundleURLName</key><string>ai.impo</string>
     <key>CFBundleURLSchemes</key><array><string>ai.impo</string></array>
   </dict></array>
   <key>NSMicrophoneUsageDescription</key>
-  <string>When you hold or tap Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. When you tap Rewind, Impo captures audio, including while your iPhone is locked, and sends it to Impo and Google Gemini to create transcripts in Rewind. Tap Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; tap End to stop.</string>
+  <string>When you hold or tap Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. When you tap Rewind, Impo captures audio, including while your iPhone is locked, and sends it to Impo and Google Gemini to create transcripts in Rewind. Tap Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; tap End to stop. When you record a video with the camera in the message composer, its sound is recorded with it and sent only when you send the message.</string>
+  <key>NSMicrophoneUsageDescription~ipad</key>
+  <string>When you hold or tap Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. When you tap Rewind, Impo captures audio, including while your iPad is locked, and sends it to Impo and Google Gemini to create transcripts in Rewind. Tap Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; tap End to stop. When you record a video with the camera in the message composer, its sound is recorded with it and sent only when you send the message.</string>
   <key>NSCameraUsageDescription</key>
-  <string>When you tap the camera in the message composer, Impo takes a photo and attaches it to your message. Nothing is sent until you send the message.</string>
+  <string>When you tap the camera in the message composer, Impo takes a photo or records a video and attaches it to your message. Nothing is sent until you send the message. When a game asks for the camera and you agree, the game sees the picture only on this device while you play. That picture is not saved or sent.</string>
+  <key>NSMotionUsageDescription</key>
+  <string>When you play a game that you control by tilting your iPhone, the game uses how the iPhone moves. The movement stays on this iPhone and is not saved.</string>
+  <key>MiniGameTiltEnabled</key>
+  <true/>
   <key>NSPhotoLibraryUsageDescription</key>
   <string>Impo shows the photos on this iPhone in Photo Recap and in the message composer, so you can choose ones to share with your group or attach to a message. Only the photos you choose are uploaded, unless you share your photos with your group in its Photo Recap page: then Impo uploads a small copy of each photo you pick there, or of each photo from the time you choose, with when and where it was taken, for your group to see, and the originals stay on this iPhone. If you turn on photo search in Photo Recap, Impo analyzes your photos on this iPhone to find and organize them; the photos and the search index stay on this iPhone. If you have agreed to AI processing and ask your Impo agent about your photos, it gets text answers from the index, never the photos.</string>
+  <key>NSPhotoLibraryUsageDescription~ipad</key>
+  <string>Impo shows the photos on this iPad in Photo Recap and in the message composer, so you can choose ones to share with your group or attach to a message. Only the photos you choose are uploaded, unless you share your photos with your group in its Photo Recap page: then Impo uploads a small copy of each photo you pick there, or of each photo from the time you choose, with when and where it was taken, for your group to see, and the originals stay on this iPad. If you turn on photo search in Photo Recap, Impo analyzes your photos on this iPad to find and organize them; the photos and the search index stay on this iPad. If you have agreed to AI processing and ask your Impo agent about your photos, it gets text answers from the index, never the photos.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key>
+  <string>Impo saves an image or video to Photos when you choose to save it, such as a group invite image or a photo or video from a chat.</string>
   <key>NSBluetoothAlwaysUsageDescription</key>
   <string>Impo uses Bluetooth to find and set up your gadgets.</string>
   <key>NSLocalNetworkUsageDescription</key>
@@ -99,7 +111,7 @@
   <key>NSRemindersFullAccessUsageDescription</key>
   <string>When you ask, Impo reads your reminders and adds the reminders you request. Relevant reminders are sent to the Impo server and its AI services to answer you.</string>
   <key>NSContactsUsageDescription</key>
-  <string>When you ask about someone, Impo looks them up in your contacts. Matching contact details are sent to the Impo server and its AI services to answer you. Impo does not change your contacts.</string>
+  <string>Impo reads your contacts on this phone so you can invite people and ask about them. When you invite someone, only their phone number or email is sent to the Impo server. When you ask about someone, the matching contact details are sent to the Impo server and its AI services to answer you. Impo does not change your contacts.</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>

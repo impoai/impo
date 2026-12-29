@@ -9,6 +9,7 @@ import org.junit.Test
 
 /** Shared gadgets (contracts/gadget-sharing.md) in the app's state. */
 class GadgetSharingTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     @Test fun hiddenRetainedSharingListsFollowGadgetInvalidationWithoutEagerReads() {
         val leases = mapOf(GADGET_INVITES_RESOURCE to 0, "gadgetMembers:p1" to 0, "gadgetMembers:active" to 1, "today" to 0)
         assertEquals(setOf(GADGET_INVITES_RESOURCE, "gadgetMembers:p1"), staleGadgetSharingResources(setOf("gadgets"), leases))

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_too_large">Este video ocupa %1$s MB después de comprimirlo. El límite es de 200 MB. Recórtalo o envíalo en partes.</string>
+    <string name="video_would_be_too_large">Este video ocuparía unos %1$s MB después de comprimirlo. El límite es de 200 MB. Recórtalo o envíalo en partes.</string>
+    <string name="video_remove_to_send">Quita el video para enviar tu mensaje sin él.</string>
+    <string name="video_cant_send">No se puede enviar este video</string>
+    <string name="video_reading">Leyendo el video…</string>
+    <string name="video_preparing_progress">Comprimiendo el video… %1$s</string>
+    <string name="video_uploading_progress">Subiendo el video… %1$s</string>
+    <string name="video_couldnt_use">No se pudo usar ese video. Elígelo de nuevo.</string>
+    <string name="video_preparing">Preparando video</string>
+    <string name="video_tile">Video, %1$s</string>
+    <string name="video_play">Reproducir video %1$d de %2$d, %3$s</string>
+    <string name="video_save_failed">No se pudo guardar este video en Fotos.</string>
+    <string name="video_save_denied">Permite que Impo agregue a Fotos en Configuración para guardar videos.</string>
+    <string name="video_download_failed">No se pudo descargar este video. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="video_play_failed">No se pudo reproducir este video.</string>
+    <string name="video_check_connection">Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="video_loading">Cargando video…</string>
+    <string name="camera_take_photo">Tomar foto</string>
+    <string name="camera_record_video">Grabar video</string>
+    <string name="group_list_kind_video">[Video]</string>
+    <string name="group_info_chat_files">Imágenes y archivos</string>
+</resources>

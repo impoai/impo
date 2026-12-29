@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="summon_accessibility_on">オン</string>
+    <string name="summon_accessibility_off">オフ</string>
+    <string name="summon_impo_mark">Impo</string>
+    <string name="chat_say_something_to_impo">Impoに何か話しかけてみよう…</string>
+</resources>

@@ -283,7 +283,7 @@ test("a failed report with a newer state waiting is skipped at once", async () =
 
 test("moving from one session to another is one change of the session on screen", () => {
   const runs: Array<() => void> = [];
-  const seen: Array<string | null> = [];
+  const seen: Array<string | null | undefined> = [];
   const viewing = new ViewingSessions((run) => runs.push(run));
   viewing.attach({ setViewing: (sessionId) => seen.push(sessionId) });
   const leaveFirst = viewing.show("a");
@@ -298,4 +298,37 @@ test("moving from one session to another is one change of the session on screen"
   runs.shift()!();
   assert.deepEqual(seen, [null, "b", null]);
   assert.equal(runs.length, 0);
+});
+
+test("opening another space reports its chat once when the conversation ID resolves", () => {
+  const { tracker, reports } = world();
+  const runs: Array<() => void> = [];
+  const viewing = new ViewingSessions((run) => runs.push(run));
+  viewing.attach(tracker);
+  tracker.setVisible(true);
+  tracker.input();
+  const leavePersonal = viewing.show("personal");
+  runs.shift()!();
+  reports.length = 0;
+
+  leavePersonal();
+  const finishOpening = viewing.show(undefined);
+  runs.shift()!();
+  tracker.announce();
+  tracker.input();
+  assert.deepEqual(reports, []);
+  assert.equal(viewing.current(), null);
+
+  finishOpening();
+  const leaveGroup = viewing.show("group");
+  runs.shift()!();
+  tracker.input();
+  assert.deepEqual(reports, [{ active: true, viewing: "group" }]);
+
+  leaveGroup();
+  runs.shift()!();
+  assert.deepEqual(reports, [
+    { active: true, viewing: "group" },
+    { active: true, viewing: null },
+  ]);
 });

@@ -17,6 +17,27 @@ final class RewindQuickActionTests: XCTestCase {
         XCTAssertTrue(ListeningModel.sessionLengths.contains(RewindQuickAction.length))
     }
 
+    func testCompactRewindUsesTheSameTrailingAnchorAndLeavesTheGroupListClear() {
+        let full = RewindWindowMode.full
+        let compact = RewindWindowMode.compact
+        let phone = CGSize(width: 390, height: 844)
+        let dock = CGPoint(x: 382, y: 64)
+
+        XCTAssertEqual(full.bounded(dock, in: phone, split: false), dock)
+        XCTAssertEqual(compact.bounded(dock, in: phone, split: false), dock)
+        XCTAssertEqual(full.bounded(CGPoint(x: dock.x, y: phone.height), in: phone, split: false, measuredHeight: 96),
+                       CGPoint(x: dock.x, y: 740))
+        XCTAssertEqual(compact.height, 44)
+        XCTAssertFalse(compact.showsWindow(overGroupList: true))
+        XCTAssertTrue(compact.showsWindow(overGroupList: false))
+        XCTAssertTrue(full.showsWindow(overGroupList: true))
+
+        let pad = CGSize(width: 1024, height: 768)
+        let moved = compact.bounded(.zero, in: pad, split: true)
+        let left = moved.x - compact.width(in: pad, split: true)
+        XCTAssertGreaterThan(left, IPadLayout.railWidth + IPadLayout.listWidth(for: pad.width))
+    }
+
     func testATapIsTakenOnceAndOnlyWhileFresh() {
         let inbox = RewindQuickActionInbox()
         let now = Date()

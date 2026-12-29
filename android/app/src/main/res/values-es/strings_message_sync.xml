@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="message_sync_receiving">Recibiendo…</string>
+    <string name="message_sync_updating">Recibiendo mensajes</string>
+    <string name="message_unavailable">Mensaje no disponible</string>
+</resources>

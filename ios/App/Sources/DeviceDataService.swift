@@ -8,10 +8,10 @@ import InstantClient
 /// Read-only device tools. Permission requests run only from an explicit UI action.
 @MainActor @Observable
 final class DeviceDataService {
-    private(set) var calendarStatus = "Not connected"
+    private(set) var calendarStatus = String(localized: "Not connected")
     private(set) var isRequestingCalendarAccess = false
-    private(set) var remindersStatus = "Not connected"
-    private(set) var contactsStatus = "Not connected"
+    private(set) var remindersStatus = String(localized: "Not connected")
+    private(set) var contactsStatus = String(localized: "Not connected")
     private(set) var isRequestingRemindersAccess = false
     private(set) var isRequestingContactsAccess = false
 
@@ -28,28 +28,28 @@ final class DeviceDataService {
     /// Refresh after returning from iOS Settings.
     func refreshAuthorizationStatus() {
         switch EKEventStore.authorizationStatus(for: .event) {
-        case .fullAccess: calendarStatus = "Connected · read-only in Impo"
-        case .denied: calendarStatus = "Access denied · review in Settings"
-        case .restricted: calendarStatus = "Access restricted by iOS"
-        case .writeOnly: calendarStatus = "Full access required to read events"
-        case .notDetermined: calendarStatus = "Not connected"
-        @unknown default: calendarStatus = "Calendar permission unknown"
+        case .fullAccess: calendarStatus = String(localized: "Connected · read-only in Impo")
+        case .denied: calendarStatus = String(localized: "Access denied · review in Settings")
+        case .restricted: calendarStatus = String(localized: "Access restricted by iOS")
+        case .writeOnly: calendarStatus = String(localized: "Full access required to read events")
+        case .notDetermined: calendarStatus = String(localized: "Not connected")
+        @unknown default: calendarStatus = String(localized: "Calendar permission unknown")
         }
         switch EKEventStore.authorizationStatus(for: .reminder) {
-        case .fullAccess: remindersStatus = "Connected · reads, and adds only when you ask"
-        case .denied: remindersStatus = "Access denied · review in Settings"
-        case .restricted: remindersStatus = "Access restricted by iOS"
-        case .writeOnly: remindersStatus = "Full access required to read reminders"
-        case .notDetermined: remindersStatus = "Not connected"
-        @unknown default: remindersStatus = "Reminders permission unknown"
+        case .fullAccess: remindersStatus = String(localized: "Connected · reads, and adds only when you ask")
+        case .denied: remindersStatus = String(localized: "Access denied · review in Settings")
+        case .restricted: remindersStatus = String(localized: "Access restricted by iOS")
+        case .writeOnly: remindersStatus = String(localized: "Full access required to read reminders")
+        case .notDetermined: remindersStatus = String(localized: "Not connected")
+        @unknown default: remindersStatus = String(localized: "Reminders permission unknown")
         }
         switch CNContactStore.authorizationStatus(for: .contacts) {
-        case .authorized: contactsStatus = "Connected · read-only in Impo"
-        case .limited: contactsStatus = "Connected to the contacts you selected · read-only"
-        case .denied: contactsStatus = "Access denied · review in Settings"
-        case .restricted: contactsStatus = "Access restricted by iOS"
-        case .notDetermined: contactsStatus = "Not connected"
-        @unknown default: contactsStatus = "Contacts permission unknown"
+        case .authorized: contactsStatus = String(localized: "Connected · read-only in Impo")
+        case .limited: contactsStatus = String(localized: "Connected to the contacts you selected · read-only")
+        case .denied: contactsStatus = String(localized: "Access denied · review in Settings")
+        case .restricted: contactsStatus = String(localized: "Access restricted by iOS")
+        case .notDetermined: contactsStatus = String(localized: "Not connected")
+        @unknown default: contactsStatus = String(localized: "Contacts permission unknown")
         }
     }
 
@@ -60,7 +60,7 @@ final class DeviceDataService {
         do {
             _ = try await eventStore.requestFullAccessToEvents()
             refreshAuthorizationStatus()
-        } catch { calendarStatus = "Couldn't request Calendar access · try again" }
+        } catch { calendarStatus = String(localized: "Couldn't request Calendar access · try again") }
     }
 
     func requestRemindersAccess() async {
@@ -70,7 +70,7 @@ final class DeviceDataService {
         do {
             _ = try await eventStore.requestFullAccessToReminders()
             refreshAuthorizationStatus()
-        } catch { remindersStatus = "Couldn't request Reminders access · try again" }
+        } catch { remindersStatus = String(localized: "Couldn't request Reminders access · try again") }
     }
 
     func requestContactsAccess() async {
@@ -290,21 +290,23 @@ final class DeviceDataService {
     private enum NativeReadError: Error { case permissionRevoked }
 }
 
-/// One precise fix for `impo_get_current_location`. Only reads with location access the user
-/// already granted (Today city or Settings); a tool call never opens a prompt.
 @MainActor
 final class CurrentLocationReader {
     enum Failure: Error { case permissionRequired, unavailable }
+    private let manager = CLLocationManager()
 
     static var authorized: Bool {
         [.authorizedWhenInUse, .authorizedAlways].contains(CLLocationManager().authorizationStatus)
     }
 
-    func read() async throws -> JSONValue {
-        let manager = CLLocationManager()
+    func currentFix(maximumAge: TimeInterval) async throws -> CLLocation {
         guard [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) else { throw Failure.permissionRequired }
         // Approximate Location never gets closer than kilometers; its first fix is the answer.
-        let fix = try await locate(goodEnough: manager.accuracyAuthorization == .fullAccuracy ? 100 : .infinity)
+        return try await locate(goodEnough: manager.accuracyAuthorization == .fullAccuracy ? 100 : .infinity, maximumAge: maximumAge)
+    }
+
+    func read() async throws -> JSONValue {
+        let fix = try await currentFix(maximumAge: 120)
         let place = try? await CLGeocoder().reverseGeocodeLocation(fix).first
         let rounded = { (value: Double) in (value * 100_000).rounded() / 100_000 }
         let optional = { (value: Double, valid: Bool) -> JSONValue in valid && value.isFinite ? .number((value * 10).rounded() / 10) : .null }
@@ -336,14 +338,14 @@ final class CurrentLocationReader {
     }
 
     /// The first fix within `goodEnough`, else the best one after five seconds; fails after fifteen.
-    private func locate(goodEnough: CLLocationAccuracy) async throws -> CLLocation {
+    private func locate(goodEnough: CLLocationAccuracy, maximumAge: TimeInterval) async throws -> CLLocation {
         let best = BestLocation()
         let search = Task { @MainActor () throws -> CLLocation? in
             // Cancellation ends the update sequence; the best fix so far is still returned.
             for try await update in CLLocationUpdate.liveUpdates() {
                 if update.authorizationDenied || update.authorizationDeniedGlobally { throw Failure.permissionRequired }
                 guard let location = update.location, location.horizontalAccuracy >= 0,
-                      abs(location.timestamp.timeIntervalSinceNow) < 120 else { continue }
+                      abs(location.timestamp.timeIntervalSinceNow) < maximumAge else { continue }
                 if best.location.map({ location.horizontalAccuracy < $0.horizontalAccuracy }) ?? true { best.location = location }
                 if location.horizontalAccuracy <= goodEnough { break }
             }

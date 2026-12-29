@@ -36,14 +36,14 @@ final class AccountIsolationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         seedAccount(defaults, owner: "clerk:user_A")
         let model = AppModel(defaults: defaults)
-        XCTAssertEqual(model.assistantName, "Robin")
+        XCTAssertEqual(model.assistantName, String(localized: "Impo"))
 
         model.adoptAccount("clerk:user_B")
 
         XCTAssertFalse(model.isOnboarded)
-        XCTAssertEqual(model.assistantName, "Impo")
+        XCTAssertEqual(model.assistantName, String(localized: "Impo"))
         XCTAssertEqual(model.displayName, "")
-        XCTAssertEqual(model.avatarIndex, 3)
+        XCTAssertEqual(model.switchLook.picture, .agent)
         XCTAssertTrue(model.connectedServices.isEmpty)
         XCTAssertFalse(model.calendarEnabled)
         for key in ["instant.onboarded", "instant.name", "instant.displayName", "instant.avatar", "instant.avatarPhoto",
@@ -59,7 +59,7 @@ final class AccountIsolationTests: XCTestCase {
         // A fresh launch sees B's (empty) state, not A's.
         let reopened = AppModel(defaults: defaults)
         XCTAssertFalse(reopened.isOnboarded)
-        XCTAssertEqual(reopened.assistantName, "Impo")
+        XCTAssertEqual(reopened.assistantName, String(localized: "Impo"))
     }
 
     func testSameAccountKeepsItsLocalState() throws {
@@ -71,7 +71,7 @@ final class AccountIsolationTests: XCTestCase {
         model.adoptAccount("clerk:user_A")
 
         XCTAssertTrue(model.isOnboarded)
-        XCTAssertEqual(model.assistantName, "Robin")
+        XCTAssertEqual(model.assistantName, String(localized: "Impo"))
         XCTAssertTrue(model.calendarEnabled)
         XCTAssertEqual(pendingKeys(defaults), ["http://127.0.0.1:3001|clerk"])
     }
@@ -84,7 +84,7 @@ final class AccountIsolationTests: XCTestCase {
 
         model.adoptAccount("clerk:user_A")
         XCTAssertEqual(pendingKeys(defaults), ["http://127.0.0.1:3001|clerk:user_A"])
-        XCTAssertEqual(model.assistantName, "Robin")
+        XCTAssertEqual(model.assistantName, String(localized: "Impo"))
 
         // B can neither see nor resend A's unconfirmed message.
         model.adoptAccount("clerk:user_B")

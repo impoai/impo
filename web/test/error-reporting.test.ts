@@ -1,7 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { expectedError, redactEvent } from "../src/error-reporting-filter.ts";
-import { ApiError } from "../src/api/client.ts";
+import { ApiError, ImpoClient } from "../src/api/client.ts";
+
+test("an HTML gateway error uses generic user text and keeps the status for diagnostics", async () => {
+  const api = new ImpoClient("account", async () => "fixture-token", async () =>
+    new Response("<h1>502 Bad Gateway</h1>", { status: 502 }));
+  await assert.rejects(api.get("/profile"), (error: unknown) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.message, "Impo couldn't complete the request. Try again.");
+    assert.equal(error.status, 502);
+    assert.equal(error.retryable, true);
+    assert.deepEqual(redactEvent({ type: undefined }, error).tags, { "http.status_code": 502 });
+    return true;
+  });
+});
 
 test("aborts, expired sign-ins and network drops are not reported", () => {
   for (const desktop of [false, true]) {

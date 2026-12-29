@@ -178,6 +178,7 @@ final class GeneratedSurfaceView: UIScrollView, SurfaceManagerListener {
         guard bounds.width > 0, !disposed else { return }
         availableWidth.set(surfaceWidth)
         if !started {
+            ChatOpenMonitor.mark(.widget, String(card.document.utf8.count))
             started = true
             manager?.beginTextStream()
             manager?.receiveTextChunk(GeneratedUIAppearance.document(card.document) + "\n")
@@ -361,7 +362,7 @@ final class ImpoHTMLComponent: Component, WKNavigationDelegate {
         status = nil
         guard recovery.phase != .ready, recovery.phase != .disposed else { return }
         let label = UILabel()
-        label.text = recovery.phase == .failed ? "This interactive content could not load." : "Loading interactive content…"
+        label.text = recovery.phase == .failed ? String(localized: "This interactive content could not load.") : String(localized: "Loading interactive content…")
         label.font = .preferredFont(forTextStyle: .body)
         label.adjustsFontForContentSizeCategory = true
         label.textColor = .label
@@ -374,7 +375,7 @@ final class ImpoHTMLComponent: Component, WKNavigationDelegate {
         stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
         if recovery.phase == .failed {
             var configuration = UIButton.Configuration.tinted()
-            configuration.title = "Retry"
+            configuration.title = String(localized: "Retry")
             configuration.baseForegroundColor = UIColor(InstantStyle.ink)
             let retry = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
                 self?.retry()
@@ -419,7 +420,9 @@ final class ImpoHTMLComponent: Component, WKNavigationDelegate {
         let policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src about:; connect-src 'none'; base-uri 'none'; form-action 'none'"
         let document = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><meta http-equiv=Content-Security-Policy content=\"\(policy)\"><style>html{color-scheme:light dark}body{margin:12px;font:17px system-ui}button,input{font:inherit;min-height:44px}canvas,svg{max-width:100%}\(GeneratedWidgetActivity.pausedStyle)</style><script>\(GeneratedWidgetActivity.script)</script>" + html
         let escaped = document.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-        return "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><meta http-equiv=Content-Security-Policy content=\"\(policy)\"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><script>\(GeneratedWidgetActivity.relay)</script><iframe title='Interactive content' sandbox='allow-scripts' srcdoc=\"\(escaped)\"></iframe>"
+        let title = String(localized: "Interactive content").replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "\"", with: "&quot;").replacingOccurrences(of: "<", with: "&lt;")
+        return "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><meta http-equiv=Content-Security-Policy content=\"\(policy)\"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><script>\(GeneratedWidgetActivity.relay)</script><iframe title=\"\(title)\" sandbox='allow-scripts' srcdoc=\"\(escaped)\"></iframe>"
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let url = navigationAction.request.url?.absoluteString ?? ""

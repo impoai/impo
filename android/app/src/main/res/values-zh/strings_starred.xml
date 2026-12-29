@@ -1,0 +1,11 @@
+<resources>
+    <string name="starred_new">新建</string>
+    <string name="starred_undo">撤销</string>
+    <string name="starred_empty_title">把想常看的圈子放在这里</string>
+    <string name="starred_empty_detail">点这里选星标圈子</string>
+    <string name="starred_detail">由你挑选，顺序固定，不会随聊天变化。</string>
+    <string name="starred_title">星标圈子</string>
+    <string name="starred_star">加星标</string>
+    <string name="starred_remove">取消星标</string>
+    <string name="starred_on">已加星标</string>
+</resources>

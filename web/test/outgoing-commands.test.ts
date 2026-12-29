@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { OutgoingCommands } from "../src/api/outgoing-commands.ts";
+import { OutgoingCommands, waitsForAuthorization } from "../src/api/outgoing-commands.ts";
+import { chatDeliveryClient, chatOutgoingCommands } from "../src/api/chat-delivery.ts";
+import { ApiError, ImpoClient } from "../src/api/client.ts";
+import { keepOutgoingUploads, outgoingUpload } from "../src/api/download-cache.ts";
 import { Outbox, outgoingStorage, type PendingCommand, type StorageLike } from "../src/api/outbox.ts";
 import { projectDelivery } from "../src/api/outgoing-delivery.ts";
 class Storage implements StorageLike {
@@ -53,6 +56,110 @@ test("double retry shares one transport and acceptance never reposts after a run
   response.resolve(receipt); await first;
   await f.adapter.dispatch("intent", transport);
   assert.equal(calls, 1);
+});
+test("a pending upload can finish and send once in its original Group after reopening the chat", async () => {
+  const storage = new Storage();
+  const requests: { owner: string | null; path: string; body: unknown }[] = [];
+  const uploading = deferred<void>();
+  const put = deferred<void>();
+  const receipt = { messageId: "group-message", sequence: 4, text: "Hello" };
+  const account = new ImpoClient("alice", async () => "token", async (url, options) => {
+    const path = String(url);
+    requests.push({ owner: new Headers(options?.headers).get("Impo-Owner"), path, body: JSON.parse(String(options?.body)) });
+    if (path.endsWith("/complete")) {
+      uploading.resolve();
+      await put.promise;
+    }
+    return Response.json(path.endsWith("/complete") ? {} : receipt);
+  });
+  const view = account.forOwner("original");
+  const api = chatDeliveryClient(account, view.owner);
+  const commands = chatOutgoingCommands(account, view.owner, "main", storage);
+  const input = { ...command(), path: "/family/main-chat/messages" };
+  commands.capture(input);
+  const sending = commands.dispatch("intent", async (snapshot) => {
+    await api.mutate("/attachments/file/complete", {});
+    return api.mutate<typeof receipt>(snapshot.path, snapshot.body);
+  });
+  await uploading.promise;
+  view.close();
+  assert.deepEqual(chatOutgoingCommands(account, "other", "main", storage).get(), []);
+  const returned = chatOutgoingCommands(account, "original", "main", storage);
+  assert.equal(returned.get()[0].delivery.phase, "sending");
+  assert.equal(returned.outbox.read()?.body.clientMessageId, "intent");
+  assert.equal(returned.dispatch("intent", async () => assert.fail("duplicate dispatch")), sending);
+  const phases: string[] = [];
+  const unsubscribe = returned.subscribe(() => phases.push(returned.get()[0].delivery.phase));
+  put.resolve();
+  assert.deepEqual(await sending, receipt);
+  unsubscribe();
+  assert.deepEqual(phases, ["accepted"]);
+  assert.equal(returned.outbox.read(), null);
+  assert.deepEqual(requests, [
+    { owner: "original", path: "/api/v1/attachments/file/complete", body: {} },
+    { owner: "original", path: "/api/v1/family/main-chat/messages", body: input.body },
+  ]);
+  account.close();
+  assert.equal(api.controller.signal.aborted, true);
+});
+test("a known recovery keeps an unattempted command queued and restores an uncertain attempt for manual retry", async () => {
+  const f = fixture();
+  const input = { ...command(), awaitingAuthorization: true };
+  f.adapter.capture(input);
+  const reopened = fixture(f.storage).adapter;
+  assert.equal(waitsForAuthorization(reopened.get()[0]), true);
+  const response = deferred<typeof receipt>();
+  const sending = reopened.dispatch("intent", async (body) => {
+    assert.deepEqual(body, input);
+    return response.promise;
+  });
+  const uncertain = fixture(f.storage).adapter.get()[0];
+  assert.equal(waitsForAuthorization(uncertain), false);
+  assert.equal(uncertain.delivery.phase, "failed");
+  assert.equal(uncertain.delivery.retryable, true);
+  response.resolve(receipt);
+  await sending;
+});
+test("definitive refusals suppress Retry and transient API failures keep it", async () => {
+  for (const [status, code, retryable, expected] of [
+    [422, "empty_transcript", false, false], [409, "idempotency_conflict", false, false],
+    [401, "unauthorized", false, true], [429, "throttled", false, true], [503, "unavailable", true, true],
+  ] as const) {
+    const f = fixture();
+    f.adapter.capture(command());
+    await assert.rejects(f.adapter.dispatch("intent", async () => { throw new ApiError("failed", status, code, retryable); }));
+    const [row] = f.adapter.get();
+    assert.equal(row.delivery.retryable, expected);
+    assert.equal(row.delivery.failureCode, expected ? "admission_unconfirmed" : code);
+  }
+});
+test("in-flight attachment bytes stay with the pending scope and are released after durable admission", async (context) => {
+  const files = new Map<string, Response>();
+  const cache = {
+    async put(url: string, response: Response) { files.set(url, response); },
+    async match(url: string) { return files.get(url)?.clone(); },
+    async delete(url: string) { return files.delete(url); },
+  };
+  const original = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  Object.defineProperty(globalThis, "caches", { configurable: true, value: { open: async () => cache } });
+  context.after(() => {
+    if (original) Object.defineProperty(globalThis, "caches", original);
+    else Reflect.deleteProperty(globalThis, "caches");
+  });
+  const f = fixture();
+  const file = new File(["draft"], "report.txt", { type: "text/plain" });
+  const pendingUploads = [{ id: "file", previewId: "preview", name: file.name, mediaType: file.type, size: file.size }];
+  const input = { ...command(), pendingUploads };
+  await keepOutgoingUploads("alice", f.box.key, "intent", [{ id: "file", file }], new AbortController().signal);
+  f.adapter.capture(input);
+  assert.equal(await outgoingUpload("bob", "file"), undefined);
+  assert.equal(await (await outgoingUpload("alice", "file", file.size))?.text(), "draft");
+  const reopened = fixture(f.storage).adapter;
+  assert.deepEqual(reopened.get()[0].command.pendingUploads, pendingUploads);
+  await reopened.dispatch("intent", async ({ body }) => { assert.deepEqual(body, command().body); return receipt; });
+  assert.equal(f.box.read(), null);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(await outgoingUpload("alice", "file"), undefined);
 });
 test("reopen restores an explicit same-command retry without transport or text deduplication", async () => {
   const f = fixture(); f.adapter.capture(command());
@@ -205,10 +312,10 @@ test("unreadable delivery and outbox keys do not throw during restore or replace
   f.adapter.reload();
   assert.equal(f.adapter.get()[0].delivery.clientId, "intent"); assert.equal(f.adapter.get()[0].delivery.phase, "failed");
   const reopened = fixture(f.storage).adapter;
-  assert.deepEqual(reopened.get(), []); assert.ok(reopened.getRecovery()); assert.equal(reopened.pending(), null);
+  assert.deepEqual(reopened.get(), []); assert.ok(reopened.getRecovery()); assert.equal(reopened.next(), undefined);
   assert.throws(() => reopened.capture(command("replacement"))); assert.deepEqual(f.storage.values, original);
   f.storage.unreadable.clear(); reopened.reload();
-  assert.equal(reopened.getRecovery(), undefined); assert.equal(reopened.pending()?.body.clientMessageId, "intent");
+  assert.equal(reopened.getRecovery(), undefined); assert.deepEqual(f.box.list().map((value) => value.body.clientMessageId), ["intent"]);
   assert.equal(reopened.get()[0].delivery.phase, "failed"); assert.deepEqual(f.storage.values, original);
 });
 test("an unreadable uncertain outbox is kept while valid delivery rows and history remain usable", async () => {

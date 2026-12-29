@@ -48,12 +48,14 @@ class DurableTaskCreatorTest {
             val body = server.takeRequest().body.readUtf8()
             assertTrue(body.contains("\"feedSource\"")); assertTrue(body.contains(source.cardId))
             val restarted = DurableTaskCreator(client(server), "alice", FileConversationOutboxStore(directory))
-            try { restarted.create("My edited draft", feedSource = source.copy(cardId = "b".repeat(24))); fail("Expected source conflict") } catch (_: IllegalStateException) {}
+            server.enqueue(MockResponse().setResponseCode(503))
+            try { restarted.create("Another draft", feedSource = source.copy(cardId = "b".repeat(24))); fail("Expected unavailable") } catch (_: ApiException) {}
+            assertTrue("the saved draft does not hold back another", server.takeRequest().body.readUtf8().contains("b".repeat(24)))
             server.enqueue(MockResponse().setResponseCode(202).setBody(receipt))
             assertEquals("task", restarted.retry()!!.taskId)
             assertEquals(body, server.takeRequest().body.readUtf8())
             restarted.acknowledge("task")
-            assertNull(restarted.pendingCommand())
+            assertEquals("Another draft", restarted.pendingCommand()!!.text)
         }
     }
     @Test fun changingUncertainTaskTextOrSwitchingAccountsCannotDiscardPendingWork() = runBlocking {
@@ -62,11 +64,13 @@ class DurableTaskCreatorTest {
             val store = MemoryConversationOutboxStore(); val creator = DurableTaskCreator(client(server), "alice", store)
             server.enqueue(MockResponse().setResponseCode(503))
             try { creator.create("Original"); fail("Expected unavailable") } catch (_: ApiException) {}
-            try { creator.create("Changed"); fail("Expected preserved task") } catch (_: IllegalStateException) {}
-            assertEquals("Original", creator.pendingCommand()!!.text); assertEquals(1, server.requestCount)
+            server.enqueue(MockResponse().setResponseCode(503))
+            try { creator.create("Changed"); fail("Expected unavailable") } catch (_: ApiException) {}
+            assertEquals("Original", creator.pendingCommand()!!.text); assertEquals(2, server.requestCount)
+            assertEquals(listOf("Original", "Changed"), store.loadAll("alice", TASK_CREATION_LANE).map { it.pending!!.command.text })
             assertNull(DurableTaskCreator(client(server, "bob"), "bob", store).pendingCommand())
             try { DurableTaskCreator(client(server, "bob"), "alice", store).retry(); fail("Expected ownership rejection") } catch (_: AccountChangedException) {}
-            assertEquals(1, server.requestCount)
+            assertEquals(2, server.requestCount)
         } finally { server.shutdown() }
     }
     @Test fun noteQuestionRetriesKeepTheirSourceAndCannotCrossNotesOrAccounts() = runBlocking {
@@ -97,6 +101,27 @@ class DurableTaskCreatorTest {
             server.enqueue(MockResponse().setResponseCode(503))
             try { creator.create("Edited"); fail("Expected unavailable") } catch (_: ApiException) {}
             assertEquals("Edited", creator.pendingCommand()!!.text)
+        }
+    }
+    @Test fun aFailedQuestionNeverBlocksTheNextAndItsRetryKeepsItsIdentityAndGoesLast() = runBlocking {
+        MockWebServer().use { server ->
+            val store = MemoryConversationOutboxStore()
+            val creator = DurableTaskCreator(client(server), "alice", store, "note")
+            server.enqueue(MockResponse().setResponseCode(503))
+            try { creator.create("First question"); fail("Expected unavailable") } catch (_: ApiException) {}
+            val first = server.takeRequest().body.readUtf8()
+            val failed = creator.rows.value.single()
+            assertTrue(failed.delivery!!.canRetry)
+            server.enqueue(MockResponse().setResponseCode(202).setBody(receipt))
+            assertEquals("task", creator.create("Second question").taskId)
+            assertTrue(server.takeRequest().body.readUtf8().contains("Second question"))
+            assertEquals("failed", creator.rows.value.first { it.clientMessageId == failed.clientMessageId }.delivery!!.phase)
+            creator.acknowledge("task")
+            server.enqueue(MockResponse().setResponseCode(202).setBody(receipt.replace("\"task\"", "\"task-two\"")))
+            assertEquals("task-two", creator.retry(failed.clientMessageId)!!.taskId)
+            assertEquals("the same question leaves again", first, server.takeRequest().body.readUtf8())
+            assertEquals(failed.clientMessageId, creator.rows.value.last().clientMessageId)
+            assertEquals(3, server.requestCount)
         }
     }
 

@@ -54,12 +54,29 @@ object FamilyDates {
     val instant: Instant? get() = FamilyDates.parse(at)
 }
 
+@Serializable data class GroupCoordinate(val latitude: Double, val longitude: Double) {
+    val text: String get() = String.format(Locale.ROOT, "%.6f, %.6f", latitude, longitude)
+
+    companion object {
+        fun parse(input: String): GroupCoordinate? {
+            val parts = input.split(',', '，')
+            if (parts.size != 2) return null
+            val latitude = parts[0].trim().toDoubleOrNull()?.takeIf { it in -90.0..90.0 } ?: return null
+            val longitude = parts[1].trim().toDoubleOrNull()?.takeIf { it in -180.0..180.0 } ?: return null
+            return GroupCoordinate(latitude, longitude)
+        }
+    }
+}
+
+@Serializable data class GroupLocationControl(val point: GroupCoordinate? = null)
+
 /** An active member and their latest point; [location] is null before their first report and while [sharing] is off. */
 @Serializable data class FamilyMemberLocation(
     val person: FamilyPerson,
     val role: String = "member",
     val sharing: Boolean = true,
     val location: FamilyLocation? = null,
+    val locationControl: GroupLocationControl? = null,
 ) {
     val id: String get() = person.userId
 }
@@ -104,7 +121,7 @@ private val uuidPattern = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[
 private fun isUuid(value: String) = uuidPattern.matches(value)
 
 /** Percent-decoding that keeps `+` a plus sign (RFC 3986), so an offset like +08:00 survives. */
-private fun percentDecode(value: String): String? {
+internal fun percentDecode(value: String): String? {
     val bytes = java.io.ByteArrayOutputStream()
     var index = 0
     while (index < value.length) {
@@ -174,9 +191,29 @@ data class FamilyPhotosLink(val ids: List<String>) {
 /** One piece of a reply's Markdown text, in reading order: text, or a Family link alone on its line drawn as a card. */
 sealed interface FamilyReplyPiece {
     data class Text(val markdown: String) : FamilyReplyPiece
+    data class Map(val places: List<String>) : FamilyReplyPiece
     data class Trail(val label: String, val link: FamilyTrailLink) : FamilyReplyPiece
     data class Photos(val label: String, val link: FamilyPhotosLink) : FamilyReplyPiece
+    /** A made sticker that plays in its place (contracts/reply-parts.md, Sticker links); [label] stands in when it cannot. */
+    data class Sticker(val label: String, val id: String) : FamilyReplyPiece
+    /** A game card in the place of a game link (contracts/reply-parts.md, Game links): [label] and a Play control. */
+    data class Game(val label: String, val id: String, val version: Int) : FamilyReplyPiece
 }
+
+private const val MAP_MARKER = "](ai.impo://map)"
+private val invalidPlace = Regex("""[\[\]\x00-\x1f\x7f-\x9f|:<>\\`\u200b-\u200f\u202a-\u202e\u2060-\u206f]""")
+private val placeLetter = Regex("""\p{L}""")
+
+private fun mapPlace(line: String): String? {
+    if (!line.endsWith(MAP_MARKER)) return null
+    val body = if (line.startsWith("- ") || line.startsWith("* ")) line.drop(2) else line
+    if (!body.startsWith("[")) return null
+    val label = body.substring(1, body.length - MAP_MARKER.length)
+    return label.trim().takeIf { label.length <= 160 && !invalidPlace.containsMatchIn(label) && placeLetter.containsMatchIn(label) }
+}
+
+fun googleMapsSearch(place: String): String = "https://www.google.com/maps/search/?api=1&query=" +
+    java.net.URLEncoder.encode(place, "UTF-8").replace("+", "%20")
 
 private const val TRAIL_MARKER = "](ai.impo://family/trail/"
 private const val PHOTOS_MARKER = "](ai.impo://family/photos/"
@@ -195,10 +232,12 @@ private fun <T> familyLinkLine(line: String, marker: String, parse: (String) -> 
 
 /**
  * Splits reply text at trail and Family photo links that stand alone on a line (as iOS ReplyLayout does); a link
- * inside a sentence or a code fence stays text.
+ * inside a sentence or a code fence stays text. A made-sticker link plays anywhere outside a code fence: a line that
+ * is only stickers becomes them, a sentence keeps its labels and the stickers follow it, each sticker once per reply.
+ * A game link becomes a card by the same rule, one card per link per reply.
  */
 fun familyReplyPieces(markdown: String): List<FamilyReplyPiece> {
-    if (!markdown.contains(TRAIL_MARKER) && !markdown.contains(PHOTOS_MARKER)) return if (markdown.isBlank()) emptyList() else listOf(FamilyReplyPiece.Text(markdown))
+    if (!markdown.contains(MAP_MARKER) && !markdown.contains(TRAIL_MARKER) && !markdown.contains(PHOTOS_MARKER) && !markdown.contains(STICKER_MARKER) && !markdown.contains(GAME_MARKER)) return if (markdown.isBlank()) emptyList() else listOf(FamilyReplyPiece.Text(markdown))
     val pieces = mutableListOf<FamilyReplyPiece>()
     val lines = mutableListOf<String>()
     fun flush() {
@@ -207,16 +246,43 @@ fun familyReplyPieces(markdown: String): List<FamilyReplyPiece> {
         lines.clear()
     }
     var fence: String? = null
-    for (line in markdown.split('\n')) {
+    val shown = mutableSetOf<String>()
+    val source = markdown.split('\n')
+    var index = 0
+    while (index < source.size) {
+        val line = source[index++]
         val trimmed = line.trim()
         val open = fence
         if (open != null) {
             if (trimmed.startsWith(open) && trimmed.all { it == open.first() }) fence = null
         } else {
+            val place = if (MAP_MARKER in shown) null else mapPlace(trimmed)
+            if (place != null) {
+                flush()
+                shown.add(MAP_MARKER)
+                val places = mutableListOf(place)
+                while (index < source.size && places.size < 6) {
+                    val next = mapPlace(source[index].trim()) ?: break
+                    places.add(next)
+                    index++
+                }
+                pieces += FamilyReplyPiece.Map(places)
+                continue
+            }
             val trail = familyLinkLine(trimmed, TRAIL_MARKER, FamilyTrailLink::parse)
             if (trail != null) { flush(); pieces += FamilyReplyPiece.Trail(trail.first, trail.second); continue }
             val photos = familyLinkLine(trimmed, PHOTOS_MARKER, FamilyPhotosLink::parse)
             if (photos != null) { flush(); pieces += FamilyReplyPiece.Photos(photos.first, photos.second); continue }
+            val stickers = stickerLinks(line)
+            val afterStickers = if (stickers == null) line else stickers.first
+            val games = afterStickers?.let(::gameLinks)
+            if (stickers != null || games != null) {
+                (if (games == null) afterStickers else games.first)?.let { lines += it }
+                flush()
+                for (link in stickers?.second.orEmpty()) if (shown.add(link.id)) pieces += FamilyReplyPiece.Sticker(link.label, link.id)
+                for (link in games?.second.orEmpty()) if (shown.add("game/${link.id}/${link.version}")) pieces += FamilyReplyPiece.Game(link.label, link.id, link.version)
+                continue
+            }
             if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) fence = trimmed.take(3)
         }
         lines += line
@@ -372,16 +438,7 @@ object FamilyGeo {
     }
 
     /** How long ago a point was measured: "Now", "4 min ago", "2 h ago", "Yesterday", "3 days ago". */
-    fun ago(at: Instant, now: Instant = Instant.now()): String {
-        val seconds = max(0L, java.time.Duration.between(at, now).seconds)
-        return when {
-            seconds < 60 -> "Now"
-            seconds < 3600 -> "${seconds / 60} min ago"
-            seconds < 86_400 -> "${seconds / 3600} h ago"
-            seconds < 172_800 -> "Yesterday"
-            else -> "${seconds / 86_400} days ago"
-        }
-    }
+
 
     /**
      * Every point with a margin around it, and at least [leastMetres] across so a single place is not a street
@@ -391,7 +448,7 @@ object FamilyGeo {
         if (points.isEmpty()) return null
         val south = points.minOf { it.first }; val north = points.maxOf { it.first }
         val west = points.minOf { it.second }; val east = points.maxOf { it.second }
-        val latitude = (south + north) / 2; val longitude = (west + east) / 2
+        val latitude = ((south + north) / 2).coerceIn(-85.0, 85.0); val longitude = (west + east) / 2
         val leastLatitude = leastMetres / METRES_PER_DEGREE
         val leastLongitude = leastMetres / (METRES_PER_DEGREE * max(0.01, cos(Math.toRadians(latitude))))
         val height = max((north - south) * 1.4, leastLatitude)
@@ -435,16 +492,9 @@ object FamilyMercator {
     }
 }
 
-/** What a member's row says under their name (iOS FamilyMapView.memberRow). */
-fun familyMemberLine(member: FamilyMemberLocation, namedPlace: String?): String = when {
-    !member.sharing -> "Not sharing location"
-    member.location == null -> "No location yet"
-    else -> member.location.place ?: namedPlace ?: "Finding the place…"
-}
-
 /** The places of a trail in order: consecutive points with the same place name are one stop; unnamed points join the stop before. */
 object FamilyTrailStops {
-    data class Stop(val place: String, val start: Instant, val end: Instant)
+    data class Stop(val place: String?, val start: Instant, val end: Instant)
 
     fun stops(trail: FamilyTrail): List<Stop> {
         val stops = mutableListOf<Stop>()
@@ -452,71 +502,12 @@ object FamilyTrailStops {
             val at = point.instant ?: continue
             val last = stops.lastOrNull()
             if (last != null && (point.place == null || point.place == last.place)) stops[stops.lastIndex] = last.copy(end = at)
-            else stops += Stop(point.place ?: "Unknown place", at, at)
+            else stops += Stop(point.place, at, at)
         }
         return stops
     }
 
-    /** "3:05 PM–4:50 PM" on one day, "Nov 17, 9:00 PM – Nov 18, 7:10 AM" across days. */
-    fun span(start: Instant, end: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
-        val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone)
-        val first = start.atZone(zone); val last = end.atZone(zone)
-        if (first.toLocalDate() == last.toLocalDate()) return if (start == end) time.format(start) else "${time.format(start)}–${time.format(end)}"
-        val day = dayFormat(locale, zone)
-        return "${day.format(start)}, ${time.format(start)} – ${day.format(end)}, ${time.format(end)}"
-    }
 
-    /** "School → Home · 3:05 PM–4:50 PM": the first and last named places and when the points were measured. */
-    fun summary(trail: FamilyTrail, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
-        val places = trail.points.mapNotNull { it.place }
-        val parts = mutableListOf<String>()
-        if (places.isNotEmpty()) parts += if (places.first() == places.last()) places.first() else "${places.first()} → ${places.last()}"
-        val start = trail.points.firstOrNull()?.instant; val end = trail.points.lastOrNull()?.instant
-        if (start != null && end != null) parts += span(start, end, zone, locale)
-        if (trail.truncated) parts += "first 1,000 points"
-        return parts.joinToString(" · ")
-    }
-}
-
-/** "Nov 17", as the app's other dates. */
-private fun dayFormat(locale: Locale, zone: ZoneId): DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", locale).withZone(zone)
-
-/** The copy around shared photos (iOS FamilyPhotoText). */
-object FamilyPhotoText {
-    fun name(person: FamilyPerson, start: Boolean): String = if (person.self) (if (start) "You" else "you") else person.displayName
-
-    /** "Mia · Nov 17, 3:05 PM · Olympic Park, Chaoyang" */
-    fun caption(photo: FamilyLibraryPhoto, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
-        val parts = mutableListOf(name(photo.person, start = true))
-        photo.instant?.let { at ->
-            val day = dayFormat(locale, zone)
-            val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone)
-            val date = if (at.atZone(zone).year == LocalDate.now(zone).year) day.format(at) else DateTimeFormatter.ofPattern("MMM d, yyyy", locale).withZone(zone).format(at)
-            parts += "$date, ${time.format(at)}"
-        }
-        photo.place?.takeIf { it.isNotBlank() }?.let { parts += it }
-        return parts.joinToString(" · ")
-    }
-
-    /** "Shared by Mia and you · Nov 15 – Nov 17": who shared them and when they were taken. */
-    fun summary(photos: List<FamilyLibraryPhoto>, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
-        val names = photos.map { name(it.person, start = false) }.distinct()
-        val parts = mutableListOf("Shared by " + andList(names))
-        val dates = photos.mapNotNull { it.instant }.sorted()
-        if (dates.isNotEmpty()) {
-            val day = dayFormat(locale, zone)
-            val first = dates.first(); val last = dates.last()
-            parts += if (first.atZone(zone).toLocalDate() == last.atZone(zone).toLocalDate()) day.format(first) else "${day.format(first)} – ${day.format(last)}"
-        }
-        return parts.joinToString(" · ")
-    }
-
-    /** "Mia", "Mia and Leo", "Mia, Leo and you". */
-    fun andList(names: List<String>): String = when (names.size) {
-        0 -> ""
-        1 -> names[0]
-        else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
-    }
 }
 
 /** The people who share photos, in the order their newest photo appears; the chips show them when more than one shares. */
@@ -535,6 +526,16 @@ private inline fun <reified T> decodeFamily(value: JsonElement): T = try { Proto
 /** Every active member and their latest point (`GET /family/locations`). */
 suspend fun ImpoClient.familyLocations(): List<FamilyMemberLocation> =
     decodeFamily<FamilyLocationsResponse>(familyPlacesRequest("GET", listOf("locations"))).members
+
+suspend fun ImpoClient.setFixedGroupLocation(point: GroupCoordinate): GroupLocationControl {
+    val body = buildJsonObject {
+        put("point", buildJsonObject {
+            put("latitude", point.latitude)
+            put("longitude", point.longitude)
+        })
+    }
+    return decodeFamily(familyPlacesRequest("PUT", listOf("locations", "fixed"), body))
+}
 
 /** Reports up to 100 points (`POST /family/locations`); answers how many were new. 409 `location_not_shared` while sharing is off. */
 suspend fun ImpoClient.reportFamilyLocations(points: List<FamilyLocationPoint>): Int {

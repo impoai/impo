@@ -36,6 +36,12 @@ final class SyncTests: XCTestCase {
         let notice = #"{"eventId":"e1","sessionId":"s1","ownerId":"f1","category":"chat","targetId":"s1","title":"The Smiths","body":"Alice: Dinner is at seven.","failed":false}"#
         XCTAssertNil(try SyncNotice.decode(SSEEvent(name: "notice", data: notice)), "a notice is for Desktop only")
         XCTAssertThrowsError(try SyncNotice.decode(SSEEvent(name: "readState", data: "nope")))
+        XCTAssertEqual(try SyncNotice.decode(SSEEvent(name: "presence", data: #"{"userId":"u2","online":true}"#)),
+                       .presence(PresenceChange(userId: "u2", online: true)))
+        XCTAssertThrowsError(try SyncNotice.decode(SSEEvent(name: "presence", data: #"{"userId":"u2"}"#)))
+        var planner = SyncPlanner()
+        planner.receive(.version(10))
+        XCTAssertFalse(planner.receive(.presence(PresenceChange(userId: "u2", online: false))), "presence refetches nothing")
     }
 
     func testEveryConnectionAndPersonEventReadsTheReadStateAgain() {

@@ -10,14 +10,19 @@ import InstantClient
         let session = try JSONDecoder().decode(EchoSession.self, from: Data(json.utf8))
         XCTAssertTrue(session.isVisibleRewind)
         XCTAssertTrue(session.sourceIncomplete)
-        XCTAssertEqual(session.completionMessages.count, 3)
-        XCTAssertTrue(session.completionMessages[0].contains("device that recorded it"))
+        XCTAssertEqual(session.completionMessages, ["Some audio didn't reach Impo and wasn't saved.",
+            "Some chapters couldn't be completed. The available transcription is still shown."])
         XCTAssertEqual(session.emptyTranscriptionText, "No transcription is available yet.")
+        var failedPart = session
+        failedPart.missingBatchCount = nil
+        XCTAssertEqual(failedPart.completionMessages.first, "Some audio couldn't be transcribed. This transcription is incomplete.")
         var derivedOnly = session
         derivedOnly.transcriptionIncomplete = false; derivedOnly.missingBatchCount = nil
         XCTAssertFalse(derivedOnly.sourceIncomplete)
-        XCTAssertEqual(derivedOnly.completionMessages.count, 2)
-        XCTAssertFalse(derivedOnly.completionMessages.joined().contains("Sync"))
+        XCTAssertEqual(derivedOnly.completionMessages, ["Some chapters couldn't be completed. The available transcription is still shown."])
+        let plain = try JSONDecoder().decode(EchoSession.self, from: Data(#"{"id":"s","startedAt":"2026-11-06T10:00:00Z","status":"summarized","recordingCount":1,"timeZone":"UTC"}"#.utf8))
+        XCTAssertTrue(plain.completionMessages.isEmpty, "A session without the manifest and speaker fields decodes and shows no warning")
+        XCTAssertNil(plain.speakers); XCTAssertNil(plain.speakerLabels); XCTAssertNil(plain.missingBatchCount)
     }
 
     func testLongTimelineKeepsOnlyRowsNearTheViewportAlive() async throws {

@@ -11,6 +11,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +21,7 @@ import java.net.URL
 @RunWith(AndroidJUnit4::class)
 class GadgetManagementInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+    companion object { @JvmField @ClassRule val english = EnglishApp() }
     private lateinit var scenario: ActivityScenario<MainActivity>
     private val endpoint = "http://127.0.0.1:3011"
 
@@ -27,7 +29,7 @@ class GadgetManagementInstrumentedTest {
         resetGadgets()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         scenario = ActivityScenario.launch(Intent(context, MainActivity::class.java).putExtra("impo.test.api", endpoint))
-        waitTag("nav.chat")
+        compose.enterGroup()
     }
     @After fun close() { if (::scenario.isInitialized) scenario.close(); resetGadgets() }
     private fun resetGadgets(mode: String = "ready") {
@@ -46,6 +48,11 @@ class GadgetManagementInstrumentedTest {
         try { assertEquals(200, connection.responseCode); return JSONObject(connection.inputStream.bufferedReader().use { it.readText() }) }
         finally { connection.disconnect() }
     }
+    private fun showDevice() {
+        waitTag("gadget.device")
+        compose.onNodeWithTag("gadget.device").performClick()
+        waitTag("gadget.remove")
+    }
     private fun gadgets(): List<JSONObject> {
         val rows = get("/gadgets").getJSONArray("gadgets")
         return (0 until rows.length()).map(rows::getJSONObject)
@@ -57,26 +64,29 @@ class GadgetManagementInstrumentedTest {
         val taskId = gadget.getJSONObject("conversation").getString("taskId")
         val historyCount = get("/tasks/$taskId/conversation").getJSONArray("messages").length()
         val renamed = "Reading lamp"
-        compose.openSidebarPage("gadgets")
+        compose.openGroupPage("gadgets")
         waitTag("gadget.$pairingId")
         compose.onNodeWithTag("gadget.$pairingId").performClick()
-        compose.onNodeWithTag("gadget.rename").performScrollTo().performClick()
+        showDevice()
+        compose.onNodeWithTag("gadget.rename").performClick()
         compose.onNodeWithTag("gadget.name").performTextReplacement(" ")
         compose.onNodeWithTag("gadget.rename.save").assertIsNotEnabled()
         compose.onNodeWithTag("gadget.name").performTextReplacement(renamed)
         compose.onNodeWithTag("gadget.rename.save").performScrollTo().performClick()
-        waitTag("gadget.rename")
+        showDevice()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithTag("gadget.$pairingId").assert(hasText(renamed))
         assertEquals(renamed, gadgets().single { it.getString("pairingId") == pairingId }.getString("name"))
 
-        scenario.recreate(); waitTag("nav.chat")
-        compose.openSidebarPage("gadgets"); waitTag("gadget.$pairingId")
+        scenario.recreate()
+        compose.openGroupPage("gadgets"); waitTag("gadget.$pairingId")
         compose.onNodeWithTag("gadget.$pairingId").assert(hasText(renamed)).performClick()
-        compose.onNodeWithTag("gadget.remove").performScrollTo().performClick()
+        showDevice()
+        compose.onNodeWithTag("gadget.remove").performClick()
         compose.onNodeWithText("Cancel").performScrollTo().performClick()
         assertTrue(gadgets().any { it.getString("pairingId") == pairingId })
-        compose.onNodeWithTag("gadget.remove").performScrollTo().performClick()
+        showDevice()
+        compose.onNodeWithTag("gadget.remove").performClick()
         compose.onNodeWithTag("gadget.remove.confirm").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("gadget.$pairingId").fetchSemanticsNodes().isEmpty() }
         assertFalse(gadgets().any { it.getString("pairingId") == pairingId })
@@ -84,13 +94,14 @@ class GadgetManagementInstrumentedTest {
 
         val remaining = gadgets().first { it.getBoolean("online") }.getString("pairingId")
         resetGadgets("error")
-        compose.onNodeWithTag("nav.chat").performClick()
-        compose.openSidebarPage("gadgets")
+        compose.openTab("chat")
+        compose.openGroupPage("gadgets")
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Connection unknown").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("gadget.$remaining").performClick()
         compose.onNodeWithTag("gadget.status.details").assertTextEquals("Connection unknown")
-        compose.onNodeWithText("Open conversation").performScrollTo().performClick()
+        compose.onNodeWithTag("gadget.open").performClick()
         waitTag("task.input")
-        compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("gadget.status.chat").assertTextEquals("Connection unknown"); true }.getOrDefault(false) }
+        compose.onNodeWithTag("gadget.offline").assertExists()
+        compose.onNodeWithTag("gadget.status.details").assertTextEquals("Connection unknown")
     }
 }

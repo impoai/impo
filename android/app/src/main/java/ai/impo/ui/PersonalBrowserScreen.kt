@@ -1,5 +1,10 @@
 package ai.impo.ui
 
+import ai.impo.userText
+import ai.impo.text
+import androidx.compose.ui.res.stringResource
+import ai.impo.appString
+import ai.impo.R
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
@@ -38,7 +43,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -125,22 +132,22 @@ internal object BrowserViewerPolicy {
                         Icon(if (signIn != null) ImpoIcons.Lock else ImpoIcons.Globe, null, Modifier.size(21.dp), tint = Color.White)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (signIn != null) "Sign in to ${signIn.website}" else "Browser", style = MaterialTheme.typography.titleLarge, color = Ink)
-                        Text(if (signIn != null) "Saved to Saved logins. Impo types it into the website; the agent never sees your password." else card.title,
+                        Text(if (signIn != null) stringResource(R.string.personal_browser_sign_in_to_1_s, signIn.website) else stringResource(R.string.common_browser), style = MaterialTheme.typography.titleLarge, color = Ink)
+                        Text(if (signIn != null) stringResource(R.string.personal_browser_saved_to_saved_logins_impo) else card.title,
                             style = MaterialTheme.typography.bodyMedium, color = Muted, maxLines = if (signIn != null) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (signIn != null) SignInForm(signIn.website, host) { onSignIn?.invoke(ai.impo.client.signInMessage(signIn.website)) }
+                if (signIn != null) SignInForm(signIn.website, host) { onSignIn?.invoke(vaultSignInMessage(signIn.website)) }
                 else preview?.let { image ->
                     Image(image.asImageBitmap(), null, Modifier.fillMaxWidth().height(184.dp).clip(RoundedCornerShape(14.dp)).clearAndSetSemantics { },
                         contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                 }
                 if (signIn != null) Box(Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(CircleShape).clickable(onClick = host.open).testTag("browser.card.open"),
                     contentAlignment = Alignment.Center) {
-                    Text("Sign in myself in the browser", style = MaterialTheme.typography.bodyLarge, color = Muted)
+                    Text(stringResource(R.string.personal_browser_sign_in_myself_in_the), style = MaterialTheme.typography.bodyLarge, color = Muted)
                 } else Surface(onClick = host.open, shape = CircleShape, color = Paper, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("browser.card.open")) {
                     Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                        Text("Open browser", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Ink)
+                        Text(stringResource(R.string.personal_browser_open_browser), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Ink)
                     }
                 }
             }
@@ -159,17 +166,17 @@ internal object BrowserViewerPolicy {
     val scope = rememberCoroutineScope()
     LaunchedEffect(website) {
         try { host.signInUsername?.invoke(website)?.let { if (username.isEmpty()) username = it } }
-        catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { error = failure.message ?: "Couldn't read your saved logins." }
+        catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { error = failure.userText(appString(R.string.personal_browser_couldnt_read_your_saved_logins)) }
         loaded = true
     }
     // iOS sign-in form: placeholder-only paper wells, then an ink Save capsule.
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SignInField(username, { username = it }, "Username, email or phone", Modifier.testTag("browser.signIn.username"), !saving,
+        SignInField(username, { username = it }, stringResource(R.string.personal_browser_username_email_or_phone), Modifier.testTag("browser.signIn.username"), !saving,
             KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false))
-        SignInField(password, { password = it }, "Password", Modifier.testTag("browser.signIn.password"), !saving,
+        SignInField(password, { password = it }, stringResource(R.string.common_password), Modifier.testTag("browser.signIn.password"), !saving,
             KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             if (reveal) VisualTransformation.None else PasswordVisualTransformation()) {
-            Box(Modifier.size(32.dp).clip(CircleShape).clickable { reveal = !reveal }.semantics { contentDescription = if (reveal) "Hide password" else "Show password" },
+            Box(Modifier.size(32.dp).clip(CircleShape).clickable { reveal = !reveal }.semantics { contentDescription = if (reveal) appString(R.string.personal_browser_hide_password) else appString(R.string.personal_browser_show_password) },
                 contentAlignment = Alignment.Center) { Icon(if (reveal) ImpoIcons.EyeOff else ImpoIcons.Eye, null, Modifier.size(18.dp), tint = Muted) }
         }
         error?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("browser.signIn.error")) }
@@ -180,12 +187,12 @@ internal object BrowserViewerPolicy {
                 saving = true; error = null
                 scope.launch {
                     try { save(website, username, password); password = ""; saved() }
-                    catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { error = failure.message ?: "Couldn't save this login." }
+                    catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { error = failure.userText(appString(R.string.personal_browser_couldnt_save_this_login)) }
                     finally { saving = false }
                 }
             }.semantics { role = androidx.compose.ui.semantics.Role.Button }.testTag("browser.signIn.save"), contentAlignment = Alignment.Center) {
-            if (saving) ImpoLoadingIndicator(Modifier.size(24.dp), "Saving")
-            else Text("Save and sign in", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper)
+            if (saving) ImpoLoadingIndicator(Modifier.size(24.dp), stringResource(R.string.personal_browser_saving))
+            else Text(stringResource(R.string.personal_browser_save_and_sign_in), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper)
         }
     }
 }
@@ -209,12 +216,18 @@ internal object BrowserViewerPolicy {
         })
 }
 
+internal fun browserMinutesLeft(leftMs: Long): Int? = when {
+    leftMs <= 0 || leftMs > 120_000 -> null
+    leftMs > 60_000 -> 2
+    else -> 1
+}
+
 /** Full-screen personal browser. It attaches while the app is in the foreground and detaches when it leaves. */
 @Composable fun PersonalBrowserScreen(session: PersonalBrowserSession?, close: () -> Unit) {
     if (session == null) {
         Column(Modifier.fillMaxSize()) {
-            PageHeader("Browser", back = close)
-            EmptyState("Your browser isn't available", "Sign in again to open your browser.", icon = ImpoIcons.Globe)
+            PageHeader(appString(R.string.common_browser), back = close)
+            EmptyState(appString(R.string.personal_browser_your_browser_isnt_available), appString(R.string.personal_browser_sign_in_again_to_open), icon = ImpoIcons.Globe)
         }
         return
     }
@@ -240,46 +253,57 @@ internal object BrowserViewerPolicy {
     }
     LaunchedEffect(human) { if (!human) { showKeyboard = false; text = "" } }
     DisposableEffect(session) { onDispose { session.detach() } }
+    val expiresAt = browser.status?.takeIf { it.status == "ready" }?.expiresAt
+    val minutesLeft by produceState<Int?>(null, expiresAt) {
+        value = null
+        val end = expiresAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return@produceState
+        while (true) {
+            val left = end - System.currentTimeMillis()
+            value = browserMinutesLeft(left)
+            if (left <= 0) return@produceState
+            delay(if (left > 120_000) left - 120_000 else if (left > 60_000) left - 60_000 else left)
+        }
+    }
     val viewer = browser.viewer
     val blocked = viewer != null && !BrowserViewerPolicy.allowsNavigation(viewer.url)
-    val error = browser.error ?: if (blocked) "Couldn't open this browser view. Refresh the connection to continue." else null
+    val error = browser.error?.text() ?: if (blocked) appString(R.string.personal_browser_couldnt_open_this_browser_view) else null
 
     Column(Modifier.fillMaxSize().frostedBackground()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 18.dp, bottom = 18.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box {
-                RoundButton(ImpoIcons.Ellipsis, "Browser options", Modifier.testTag("browser.options")) { menuOpen = true }
+                RoundButton(ImpoIcons.Ellipsis, appString(R.string.personal_browser_browser_options), Modifier.testTag("browser.options")) { menuOpen = true }
                 DropdownMenu(menuOpen, { menuOpen = false }, containerColor = RaisedPaper) {
-                    DropdownMenuItem({ Text("Go to website") }, { menuOpen = false; showAddress = true }, enabled = browser.canControl,
+                    DropdownMenuItem({ Text(appString(R.string.personal_browser_go_to_website)) }, { menuOpen = false; showAddress = true }, enabled = browser.canControl,
                         leadingIcon = { Icon(ImpoIcons.Globe, null, Modifier.size(18.dp)) })
-                    DropdownMenuItem({ Text("Refresh connection") }, { menuOpen = false; liveRevision++; scope.launch { session.refreshConnection() } },
+                    DropdownMenuItem({ Text(appString(R.string.personal_browser_refresh_connection)) }, { menuOpen = false; liveRevision++; scope.launch { session.refreshConnection() } },
                         leadingIcon = { Icon(ImpoIcons.RefreshCw, null, Modifier.size(18.dp)) })
                     viewer?.pages.orEmpty().forEach { page ->
-                        DropdownMenuItem({ Text(page.title.ifBlank { "Browser tab" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        DropdownMenuItem({ Text(page.title.ifBlank { appString(R.string.personal_browser_browser_tab) }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             { menuOpen = false; scope.launch { session.refreshConnection(page.id) } })
                     }
                     val destructive = LocalImpoColors.current.destructive
-                    DropdownMenuItem({ Text("Clear browser data", color = destructive) }, { menuOpen = false; resetConfirmation = true },
+                    DropdownMenuItem({ Text(appString(R.string.personal_browser_clear_browser_data), color = destructive) }, { menuOpen = false; resetConfirmation = true },
                         leadingIcon = { Icon(ImpoIcons.Trash2, null, Modifier.size(18.dp), tint = destructive) })
                 }
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(if (human) "You're in control" else browser.status?.title?.takeIf { it.isNotBlank() } ?: "Your browser",
+                Text(if (human) appString(R.string.personal_browser_youre_in_control) else browser.status?.title?.takeIf { it.isNotBlank() } ?: appString(R.string.personal_browser_your_browser),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Ink, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("browser.title"))
                 TextButton(onClick = { if (human) showAddress = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier.heightIn(min = 32.dp).testTag("browser.domain")) {
                     Text(when (browser.status?.status) {
-                        "ready" -> browser.domain.ifBlank { "Your browser" }
-                        "idle" -> "Session ended"
-                        "failed" -> "Could not connect"
-                        "closing" -> "Saving your browser…"
-                        else -> "Connecting…"
+                        "ready" -> browser.domain.ifBlank { appString(R.string.personal_browser_your_browser) }
+                        "idle" -> appString(R.string.personal_browser_session_ended)
+                        "failed" -> appString(R.string.personal_browser_could_not_connect)
+                        "closing" -> appString(R.string.personal_browser_saving_your_browser)
+                        else -> appString(R.string.personal_browser_connecting)
                     },
                         fontSize = 13.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            RoundButton(if (human) ImpoIcons.Check else ImpoIcons.X, if (human) "Done using browser" else "Close browser",
+            RoundButton(if (human) ImpoIcons.Check else ImpoIcons.X, if (human) appString(R.string.personal_browser_done_using_browser) else appString(R.string.personal_browser_close_browser),
                 Modifier.testTag("browser.done"), enabled = !browser.busy) {
                 if (human && browser.status?.submissionId != null) scope.launch { if (session.control("resume")) { showKeyboard = false; text = "" } }
                 else close()
@@ -293,19 +317,23 @@ internal object BrowserViewerPolicy {
                 AndroidView(factory = { BrowserLiveWebView(it, session::setLocation, session::disconnected).apply { open(viewer.url) } },
                     update = { it.interactive = interactive; it.setTouchMode(browser.touchMode) },
                     onRelease = { it.release() },
-                    modifier = Modifier.fillMaxSize().testTag("browser.viewer").semantics { contentDescription = "Your browser" })
+                    modifier = Modifier.fillMaxSize().testTag("browser.viewer").semantics { contentDescription = appString(R.string.personal_browser_your_browser) })
             } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (error == null) {
                     ImpoLoadingIndicator(Modifier.size(32.dp))
-                    Text("Opening your browser…", color = Muted, modifier = Modifier.testTag("browser.loading"))
+                    Text(appString(R.string.personal_browser_opening_your_browser), color = Muted, modifier = Modifier.testTag("browser.loading"))
                 } else Icon(ImpoIcons.Globe, null, Modifier.size(44.dp), tint = QuietIcon.copy(alpha = .6f))
             }
         }
 
+        minutesLeft?.let { left ->
+            Text(ai.impo.appQuantity(R.plurals.browser_ends_soon, left, left), style = MaterialTheme.typography.bodySmall, color = Ink,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("browser.ending").semantics { liveRegion = LiveRegionMode.Polite })
+        }
         if (error != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("browser.error"), verticalAlignment = Alignment.CenterVertically) {
             Text(error, style = MaterialTheme.typography.bodySmall, color = Ink, modifier = Modifier.weight(1f))
             TextButton(onClick = { liveRevision++; runId++ }, modifier = Modifier.testTag("browser.retry")) {
-                Text("Retry", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
+                Text(appString(R.string.common_retry), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
             }
         }
         if (showKeyboard && human) BrowserKeyboard(text, { text = it.take(4096) }, secureInput, { secureInput = !secureInput }, browser.canControl,
@@ -317,23 +345,23 @@ internal object BrowserViewerPolicy {
                 Surface(onClick = { scope.launch { session.control("stop") } }, shape = CircleShape, color = secondary, modifier = Modifier.testTag("browser.stop")) {
                     Row(Modifier.heightIn(min = 50.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(ImpoIcons.Square, null, Modifier.size(18.dp), tint = Ink)
-                        Text("Stop current action", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = Ink)
+                        Text(appString(R.string.personal_browser_stop_current_action), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = Ink)
                     }
                 }
             } else {
                 Surface(onClick = { scope.launch { session.input(BrowserCommand.Back) } }, enabled = browser.canControl, shape = CircleShape, color = secondary,
-                    modifier = Modifier.size(50.dp).testTag("browser.back").semantics { contentDescription = "Back" }) {
+                    modifier = Modifier.size(50.dp).testTag("browser.back").semantics { contentDescription = appString(R.string.common_back) }) {
                     Box(contentAlignment = Alignment.Center) { Icon(ImpoIcons.ChevronLeft, null, Modifier.size(22.dp), tint = Ink.copy(alpha = if (browser.canControl) 1f else .4f)) }
                 }
             }
             Spacer(Modifier.weight(1f))
             if (human) Row(Modifier.clip(CircleShape).background(secondary), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { showKeyboard = !showKeyboard }, modifier = Modifier.size(62.dp, 50.dp).testTag("browser.keyboard")) {
-                    Icon(ImpoIcons.Keyboard, "Keyboard", tint = if (showKeyboard) LocalImpoColors.current.link else Ink)
+                    Icon(ImpoIcons.Keyboard, appString(R.string.personal_browser_keyboard), tint = if (showKeyboard) LocalImpoColors.current.link else Ink)
                 }
                 Box(Modifier.size(1.dp, 22.dp).background(Border))
                 IconButton(onClick = session::toggleTouchMode, modifier = Modifier.size(62.dp, 50.dp).testTag("browser.touchMode")) {
-                    Icon(if (browser.touchMode) ImpoIcons.Hand else ImpoIcons.MousePointer2, if (browser.touchMode) "Touch mode" else "Pointer mode", tint = Ink)
+                    Icon(if (browser.touchMode) ImpoIcons.Hand else ImpoIcons.MousePointer2, if (browser.touchMode) appString(R.string.personal_browser_touch_mode) else appString(R.string.personal_browser_pointer_mode), tint = Ink)
                 }
             } else {
                 val colors = LocalImpoColors.current
@@ -341,13 +369,13 @@ internal object BrowserViewerPolicy {
                     shape = CircleShape, contentPadding = PaddingValues(horizontal = 24.dp), modifier = Modifier.heightIn(min = 50.dp).testTag("browser.take"),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.forest, contentColor = colors.onForest,
                         disabledContainerColor = colors.forest.copy(alpha = .45f), disabledContentColor = colors.onForest)) {
-                    Text("Take control", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+                    Text(appString(R.string.personal_browser_take_control), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
                 }
             }
         }
     }
 
-    if (showAddress) AlertDialog(onDismissRequest = { showAddress = false }, title = { Text("Go to website") },
+    if (showAddress) AlertDialog(onDismissRequest = { showAddress = false }, title = { Text(appString(R.string.personal_browser_go_to_website)) },
         text = {
             OutlinedTextField(address, { address = it }, placeholder = { Text("https://example.com") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
@@ -357,14 +385,14 @@ internal object BrowserViewerPolicy {
             showAddress = false
             val url = BrowserViewerPolicy.websiteAddress(address)
             scope.launch { session.input(BrowserCommand.Navigate(url)) }
-        }, enabled = address.isNotBlank(), modifier = Modifier.testTag("browser.address.go")) { Text("Go") } },
-        dismissButton = { TextButton(onClick = { showAddress = false }) { Text("Cancel") } })
-    if (resetConfirmation) AlertDialog(onDismissRequest = { resetConfirmation = false }, title = { Text("Clear saved cookies and website logins?") },
+        }, enabled = address.isNotBlank(), modifier = Modifier.testTag("browser.address.go")) { Text(appString(R.string.personal_browser_go)) } },
+        dismissButton = { TextButton(onClick = { showAddress = false }) { Text(appString(R.string.common_cancel)) } })
+    if (resetConfirmation) AlertDialog(onDismissRequest = { resetConfirmation = false }, title = { Text(appString(R.string.personal_browser_clear_saved_cookies_and_website_question)) },
         confirmButton = { TextButton(onClick = {
             resetConfirmation = false
             scope.launch { if (session.control("reset")) close() }
-        }, modifier = Modifier.testTag("browser.reset.confirm")) { Text("Clear browser data", color = LocalImpoColors.current.destructive) } },
-        dismissButton = { TextButton(onClick = { resetConfirmation = false }) { Text("Cancel") } })
+        }, modifier = Modifier.testTag("browser.reset.confirm")) { Text(appString(R.string.personal_browser_clear_browser_data), color = LocalImpoColors.current.destructive) } },
+        dismissButton = { TextButton(onClick = { resetConfirmation = false }) { Text(appString(R.string.common_cancel)) } })
 }
 
 @Composable private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier,
@@ -383,7 +411,7 @@ internal object BrowserViewerPolicy {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Password input is masked and kept out of keyboard learning; text is sent only when committed.
-            OutlinedTextField(text, onText, placeholder = { Text("Type in the selected field") }, singleLine = true, shape = RoundedCornerShape(12.dp),
+            OutlinedTextField(text, onText, placeholder = { Text(appString(R.string.personal_browser_type_in_the_selected_field)) }, singleLine = true, shape = RoundedCornerShape(12.dp),
                 visualTransformation = if (secure) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                     keyboardType = if (secure) KeyboardType.Password else KeyboardType.Text),
@@ -392,15 +420,15 @@ internal object BrowserViewerPolicy {
             FilledIconButton(onClick = send, enabled = text.isNotEmpty() && enabled, modifier = Modifier.size(46.dp).testTag("browser.sendText"),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.forest, contentColor = colors.onForest,
                     disabledContainerColor = colors.forest.copy(alpha = .45f), disabledContentColor = colors.onForest)) {
-                Icon(ImpoIcons.ArrowUp, "Send text", Modifier.size(20.dp))
+                Icon(ImpoIcons.ArrowUp, appString(R.string.personal_browser_send_text), Modifier.size(20.dp))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = toggleSecure, modifier = Modifier.testTag("browser.secure")) {
-                Icon(if (secure) ImpoIcons.Lock else ImpoIcons.LockOpen, if (secure) "Password input on" else "Password input off", tint = Ink)
+                Icon(if (secure) ImpoIcons.Lock else ImpoIcons.LockOpen, if (secure) appString(R.string.personal_browser_password_input_on) else appString(R.string.personal_browser_password_input_off), tint = Ink)
             }
             Spacer(Modifier.weight(1f))
-            listOf("Tab", "Backspace", "Enter").forEach { name ->
+            listOf("Tab" to R.string.personal_browser_tab, "Backspace" to R.string.personal_browser_backspace, "Enter" to R.string.personal_browser_enter).forEach { (name, label) ->
                 TextButton(onClick = { key(name) }, enabled = enabled, modifier = Modifier.heightIn(min = 44.dp).widthIn(min = 50.dp).testTag("browser.key.$name")) {
                     Text(name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium))
                 }

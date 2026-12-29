@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cowrite_new_document">New document</string>
+    <string name="cowrite_edit">Edit</string>
+    <string name="cowrite_comment">Comment in chat</string>
+    <string name="cowrite_ask">Ask %1$s</string>
+    <string name="cowrite_not_saved">Not saved yet</string>
+    <string name="cowrite_unfinished_short">Unfinished changes</string>
+    <string name="cowrite_kept_short">Saved on this device</string>
+    <string name="cowrite_saved_new">This file was no longer in Files. Your text is saved as a new document.</string>
+    <string name="cowrite_combined">Combined with newer changes.</string>
+    <string name="cowrite_combined_named">Combined with the changes %1$s made.</string>
+    <string name="cowrite_same">The same lines were changed twice. Both are kept; places to check: %1$d.</string>
+    <string name="cowrite_same_named">You and %1$s changed the same lines. Both are kept; places to check: %2$d.</string>
+    <string name="cowrite_conflict">Couldn\'t combine your text with the newest version. Your text is kept on this device.</string>
+    <string name="cowrite_refused">Couldn\'t save your text. It is kept on this device.</string>
+    <string name="cowrite_unfinished">You have unfinished changes on this device.</string>
+    <string name="cowrite_kept">Saved on this device. It will be sent when you are online.</string>
+    <string name="cowrite_use_mine">Use my text</string>
+    <string name="cowrite_discard">Discard</string>
+    <string name="cowrite_discard_text">Discard your text?</string>
+    <string name="cowrite_discard_changes_question">Discard your changes?</string>
+    <string name="cowrite_discard_changes">Discard changes</string>
+    <string name="cowrite_keep_editing">Keep editing</string>
+    <string name="cowrite_too_long">This text is too long to save. Shorten it to finish.</string>
+    <string name="cowrite_empty">A file can\'t be empty.</string>
+    <string name="cowrite_newer_named">%1$s saved changes. They will be combined with yours when you finish.</string>
+    <string name="cowrite_newer">A newer version was saved. It will be combined with yours when you finish.</string>
+    <string name="cowrite_remove_file">Remove file</string>
+    <string name="cowrite_you_started">You started %1$s</string>
+    <string name="cowrite_you_changed">You changed %1$s</string>
+    <string name="cowrite_person_started">%1$s started %2$s</string>
+    <string name="cowrite_person_changed">%1$s changed %2$s</string>
+    <string name="cowrite_chat_gone">This file is no longer in Files.</string>
+    <string name="cowrite_send_without">Send without the file</string>
+    <string name="cowrite_saved_new_short">Saved as a new document</string>
+    <string name="cowrite_both_kept_short">Both changes kept</string>
+</resources>

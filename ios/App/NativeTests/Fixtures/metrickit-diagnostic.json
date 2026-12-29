@@ -1,0 +1,197 @@
+{
+  "timeStampBegin" : "2026-12-13 08:00:00 +0000",
+  "timeStampEnd" : "2026-12-13 08:59:00 +0000",
+  "crashDiagnostics" : [
+    {
+      "version" : "1.0.0",
+      "diagnosticMetaData" : {
+        "appVersion" : "1.7.5",
+        "appBuildVersion" : "425",
+        "osVersion" : "iPhone OS 26.2 (23C55)",
+        "deviceType" : "iPhone17,1",
+        "platformArchitecture" : "arm64e",
+        "regionFormat" : "CN",
+        "bundleIdentifier" : "ai.impo",
+        "pid" : 4242,
+        "isTestFlightApp" : true,
+        "lowPowerModeEnabled" : false,
+        "exceptionType" : 1,
+        "exceptionCode" : 0,
+        "signal" : 11,
+        "terminationReason" : "Namespace SIGNAL, Code 11 Segmentation fault: 11",
+        "virtualMemoryRegionInfo" : "0 is not in any region.  Bytes before following region: 4307009536",
+        "objectiveCexceptionReason" : {
+          "composedMessage" : "private note: dinner with Alex",
+          "formatString" : "private note: %@",
+          "arguments" : ["dinner with Alex"],
+          "exceptionType" : "NSException",
+          "className" : "NSException",
+          "exceptionName" : "NSInvalidArgumentException"
+        }
+      },
+      "callStackTree" : {
+        "callStackPerThread" : true,
+        "callStacks" : [
+          {
+            "threadAttributed" : false,
+            "callStackRootFrames" : [
+              {
+                "binaryUUID" : "E1E2E3E4-0000-4000-8000-000000000005",
+                "offsetIntoBinaryTextSegment" : 4096,
+                "sampleCount" : 1,
+                "binaryName" : "libsystem_kernel.dylib",
+                "address" : 7516196864
+              }
+            ]
+          },
+          {
+            "threadAttributed" : true,
+            "callStackRootFrames" : [
+              {
+                "binaryUUID" : "A1A2A3A4-0000-4000-8000-000000000001",
+                "offsetIntoBinaryTextSegment" : 123456,
+                "sampleCount" : 1,
+                "binaryName" : "Instant",
+                "address" : 4295090752,
+                "subFrames" : [
+                  {
+                    "binaryUUID" : "B1B2B3B4-0000-4000-8000-000000000002",
+                    "offsetIntoBinaryTextSegment" : 2048,
+                    "sampleCount" : 1,
+                    "binaryName" : "SwiftUI",
+                    "address" : 6442452992,
+                    "subFrames" : [
+                      {
+                        "binaryUUID" : "C1C2C3C4-0000-4000-8000-000000000003",
+                        "offsetIntoBinaryTextSegment" : 512,
+                        "sampleCount" : 1,
+                        "binaryName" : "dyld",
+                        "address" : 6710886912
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "hangDiagnostics" : [
+    {
+      "version" : "1.0.0",
+      "diagnosticMetaData" : {
+        "appVersion" : "1.7.5",
+        "appBuildVersion" : "425",
+        "osVersion" : "iPhone OS 26.2 (23C55)",
+        "deviceType" : "iPhone17,1",
+        "regionFormat" : "CN",
+        "hangDuration" : "3.5 sec"
+      },
+      "callStackTree" : {
+        "callStackPerThread" : true,
+        "callStacks" : [
+          {
+            "threadAttributed" : true,
+            "callStackRootFrames" : [
+              {
+                "binaryUUID" : "A1A2A3A4-0000-4000-8000-000000000001",
+                "offsetIntoBinaryTextSegment" : 65536,
+                "sampleCount" : 1,
+                "binaryName" : "Instant",
+                "address" : 4295032832
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "cpuExceptionDiagnostics" : [
+    {
+      "version" : "1.0.0",
+      "diagnosticMetaData" : {
+        "appVersion" : "1.7.5",
+        "appBuildVersion" : "425",
+        "osVersion" : "iPhone OS 26.2 (23C55)",
+        "totalCPUTime" : "90 sec",
+        "totalSampledTime" : "180 sec"
+      },
+      "callStackTree" : {
+        "callStackPerThread" : false,
+        "callStacks" : [
+          {
+            "callStackRootFrames" : [
+              {
+                "binaryUUID" : "A1A2A3A4-0000-4000-8000-000000000001",
+                "offsetIntoBinaryTextSegment" : 4096,
+                "sampleCount" : 10,
+                "binaryName" : "Instant",
+                "address" : 4294971392,
+                "subFrames" : [
+                  {
+                    "binaryUUID" : "B1B2B3B4-0000-4000-8000-000000000002",
+                    "offsetIntoBinaryTextSegment" : 256,
+                    "sampleCount" : 10,
+                    "binaryName" : "SwiftUI",
+                    "address" : 6442451200
+                  }
+                ]
+              },
+              {
+                "binaryUUID" : "D1D2D3D4-0000-4000-8000-000000000004",
+                "offsetIntoBinaryTextSegment" : 8192,
+                "sampleCount" : 70,
+                "binaryName" : "onnxruntime",
+                "address" : 4362084352,
+                "subFrames" : [
+                  {
+                    "binaryUUID" : "D1D2D3D4-0000-4000-8000-000000000004",
+                    "offsetIntoBinaryTextSegment" : 12288,
+                    "sampleCount" : 20,
+                    "binaryName" : "onnxruntime",
+                    "address" : 4362088448
+                  },
+                  {
+                    "binaryUUID" : "A1A2A3A4-0000-4000-8000-000000000001",
+                    "offsetIntoBinaryTextSegment" : 20480,
+                    "sampleCount" : 50,
+                    "binaryName" : "Instant",
+                    "address" : 4294987776
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "diskWriteExceptionDiagnostics" : [
+    {
+      "version" : "1.0.0",
+      "diagnosticMetaData" : {
+        "appVersion" : "1.7.5",
+        "appBuildVersion" : "425",
+        "osVersion" : "iPhone OS 26.2 (23C55)",
+        "writesCaused" : "1,073,741,824 bytes"
+      },
+      "callStackTree" : {
+        "callStackPerThread" : false,
+        "callStacks" : []
+      }
+    }
+  ],
+  "appLaunchDiagnostics" : [
+    {
+      "version" : "1.0.0",
+      "diagnosticMetaData" : {
+        "appVersion" : "1.7.5",
+        "appBuildVersion" : "425",
+        "osVersion" : "iPhone OS 26.2 (23C55)",
+        "launchDuration" : "12.5 sec"
+      }
+    }
+  ]
+}

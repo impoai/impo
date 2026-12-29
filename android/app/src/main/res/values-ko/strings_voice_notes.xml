@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_hold_too_short">메시지가 너무 짧습니다</string>
+    <string name="voice_hold_release_cancel">놓으면 취소</string>
+    <string name="voice_hold_to_text">텍스트로 변환</string>
+    <string name="voice_hold_release_edit">놓으면 텍스트로 변환</string>
+    <string name="voice_hold_release_send">놓으면 전송</string>
+    <string name="voice_hold_release_insert">놓으면 입력</string>
+    <string name="voice_hold_countdown">%1$d초 후 녹음 종료</string>
+    <string name="voice_hold_no_words">인식된 말이 없어요</string>
+    <string name="voice_hold_send_original">원본 음성 보내기</string>
+    <string name="voice_note_text">Text</string>
+    <string name="voice_hold_unsaved">이 녹음은 아직 저장되지 않았어요. 저장 공간을 확보한 뒤 Impo를 닫기 전에 다시 시도하세요.</string>
+    <string name="voice_hold_not_prepared">녹음을 처리하지 못했어요. 다시 시도해 주세요.</string>
+    <string name="voice_note_label">음성 메시지, %1$d초</string>
+    <string name="voice_note_unplayed">재생 안 함</string>
+    <string name="voice_note_unsaved">아직 저장되지 않음</string>
+    <string name="voice_note_failed">이 음성 메시지를 재생할 수 없습니다.</string>
+    <string name="voice_note_to_text">텍스트로 변환</string>
+    <string name="voice_note_hide_text">텍스트 숨기기</string>
+</resources>

@@ -4,6 +4,15 @@ import XCTest
 
 /// contracts/family.md: the gate, the `Impo-Owner` header, Family routes, roles, authorship and push routing.
 final class FamilyTests: XCTestCase {
+    func testGroupPictureKeepsTheCroppedPhotoAndTheStickerFallback() throws {
+        let picture = GroupPicture(sticker: "impo/hello", background: "forest", photo: "/9j/2Q==")
+        let decoded = try JSONDecoder().decode(GroupPicture.self, from: JSONEncoder().encode(picture.json))
+        XCTAssertEqual(decoded, picture)
+        let sticker = GroupPicture(sticker: picture.sticker, background: picture.background)
+        XCTAssertNotEqual(sticker, decoded)
+        XCTAssertEqual(sticker.json, .object(["sticker": .string("impo/hello"), "background": .string("forest")]))
+    }
+
     private let familyID = "7d0c2a8e-4a51-4d0e-9a55-0d7c7f1b2a10"
 
     override func tearDown() { FamilyProtocol.reset(); super.tearDown() }
@@ -76,15 +85,13 @@ final class FamilyTests: XCTestCase {
     func testASuperAdminListsEveryFamilyAndMayJoinMore() throws {
         let contexts = try JSONDecoder().decode([OwnerContext].self, from: Data(#"""
         [{"ownerId":"u1","kind":"personal","name":"Personal","role":null},
-         {"ownerId":"f1","kind":"family","name":"The Smiths","role":"owner"},
-         {"ownerId":"f2","kind":"family","name":"Grandma's","role":"member"}]
+         {"ownerId":"f1","kind":"family","name":"The Smiths","role":"owner","lastActivityAt":"2026-12-05T09:00:00.001Z"},
+         {"ownerId":"f2","kind":"family","name":"Grandma's","role":"member","lastActivityAt":null}]
         """#.utf8))
         XCTAssertEqual(FamilyRules.familyContexts(contexts).map(\.name), ["The Smiths", "Grandma's"], "In the server's order, oldest first")
+        XCTAssertEqual(contexts.map(\.lastActivityAt), [nil, "2026-12-05T09:00:00.001Z", nil])
         XCTAssertEqual(FamilyRules.familyContext(contexts)?.ownerId, "f1", "The first: the one Family routes act on without Impo-Owner")
         XCTAssertEqual(FamilyRules.restoredOwner(saved: "f2", contexts: contexts), "f2")
-        XCTAssertTrue(FamilyRules.mayJoin(inFamily: false, canCreate: false))
-        XCTAssertFalse(FamilyRules.mayJoin(inFamily: true, canCreate: false), "Everyone else is in one Family")
-        XCTAssertTrue(FamilyRules.mayJoin(inFamily: true, canCreate: true), "A super admin may be in several")
     }
 
     func testRestoredOwnerNeedsTheServersList() {
@@ -109,6 +116,31 @@ final class FamilyTests: XCTestCase {
                        "A Family alert that is no longer available opens nothing")
     }
 
+    func testATappedAlertWaitsForThisLaunchsGateAndSwitchesOnlyOnce() {
+        let chens = "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a"
+        let contexts = [OwnerContext(ownerId: "u1", kind: "personal", name: "Personal"),
+                        OwnerContext(ownerId: familyID, kind: "family", name: "The Smiths", role: "member"),
+                        OwnerContext(ownerId: chens, kind: "family", name: "The Chens", role: "owner")]
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: familyID, activeOwner: chens, contexts: contexts, familyGate: nil), .waiting,
+                       "A cold start restored The Chens; the alert of The Smiths waits for this launch's profile")
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: "u1", activeOwner: nil, contexts: nil, familyGate: nil), .waiting)
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: chens, activeOwner: chens, contexts: nil, familyGate: nil), .current,
+                       "An alert of the open context opens at once")
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: familyID, activeOwner: chens, contexts: nil, familyGate: true), .waiting)
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: familyID, activeOwner: chens, contexts: contexts, familyGate: true), .switchTo(familyID))
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: "u1", activeOwner: nil, contexts: nil, familyGate: false), .current,
+                       "Outside the gate there is only Personal")
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: "u1", activeOwner: chens, contexts: nil, familyGate: false), .waiting,
+                       "The closed gate moves the open Family back to Personal first")
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: familyID, activeOwner: chens, contexts: contexts, switched: true), .unavailable,
+                       "Moved back after its switch, the alert opens nothing instead of switching again")
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: familyID, activeOwner: familyID, contexts: contexts, switched: true), .current)
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: familyID, activeOwner: chens, contexts: contexts, personalOpen: false), .switchTo(familyID),
+                       "Someone with only Families still moves to the alert's Family")
+        XCTAssertEqual(FamilyRules.pushContext(routeOwner: "u1", activeOwner: chens, contexts: contexts, personalOpen: false), .unavailable,
+                       "Someone with only Families has no Personal space to open")
+    }
+
 
     func testFamilyRoutesUseTheContractShapes() async throws {
         let (api, session) = client()
@@ -120,10 +152,10 @@ final class FamilyTests: XCTestCase {
         XCTAssertEqual(none, FamilyState(family: nil, canCreate: true))
         FamilyProtocol.respond(#"{"family":null}"#)
         let invitee = try await api.familyState()
-        XCTAssertFalse(invitee.canCreate, "Only a super admin sees Create (absent means no)")
+        XCTAssertFalse(invitee.canCreate, "An absent create flag means no")
         FamilyProtocol.respond(#"{"family":\#(family),"canCreate":true}"#)
         let admin = try await api.owner(familyID).familyState()
-        XCTAssertTrue(admin.canCreate, "A super admin may create another Family while in one")
+        XCTAssertTrue(admin.canCreate, "A person may create another Family while in one")
         XCTAssertEqual(FamilyProtocol.requests.last?.owner, familyID, "A Family read names the Family it is for")
 
         FamilyProtocol.respond(#"{"family":\#(family)}"#, status: 201)
@@ -131,9 +163,9 @@ final class FamilyTests: XCTestCase {
         XCTAssertEqual(FamilyProtocol.requests.last?.method, "POST")
         XCTAssertEqual(FamilyProtocol.requests.last?.body, ["name": "The Smiths"])
         XCTAssertTrue(created.isFamilyOwner)
-        XCTAssertTrue(created.sharesLocation, "absent: a server from before the sharing switch")
-        let notSharing = try JSONDecoder().decode(Family.self, from: Data((String(family.dropLast()) + #","sharesLocation":false}"#).utf8))
-        XCTAssertFalse(notSharing.sharesLocation)
+        XCTAssertFalse(created.sharesLocation, "A missing sharing preference is off")
+        let sharing = try JSONDecoder().decode(Family.self, from: Data((String(family.dropLast()) + #","sharesLocation":true}"#).utf8))
+        XCTAssertTrue(sharing.sharesLocation)
         XCTAssertTrue(created.owner.isSelf)
 
         FamilyProtocol.respond(#"{"family":\#(family)}"#)
@@ -151,18 +183,9 @@ final class FamilyTests: XCTestCase {
         try await api.leaveFamily()
         XCTAssertEqual(FamilyProtocol.requests.last?.path, "/api/v1/family/leave")
 
-        FamilyProtocol.respond(#"{"member":{"id":"i1","status":"pending","role":"member","person":null,"contact":null,"invitedAt":"2026-11-11T10:00:00Z","joinedAt":null,"expiresAt":"2026-11-25T10:00:00Z"},"code":{"value":"ABCD-EF23","expiresAt":"2026-11-25T10:00:00Z"}}"#, status: 201)
-        let made = try await api.createFamilyInvite()
-        let invited = made.member
-        XCTAssertEqual(FamilyProtocol.requests.last?.body, [:], "An invite is only a code: no email is sent")
-        XCTAssertEqual(made.code?.value, "ABCD-EF23")
-        XCTAssertTrue(invited.isPending)
-        XCTAssertEqual(invited.title, "Invite with a code")
-        XCTAssertEqual(FamilyText.roleLabel(invited), "Invited")
-
         FamilyProtocol.respond(#"{"status":"removed"}"#)
-        try await api.removeFamilyMember(id: "i1")
-        XCTAssertEqual(FamilyProtocol.requests.last?.path, "/api/v1/family/members/i1")
+        try await api.removeFamilyMember(id: "m1")
+        XCTAssertEqual(FamilyProtocol.requests.last?.path, "/api/v1/family/members/m1")
         XCTAssertEqual(FamilyProtocol.requests.last?.method, "DELETE")
 
         FamilyProtocol.respond(#"{"invites":[{"id":"inv1","family":{"name":"The Smiths"},"from":{"userId":"u1","name":"Ada","imageUrl":null,"self":false},"invitedAt":"2026-11-11T10:00:00Z","expiresAt":"2026-11-25T10:00:00Z"}]}"#)
@@ -210,7 +233,27 @@ final class FamilyTests: XCTestCase {
         XCTAssertFalse(FamilyRules.canLeave(owner), "The Family owner dissolves instead")
         XCTAssertTrue(FamilyRules.canLeave(member))
         XCTAssertTrue(FamilyRules.canDissolve(owner)); XCTAssertFalse(FamilyRules.canDissolve(member))
-        XCTAssertEqual(FamilyRules.seatsLeft([ownerRow, bob, invite]), 8, "The Family owner is not counted")
+        XCTAssertEqual(FamilyRules.seatsLeft([ownerRow, bob, invite]), 98, "The Family owner is not counted")
+    }
+
+    func testAdminsManageLikeTheOwnerButNeitherTransferNorDissolve() throws {
+        let ada = FamilyPerson(userId: "u1", name: "Ada")
+        let admin = Family(id: familyID, name: "The Smiths", role: "admin", owner: ada)
+        let ownerRow = FamilyMember(id: "o", status: "active", role: "owner", person: ada)
+        let me = FamilyMember(id: "a", status: "active", role: "admin", person: FamilyPerson(userId: "u3", name: "Cy", isSelf: true))
+        let bob = FamilyMember(id: "m", status: "active", person: FamilyPerson(userId: "u2", name: "Bob"))
+        let dee = FamilyMember(id: "d", status: "active", role: "admin", person: FamilyPerson(userId: "u4", name: "Dee"))
+        let invite = FamilyMember(id: "i", status: "pending", contact: "c•••@example.com")
+
+        XCTAssertTrue(admin.managesGroup); XCTAssertFalse(admin.isFamilyOwner)
+        XCTAssertTrue(FamilyRules.canInvite(admin))
+        XCTAssertTrue(FamilyRules.canRemove(bob, in: admin)); XCTAssertTrue(FamilyRules.canRemove(dee, in: admin)); XCTAssertTrue(FamilyRules.canRemove(invite, in: admin))
+        XCTAssertFalse(FamilyRules.canRemove(ownerRow, in: admin)); XCTAssertFalse(FamilyRules.canRemove(me, in: admin))
+        XCTAssertTrue(FamilyRules.canSetAdmin(bob, in: admin)); XCTAssertTrue(FamilyRules.canSetAdmin(dee, in: admin))
+        XCTAssertFalse(FamilyRules.canSetAdmin(ownerRow, in: admin)); XCTAssertFalse(FamilyRules.canSetAdmin(invite, in: admin)); XCTAssertFalse(FamilyRules.canSetAdmin(me, in: admin))
+        XCTAssertFalse(FamilyRules.canTransfer(to: bob, in: admin), "Only the owner hands the Group on")
+        XCTAssertFalse(FamilyRules.canDissolve(admin)); XCTAssertTrue(FamilyRules.canLeave(admin))
+        XCTAssertEqual([ownerRow, dee, bob, invite].map(FamilyText.roleLabel), ["Group owner", "Admin", "Member", "Invited"])
     }
 
     func testNameAndEmailValidationMatchesTheServer() {
@@ -225,9 +268,9 @@ final class FamilyTests: XCTestCase {
         func api(_ code: String, _ status: Int = 409) -> InstantAPIError {
             InstantAPIError(statusCode: status, code: code, message: "", retryable: false, requestId: nil)
         }
-        XCTAssertEqual(FamilyText.message(for: api("member_limit")), "A group can have up to 10 members and invites.")
+        XCTAssertEqual(FamilyText.message(for: api("member_limit")), "A group can have up to 100 members and invites.")
         XCTAssertEqual(FamilyText.message(for: api("already_in_family")), "You're already in a group. Leave it before you join another.")
-        XCTAssertEqual(FamilyText.message(for: api("family_owner")), "You own a group. Delete it in Settings > Group before you delete your account.")
+        XCTAssertEqual(FamilyText.message(for: api("family_owner")), "You own a group. Transfer ownership or delete the group before deleting your account.")
         XCTAssertEqual(FamilyText.message(for: URLError(.notConnectedToInternet)), "Couldn't reach Impo. Check your connection and try again.")
         XCTAssertEqual(FamilyText.message(for: api("something_new")), "Something went wrong. Please try again.")
     }

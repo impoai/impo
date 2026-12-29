@@ -1,3 +1,4 @@
+import { interfaceLanguage, t } from "./i18n/runtime";
 import type { ImpoClient } from "./api/client";
 
 /**
@@ -7,7 +8,7 @@ import type { ImpoClient } from "./api/client";
  */
 export interface PhotoLifeCoverage {
   indexed: number; total: number | null; photos: number; videos: number; screenshots: number;
-  oldest: string | null; newest: string | null; scope: "recent" | "all"; access: "limited" | "full";
+  oldest: string | null; newest: string | null; scope: "recent" | "all" | "chosen"; access: "limited" | "full";
   people: boolean; places: boolean; complete: boolean;
 }
 export interface PhotoLifeSource {
@@ -25,10 +26,10 @@ export interface PhotoLife {
 }
 
 /** The fields in the order every client shows them, with their headings. */
-export const photoLifeFields: ReadonlyArray<readonly [key: string, title: string]> = [
-  ["home", "Home"], ["places", "Places"], ["travel", "Travel"], ["interests", "Interests"], ["food", "Food"],
-  ["routines", "Routines"], ["pets", "Pets"], ["social", "Company"], ["recent", "Lately"],
-];
+const photoLifeFields = [
+  ["home", "app.home"], ["places", "photoLife.places"], ["travel", "photoLife.travel"], ["interests", "photoLife.interests"], ["food", "photoLife.food"],
+  ["routines", "photoLife.routines"], ["pets", "photoLife.pets"], ["social", "photoLife.company"], ["recent", "photoLife.lately"],
+] as const;
 
 export const photoLifeView = (api: ImpoClient, signal?: AbortSignal) => api.get<PhotoLife>("/photo-life", signal);
 
@@ -51,8 +52,7 @@ export interface PhotoLifeShown {
 }
 
 const day = (iso: string | null, locale?: string) =>
-  iso ? new Date(iso).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" }) : null;
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+  iso ? new Date(iso).toLocaleDateString(locale ?? interfaceLanguage(), { year: "numeric", month: "short", day: "numeric" }) : null;
 
 /** What the page shows, in words. Pure, so every line has a test. */
 export function shownPhotoLife(view: PhotoLife, locale?: string): PhotoLifeShown {
@@ -60,29 +60,30 @@ export function shownPhotoLife(view: PhotoLife, locale?: string): PhotoLifeShown
   const statement = (s: PhotoLifeStatement) => ({ text: s.text, evidence: s.evidence.flatMap((ref) => { const line = text(ref); return line ? [line] : []; }) });
   const sections = photoLifeFields.flatMap(([key, title]) => {
     const list = view.profile.fields[key];
-    return list?.length ? [{ key, title, statements: list.map(statement) }] : [];
+    return list?.length ? [{ key, title: t(title), statements: list.map(statement) }] : [];
   });
   const open = view.sources.filter((source) => source.status === "open");
   const count = sections.reduce((sum, section) => sum + section.statements.length, 0);
   const has = !!view.profile.summary || count > 0;
   const { status, stale, hidden } = view.profile;
-  const state = status === "pending" || status === "running" ? (has ? "Impo is updating this with newer photos." : "Impo is writing your profile.")
-    : status === "failed" ? (has ? "The last update failed. What you see is from before." : "Impo couldn't write your profile. Try again in Impo on iPhone.")
-    : stale ? "Your photos changed since this was written. An update is on its way."
-    : hidden > 0 ? `${plural(hidden, "statement is", "statements are")} hidden because the photos behind ${hidden === 1 ? "it" : "them"} changed.`
+  const state = status === "pending" || status === "running" ? (has ? t("photoLife.impoUpdatingThisWithNewer") : t("photoLife.impoWritingYourProfile"))
+    : status === "failed" ? (has ? t("photoLife.lastUpdateFailedWhatYou") : t("photoLife.impoCouldnTWriteYour"))
+    : stale ? t("photoLife.yourPhotosChangedSinceThis")
+    : hidden > 0 ? t("photoLife.hidden", { count: hidden })
     : null;
   const sources = open.map((source, index) => {
     const coverage = source.coverage;
-    const parts = [open.length > 1 ? `iPhone ${index + 1}` : "Your iPhone"];
+    const parts = [open.length > 1 ? t("photoLife.iphoneValue", { value: index + 1 }) : t("photoLife.yourIphone")];
     if (coverage) {
-      parts.push(`${plural(coverage.indexed, "photo", "photos")} indexed`);
-      if (coverage.scope === "recent") parts.push("recent photos only");
-      if (coverage.access === "limited") parts.push("only the photos you selected");
-      if (!coverage.complete) parts.push("indexing is not finished");
-    } else parts.push("no photos sent yet");
+      parts.push(t("photoLife.indexed", { count: coverage.indexed }));
+      if (coverage.scope === "recent") parts.push(t("photoLife.recentOnly"));
+      if (coverage.scope === "chosen") parts.push(t("photoLife.chosenOnly"));
+      if (coverage.access === "limited") parts.push(t("photoLife.selectedOnly"));
+      if (!coverage.complete) parts.push(t("photoLife.incomplete"));
+    } else parts.push(t("photoLife.noneSent"));
     const synced = day(source.syncedAt, locale);
     // Changes on the iPhone reach Impo only when it is online: say when it last was, never that this is current.
-    parts.push(synced ? `last synced ${synced}` : "not synced yet");
+    parts.push(synced ? t("photoLife.lastSynced", { date: synced }) : t("photoLife.notSynced"));
     return parts.join(" · ");
   });
   return { empty: open.length === 0, summary: view.profile.summary ? statement(view.profile.summary) : null, sections, state, sources, count };

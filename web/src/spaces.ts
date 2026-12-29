@@ -1,7 +1,10 @@
-import { IMPO_AGENT_NAME } from "../../contracts/main-chat-mentions";
 import type { StorageLike } from "./api/outbox";
-import type { Profile } from "./api/types";
-import type { FamilyMember, OwnerContext } from "./family";
+import type { Message, Profile } from "./api/types";
+import type { Family, FamilyMember, FamilyRole, OwnerContext } from "./family";
+import { decodeActivityAt, type GroupActivity } from "./group-activity";
+import { decodeSpaceMessageLook, withOwnSpaceMessages, withServerLastMessage, type LastMessage, type SpaceMessageLook } from "./space-last-message";
+import type { OutgoingCommand } from "./api/outgoing-commands";
+import { parseGroupPicture, type GroupPicture } from "./group-picture";
 
 // What this browser keeps about the spaces of one signed-in account (contracts/family-everyday.md, The switch's
 // look): the space open at the last launch, whether the switch and the app showed then, and the last look of
@@ -13,16 +16,19 @@ export interface LookPerson {
   name: string;
   imageUrl: string | null;
 }
-/** Personal's look: its agent's name and picture. */
 export interface PersonalLook {
-  name?: string;
-  avatarIndex?: number;
+  browserEnabled?: boolean;
 }
-/** A Family's look: its name and up to four people who joined it, the reader first. */
 export interface FamilyLook {
   name?: string;
   people: LookPerson[];
-  role?: "owner" | "member";
+  count?: number;
+  role?: FamilyRole;
+  familyChat?: boolean;
+  lastActivityAt?: string;
+  browserEnabled?: boolean;
+  picture?: GroupPicture;
+  boosted?: boolean;
 }
 export interface KeptSpaces {
   /** The Family open at the last launch (its ownerId, lower case); absent is Personal. */
@@ -33,13 +39,18 @@ export interface KeptSpaces {
   ready: boolean;
   /** The person had only a Family at the last launch (joined by code, never set up Impo for themselves). */
   familyOnly: boolean;
+  canCreate?: boolean;
+  membershipsKnown?: boolean;
+  recoveryGroups?: Record<string, string>;
   personal?: PersonalLook;
   /** By the Family's ownerId, lower case. */
   families: Record<string, FamilyLook>;
+  chatPreviews?: Record<string, SpaceMessageLook>;
+  chatReader?: string;
 }
 
 export const noSpaces: KeptSpaces = { switch: false, ready: false, familyOnly: false, families: {} };
-export const FACES = 4;
+export const FACES = 9;
 
 export const spacesKey = (account: string) => `impo:spaces:${encodeURIComponent(account)}`;
 const id = (owner: string) => owner.toLowerCase();
@@ -58,8 +69,21 @@ function familyLookOf(value: unknown): FamilyLook | undefined {
   if (!value || typeof value !== "object") return undefined;
   const v = value as Record<string, unknown>;
   const people = Array.isArray(v.people) ? v.people.flatMap((p) => person(p) ?? []).slice(0, FACES) : [];
-  const role = v.role === "owner" || v.role === "member" ? v.role : undefined;
-  return { ...(text(v.name) ? { name: text(v.name) } : {}), people, ...(role ? { role } : {}) };
+  const role = v.role === "owner" || v.role === "admin" || v.role === "member" ? v.role : undefined;
+  const count = Number.isInteger(v.count) && (v.count as number) >= 0 ? (v.count as number) : undefined;
+  const lastActivityAt = decodeActivityAt(v.lastActivityAt);
+  const picture = parseGroupPicture(v.picture);
+  return {
+    ...(text(v.name) ? { name: text(v.name) } : {}),
+    people,
+    ...(count !== undefined ? { count } : {}),
+    ...(role ? { role } : {}),
+    ...(typeof v.familyChat === "boolean" ? { familyChat: v.familyChat } : {}),
+    ...(lastActivityAt ? { lastActivityAt } : {}),
+    ...(typeof v.browserEnabled === "boolean" ? { browserEnabled: v.browserEnabled } : {}),
+    ...(picture ? { picture } : {}),
+    ...(typeof v.boosted === "boolean" ? { boosted: v.boosted } : {}),
+  };
 }
 
 /** The kept spaces, or none when nothing (or nothing readable) is kept for the account. */
@@ -82,20 +106,30 @@ export function readSpaces(account: string, storage: StorageLike | undefined): K
         const read = familyLookOf(look);
         if (read && key.length <= 64) families[id(key)] = read;
       }
+    const previews = Object.fromEntries(Object.entries(v.chatPreviews && typeof v.chatPreviews === "object" ? v.chatPreviews : {})
+      .filter(([key]) => key === "personal" || Object.hasOwn(families, key))
+      .map(([key, value]) => [key, decodeSpaceMessageLook(value)]));
     return {
       ...(owner ? { owner: id(owner) } : {}),
       switch: v.switch === true,
       ready: v.ready === true,
       familyOnly: v.familyOnly === true,
+      ...(typeof v.canCreate === "boolean" ? { canCreate: v.canCreate } : {}),
+      ...(v.membershipsKnown === true ? { membershipsKnown: true } : {}),
+      ...(v.recoveryGroups && typeof v.recoveryGroups === "object" ? {
+        recoveryGroups: Object.fromEntries(Object.entries(v.recoveryGroups).flatMap(([key, name]) =>
+          isGroupId(key) && text(name) !== undefined ? [[id(key), name]] : [])),
+      } : {}),
       ...(personal
         ? {
             personal: {
-              name: IMPO_AGENT_NAME,
-              ...(Number.isInteger(personal.avatarIndex) ? { avatarIndex: personal.avatarIndex as number } : {}),
+              ...(typeof personal.browserEnabled === "boolean" ? { browserEnabled: personal.browserEnabled } : {}),
             },
           }
         : {}),
       families,
+      ...(Object.keys(previews).length ? { chatPreviews: previews } : {}),
+      ...(text(v.chatReader, 256) ? { chatReader: text(v.chatReader, 256) } : {}),
     };
   } catch {
     return noSpaces;
@@ -112,13 +146,6 @@ export function writeSpaces(account: string, spaces: KeptSpaces, storage: Storag
 
 // --- Looks ----------------------------------------------------------------------------------------------------
 
-/** Personal's look from a Personal profile read. */
-export const personalLook = (profile: Pick<Profile, "assistantName" | "avatarIndex">): PersonalLook => ({
-  name: IMPO_AGENT_NAME,
-  ...(Number.isInteger(profile.avatarIndex) ? { avatarIndex: profile.avatarIndex } : {}),
-});
-
-/** The people a Family's look shows: those who joined, the reader first, at most four. */
 export function lookPeople(members: FamilyMember[]): LookPerson[] {
   const joined = members.filter((m) => m.status === "active" && m.person).map((m) => m.person!);
   return [...joined.filter((p) => p.self), ...joined.filter((p) => !p.self)]
@@ -131,8 +158,8 @@ export const joinedCount = (members: FamilyMember[]) => members.filter((m) => m.
 
 /** What the switch draws for the open space. */
 export type DrawnLook =
-  | { kind: "personal"; name?: string; avatarIndex?: number; known: boolean }
-  | { kind: "family"; name?: string; people: LookPerson[]; known: boolean };
+  | { kind: "personal"; known: true }
+  | { kind: "family"; name?: string; people: LookPerson[]; count?: number; known: boolean; picture?: GroupPicture };
 
 /**
  * The open space's own look: this launch's reads when they answered, else the kept look, else nothing (the
@@ -141,59 +168,166 @@ export type DrawnLook =
 export function drawnLook(
   owner: string | undefined,
   kept: KeptSpaces,
-  live: { profile?: Pick<Profile, "assistantName" | "avatarIndex">; familyName?: string; members?: FamilyMember[] },
+  live: { familyName?: string; members?: FamilyMember[] },
 ): DrawnLook {
-  if (!owner) {
-    if (live.profile) return { kind: "personal", ...personalLook(live.profile), known: true };
-    return kept.personal ? { kind: "personal", ...kept.personal, name: IMPO_AGENT_NAME, known: true } : { kind: "personal", known: false };
-  }
+  if (!owner) return { kind: "personal", known: true };
   const look = kept.families[id(owner)];
   const name = live.familyName ?? look?.name;
-  if (live.members) return { kind: "family", ...(name ? { name } : {}), people: lookPeople(live.members), known: true };
-  return { kind: "family", ...(name ? { name } : {}), people: look?.people ?? [], known: !!look?.people.length };
+  if (live.members)
+    return {
+      kind: "family",
+      ...(name ? { name } : {}),
+      people: lookPeople(live.members),
+      count: joinedCount(live.members),
+      known: true,
+      ...(look?.picture ? { picture: look.picture } : {}),
+    };
+  return {
+    kind: "family",
+    ...(name ? { name } : {}),
+    people: look?.people ?? [],
+    ...(look?.count !== undefined ? { count: look.count } : {}),
+    known: !!look?.people.length || !!look?.picture,
+    ...(look?.picture ? { picture: look.picture } : {}),
+  };
 }
 
 // --- Keeping -------------------------------------------------------------------------------------------------
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Spaces with Personal's look from a Personal profile read; the same object when nothing changed. */
-export function keepPersonal(spaces: KeptSpaces, profile: Pick<Profile, "assistantName" | "avatarIndex">): KeptSpaces {
-  const look = personalLook(profile);
-  return same(spaces.personal, look) ? spaces : { ...spaces, personal: look };
-}
-
 /** Spaces with a Family's name and people; either may be left out to keep what was there. */
 export function keepFamily(
   spaces: KeptSpaces,
   owner: string,
-  change: { name?: string; members?: FamilyMember[]; role?: FamilyLook["role"] },
+  change: Partial<Omit<FamilyLook, "people" | "picture">> & { members?: FamilyMember[]; picture?: GroupPicture | null },
 ): KeptSpaces {
   const key = id(owner);
   const was = spaces.families[key];
   const role = change.role ?? was?.role;
+  const count = change.members ? joinedCount(change.members) : change.count ?? was?.count;
+  const familyChat = change.familyChat ?? was?.familyChat;
+  const browserEnabled = change.browserEnabled ?? was?.browserEnabled;
+  const boosted = change.boosted ?? was?.boosted;
+  const picture = change.picture === undefined ? was?.picture : change.picture ?? undefined;
+  const activity = change.lastActivityAt;
+  const lastActivityAt = activity && (!was?.lastActivityAt || Date.parse(activity) > Date.parse(was.lastActivityAt))
+    ? activity
+    : was?.lastActivityAt;
   const look: FamilyLook = {
     ...((change.name ?? was?.name) ? { name: change.name ?? was?.name } : {}),
     people: change.members ? lookPeople(change.members) : (was?.people ?? []),
+    ...(count !== undefined ? { count } : {}),
     ...(role ? { role } : {}),
+    ...(familyChat !== undefined ? { familyChat } : {}),
+    ...(lastActivityAt ? { lastActivityAt } : {}),
+    ...(browserEnabled === undefined ? {} : { browserEnabled }),
+    ...(picture ? { picture } : {}),
+    ...(boosted === undefined ? {} : { boosted }),
   };
   return same(was, look) ? spaces : { ...spaces, families: { ...spaces.families, [key]: look } };
 }
 
+export function keepBrowserAvailability(spaces: KeptSpaces, owner: string | undefined, enabled: boolean) {
+  if (owner) return keepFamily(spaces, owner, { browserEnabled: enabled });
+  return spaces.personal?.browserEnabled === enabled ? spaces :
+    { ...spaces, personal: { ...spaces.personal, browserEnabled: enabled } };
+}
+
+export function keepMembers(
+  spaces: KeptSpaces,
+  owner: string | undefined,
+  read: string | undefined,
+  members: FamilyMember[],
+): KeptSpaces {
+  const family = owner ?? read;
+  return family ? keepFamily(spaces, family, { members }) : spaces;
+}
+
 /** The names of every listed Family, and the looks of Families no longer listed dropped. */
 export function keepContexts(spaces: KeptSpaces, contexts: OwnerContext[]): KeptSpaces {
+  const listed = contexts.filter((context) => context.kind === "family");
+  const next = listed.reduce((kept, context) => keepFamily(kept, context.ownerId, {
+    name: context.name,
+    role: context.role ?? undefined,
+    lastActivityAt: decodeActivityAt(context.lastActivityAt) ?? undefined,
+    picture: parseGroupPicture(context.picture),
+    ...(typeof context.boosted === "boolean" ? { boosted: context.boosted } : {}),
+  }), spaces);
+  const families = Object.fromEntries(listed.map(({ ownerId }) => [id(ownerId), next.families[id(ownerId)]!]));
+  const chatPreviews = spaces.chatPreviews && Object.fromEntries(
+    Object.entries(spaces.chatPreviews).filter(([key]) => key === "personal" || Object.hasOwn(families, key)));
+  return same(spaces.families, families) && same(spaces.chatPreviews, chatPreviews) ? spaces :
+    { ...next, families, ...(chatPreviews ? { chatPreviews } : {}) };
+}
+
+export function keptGroupContexts(spaces: KeptSpaces): OwnerContext[] {
+  return Object.entries(spaces.families).map(([ownerId, look]) => ({
+    ownerId, kind: "family", name: look.name ?? "", role: look.role ?? null, lastActivityAt: look.lastActivityAt,
+    ...(look.boosted === undefined ? {} : { boosted: look.boosted }),
+  }));
+}
+
+export function keepGroupActivity(spaces: KeptSpaces, activity: GroupActivity | undefined) {
+  if (!activity) return spaces;
   let next = spaces;
-  const listed = new Set(contexts.filter((c) => c.kind === "family").map((c) => id(c.ownerId)));
-  for (const context of contexts)
-    if (context.kind === "family") next = keepFamily(next, context.ownerId, { name: context.name, role: context.role ?? undefined });
-  const kept = Object.keys(next.families).filter((key) => listed.has(key));
-  if (kept.length !== Object.keys(next.families).length)
-    next = { ...next, families: Object.fromEntries(kept.map((key) => [key, next.families[key]!])) };
+  for (const owner of Object.keys(spaces.families)) {
+    const at = activity.get(owner);
+    if (at !== undefined) next = keepFamily(next, owner, { lastActivityAt: new Date(at).toISOString() });
+  }
   return next;
+}
+
+export function keepSpaceLastMessages(spaces: KeptSpaces, messages: ReadonlyMap<string, LastMessage | null>, reader?: string): KeptSpaces {
+  const chatPreviews = { ...spaces.chatPreviews };
+  for (const [key, message] of messages) {
+    if (key === "personal" || Object.hasOwn(spaces.families, key))
+      chatPreviews[key] = withServerLastMessage(chatPreviews[key] ?? {}, message);
+  }
+  const chatReader = reader ?? spaces.chatReader;
+  return same(spaces.chatPreviews ?? {}, chatPreviews) && spaces.chatReader === chatReader ? spaces :
+    { ...spaces, chatPreviews, ...(chatReader ? { chatReader } : {}) };
+}
+
+export function keepOwnSpaceMessages(spaces: KeptSpaces, owner: string | undefined, rows: readonly OutgoingCommand[], messages: readonly Message[]): KeptSpaces {
+  const key = owner ? id(owner) : "personal";
+  if (owner && !Object.hasOwn(spaces.families, key)) return spaces;
+  const previous = spaces.chatPreviews?.[key] ?? {};
+  const preview = withOwnSpaceMessages(previous, rows, messages);
+  return same(previous, preview) ? spaces : { ...spaces, chatPreviews: { ...spaces.chatPreviews, [key]: preview } };
 }
 
 export const keptRole = (spaces: KeptSpaces, owner: string | undefined) =>
   owner ? spaces.families[id(owner)]?.role : undefined;
+
+export function forgetFamily(spaces: KeptSpaces, owner: string): KeptSpaces {
+  const { [id(owner)]: removed, ...families } = spaces.families;
+  if (!removed) return spaces;
+  const chatPreviews = { ...spaces.chatPreviews };
+  delete chatPreviews[id(owner)];
+  return { ...spaces, families, ...(spaces.chatPreviews ? { chatPreviews } : {}) };
+}
+
+export const isGroupId = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+export function rememberGroupRecovery(spaces: KeptSpaces, owner: string): KeptSpaces {
+  const key = id(owner);
+  if (!isGroupId(key) || Object.hasOwn(spaces.recoveryGroups ?? {}, key)) return spaces;
+  return { ...spaces, recoveryGroups: { ...spaces.recoveryGroups, [key]: spaces.families[key]?.name ?? "" } };
+}
+
+export function forgetGroupRecovery(spaces: KeptSpaces, owner: string): KeptSpaces {
+  const { [id(owner)]: name, ...recoveryGroups } = spaces.recoveryGroups ?? {};
+  return name === undefined ? spaces : { ...spaces, recoveryGroups };
+}
+
+export function keepJoinedFamily(spaces: KeptSpaces, family: Family): KeptSpaces {
+  const joined = keepFamily(spaces, family.id, {
+    name: family.name, role: family.role, count: family.members, picture: parseGroupPicture(family.picture),
+    ...(typeof family.boosted === "boolean" ? { boosted: family.boosted } : {}),
+  });
+  return keepOwner(keepFlags(joined, { ready: true, switch: true }), family.id);
+}
 
 export function keepFlags(spaces: KeptSpaces, flags: Partial<Pick<KeptSpaces, "switch" | "ready" | "familyOnly">>): KeptSpaces {
   const next = { ...spaces, ...flags };

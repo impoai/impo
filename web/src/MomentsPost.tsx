@@ -1,3 +1,4 @@
+import { t, interfaceLanguage } from "./i18n/runtime";
 import type { ReactNode } from "react";
 import {
   ArrowUpRight,
@@ -5,20 +6,21 @@ import {
   CircleCheck,
   CircleUser,
   Clock3,
+  Dice5,
   Ellipsis,
   History,
   MessageCircle,
+  Play,
   Plug,
   Sparkles,
   Star,
 } from "lucide-react";
-import { Badge } from "@astryxdesign/core/Badge";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
-import type { Brief, FeedCard, Profile } from "./api/types";
+import type { Brief, Connector, FeedCard } from "./api/types";
+import { ConnectorLogo } from "./ConnectorLogo";
 import { briefPublishedAt } from "./feed-time";
-import { ImpoMark } from "./ImpoMark";
 import { momentTimeLabel, momentTimeZone, namesOrigin } from "./moments";
-import { avatarURL, personalAgentName } from "./personal-agent";
+import { personalAgentName } from "./personal-agent";
 import { PersonalAgentAvatar } from "./PersonalAgentAvatar";
 import { Button, HStack, Text, VStack } from "./ui";
 import { useMinuteClock } from "./use-minute-clock";
@@ -29,21 +31,10 @@ const originIcons: Record<string, typeof Sparkles> = {
   trigger: Clock3,
   profile: CircleUser,
   connection: Plug,
+  game: Dice5,
 };
 export const originIcon = (origin?: string) =>
   originIcons[origin ?? "impo"] ?? Sparkles;
-
-export type MomentsLook = Pick<Profile, "assistantName" | "avatarIndex">;
-
-export function MomentsAvatar({ look }: { look?: MomentsLook }) {
-  if (avatarURL(look?.avatarIndex))
-    return <PersonalAgentAvatar profile={look} size={40} />;
-  return (
-    <span className="brand-mark moments-avatar" aria-hidden="true">
-      <ImpoMark />
-    </span>
-  );
-}
 
 export function MomentsPostTime({
   brief,
@@ -58,11 +49,11 @@ export function MomentsPostTime({
   return (
     <time
       dateTime={at}
-      title={new Date(at).toLocaleString(undefined, {
+      title={new Date(at).toLocaleString(interfaceLanguage(), {
         timeZone,
         timeZoneName: "short",
       })}
-      aria-label={`Published ${label}`}
+      aria-label={t("momentsPost.publishedLabel", { label })}
     >
       {label}
     </time>
@@ -71,7 +62,6 @@ export function MomentsPostTime({
 
 export function MomentsPostHeader({
   brief,
-  look,
   isNew,
   actions,
 }: {
@@ -79,7 +69,6 @@ export function MomentsPostHeader({
     Brief,
     "origin" | "label" | "completedAt" | "createdAt" | "timeZone"
   >;
-  look?: MomentsLook;
   isNew?: boolean;
   actions?: ReactNode;
 }) {
@@ -87,12 +76,15 @@ export function MomentsPostHeader({
   const named = namesOrigin(brief.origin) && !!brief.label;
   return (
     <HStack as="header" className="moments-post-header" gap={3} vAlign="center">
-      <MomentsAvatar look={look} />
+      <PersonalAgentAvatar size={40} />
       <VStack gap={0} className="grow">
         <HStack gap={2} vAlign="center">
           <b className="moments-author">{personalAgentName()}</b>
           {isNew && (
-            <Badge variant="info" label="New" data-testid="brief-new" />
+            <span className="moments-new" data-testid="brief-new">
+              <span className="moments-new-dot" aria-hidden="true" />
+              {t("momentsPost.new")}
+            </span>
           )}
         </HStack>
         <Text type="supporting" textWrap="nowrap" className="moments-post-meta">
@@ -121,6 +113,9 @@ export function MomentsPostHeader({
 
 export function MomentsCardFooter({
   card,
+  feedback = true,
+  locked = false,
+  connector,
   discuss,
   star,
   action,
@@ -128,6 +123,9 @@ export function MomentsCardFooter({
   hide,
 }: {
   card: FeedCard;
+  feedback?: boolean;
+  locked?: boolean;
+  connector?: Connector;
   discuss: () => Promise<void>;
   star: () => Promise<void>;
   action: () => Promise<void>;
@@ -135,7 +133,6 @@ export function MomentsCardFooter({
   hide: (value: "snooze" | "dismiss") => void;
 }) {
   const completed = card.completed ?? false;
-  const suggestion = card.type === "suggestion" || card.kind === "suggestion";
   return (
     <HStack
       gap={1}
@@ -143,21 +140,32 @@ export function MomentsCardFooter({
       wrap="wrap"
       className="no-print feed-card-actions moments-actions"
     >
+      {card.intent && (
+        <Button
+          label={t(completed ? "aboutYou.done" : "momentsPost.markAsDone")}
+          icon={completed ? <CircleCheck /> : <Circle />}
+          size="sm"
+          variant="ghost"
+          aria-pressed={completed}
+          className={completed ? "chosen" : undefined}
+          onClick={() => complete(!completed)}
+        />
+      )}
       <Button
-        label="Discuss"
-        isIconOnly
+        label={t("momentsPost.discuss")}
         icon={<MessageCircle />}
         size="sm"
         variant="ghost"
+        isDisabled={locked}
         clickAction={discuss}
       />
       <Button
-        label={card.starred ? "Starred" : "Star"}
+        label={card.starred ? t("momentsPost.starred") : t("momentsPost.star")}
         isIconOnly
         icon={<Star />}
         size="sm"
         variant="ghost"
-        tooltip={card.starred ? "Starred" : "Star"}
+        tooltip={card.starred ? t("momentsPost.starred") : t("momentsPost.star")}
         aria-pressed={card.starred ?? false}
         className={card.starred ? "chosen" : undefined}
         clickAction={star}
@@ -165,45 +173,29 @@ export function MomentsCardFooter({
       {card.action && (
         <Button
           label={card.action.label}
-          icon={<ArrowUpRight />}
+          icon={card.action.kind === "connect" ? <ConnectorLogo compact app={connector ?? { toolkit: card.action.target, name: card.action.target }} />
+            : card.action.kind === "open_game" ? <Play /> : <ArrowUpRight />}
           size="sm"
           variant="ghost"
+          isDisabled={locked}
           clickAction={action}
         />
       )}
-      {(!!card.intent || suggestion) && (
+      {feedback && card.action?.kind !== "open_rewind" && (
         <HStack className="grow" hAlign="end" gap={1} vAlign="center">
-          {card.intent && (
-            <Button
-              label="Done"
-              isIconOnly
-              icon={completed ? <CircleCheck /> : <Circle />}
-              size="sm"
-              variant="ghost"
-              tooltip={completed ? "Done" : "Mark as done"}
-              aria-pressed={completed}
-              className={completed ? "chosen" : undefined}
-              onClick={() => complete(!completed)}
-            />
-          )}
-          {suggestion && (
-            <DropdownMenu
-              button={{
-                label: "Suggestion options",
-                isIconOnly: true,
-                icon: <Ellipsis />,
-                variant: "toolbar",
-              }}
-              hasChevron={false}
-              items={[
-                { label: "Hide for a week", onClick: () => hide("snooze") },
-                {
-                  label: "Hide this suggestion",
-                  onClick: () => hide("dismiss"),
-                },
-              ]}
-            />
-          )}
+          <DropdownMenu
+            button={{
+              label: t("momentsPost.suggestionOptions"),
+              isIconOnly: true,
+              icon: <Ellipsis />,
+              variant: "toolbar",
+            }}
+            hasChevron={false}
+            items={[
+              { label: t("momentsPost.hideWeek"), onClick: () => hide("snooze") },
+              { label: t("momentsPost.hideThisSuggestion"), onClick: () => hide("dismiss") },
+            ]}
+          />
         </HStack>
       )}
     </HStack>

@@ -1,16 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { clearAccountStorage } from "../src/api/outbox.ts";
-import type { FamilyMember, OwnerContext } from "../src/family.ts";
+import { switchRows, type FamilyMember, type OwnerContext } from "../src/family.ts";
+import { mergeGroupActivity } from "../src/group-activity";
 import {
   drawnLook,
   familyOnlyProfile,
+  keepBrowserAvailability,
   keepContexts,
   keepFamily,
+  keepGroupActivity,
   keepFlags,
+  keepJoinedFamily,
+  keepMembers,
   keepOwner,
-  keepPersonal,
   keptRole,
+  keptGroupContexts,
   launchOwner,
   lookPeople,
   noSpaces,
@@ -26,6 +31,19 @@ import {
 
 const smiths = "7d1f0e2a-3b4c-4d5e-8f60-718293a4b5c6";
 const chens = "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a";
+
+test("Browser availability stays with its owner and survives a background look refresh", () => {
+  let kept = keepBrowserAvailability(noSpaces, undefined, true);
+  kept = keepBrowserAvailability(kept, smiths, true);
+  kept = keepBrowserAvailability(kept, chens, false);
+  assert.equal(kept.personal?.browserEnabled, true);
+  assert.equal(kept.families[smiths].browserEnabled, true);
+  assert.equal(kept.families[chens].browserEnabled, false);
+  assert.equal(keepBrowserAvailability(kept, smiths, true), kept);
+  kept = keepBrowserAvailability(kept, smiths, false);
+  assert.equal(kept.personal?.browserEnabled, true);
+  assert.equal(kept.families[smiths].browserEnabled, false);
+});
 
 class MemoryStorage {
   [key: string]: unknown;
@@ -50,6 +68,7 @@ const member = (name: string, status: "active" | "pending" = "active", self = fa
   id: `m_${name}`,
   status,
   role: "member",
+  boosts: 0,
   person: status === "active" ? person(name, self, `https://img.example/${name}.png`) : null,
   contact: null,
   invitedAt: null,
@@ -58,11 +77,62 @@ const member = (name: string, status: "active" | "pending" = "active", self = fa
 });
 const context = (ownerId: string, name: string): OwnerContext => ({ ownerId, kind: "family", name, role: "member" });
 
-test("a Family's look is up to four people who joined, the reader first", () => {
-  const people = lookPeople([member("Ann"), member("Bo"), member("Me", "active", true), member("Cy", "pending"), member("Di"), member("Ed")]);
+test("a cold Group column keeps server order and newer activity across reloads", () => {
+  const storage = new MemoryStorage();
+  const third = "aa123456-a123-4123-a123-a123456789ab";
+  const contexts = [
+    context(smiths, "The Smiths"),
+    { ...context(chens, "The Chens"), lastActivityAt: "2026-12-05T08:00:00Z" },
+    context(third, "The Lins"),
+  ];
+  const initial = keepContexts(keepFamily(noSpaces, third, { name: "The Lins" }), contexts);
+  const ordered = (spaces: KeptSpaces, owner?: string) => {
+    const kept = keptGroupContexts(spaces);
+    return switchRows({
+      owner, familyOnly: false, families: kept.map(({ ownerId, name }) => ({ id: ownerId, name })),
+      groupActivity: mergeGroupActivity(undefined, kept), invite: undefined, canCreate: false,
+    }).map((row) => row.kind === "family" ? row.id : row.kind);
+  };
+  assert.deepEqual(ordered(initial, third), ["personal", chens, smiths, third]);
+  const active = keepGroupActivity(initial, new Map([[third, Date.parse("2026-12-05T09:00:00Z")]]));
+  writeSpaces("alice", keepContexts(active, contexts), storage);
+  const restored = readSpaces("alice", storage);
+  assert.deepEqual(ordered(restored, smiths), ["personal", third, chens, smiths]);
+  assert.deepEqual(ordered(restored, chens), ordered(restored, smiths));
+  assert.deepEqual(keptGroupContexts(readSpaces("bob", storage)), []);
+});
+
+test("a redeem answer opens a new member's Group before any follow-up reads", () => {
+  const joined = keepJoinedFamily(noSpaces, {
+    id: smiths, name: "The Smiths", role: "member", owner: person("Ann"),
+    members: 2, pending: 0, createdAt: "2026-12-05T01:00:00Z", boosted: true, boosts: 1,
+  });
+  assert.equal(launchOwner(joined), smiths);
+  assert.equal(joined.ready, true);
+  assert.equal(joined.switch, true);
+  assert.equal(keptRole(joined, smiths), "member");
+  assert.deepEqual(drawnLook(smiths, joined, {}), {
+    kind: "family", name: "The Smiths", count: 2, people: [], known: false,
+  });
+});
+
+test("last known chat modes survive reload for their own Group only", () => {
+  const storage = new MemoryStorage();
+  const first = keepFamily(noSpaces, smiths, { familyChat: false });
+  const both = keepFamily(first, chens, { familyChat: true });
+  writeSpaces("alice", both, storage);
+  const restored = readSpaces("alice", storage);
+  assert.equal(restored.families[smiths]?.familyChat, false);
+  assert.equal(restored.families[chens]?.familyChat, true);
+  assert.deepEqual(readSpaces("bob", storage).families, {});
+});
+
+test("a Family's look is up to nine people who joined, the reader first", () => {
+  const people = lookPeople([member("Ann"), member("Bo"), member("Me", "active", true), member("Cy", "pending"), member("Di"), member("Ed"),
+    member("Fa"), member("Go"), member("Hu"), member("Ida"), member("Jo")]);
   assert.deepEqual(
     people.map((p) => p.name),
-    ["Me", "Ann", "Bo", "Di"],
+    ["Me", "Ann", "Bo", "Di", "Ed", "Fa", "Go", "Hu", "Ida"],
   );
   assert.equal(people[0]!.imageUrl, "https://img.example/Me.png");
 });
@@ -70,18 +140,10 @@ test("a Family's look is up to four people who joined, the reader first", () => 
 test("the switch draws only the open space's own look; with none the slot stays empty", () => {
   const kept: KeptSpaces = {
     ...noSpaces,
-    personal: { name: "Robin", avatarIndex: 1 },
     families: { [smiths]: { name: "The Smiths", people: [{ name: "Ann", imageUrl: null }] } },
   };
-  // Personal: the agent from this launch's profile, else the kept look.
-  assert.deepEqual(drawnLook(undefined, kept, {}), { kind: "personal", name: "impo", avatarIndex: 1, known: true });
-  assert.deepEqual(drawnLook(undefined, kept, { profile: { assistantName: "Fox", avatarIndex: 0 } }), {
-    kind: "personal",
-    name: "impo",
-    avatarIndex: 0,
-    known: true,
-  });
-  assert.deepEqual(drawnLook(undefined, noSpaces, {}), { kind: "personal", known: false });
+  assert.deepEqual(drawnLook(undefined, kept, {}), { kind: "personal", known: true });
+  assert.deepEqual(drawnLook(undefined, noSpaces, {}), { kind: "personal", known: true });
   // A Family: its kept faces at once, then the members read; never Personal's look.
   assert.deepEqual(drawnLook(smiths, kept, {}), {
     kind: "family",
@@ -106,13 +168,13 @@ test("the kept spaces belong to one account and survive a reload; unreadable dat
   const storage = new MemoryStorage();
   let spaces = keepOwner(noSpaces, smiths);
   spaces = keepFlags(spaces, { switch: true, ready: true });
-  spaces = keepPersonal(spaces, { assistantName: " Robin ", avatarIndex: 1 });
   spaces = keepFamily(spaces, smiths, { name: "The Smiths", members: [member("Me", "active", true)] });
   writeSpaces("alice", spaces, storage);
   const read = readSpaces("alice", storage);
   assert.deepEqual(read, spaces);
   assert.equal(launchOwner(read), smiths);
-  assert.deepEqual(read.personal, { name: "impo", avatarIndex: 1 });
+  storage.setItem(spacesKey("alice"), JSON.stringify({ ...spaces, personal: { name: "Robin", avatarIndex: 6, browserEnabled: true } }));
+  assert.deepEqual(readSpaces("alice", storage).personal, { browserEnabled: true });
   assert.deepEqual(readSpaces("bob", storage), noSpaces, "another account keeps its own");
   storage.setItem(spacesKey("alice"), "{not json");
   assert.deepEqual(readSpaces("alice", storage), noSpaces);
@@ -132,9 +194,43 @@ test("the kept spaces belong to one account and survive a reload; unreadable dat
   assert.doesNotThrow(() => writeSpaces("alice", spaces, broken));
 });
 
+test("a group keeps its faces and people count after a switch, and a reload; never known is no count", () => {
+  const storage = new MemoryStorage();
+  const members = [member("Ann"), member("Bo"), member("Me", "active", true), member("Cy", "pending"), member("Di"), member("Ed")];
+  let spaces = keepFamily(noSpaces, smiths, { name: "The Smiths", members });
+  spaces = keepContexts(keepOwner(spaces, chens), [context(smiths, "The Smiths"), context(chens, "The Chens")]);
+  writeSpaces("alice", spaces, storage);
+  const read = readSpaces("alice", storage);
+  assert.equal(read.families[smiths]!.count, 5);
+  const smithsLook = drawnLook(smiths, read, { familyName: "The Smiths" });
+  assert.equal(smithsLook.kind === "family" && smithsLook.count, 5);
+  assert.deepEqual(smithsLook.kind === "family" && smithsLook.people.map((p) => p.name), ["Me", "Ann", "Bo", "Di"]);
+  assert.equal(smithsLook.known, true);
+  const chensLook = drawnLook(chens, read, { familyName: "The Chens" });
+  assert.deepEqual(chensLook, { kind: "family", name: "The Chens", people: [], known: false });
+  const live = drawnLook(chens, read, { members: [member("Me", "active", true), member("Lin")] });
+  assert.equal(live.kind === "family" && live.count, 2);
+  assert.equal(keepFamily(read, smiths, { name: "The Smiths" }).families[smiths]!.count, 5);
+  storage.setItem(spacesKey("alice"), JSON.stringify({ families: { [smiths]: { people: [{ name: "Ann" }] }, [chens]: { people: [], count: -1 } } }));
+  const older = readSpaces("alice", storage);
+  assert.deepEqual(older.families[smiths], { people: [{ name: "Ann", imageUrl: null }] });
+  assert.deepEqual(older.families[chens], { people: [] });
+});
+
+test("a members read is kept for the group it is about: the open one, or in Personal the group GET /family names", () => {
+  const people = [member("Me", "active", true), member("Ann"), member("Bo")];
+  const inPersonal = keepMembers(noSpaces, undefined, smiths, people);
+  assert.equal(inPersonal.families[smiths]!.count, 3);
+  assert.deepEqual(inPersonal.families[smiths]!.people.map((p) => p.name), ["Me", "Ann", "Bo"]);
+  const open = keepMembers(noSpaces, chens, smiths, people);
+  assert.equal(open.families[chens]!.count, 3);
+  assert.equal(open.families[smiths], undefined);
+  assert.equal(keepMembers(noSpaces, undefined, undefined, people), noSpaces);
+  assert.equal(keepMembers(inPersonal, undefined, smiths, people), inPersonal);
+});
+
 test("an unchanged read keeps the same object, so nothing is written again", () => {
-  const spaces = keepPersonal(noSpaces, { assistantName: "Robin", avatarIndex: 1 });
-  assert.equal(keepPersonal(spaces, { assistantName: "Robin", avatarIndex: 1 }), spaces);
+  const spaces = noSpaces;
   assert.equal(keepFlags(spaces, { switch: false }), spaces);
   assert.equal(keepOwner(spaces, undefined), spaces);
   const family = keepFamily(spaces, smiths, { name: "The Smiths", role: "member" });
@@ -197,8 +293,10 @@ test("kept spaces written before the role still load, without a role", () => {
   assert.equal(old.switch, true);
   assert.deepEqual(old.families[smiths], { name: "The Smiths", people: [{ name: "Ann", imageUrl: null }] });
   assert.equal(keptRole(old, smiths), undefined);
-  storage.setItem(spacesKey("alice"), JSON.stringify({ families: { [smiths]: { people: [], role: "admin" } } }));
+  storage.setItem(spacesKey("alice"), JSON.stringify({ families: { [smiths]: { people: [], role: "editor" } } }));
   assert.deepEqual(readSpaces("alice", storage).families[smiths], { people: [] });
+  storage.setItem(spacesKey("alice"), JSON.stringify({ families: { [smiths]: { people: [], role: "admin" } } }));
+  assert.equal(keptRole(readSpaces("alice", storage), smiths), "admin");
   assert.equal(keptRole(keepContexts(old, [{ ...context(smiths, "The Smiths"), role: "owner" }]), smiths), "owner");
 });
 

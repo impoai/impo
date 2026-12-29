@@ -1,5 +1,10 @@
 package ai.impo.ui
 
+import ai.impo.data.*
+import ai.impo.interfaceLocale
+import ai.impo.appString
+import androidx.compose.ui.res.stringResource
+import ai.impo.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -36,7 +41,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ai.impo.data.*
 import kotlinx.coroutines.launch
 
 /** Phone first: country + number, then one SMS code for sign-in, sign-up and adding a number. */
@@ -53,23 +57,23 @@ import kotlinx.coroutines.launch
     when (state.step) {
         PhoneStep.Number -> {
             PhoneNumberField(region, digits, { region = it }, { digits = it }, idle)
-            PrimaryCapsule(if (state.busy) "Sending code…" else "Continue", { e164?.let { scope.launch { flow.sendCode(it) } } },
+            PrimaryCapsule(if (state.busy) stringResource(R.string.phone_sign_in_section_sending_code) else stringResource(R.string.common_continue), { e164?.let { scope.launch { flow.sendCode(it) } } },
                 Modifier.testTag("auth.phoneContinue"), enabled = idle && e164 != null)
         }
         PhoneStep.Code -> {
-            Text("Enter the code sent to ${PhoneNumbers.display(state.phone)}.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.phone_sign_in_section_enter_the_code_sent_to, PhoneNumbers.display(state.phone)), color = Muted, style = MaterialTheme.typography.bodySmall)
             CodeField(code, { entered ->
                 code = entered
                 if (entered.length == 6 && idle && state.codeSent) verify(entered)
             }, idle)
-            PrimaryCapsule(if (state.busy) "Verifying…" else "Verify", { verify(code) },
+            PrimaryCapsule(if (state.busy) stringResource(R.string.phone_sign_in_section_verifying) else stringResource(R.string.phone_sign_in_section_verify), { verify(code) },
                 Modifier.testTag("auth.phoneVerify"), enabled = idle && code.length == 6 && state.codeSent)
             // iOS: Resend and Change number share one row of small forest text actions.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ scope.launch { flow.resend() } }, Modifier.heightIn(min = 44.dp).testTag("auth.phoneResend"), enabled = idle,
-                    contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.textButtonColors(contentColor = Forest)) { Text("Resend code", style = MaterialTheme.typography.bodySmall) }
+                    contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.textButtonColors(contentColor = Forest)) { Text(stringResource(R.string.phone_sign_in_section_resend_code), style = MaterialTheme.typography.bodySmall) }
                 TextButton({ code = ""; flow.startOver() }, Modifier.heightIn(min = 44.dp), enabled = idle,
-                    contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.textButtonColors(contentColor = Forest)) { Text("Change number", style = MaterialTheme.typography.bodySmall) }
+                    contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.textButtonColors(contentColor = Forest)) { Text(stringResource(R.string.phone_sign_in_section_change_number), style = MaterialTheme.typography.bodySmall) }
             }
         }
         PhoneStep.Complete -> ImpoLoadingIndicator()
@@ -99,7 +103,7 @@ import kotlinx.coroutines.launch
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(country.flag, fontSize = 20.sp)
                     Text("+${country.dialCode}", style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"), color = Ink)
-                    Icon(ImpoIcons.ChevronDown, contentDescription = "Choose country, ${country.name}", tint = QuietIcon, modifier = Modifier.size(14.dp))
+                    Icon(ImpoIcons.ChevronDown, contentDescription = stringResource(R.string.phone_sign_in_section_choose_country_1_s, country.name), tint = QuietIcon, modifier = Modifier.size(14.dp))
                 }
                 VerticalDivider(Modifier.height(24.dp), color = colors.borderStrong)
                 Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
@@ -117,7 +121,7 @@ import kotlinx.coroutines.launch
                             field = if (kept == next.text) next else TextFieldValue(kept, TextRange(kept.length))
                             onDigits(kept)
                         }
-                    }, Modifier.fillMaxWidth().semantics { contentType = ContentType.PhoneNumber; contentDescription = "Phone number" }.testTag("auth.phone"),
+                    }, Modifier.fillMaxWidth().semantics { contentType = ContentType.PhoneNumber; contentDescription = appString(R.string.phone_sign_in_section_phone_number) }.testTag("auth.phone"),
                         enabled = enabled, singleLine = true, interactionSource = interaction, visualTransformation = grouping,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink), cursorBrush = SolidColor(colors.forest),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, autoCorrectEnabled = false))
@@ -153,18 +157,18 @@ internal fun positionAfterDigits(text: String, count: Int): Int {
 
 /** Search by name, ISO code or calling code; US and Canada first, then every country A–Z. */
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun CountryPicker(selected: String, choose: (String) -> Unit, dismiss: () -> Unit) {
-    val countries = remember { PhoneNumbers.countries() }
+@Composable internal fun CountryPicker(selected: String, choose: (String) -> Unit, dismiss: () -> Unit) {
+    val countries = remember { PhoneNumbers.countries(interfaceLocale()) }
     val pinned = remember(countries) { PhoneNumbers.pinned.mapNotNull { region -> countries.find { it.region == region } } }
     var query by remember { mutableStateOf("") }
     val matches = remember(query, countries) { PhoneNumbers.search(countries, query) }
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Paper, contentColor = Ink, modifier = Modifier.testTag("auth.countryPicker")) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Country or region", style = MaterialTheme.typography.titleMedium, color = Ink)
+            Text(stringResource(R.string.phone_sign_in_section_country_or_region), style = MaterialTheme.typography.titleMedium, color = Ink)
             val colors = LocalImpoColors.current
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("auth.countrySearch"), singleLine = true,
-                placeholder = { Text("Search countries", color = Muted) },
+                placeholder = { Text(stringResource(R.string.phone_sign_in_section_search_countries), color = Muted) },
                 leadingIcon = { Icon(ImpoIcons.Search, null, tint = Muted, modifier = Modifier.size(18.dp)) },
                 textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
@@ -178,7 +182,7 @@ internal fun positionAfterDigits(text: String, count: Int): Int {
             }
             items(matches, key = { it.region }) { CountryRow(it, it.region == selected) { choose(it.region) } }
             if (matches.isEmpty()) item(key = "empty") {
-                Text("No matches", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
+                Text(stringResource(R.string.phone_sign_in_section_no_matches), color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(20.dp))
             }
         }
     }
@@ -190,7 +194,7 @@ internal fun positionAfterDigits(text: String, count: Int): Int {
         Text(country.flag, fontSize = 22.sp)
         Text(country.name, style = MaterialTheme.typography.bodyLarge, color = Ink, modifier = Modifier.weight(1f))
         Text("+${country.dialCode}", style = MaterialTheme.typography.bodyMedium, color = Muted)
-        Box(Modifier.size(20.dp)) { if (selected) Icon(ImpoIcons.Check, "Selected", tint = LocalImpoColors.current.forest) }
+        Box(Modifier.size(20.dp)) { if (selected) Icon(ImpoIcons.Check, stringResource(R.string.phone_sign_in_section_selected), tint = LocalImpoColors.current.forest) }
     }
 }
 
@@ -199,7 +203,7 @@ internal fun positionAfterDigits(text: String, count: Int): Int {
     val colors = LocalImpoColors.current
     OutlinedTextField(code, { onCode(it.filter { char -> char.isDigit() }.take(6)) },
         Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics { contentType = ContentType.SmsOtpCode }.testTag("auth.phoneCode"),
-        enabled = enabled, singleLine = true, placeholder = { Text("000000", Modifier.fillMaxWidth(), color = Muted.copy(alpha = 0.5f),
+        enabled = enabled, singleLine = true, placeholder = { Text(stringResource(R.string.sign_in_verification_placeholder), Modifier.fillMaxWidth(), color = Muted.copy(alpha = 0.5f),
             textAlign = TextAlign.Center, letterSpacing = 8.sp, style = MaterialTheme.typography.titleLarge) },
         textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center, letterSpacing = 8.sp, color = Ink),
         shape = RoundedCornerShape(12.dp),
@@ -222,14 +226,14 @@ internal fun positionAfterDigits(text: String, count: Int): Int {
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (!prompt) TextButton(onClick = ::dismiss, enabled = !state.busy, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp).testTag("phone.notNow"),
-            colors = ButtonDefaults.textButtonColors(contentColor = Ink)) { Text("Cancel") }
+            colors = ButtonDefaults.textButtonColors(contentColor = Ink)) { Text(stringResource(R.string.common_cancel)) }
         else Spacer(Modifier.height(8.dp))
         BrandTile(64.dp)
-        PageHeading("Add your phone number")
-        Text("Sign in with it next time. We'll text you a code to confirm it.", color = Muted, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
+        PageHeading(stringResource(R.string.phone_sign_in_section_add_your_phone_number))
+        Text(stringResource(R.string.phone_sign_in_section_sign_in_with_it_next), color = Muted, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
         PhoneSignInSection(flow, enabled = true)
         // The prompt's way out sits under the main button, where a skip is expected.
         if (prompt) TextButton(onClick = ::dismiss, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("phone.notNow"),
-            colors = ButtonDefaults.textButtonColors(contentColor = Muted)) { Text("Not now", style = MaterialTheme.typography.bodyLarge) }
+            colors = ButtonDefaults.textButtonColors(contentColor = Muted)) { Text(stringResource(R.string.common_not_now), style = MaterialTheme.typography.bodyLarge) }
     }
 }

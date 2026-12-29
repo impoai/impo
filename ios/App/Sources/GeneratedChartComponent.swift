@@ -63,10 +63,10 @@ final class GeneratedChartComponent: Component, @preconcurrency ChartViewDelegat
         chart?.removeFromSuperview(); chart = nil
         let text = color("color", fallback: .label), grid = color("chart-grid-color", fallback: .separator)
         detail.textColor = text
-        guard let model else { detail.text = "Chart data is unavailable."; return }
-        guard model.count > 0 else { detail.text = "No chart data."; return }
+        guard let model else { detail.text = String(localized: "Chart data is unavailable."); return }
+        guard model.count > 0 else { detail.text = String(localized: "No chart data."); return }
         let circular = kind == "pie" || kind == "donut"
-        if circular && model.series[0].data.allSatisfy({ $0.value == 0 }) { detail.text = "No positive values to display."; return }
+        if circular && model.series[0].data.allSatisfy({ $0.value == 0 }) { detail.text = String(localized: "No positive values to display."); return }
         let colors = (1...8).map { color("chart-series-\($0)-color", fallback: .systemBlue) }
         let view: ChartViewBase
         if circular {
@@ -126,8 +126,8 @@ final class GeneratedChartComponent: Component, @preconcurrency ChartViewDelegat
         view.legend.textColor = text; view.legend.font = .preferredFont(forTextStyle: .caption2)
         view.legend.wordWrapEnabled = true; view.legend.drawInside = false
         view.legend.enabled = !circular || model.count <= 8
-        view.noDataText = "No chart data."; view.noDataTextColor = text; view.backgroundColor = .clear
-        view.accessibilityLabel = (properties["accessibility"] as? [String: Any])?["label"] as? String ?? "\(kind.capitalized) chart"
+        view.noDataText = String(localized: "No chart data."); view.noDataTextColor = text; view.backgroundColor = .clear
+        view.accessibilityLabel = (properties["accessibility"] as? [String: Any])?["label"] as? String ?? String(localized: "\(kind.capitalized) chart")
         view.accessibilityValue = model.series.enumerated().map { index, series in
             model.name(index) + ": " + series.data.enumerated().map { model.label($0.offset) + " " + Self.number($0.element.value) }.joined(separator: ", ")
         }.joined(separator: ". ")
@@ -143,7 +143,7 @@ final class GeneratedChartComponent: Component, @preconcurrency ChartViewDelegat
     }
     private func updateDetail() {
         guard let model, let selected, model.series.indices.contains(selected.series), model.series[selected.series].data.indices.contains(selected.point) else {
-            detail.text = "Tap a point to inspect its value."; return
+            detail.text = String(localized: "Tap a point to inspect its value."); return
         }
         detail.text = "\(model.name(selected.series)) · \(model.label(selected.point)): \(Self.number(model.series[selected.series].data[selected.point].value))"
     }

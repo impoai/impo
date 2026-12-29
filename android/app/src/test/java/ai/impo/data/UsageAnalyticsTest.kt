@@ -9,6 +9,8 @@ class UsageAnalyticsTest {
         assertEquals("main_chat", UsageAnalytics.screenName("chat"))
         assertEquals("conversation", UsageAnalytics.screenName("task/{id}"))
         assertEquals("connections", UsageAnalytics.screenName("connections/{toolkit}"))
+        assertEquals("rewind_detail", UsageAnalytics.screenName("echo-transcript/{id}?at={at}"))
+        assertNull(UsageAnalytics.screenName("echo-transcript/private-id?at=1764585727000"))
         assertNull(UsageAnalytics.screenName("task/private-id"))
         assertNull(UsageAnalytics.screenName("connections/user@example.com"))
         assertNull(UsageAnalytics.screenName("admin"))

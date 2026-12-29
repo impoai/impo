@@ -21,13 +21,15 @@ export function splitQuotedDraft(draft: string): {
   };
 }
 
-/** Remove block marks, retain inline Markdown, and collapse the quote into one line. */
 export function quotePreview(quote: string): string {
   return quote
     .split(/[\n\r\u000B\u000C\u0085\u2028\u2029]/)
     .map((line) =>
       line.replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)+/, "").trim(),
     )
-    .filter((line) => line && !line.startsWith("```"))
-    .join(" ");
+    .filter((line) => line && !/^(?:`{3,}|~{3,})/.test(line))
+    .join(" ")
+    .replace(/!?\[([^\]]*)\]\((?:[^()\n]|\([^()\n]*\))*\)|!?\[([^\]]*)\]\[[^\]]*\]/g,
+      (_match, label: string | undefined, reference: string | undefined) => label ?? reference ?? "")
+    .replace(/(\*\*\*|___|\*\*|__|~~|\*|_|`+)(?=\S)(.+?)(?<=\S)\1/g, "$2");
 }

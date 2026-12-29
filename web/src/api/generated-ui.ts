@@ -1,3 +1,4 @@
+import { t } from "../i18n/runtime";
 import {
   validateNativeUI,
   nativeCatalog,
@@ -61,7 +62,7 @@ const dataKey = (key: string) =>
   /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) &&
   !["__proto__", "prototype", "constructor"].includes(key);
 function requireValue(condition: unknown): asserts condition {
-  if (!condition) throw new Error("Unsupported interactive content");
+  if (!condition) throw new Error(t("generatedUi.unsupportedInteractiveContent"));
 }
 export function resolveValue<T extends Scalar>(
   value: Dynamic<T>,

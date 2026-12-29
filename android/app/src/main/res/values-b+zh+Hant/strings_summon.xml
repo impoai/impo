@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="summon_accessibility_on">已開啟</string>
+    <string name="summon_accessibility_off">已關閉</string>
+    <string name="summon_impo_mark">應諾</string>
+    <string name="chat_say_something_to_impo">跟應諾說點什麼…</string>
+</resources>

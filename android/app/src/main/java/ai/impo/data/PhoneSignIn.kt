@@ -1,10 +1,16 @@
 package ai.impo.data
 
+import ai.impo.userText
+import ai.impo.text
+import ai.impo.appString
+import ai.impo.R
+import ai.impo.AppLocale
+import ai.impo.BuildConfig
+import ai.impo.client.ChinaSms
 import com.clerk.api.Clerk
 import com.clerk.api.auth.types.VerificationType
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.serialization.ClerkResult
-import com.clerk.api.network.serialization.errorMessage
 import com.clerk.api.signin.SignIn
 import com.clerk.api.signin.sendCode
 import com.clerk.api.signin.verifyCode
@@ -32,14 +38,19 @@ internal interface PhoneSignInService {
     suspend fun activate(sessionId: String)
 }
 
-internal class ClerkPhoneSignInService(private val prepare: suspend () -> Unit) : PhoneSignInService {
+internal class ClerkPhoneSignInService(private val apiBaseUrl: String = BuildConfig.API_BASE_URL, private val prepare: suspend () -> Unit) : PhoneSignInService {
     private var signIn: SignIn? = null
     private var signUp: SignUp? = null
     private var phone = ""
+    private var china = false
 
     override suspend fun sendSignInCode(phone: String) {
         prepare()
-        signIn = null; signUp = null; this.phone = phone
+        signIn = null; signUp = null; china = false; this.phone = phone
+        if (ChinaSms.isChinaMobile(phone)) {
+            try { ChinaSms.sendSignInCode(apiBaseUrl, phone, language = AppLocale.language()); china = true; return }
+            catch (unavailable: ChinaSms.Unavailable) { }
+        }
         signIn = Clerk.auth.signInWithOtp { this.phone = phone }.phoneValueOrThrow()
     }
     override suspend fun sendSignUpCode(phone: String) {
@@ -48,28 +59,34 @@ internal class ClerkPhoneSignInService(private val prepare: suspend () -> Unit) 
         signUp = created.sendCode { this.phone = phone }.phoneValueOrThrow()
     }
     override suspend fun resend() {
+        if (china) { ChinaSms.sendSignInCode(apiBaseUrl, phone, language = AppLocale.language()); return }
         signIn?.let { signIn = it.sendCode { phone = this@ClerkPhoneSignInService.phone }.phoneValueOrThrow(); return }
         signUp?.let { signUp = it.sendCode { phone = this@ClerkPhoneSignInService.phone }.phoneValueOrThrow(); return }
-        error("Start signing in again.")
+        error(appString(R.string.phone_sign_in_start_signing_in_again))
     }
     override suspend fun verify(code: String): String {
+        if (china) {
+            val signedIn = Clerk.auth.signInWithTicket(ChinaSms.signInTicket(apiBaseUrl, phone, code, language = AppLocale.language())).phoneValueOrThrow()
+            if (signedIn.status != SignIn.Status.COMPLETE) error(appString(R.string.phone_sign_in_this_account_needs_another_verification))
+            return signedIn.createdSessionId ?: error(appString(R.string.phone_sign_in_sign_in_did_not_create))
+        }
         signIn?.let { attempt ->
             val verified = attempt.verifyCode(code).phoneValueOrThrow()
             signIn = verified
-            if (verified.status != SignIn.Status.COMPLETE) error("This account needs another verification step. Sign in with email instead.")
-            return verified.createdSessionId ?: error("Sign-in did not create a session. Please try again.")
+            if (verified.status != SignIn.Status.COMPLETE) error(appString(R.string.phone_sign_in_this_account_needs_another_verification))
+            return verified.createdSessionId ?: error(appString(R.string.phone_sign_in_sign_in_did_not_create))
         }
         signUp?.let { attempt ->
             val verified = attempt.verifyCode(code, VerificationType.PHONE).phoneValueOrThrow()
             signUp = verified
-            if (verified.status != SignUp.Status.COMPLETE) error("Sign-up needs more details. Continue with Apple or Google.")
-            return verified.createdSessionId ?: error("Sign-up did not create a session. Please try again.")
+            if (verified.status != SignUp.Status.COMPLETE) error(appString(R.string.phone_sign_in_sign_up_needs_more_details))
+            return verified.createdSessionId ?: error(appString(R.string.phone_sign_in_sign_up_did_not_create))
         }
-        error("Start signing in again.")
+        error(appString(R.string.phone_sign_in_start_signing_in_again))
     }
     override suspend fun activate(sessionId: String) {
         val session = Clerk.auth.setActive(sessionId).phoneValueOrThrow()
-        check(session.id == sessionId && Clerk.session?.id == sessionId && Clerk.user?.id == session.user?.id) { "Your session changed. Please sign in again." }
+        check(session.id == sessionId && Clerk.session?.id == sessionId && Clerk.user?.id == session.user?.id) { appString(R.string.phone_sign_in_your_session_changed_please_sign) }
     }
 }
 
@@ -77,9 +94,9 @@ internal fun <T : Any> ClerkResult<T, ClerkErrorResponse>.phoneValueOrThrow(): T
     is ClerkResult.Success -> value
     is ClerkResult.Failure -> when (error?.errors?.firstOrNull()?.code) {
         "form_identifier_not_found" -> throw PhoneNotRegistered()
-        "form_identifier_exists" -> throw IllegalStateException("This number already belongs to another Impo account.")
-        "sign_up_restricted_waitlist" -> throw IllegalStateException("Impo is in private beta. Join the waitlist at impo.ai.")
-        else -> throw IllegalStateException(errorMessage)
+        "form_identifier_exists" -> throw IllegalStateException(appString(R.string.phone_sign_in_this_number_already_belongs_to))
+        "sign_up_restricted_waitlist" -> throw IllegalStateException(appString(R.string.phone_sign_in_impo_is_in_private_beta))
+        else -> throw IllegalStateException(signInFailure(error))
     }
 }
 
@@ -96,7 +113,7 @@ internal fun normalizedPhone(input: String): String? {
 }
 
 internal fun normalizedPhoneOrThrow(input: String): String =
-    normalizedPhone(input) ?: error("Enter your phone number with its country code, like +1 555 123 4567.")
+    normalizedPhone(input) ?: error(appString(R.string.phone_sign_in_enter_your_phone_number_with))
 
 internal enum class PhoneStep { Number, Code, Complete }
 internal data class PhoneSignInState(
@@ -132,13 +149,13 @@ internal class PhoneSignInFlow(private val service: PhoneSignInService) : PhoneC
         mutable.update { it.copy(step = PhoneStep.Code, phone = phone, codeSent = true) }
     }
     override suspend fun resend() = perform {
-        check(state.value.step == PhoneStep.Code) { "Enter your phone number first." }
+        check(state.value.step == PhoneStep.Code) { appString(R.string.phone_sign_in_enter_your_phone_number_first) }
         service.resend()
         mutable.update { it.copy(codeSent = true) }
     }
     override suspend fun verify(code: String) = perform {
-        check(state.value.codeSent) { "Send a verification code first." }
-        require(code.trim().isNotEmpty()) { "Enter your verification code." }
+        check(state.value.codeSent) { appString(R.string.phone_sign_in_send_a_verification_code_first) }
+        require(code.trim().isNotEmpty()) { appString(R.string.phone_sign_in_enter_your_verification_code) }
         val sessionId = service.verify(code.trim())
         currentCoroutineContext().ensureActive()
         service.activate(sessionId)
@@ -149,7 +166,7 @@ internal class PhoneSignInFlow(private val service: PhoneSignInService) : PhoneC
         mutable.update { it.copy(busy = true, error = null) }
         try { operation() }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { mutable.update { it.copy(error = failure.message ?: "Couldn't sign in. Please try again.") } }
+        catch (failure: Exception) { mutable.update { it.copy(error = failure.userText(appString(R.string.phone_sign_in_couldnt_sign_in_please_try))) } }
         finally { mutable.update { it.copy(busy = false) } }
     }
 }

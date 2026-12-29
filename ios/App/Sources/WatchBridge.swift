@@ -2,6 +2,7 @@
 import Foundation
 import InstantClient
 import Observation
+import UIKit
 import UserNotifications
 import WatchConnectivity
 
@@ -69,8 +70,11 @@ final class WatchBridge: NSObject {
         let revision = previous["echoOwner"] as? String == owner
             ? (previous["watchOwnerRevision"] as? Double ?? Date().timeIntervalSince1970)
             : max(Date().timeIntervalSince1970, (previous["watchOwnerRevision"] as? Double ?? 0) + 0.001)
-        var context: [String: Any] = ["echoOwner": owner, "watchOwnerRevision": revision, "watchAuthReady": true, "planPro": model?.isPro ?? false, "watchDebugMode": debugMode,
+        var context: [String: Any] = ["echoOwner": owner, "watchOwnerRevision": revision, "watchAuthReady": true, "planPro": model?.personalRewindIsPro ?? false, "watchDebugMode": debugMode,
                                       "aiConsent": model?.aiConsent != false]
+        if let registration = PushNotifications.shared.watchRegistration(for: owner) {
+            context["watchPushRegistration"] = registration
+        }
         if let latest = try? questionStore?.records(owner: owner).first,
            let status = try? questionStore?.status(id: latest.id, owner: owner) {
             context.merge(status.metadata) { _, new in new }
@@ -141,12 +145,28 @@ final class WatchBridge: NSObject {
         let center = UNUserNotificationCenter.current()
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Start Rewind from your watch"
-        content.body = "Notification launch regression test."
+        content.title = String(localized: "Start Rewind from your watch")
+        content.body = String(localized: "Notification launch regression test.")
         try? await center.add(UNNotificationRequest(identifier: "impo.notification-test", content: content,
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: 15, repeats: false)))
     }
     #endif
+}
+
+extension WatchBridge {
+    fileprivate func openFromWatch(_ handoff: WatchMessageHandoff) async -> String {
+        if UIApplication.shared.applicationState == .active {
+            PushNotifications.shared.watchMessage = handoff
+            return "opened"
+        }
+        let content = UNMutableNotificationContent()
+        content.title = ProductName.current
+        content.body = String(localized: "Tap to read the message from your watch.")
+        content.userInfo = ["localAlert": "watchMessage", WatchMessageHandoff.messageKey: handoff.payload]
+        let request = UNNotificationRequest(identifier: "watch.message", content: content, trigger: nil)
+        do { try await UNUserNotificationCenter.current().add(request); return "opened" }
+        catch { return "failed" }
+    }
 }
 
 extension WatchBridge: WCSessionDelegate {
@@ -199,6 +219,11 @@ extension WatchBridge: WCSessionDelegate {
             }
             return
         }
+        if let payload = message[WatchMessageHandoff.messageKey] as? [String: Any], let handoff = WatchMessageHandoff(payload: payload) {
+            let reply = WatchQuestionReply(replyHandler)
+            Task { @MainActor in reply.send(["status": await self.openFromWatch(handoff)]) }
+            return
+        }
         if let chunk = WatchQuestionChunk(metadata: message) {
             do {
                 if let record = try questionStore?.receive(chunk), let owner = record.question.owner,
@@ -212,7 +237,7 @@ extension WatchBridge: WCSessionDelegate {
             }
             return
         }
-        replyHandler(["status": "unavailable", "notice": "Update Impo on your watch to send voice messages."])
+        replyHandler(["status": "unavailable", "notice": String(localized: "Update Impo on your watch to send voice messages.")])
     }
 }
 

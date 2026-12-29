@@ -1832,6 +1832,724 @@
           }
         }
       ]
+    },
+    {
+      "name": "a stream keeps the fields that only a read gives",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Hi",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z",
+              "trace": {
+                "turnId": "t1",
+                "submissionId": "s1"
+              }
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Hi th",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "streaming",
+                "text": "Hi th"
+              }
+            ],
+            "fields": {
+              "a1": [
+                "trace"
+              ]
+            }
+          }
+        },
+        {
+          "event": "streamEnded",
+          "submissionId": "s1",
+          "outcome": "broken",
+          "effects": [
+            {
+              "type": "refresh",
+              "reason": "stream-broken"
+            }
+          ]
+        },
+        {
+          "event": "readStarted",
+          "read": "r2"
+        },
+        {
+          "event": "pageRead",
+          "read": "r2",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Hi there",
+              "status": "completed",
+              "createdAt": "2026-10-25T19:36:27.626Z",
+              "trace": {
+                "turnId": "t1",
+                "submissionId": "s1"
+              },
+              "usage": {
+                "model": "test-model",
+                "inputTokens": 1200,
+                "cachedInputTokens": 800,
+                "outputTokens": 100,
+                "reasoningTokens": 20,
+                "credits": 2,
+                "costUsd": 0.02
+              }
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Hi there"
+              }
+            ],
+            "fields": {
+              "a1": [
+                "trace",
+                "usage"
+              ]
+            }
+          }
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:30.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Hi there",
+            "parts": [],
+            "status": "completed",
+            "finished": true
+          }
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Hi there"
+              }
+            ],
+            "fields": {
+              "a1": [
+                "trace",
+                "usage"
+              ]
+            },
+            "active": [],
+            "working": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "a card from a read stays while its stream replays",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Opening",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z",
+              "parts": [
+                {
+                  "type": "dynamic-tool",
+                  "toolName": "impo_browser",
+                  "toolCallId": "call-1",
+                  "state": "output-available",
+                  "input": {
+                    "action": "open",
+                    "url": "https://example.com"
+                  },
+                  "output": {
+                    "kind": "browser",
+                    "browserId": "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10",
+                    "title": "Example"
+                  }
+                }
+              ]
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "cards": {
+              "a1": [
+                "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10"
+              ]
+            },
+            "parts": {
+              "a1": [
+                "dynamic-tool"
+              ]
+            }
+          }
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Opening",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "streaming",
+                "text": "Opening"
+              }
+            ],
+            "cards": {
+              "a1": [
+                "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10"
+              ]
+            },
+            "parts": {
+              "a1": [
+                "dynamic-tool"
+              ]
+            }
+          }
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:29.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Opening",
+            "parts": [
+              {
+                "type": "dynamic-tool",
+                "toolName": "impo_browser",
+                "toolCallId": "call-1",
+                "state": "output-available",
+                "input": {
+                  "action": "open",
+                  "url": "https://example.com"
+                },
+                "output": {
+                  "kind": "browser",
+                  "browserId": "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10",
+                  "title": "Example"
+                }
+              }
+            ],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "cards": {
+              "a1": [
+                "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10"
+              ]
+            },
+            "parts": {
+              "a1": [
+                "dynamic-tool"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a replayed call never goes back to an earlier state",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Opening",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z",
+              "parts": [
+                {
+                  "type": "dynamic-tool",
+                  "toolName": "impo_browser",
+                  "toolCallId": "call-1",
+                  "state": "output-available",
+                  "input": {
+                    "action": "open",
+                    "url": "https://example.com"
+                  },
+                  "output": {
+                    "kind": "browser",
+                    "browserId": "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10",
+                    "title": "Example"
+                  }
+                }
+              ]
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Opening",
+            "parts": [
+              {
+                "type": "dynamic-tool",
+                "toolName": "impo_browser",
+                "toolCallId": "call-1",
+                "state": "input-streaming",
+                "input": {
+                  "action": "open",
+                  "url": "https://example.com"
+                }
+              }
+            ],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "cards": {
+              "a1": [
+                "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10"
+              ]
+            },
+            "parts": {
+              "a1": [
+                "dynamic-tool"
+              ]
+            }
+          }
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:29.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Opening",
+            "parts": [
+              {
+                "type": "dynamic-tool",
+                "toolName": "impo_browser",
+                "toolCallId": "call-1",
+                "state": "input-available",
+                "input": {
+                  "action": "open",
+                  "url": "https://example.com"
+                }
+              }
+            ],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "cards": {
+              "a1": [
+                "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10"
+              ]
+            },
+            "parts": {
+              "a1": [
+                "dynamic-tool"
+              ]
+            }
+          }
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:30.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Opening done",
+            "parts": [
+              {
+                "type": "dynamic-tool",
+                "toolName": "impo_browser",
+                "toolCallId": "call-1",
+                "state": "output-available",
+                "input": {
+                  "action": "open",
+                  "url": "https://example.com"
+                },
+                "output": {
+                  "kind": "browser",
+                  "browserId": "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10",
+                  "title": "Example"
+                }
+              }
+            ],
+            "status": "completed",
+            "finished": true
+          }
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Opening done"
+              }
+            ],
+            "cards": {
+              "a1": [
+                "0b9f3c1e-6f0a-4c56-9b1d-3f1f2a7c9e10"
+              ]
+            },
+            "parts": {
+              "a1": [
+                "dynamic-tool"
+              ]
+            },
+            "active": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a file and a product set from a read stay while their stream replays",
+      "steps": [
+        {
+          "event": "readStarted",
+          "read": "r1"
+        },
+        {
+          "event": "pageRead",
+          "read": "r1",
+          "messages": [
+            {
+              "id": "a1",
+              "role": "assistant",
+              "sequence": 2,
+              "text": "Here",
+              "status": "streaming",
+              "createdAt": "2026-10-25T19:36:27.626Z",
+              "parts": [
+                {
+                  "type": "data-instant-file",
+                  "data": {
+                    "schemaVersion": 1,
+                    "fileId": "f1",
+                    "name": "first.jpg",
+                    "mediaType": "image/jpeg",
+                    "sizeBytes": 1024
+                  }
+                },
+                {
+                  "type": "data-impo-products",
+                  "data": {
+                    "schemaVersion": 1,
+                    "selectionId": "set-1",
+                    "productIds": [
+                      "gid://shopify/Product/1"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "activeSubmissions": [
+            {
+              "submissionId": "s1",
+              "messageId": "u1",
+              "status": "running"
+            }
+          ],
+          "effects": [
+            {
+              "type": "subscribe",
+              "submissionId": "s1"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "files": {
+              "a1": [
+                "first.jpg"
+              ]
+            },
+            "products": {
+              "a1": [
+                "set-1"
+              ]
+            }
+          }
+        },
+        {
+          "event": "streamOpened",
+          "submissionId": "s1"
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:28.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Here",
+            "parts": [],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "streaming",
+                "text": "Here"
+              }
+            ],
+            "files": {
+              "a1": [
+                "first.jpg"
+              ]
+            },
+            "products": {
+              "a1": [
+                "set-1"
+              ]
+            }
+          }
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:29.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Here",
+            "parts": [
+              {
+                "type": "data-instant-file",
+                "data": {
+                  "schemaVersion": 1,
+                  "fileId": "f1",
+                  "name": "first-streamed.jpg",
+                  "mediaType": "image/jpeg",
+                  "sizeBytes": 1024
+                }
+              }
+            ],
+            "status": "running",
+            "finished": false
+          }
+        },
+        {
+          "expect": {
+            "files": {
+              "a1": [
+                "first-streamed.jpg"
+              ]
+            },
+            "products": {
+              "a1": [
+                "set-1"
+              ]
+            }
+          }
+        },
+        {
+          "event": "streamUpdated",
+          "submissionId": "s1",
+          "now": "2026-10-25T19:36:30.000Z",
+          "snapshot": {
+            "messageId": "a1",
+            "text": "Here you are",
+            "parts": [
+              {
+                "type": "data-instant-file",
+                "data": {
+                  "schemaVersion": 1,
+                  "fileId": "f1",
+                  "name": "first-streamed.jpg",
+                  "mediaType": "image/jpeg",
+                  "sizeBytes": 1024
+                }
+              },
+              {
+                "type": "data-impo-products",
+                "data": {
+                  "schemaVersion": 1,
+                  "selectionId": "set-1",
+                  "productIds": [
+                    "gid://shopify/Product/1"
+                  ]
+                }
+              },
+              {
+                "type": "data-instant-file",
+                "data": {
+                  "schemaVersion": 1,
+                  "fileId": "f2",
+                  "name": "second.jpg",
+                  "mediaType": "image/jpeg",
+                  "sizeBytes": 1024
+                }
+              }
+            ],
+            "status": "completed",
+            "finished": true
+          }
+        },
+        {
+          "expect": {
+            "messages": [
+              {
+                "id": "a1",
+                "status": "completed",
+                "text": "Here you are"
+              }
+            ],
+            "files": {
+              "a1": [
+                "first-streamed.jpg",
+                "second.jpg"
+              ]
+            },
+            "products": {
+              "a1": [
+                "set-1"
+              ]
+            },
+            "active": []
+          }
+        }
+      ]
     }
   ]
 }

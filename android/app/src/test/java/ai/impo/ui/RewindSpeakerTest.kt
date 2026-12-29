@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RewindSpeakerTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private fun source(speaker: String?) = EchoNoteSource(
         id = "record:u1", recordingId = "record", speaker = speaker, isSelf = false,
         excludedFromMemory = false, text = "Speech", startedAt = "2026-11-05T10:00:00Z",

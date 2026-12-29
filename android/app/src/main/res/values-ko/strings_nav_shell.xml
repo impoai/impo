@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_shell_chat">채팅</string>
+    <string name="nav_shell_more">더 보기</string>
+    <string name="nav_shell_search_groups">그룹 검색</string>
+    <string name="nav_shell_join_with_code">초대 코드로 참여</string>
+    <string name="nav_shell_create_or_join">서클 만들기 또는 참여하기</string>
+    <string name="nav_shell_just_you">나만</string>
+    <string name="nav_shell_just_you_and_1">나와 %1$s만</string>
+    <string name="nav_shell_people_with_agent_2">%1$s · %2$s과(와) 함께</string>
+    <string name="nav_shell_with_agent_1">에이전트: %1$s</string>
+    <string name="nav_shell_me_detail">계정, 알림, 언어</string>
+    <string name="nav_shell_me_settings">내 설정</string>
+    <string name="nav_shell_groups">그룹</string>
+    <string name="nav_shell_clear_search">검색어 지우기</string>
+    <string name="nav_shell_no_matching_groups">일치하는 그룹이 없어요</string>
+    <string name="nav_shell_group_invitations">서클 초대</string>
+    <string name="nav_shell_back_to_groups">그룹 목록으로 돌아가기</string>
+    <string name="nav_shell_members_invite">멤버 및 초대</string>
+    <string name="nav_shell_agent_settings">에이전트 설정</string>
+    <string name="nav_shell_rewind_recording">Rewind 녹음 중</string>
+    <string name="nav_shell_agent_working_1">%1$s이(가) 작업을 처리하고 있어요</string>
+    <string name="nav_shell_one_task_running_1">작업 1개 실행 중 · %1$s</string>
+    <string name="nav_shell_tasks_running_2">작업 %1$d개 실행 중 · %2$s</string>
+    <string name="nav_shell_new_task_replies_1">작업 새 답변 · %1$s</string>
+    <string name="nav_shell_agent_settings_1">%1$s 설정</string>
+    <string name="nav_shell_sign_in_failed">로그인하지 못했어요. 다시 시도하세요.</string>
+    <string name="nav_shell_app_language">앱 언어</string>
+    <string name="nav_shell_app_language_name">한국어</string>
+    <string name="nav_shell_app_language_footer">Impo 화면의 언어를 변경해요.</string>
+    <string name="nav_shell_app_language_footer_phone">Impo 화면은 이 휴대전화의 언어를 사용해요. 휴대전화 설정에서 변경하세요.</string>
+    <string name="nav_shell_no_invites">초대 없음</string>
+    <string name="nav_shell_reply_language">답변 언어</string>
+    <string name="nav_shell_reply_language_detail">에이전트가 답변할 때 사용하는 언어예요.</string>
+    <string name="nav_shell_also_understands">이해하는 언어</string>
+    <string name="nav_shell_also_understands_detail">음성 입력이 이 언어도 인식해요.</string>
+    <string name="nav_shell_personal_region_detail">이 설정은 개인 에이전트에 적용돼요. 지역과 시간대는 날짜, 숫자, 모먼트에 사용돼요.</string>
+    <string name="nav_shell_location_sets_city">요청할 때 개인 에이전트의 도시를 설정하고, Rewind가 켜져 있는 동안 Rewind에 장소를 추가해요. 좌표는 내 휴대전화에만 남아요.</string>
+    <string name="nav_shell_invite_to_start_chatting">채팅을 시작하려면 사람을 초대하세요.</string>
+    <string name="nav_shell_agent_speaking">Impo가 말하는 중</string>
+    <string name="nav_shell_minimize_rewind_controls">Rewind 컨트롤 최소화</string>
+    <string name="nav_shell_expand_rewind_controls">Rewind 컨트롤 펼치기</string>
+</resources>

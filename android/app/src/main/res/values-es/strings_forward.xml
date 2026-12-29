@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forward_action">Reenviar</string>
+    <string name="forward_to">Reenviar a</string>
+    <string name="forward_my_impo">Mi Impo</string>
+    <string name="forward_selected_count">%1$d seleccionados</string>
+    <string name="forward_message_count">%1$d mensajes</string>
+    <string name="forward_delete_title">¿Eliminar %1$d mensajes?</string>
+    <string name="forward_delete_one_title">¿Eliminar este mensaje?</string>
+    <string name="forward_delete_body">Tras eliminarlos, nadie podrá ver estos mensajes.</string>
+    <string name="forward_failed">No se pudo reenviar. Inténtalo de nuevo.</string>
+    <string name="forward_files_dropped">Solo se añadieron los primeros 8 archivos.</string>
+    <string name="forward_limit">Puedes reenviar hasta 30 mensajes a la vez.</string>
+    <string name="forward_forwarding">Reenviando…</string>
+    <string name="forward_opening">Abriendo…</string>
+    <string name="forward_sent_to">Enviado a %1$s</string>
+    <string name="forward_continue_my_impo">Continuar en Mi Impo</string>
+    <string name="group_picture_title">Imagen del círculo</string>
+    <string name="group_picture_faces">Usar fotos de los miembros</string>
+    <string name="group_picture_change">Cambiar la imagen del círculo</string>
+    <string name="group_picture_invalid">No se pudo usar esta imagen. Elige otra.</string>
+    <string name="group_picture_files">Explorar archivos</string>
+</resources>

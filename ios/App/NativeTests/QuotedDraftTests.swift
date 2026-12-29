@@ -1,4 +1,5 @@
 import XCTest
+import InstantClient
 @testable import Instant
 
 /// The composer shows a draft's leading quote in a bar and edits only the text under it; the draft it sends is unchanged.
@@ -35,9 +36,35 @@ final class QuotedDraftTests: XCTestCase {
         XCTAssertEqual(QuotedDraft.preview("**Sue's pitch list**\nSue wrote at 11:31 AM"), "**Sue's pitch list** Sue wrote at 11:31 AM")
     }
 
+    func testMessagePreviewKeepsOnlyTheQuotedWords() {
+        XCTAssertEqual(QuotedDraft.messagePreview("## **Launch plan**\n- __Today__\n> *Open* [the guide](https://example.com) and run `check`."),
+                       "Launch plan Today Open the guide and run check.")
+    }
+
+    func testReplyPhonesSkipCodeMathAndExistingLinks() {
+        let source = "# 📞 +44 (20) 7946 0958\n\n> **(021) 6512-0008**\n\n`13900001111` $4008208820$ [13900001111](https://example.com)\n\n    13900001111\n\n热线 4008208820"
+        let links = ReplyPhoneLinks(source)
+        XCTAssertEqual(links.matches.map(\.link.text), ["+44 (20) 7946 0958", "(021) 6512-0008", "4008208820"])
+        for match in links.matches {
+            XCTAssertEqual((source as NSString).substring(with: match.range), match.link.text)
+        }
+        let augmented = links.markdown(source)
+        XCTAssertEqual(augmented.contacts.count, 3)
+        XCTAssertTrue(augmented.text.contains("`13900001111` $4008208820$ [13900001111](https://example.com)"))
+        XCTAssertTrue(augmented.text.contains("\n    13900001111\n"))
+    }
+
     func testRemovingTheQuoteKeepsTheText() {
         let quoted = QuotedDraft(replyDraft(quote: "A reply", draft: "my note"))
         XCTAssertEqual(QuotedDraft(quoted.body).quote, nil)
         XCTAssertEqual(quoted.body, "my note")
+    }
+
+    func testSummonDraftKeepsTheQuotedMemberMessageSeparateFromTheQuestion() {
+        let draft = QuotedDraft(replyDraft(quote: "Dinner is at seven.", draft: ""))
+        let sent = draft.with(body: "What should we bring?")
+        let bubble = MessageQuote.message(sent)
+        XCTAssertEqual(bubble.quote, "Dinner is at seven.")
+        XCTAssertEqual(bubble.body, "What should we bring?")
     }
 }

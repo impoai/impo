@@ -44,6 +44,10 @@ function render(props: Parameters<typeof OwnerSwitch>[0], open?: string, role: "
   const owner = {
     owner: open,
     switchTo: () => {},
+    joinFamily: () => {},
+    dropFamily: () => {},
+    keepMemberships: () => {},
+    setNewCircle: () => {},
     showNotice: () => {},
     dismissNotice: () => {},
     spaces: noSpaces,
@@ -77,10 +81,11 @@ test("Main Chat's switch stays on the bar's centre; the sidebar's is the same ro
   // The same look: the agent's picture, its name and the chevron; no mark for the other space, on the picture or in
   // the label.
   for (const html of [bar, sidebar]) {
-    assert.match(html, /class="owner-switch-name">impo</);
+    assert.doesNotMatch(html, /aria-haspopup|aria-expanded/, "a button that opens the Spaces page, not a menu");
+    assert.match(html, /class="owner-switch-name">Impo</);
     assert.match(html, /owner-switch-chevron/);
     assert.doesNotMatch(html, /owner-switch-dot|space-unread-dot/);
-    assert.match(html, /aria-label="Personal, only you, with impo"/);
+    assert.match(html, /aria-label="Impo"/);
   }
 });
 
@@ -89,10 +94,10 @@ test("a sidebar folded to icons draws the picture only, with no mark; the name s
   assert.doesNotMatch(html, /owner-switch-name/);
   assert.doesNotMatch(html, /owner-switch-chevron/);
   assert.doesNotMatch(html, /owner-switch-dot|space-unread-dot/);
-  assert.match(html, /aria-label="Personal, only you, with impo"/);
+  assert.match(html, /aria-label="Impo"/);
 });
 
-test("Other spaces in the sidebar's header is its own button, apart from the switch, and opens the same menu", () => {
+test("Other spaces in the sidebar's header is its own button, apart from the switch, and opens the Spaces page", () => {
   const html = render({ align: "start", otherSpaces: 3 });
   assert.match(html, /data-testid="other-spaces"/);
   assert.match(html, /class="other-spaces-region"/);
@@ -101,26 +106,33 @@ test("Other spaces in the sidebar's header is its own button, apart from the swi
   assert.doesNotMatch(html, /owner-switch-picture|owner-switch-name/);
   assert.doesNotMatch(html, /switch-start|switch-region/);
   assert.equal(render({ align: "start", otherSpaces: 0 }), "");
+  assert.equal(render({ align: "start", otherSpaces: "none" }), "");
+  const dot = render({ align: "start", otherSpaces: "dot" });
+  assert.match(dot, /data-testid="other-spaces"/);
+  assert.match(dot, /data-testid="other-spaces-dot"/);
+  assert.match(dot, /aria-label="New posts in other spaces"/);
+  assert.doesNotMatch(dot, /class="unread-count"/);
   assert.match(render({ align: "start" }), /data-testid="sidebar-switch"/);
 });
 
-test("the Family owner has the group settings button right after the switch, in the bar and the sidebar's header", () => {
-  for (const props of [{}, { align: "start" as const }]) {
-    const html = render(props, smiths, "owner");
-    assert.match(html, /class="switch-unit"/);
-    assert.match(html, /data-testid="owner-settings"/);
-    assert.match(html, /Group settings/);
-    const switchAt = html.search(/data-testid="(owner|sidebar)-switch"/);
-    assert.ok(switchAt >= 0, "the switch is drawn");
-    assert.ok(html.indexOf("</button>", switchAt) < html.indexOf('data-testid="owner-settings"'), "after the switch, not in it");
+test("every member of an open Family has the Group info button right after the switch, in the bar and the sidebar's header", () => {
+  for (const role of ["owner", "member"] as const) {
+    for (const props of [{}, { align: "start" as const }]) {
+      const html = render(props, smiths, role);
+      assert.match(html, /class="switch-unit"/);
+      assert.match(html, /data-testid="owner-settings"/);
+      assert.match(html, /Group info/);
+      const switchAt = html.search(/data-testid="(owner|sidebar)-switch"/);
+      assert.ok(switchAt >= 0, "the switch is drawn");
+      assert.ok(html.indexOf("</button>", switchAt) < html.indexOf('data-testid="owner-settings"'), "after the switch, not in it");
+    }
   }
   assert.doesNotMatch(render({ align: "start", collapsed: true }, smiths, "owner"), /owner-settings/);
   assert.doesNotMatch(render({ align: "start", otherSpaces: 3 }, smiths, "owner"), /owner-settings/);
 });
 
-test("a member, and anyone in Personal, has no group settings button", () => {
+test("Personal has no Group info button", () => {
   for (const props of [{}, { align: "start" as const }]) {
-    assert.doesNotMatch(render(props, smiths, "member"), /owner-settings|Group settings/);
-    assert.doesNotMatch(render(props, undefined, "owner"), /owner-settings|Group settings/);
+    assert.doesNotMatch(render(props, undefined, "owner"), /owner-settings|Group info/);
   }
 });

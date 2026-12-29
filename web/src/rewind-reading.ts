@@ -1,4 +1,5 @@
 import type { NoteSource } from "./EchoNotes";
+import { interfaceNumber } from "./i18n/runtime";
 
 /** Elapsed recording time. Model input audio is a separate measurement. */
 export function recordingDuration(startedAt: string, endedAt?: string | null): string | undefined {
@@ -7,9 +8,11 @@ export function recordingDuration(startedAt: string, endedAt?: string | null): s
   if (!Number.isFinite(milliseconds) || milliseconds < 0) return;
   const seconds = Math.floor(milliseconds / 1000);
   const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
-  if (hours) return `${hours}h${minutes ? ` ${minutes}m` : ""}`;
-  if (minutes) return `${minutes}m${seconds % 60 ? ` ${seconds % 60}s` : ""}`;
-  return `${seconds}s`;
+  const part = (value: number, unit: string) =>
+    interfaceNumber(value, { style: "unit", unit, unitDisplay: "narrow" });
+  if (hours) return part(hours, "hour") + (minutes ? " " + part(minutes, "minute") : "");
+  if (minutes) return part(minutes, "minute") + (seconds % 60 ? " " + part(seconds % 60, "second") : "");
+  return part(seconds, "second");
 }
 
 export interface TranscriptParagraph {

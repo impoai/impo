@@ -1,3 +1,4 @@
+import { t } from "./i18n/runtime";
 import { useState } from "react";
 import { ArrowUpRight, Smartphone } from "lucide-react";
 import { Button, HStack, VStack } from "./ui";
@@ -17,25 +18,23 @@ export function BrowserRewindNotice() {
         aria-labelledby="rewind-recording-title"
       >
         <VStack gap={2}>
-          <h2 id="rewind-recording-title">Record in the Impo app.</h2>
+          <h2 id="rewind-recording-title">{t("browserRewindNotice.recordImpoApp")}</h2>
           <p>
-            Rewind recording requires the Impo app for Mac, iPhone or Android.
-            Recording is not available in this browser.
+            {t("browserRewindNotice.rewindRecordingRequiresImpoApp")}
           </p>
           <p className="muted">
-            Sign in with the same account to read your synced Rewinds, summaries
-            and transcripts here.
+            {t("browserRewindNotice.signWithSameAccountRead")}
           </p>
         </VStack>
         <HStack gap={3} wrap="wrap">
           <Button
-            label="Get Impo for Mac"
+            label={t("browserRewindNotice.getImpoMac")}
             href="https://impo.ai/mac.dmg"
             variant="secondary"
             endContent={<ArrowUpRight />}
           />
           <Button
-            label="Get Impo on your phone"
+            label={t("browserRewindNotice.getImpoYourPhone")}
             variant="secondary"
             icon={<Smartphone />}
             onClick={() => setPhoneApps(true)}

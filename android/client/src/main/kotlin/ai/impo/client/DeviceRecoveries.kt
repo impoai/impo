@@ -110,7 +110,7 @@ class FileDeviceRecoveryCommandStore(private val directory: File) : DeviceRecove
 
 data class DeviceRecoveryState(
     val recoveries: List<DeviceRecovery> = emptyList(), val loaded: Boolean = false, val loading: Boolean = false,
-    val busy: Set<String> = emptySet(), val error: String? = null, val actionErrors: Map<String, String> = emptyMap(),
+    val busy: Set<String> = emptySet(), val error: ClientNotice? = null, val actionErrors: Map<String, ClientNotice> = emptyMap(),
     val unconfirmed: Set<String> = emptySet(),
 )
 
@@ -151,17 +151,17 @@ class DeviceRecoverySession(
             }
             if (endedUnconfirmed) { reloadHistory(); checkAccount() }
         } catch (cancelled: CancellationException) { throw cancelled }
-          catch (error: Exception) { checkAccount(); mutable.update { it.copy(error = message(error, "Device requests couldn't refresh. Try again.")) } }
+          catch (error: Exception) { checkAccount(); mutable.update { it.copy(error = ClientNotice.from(error, ClientNotice.Local.DeviceRefreshFailed)) } }
         finally { mutable.update { it.copy(loading = false) } }
     }
     suspend fun continueReading(id: String) = action(id) {
-        val row = mutable.value.recoveries.firstOrNull { it.id == id } ?: throw ProtocolException("Refresh this device request before continuing.")
+        val row = mutable.value.recoveries.firstOrNull { it.id == id } ?: throw ClientNoticeException(ClientNotice.Local.DeviceRequestMissing)
         val unconfirmed = reconcileCommand(row)
         if (row.status == "running" && unconfirmed == null) return@action
-        check(row.status == "pending" || (row.status == "running" && unconfirmed != null)) { "This request has already changed. Refresh its status." }
+        if (row.status != "pending" && !(row.status == "running" && unconfirmed != null)) throw ClientNoticeException(ClientNotice.Local.DeviceRequestChanged)
         val deviceId = prepareDevice(row)
         checkAccount()
-        check(deviceId == row.deviceId) { "Open Impo on the device that received this request to continue." }
+        if (deviceId != row.deviceId) throw ClientNoticeException(ClientNotice.Local.DeviceOpenRequired)
         // A reconciled timeout may return to pending after an accepted attempt.
         // Uncertain retries retain that attempt's key; the next explicit attempt gets a new one.
         val requestId = unconfirmed?.clientMessageId ?: commands.requestId(accountId, "$id/${row.submissionId ?: "initial"}")
@@ -201,12 +201,8 @@ class DeviceRecoverySession(
         mutable.update { it.copy(busy = it.busy + id, actionErrors = it.actionErrors - id) }
         try { operation(); checkAccount() }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { checkAccount(); mutable.update { it.copy(actionErrors = it.actionErrors + (id to message(error, "Couldn't update this request. Try again."))) } }
+        catch (error: Exception) { checkAccount(); mutable.update { it.copy(actionErrors = it.actionErrors + (id to ClientNotice.from(error, ClientNotice.Local.DeviceUpdateFailed))) } }
         finally { mutable.update { it.copy(busy = it.busy - id) } }
     }
     private fun replace(row: DeviceRecovery) { mutable.update { it.copy(recoveries = it.recoveries.map { old -> if (old.id == row.id) row else old }) } }
-    private fun message(error: Exception, fallback: String) = when (error) {
-        is ApiException, is IllegalStateException, is ProtocolException -> error.message ?: fallback
-        else -> fallback
-    }
 }

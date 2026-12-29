@@ -23,22 +23,24 @@ struct ClerkPasswordSignInService: PasswordSignInService {
         if refresh { _ = try await Clerk.shared.refreshClient() }
         if Clerk.shared.session == nil {
             let matches = (Clerk.shared.client?.activeSessions ?? []).filter {
-                $0.user?.emailAddresses.contains(where: { $0.emailAddress.caseInsensitiveCompare(email) == .orderedSame }) == true
+                !OfflineSignOut.shared.blocks($0.id)
+                    && $0.user?.emailAddresses.contains(where: { $0.emailAddress.caseInsensitiveCompare(email) == .orderedSame }) == true
             }
             if matches.count == 1, let session = matches.first {
                 try await Clerk.shared.auth.setActive(sessionId: session.id)
             }
         }
-        guard Clerk.shared.session?.status == .active, let user = Clerk.shared.user else { return false }
+        guard let session = Clerk.shared.session, session.status == .active, let user = Clerk.shared.user,
+              !OfflineSignOut.shared.blocks(session.id) else { return false }
         guard user.emailAddresses.contains(where: { $0.emailAddress.caseInsensitiveCompare(email) == .orderedSame }) else {
-            throw PasswordSignInError("Another account is signed in. Cancel and choose Use another account.")
+            throw PasswordSignInError(String(localized: "Another account is signed in. Cancel and choose Use another account."))
         }
         return true
     }
 
     func start(email: String, password: String?) async throws -> SignIn {
-        guard ClerkConfig.isConfigured else { throw PasswordSignInError("Sign-in is unavailable in this build.") }
-        try await AppModel.loadClerkIfNeeded()
+        guard ClerkConfig.isConfigured else { throw PasswordSignInError(String(localized: "Sign-in is unavailable in this build.")) }
+        try await OfflineSignOut.shared.prepareSignIn()
         if let password { return try await Clerk.shared.auth.signInWithPassword(identifier: email, password: password) }
         return try await Clerk.shared.auth.signIn(email)
     }
@@ -53,7 +55,7 @@ struct ClerkPasswordSignInService: PasswordSignInService {
             if secondFactor { try await signIn.sendMfaPhoneCode(phoneNumberId: factor.phoneNumberId) }
             else { try await signIn.sendPhoneCode(phoneNumberId: factor.phoneNumberId) }
         case .totp, .backupCode: signIn
-        default: throw PasswordSignInError("Use Apple or Google to sign in to this account.")
+        default: throw PasswordSignInError(String(localized: "Use Apple or Google to sign in to this account."))
         }
     }
 
@@ -65,7 +67,7 @@ struct ClerkPasswordSignInService: PasswordSignInService {
         case .phoneCode: type = .phoneCode
         case .totp: type = .totp
         case .backupCode: type = .backupCode
-        default: throw PasswordSignInError("Choose another verification method.")
+        default: throw PasswordSignInError(String(localized: "Choose another verification method."))
         }
         return try await signIn.verifyMfaCode(code, type: type)
     }
@@ -108,10 +110,10 @@ final class PasswordSignInFlow {
 
     var codeHelp: String {
         switch factor?.strategy {
-        case .totp: "Enter the code from your authenticator app."
-        case .backupCode: "Enter one of your unused backup codes."
-        case .phoneCode: "Enter the code sent to \(factor?.safeIdentifier ?? "your phone")."
-        default: "Enter the code sent to \(factor?.safeIdentifier ?? "your email")."
+        case .totp: String(localized: "Enter the code from your authenticator app.")
+        case .backupCode: String(localized: "Enter one of your unused backup codes.")
+        case .phoneCode: String(localized: "Enter the code sent to \(factor?.safeIdentifier ?? String(localized: "your phone")).")
+        default: String(localized: "Enter the code sent to \(factor?.safeIdentifier ?? String(localized: "your email")).")
         }
     }
     var canResend: Bool { factor?.strategy != .totp && factor?.strategy != .backupCode }
@@ -123,7 +125,7 @@ final class PasswordSignInFlow {
     func signIn(email: String, password: String) async {
         await perform {
             let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !email.isEmpty, !password.isEmpty else { throw PasswordSignInError("Enter your email and password.") }
+            guard !email.isEmpty, !password.isEmpty else { throw PasswordSignInError(String(localized: "Enter your email and password.")) }
             if try await self.resume(email: email) { return }
             do {
                 let attempt = try await self.service.start(email: email, password: password)
@@ -155,11 +157,11 @@ final class PasswordSignInFlow {
     func sendReset(email: String) async {
         await perform {
             let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !email.isEmpty else { throw PasswordSignInError("Enter your account email.") }
+            guard !email.isEmpty else { throw PasswordSignInError(String(localized: "Enter your account email.")) }
             let attempt = try await self.service.start(email: email, password: nil)
             self.signIn = attempt
             guard let reset = attempt.supportedFirstFactors?.first(where: { $0.strategy == .resetPasswordEmailCode }) else {
-                throw PasswordSignInError("This account has no password to reset. Continue with Apple or Google.")
+                throw PasswordSignInError(String(localized: "This account has no password to reset. Continue with Apple or Google."))
             }
             self.secondFactor = false
             self.factors = [reset]
@@ -177,10 +179,10 @@ final class PasswordSignInFlow {
     func verify(code: String) async {
         await perform {
             guard let attempt = self.signIn, let factor = self.factor, self.codeSent else {
-                throw PasswordSignInError("Send a verification code first.")
+                throw PasswordSignInError(String(localized: "Send a verification code first."))
             }
             let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !code.isEmpty else { throw PasswordSignInError("Enter your verification code.") }
+            guard !code.isEmpty else { throw PasswordSignInError(String(localized: "Enter your verification code.")) }
             let verified = try await self.service.verify(attempt, code: code, factor: factor, secondFactor: self.secondFactor)
             try await self.advance(verified)
         }
@@ -189,7 +191,7 @@ final class PasswordSignInFlow {
     func reset(password: String) async {
         await perform {
             guard let attempt = self.signIn, self.step == .newPassword else { return }
-            guard !password.isEmpty else { throw PasswordSignInError("Enter a new password.") }
+            guard !password.isEmpty else { throw PasswordSignInError(String(localized: "Enter a new password.")) }
             let updated = try await self.service.resetPassword(attempt, password: password)
             try await self.advance(updated)
         }
@@ -201,7 +203,7 @@ final class PasswordSignInFlow {
         defer { busy = false }
         do { try await operation() }
         catch is CancellationError { }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = SignInErrors.message(error) }
     }
 
     private func prepare(_ factor: Factor) async throws {
@@ -216,7 +218,7 @@ final class PasswordSignInFlow {
         signIn = attempt
         switch attempt.status {
         case .complete:
-            guard let sessionID = attempt.createdSessionId else { throw PasswordSignInError("Sign-in did not create a session. Please try again.") }
+            guard let sessionID = attempt.createdSessionId else { throw PasswordSignInError(String(localized: "Sign-in did not create a session. Please try again.")) }
             try await service.activate(sessionID: sessionID)
             try await onComplete()
             step = .complete
@@ -226,9 +228,9 @@ final class PasswordSignInFlow {
             let available = (secondFactor ? attempt.supportedSecondFactors : attempt.supportedFirstFactors) ?? []
             let strategies: [FactorStrategy] = secondFactor ? [.totp, .emailCode, .phoneCode, .backupCode] : [.emailCode, .phoneCode]
             factors = strategies.flatMap { strategy in available.filter { $0.strategy == strategy } }
-            guard let first = factors.first else { throw PasswordSignInError("Use Apple or Google to sign in to this account.") }
+            guard let first = factors.first else { throw PasswordSignInError(String(localized: "Use Apple or Google to sign in to this account.")) }
             try await prepare(first)
-        default: throw PasswordSignInError("Sign-in could not finish. Please try again or continue with Apple or Google.")
+        default: throw PasswordSignInError(String(localized: "Sign-in could not finish. Please try again or continue with Apple or Google."))
         }
     }
 }
@@ -236,10 +238,36 @@ final class PasswordSignInFlow {
 extension Factor {
     var passwordFlowLabel: String {
         switch strategy {
-        case .totp: "Authenticator app"
-        case .backupCode: "Backup code"
-        case .phoneCode: "Text message"
-        default: "Email code"
+        case .totp: String(localized: "Authenticator app")
+        case .backupCode: String(localized: "Backup code")
+        case .phoneCode: String(localized: "Text message")
+        default: String(localized: "Email code")
+        }
+    }
+}
+
+
+enum SignInErrors {
+    static func message(_ error: Error) -> String {
+        if let signInError = error as? PasswordSignInError { return signInError.message }
+        guard let clerkError = error as? ClerkAPIError else {
+            return String(localized: "Couldn't sign in. Check your details and try again.")
+        }
+        switch clerkError.code {
+        case "form_code_incorrect":
+            return String(localized: "That code isn't right. Check it and try again.")
+        case "verification_expired", "form_code_expired":
+            return String(localized: "This verification code has expired. Request a new code and try again.")
+        case "form_password_incorrect":
+            return String(localized: "That password isn't right. Check it and try again.")
+        case "form_identifier_not_found":
+            return String(localized: "No account was found for these sign-in details.")
+        case "too_many_requests":
+            return String(localized: "Too many tries. Wait a few minutes, then try again.")
+        case "unsupported_country_code":
+            return String(localized: "Text codes aren't available in this country.")
+        default:
+            return String(localized: "Couldn't sign in. Check your details and try again.")
         }
     }
 }

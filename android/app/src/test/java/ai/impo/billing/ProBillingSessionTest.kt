@@ -12,6 +12,7 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProBillingSessionTest {
+    @get:org.junit.Rule val translations: org.junit.rules.TestRule = ai.impo.TestAppCatalog()
     private class Store : PlayStore {
         var rows = emptyList<PlayPurchase>()
         var queries = 0
@@ -25,17 +26,33 @@ class ProBillingSessionTest {
         var failure = false
         /** The server's refusal for a purchase another Impo account holds. */
         var owned: String? = null
+        var refused: ApiException? = null
         var wait: CompletableDeferred<Unit>? = null
+        var statusGate: CompletableDeferred<Unit>? = null
+        var statusFailure = false
         val submitted = mutableListOf<String>()
         val applied = mutableListOf<AccountPlan>()
-        override suspend fun status() = GoogleBillingStatus(available, "impo-alice", plan)
+        override suspend fun status(): GoogleBillingStatus {
+            statusGate?.await()
+            if (statusFailure) throw IllegalStateException("offline")
+            return GoogleBillingStatus(available, "impo-alice", plan)
+        }
         override suspend fun submit(token: String): AccountPlan {
             submitted += token; wait?.await()
             if (failure) throw IllegalStateException("Confirmation unavailable")
             owned?.let { throw ApiException(409, "subscription_owned_elsewhere", it) }
+            refused?.let { throw it }
             return AccountPlan("pro", store = "google")
         }
         override suspend fun apply(plan: AccountPlan) { applied += plan; this.plan = plan }
+    }
+    @Test fun theKeptPlanShowsAtOnceAndAPurchaseStillAsksTheServerFirst() = runTest {
+        val account = Account().apply { plan = AccountPlan("pro", store = "google") }
+        val session = ProBillingSession(Store(), account, kept = AccountPlan("free")) { true }
+        assertEquals("the kept plan, before any answer", AccountPlan("free"), session.state.value.plan)
+        session.purchase { fail("The server says Pro now: no charge on the kept Free") }
+        assertTrue(session.state.value.plan!!.isPro)
+        assertEquals(listOf(AccountPlan("pro", store = "google")), account.applied)
     }
     @Test fun appleSubscriberNeverLaunchesAnotherPurchase() = runTest {
         val account = Account().apply { plan = AccountPlan("pro", store = "apple") }
@@ -88,6 +105,37 @@ class ProBillingSessionTest {
         runCurrent(); current = false; account.wait!!.complete(Unit); job.join()
         assertTrue(account.applied.none { it.isPro })
     }
+    @Test fun aPlanConfirmedOnAnotherRailWinsOverAReadThatWasOnItsWay() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val account = Account().apply { statusGate = gate }
+        val session = ProBillingSession(Store(), account, kept = AccountPlan("free")) { true }
+        val buying = launch { session.purchase { fail("The other rail made this account Pro: no second charge") } }
+        runCurrent()
+        val web = AccountPlan("pro", store = "stripe")
+        session.accept(web)
+        assertEquals(web, session.state.value.plan)
+        gate.complete(Unit); buying.join()
+        assertEquals("the older Free answer does not replace it", web, session.state.value.plan)
+        assertEquals(listOf(web), account.applied)
+
+        account.statusGate = null; account.plan = AccountPlan("free")
+        session.refresh()
+        assertEquals("a read that starts later is the newer one", AccountPlan("free"), session.state.value.plan)
+        val other = ProBillingSession(Store(), Account()) { false }
+        other.accept(web)
+        assertNull("another login's plan is never shown", other.state.value.plan)
+    }
+    @Test fun aRefusedTestPurchaseShowsTheServerMessage() = runTest {
+        val account = Account().apply { refused = ApiException(403, "sandbox_purchase_not_allowed", "This was a test purchase. It does not unlock Impo Pro on this account, and nothing was charged.") }
+        val store = Store().apply { rows = listOf(PlayPurchase("test-token", "impo-alice", false)) }
+        val session = ProBillingSession(store, account) { true }
+        session.refresh(true)
+        assertEquals("This was a test purchase. It does not unlock Impo Pro on this account, and nothing was charged.", session.state.value.error)
+        assertFalse(account.plan.isPro)
+        account.refused = ApiException(500, "internal_error", "Database password rejected")
+        session.refresh(true)
+        assertEquals("Couldn't confirm your subscription with Impo. Please try Restore purchases.", session.state.value.error)
+    }
     @Test fun unavailableServerCannotLaunchACharge() = runTest {
         val account = Account().apply { available = false }; val store = Store()
         val session = ProBillingSession(store, account) { true }
@@ -101,5 +149,30 @@ class ProBillingSessionTest {
         assertEquals("impo-alice", owner); assertEquals("$19.99", session.state.value.offer?.price)
         session.storeResult(cancelled = true)
         assertNull(session.state.value.error)
+    }
+    @Test fun readingThePlanPageIsNotBusyAndSubscribeStillChecksFirst() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val account = Account().apply { statusGate = gate }
+        val session = ProBillingSession(Store(), account, kept = AccountPlan("free")) { true }
+        val opening = launch { session.open() }
+        runCurrent()
+        assertFalse("Subscribe and Restore stay usable while the plan is read", session.state.value.busy)
+        assertEquals(AccountPlan("free"), session.state.value.plan)
+        gate.complete(Unit); opening.join()
+        assertFalse(session.state.value.busy)
+        assertEquals(ProOffer("$19.99"), session.state.value.offer)
+
+        account.statusFailure = true
+        session.open()
+        assertNull("a failed read while a plan is known shows no error", session.state.value.error)
+        assertFalse(session.state.value.busy)
+        val unknown = ProBillingSession(Store(), account) { true }
+        unknown.open()
+        assertNotNull("with no plan known the failure shows, with a retry", unknown.state.value.error)
+
+        account.statusFailure = false; account.plan = AccountPlan("pro", store = "google")
+        val stale = ProBillingSession(Store(), account, kept = AccountPlan("free")) { true }
+        stale.purchase { fail("Subscribe asks the server first: no charge for someone already on Pro") }
+        assertTrue(stale.state.value.plan!!.isPro)
     }
 }

@@ -1,5 +1,11 @@
+import { t } from "./i18n/runtime";
+import { unreadReply } from "./api/task-result";
 /** Pure rules of contracts/read-state.md, shared by the hooks and the views. */
-import { terminal, type Brief, type Message } from "./api/types";
+import type { Brief, Message } from "./api/types";
+import type { SyncGap, SyncSpace } from "./api/message-sync-types";
+import { familyContexts, type OwnerContext } from "./family";
+import { decodeActivityAt, mergeGroupActivity, type GroupActivity } from "./group-activity";
+import { decodeLastMessage, type LastMessage } from "./space-last-message";
 
 export interface ReadState {
   mainChat: {
@@ -26,6 +32,7 @@ export interface SessionUnread {
   unread: boolean;
   /** Unread chat items in the session, 1…100 (contracts/read-state.md, Unread count). */
   unreadCount: number;
+  newestUnreadSeq?: number;
 }
 export interface ReadStateAnswer extends UnreadAnswer {
   mainChat?: ReadState["mainChat"];
@@ -54,6 +61,10 @@ export interface SpaceUnread {
   ownerId: string;
   chatUnread: number;
   todayNew: boolean;
+  lastActivityAt?: string | null;
+  lastMessage?: LastMessage | null;
+  muted?: boolean;
+  mentioned?: boolean;
 }
 /**
  * What the account keeps of every space: the last `spaces` and `sessions` lists, each space's Main Chat as far as
@@ -69,6 +80,8 @@ export interface AccountUnread {
   /** The app icon badge; undefined while no answer said it. */
   appBadge: number | undefined;
   sessionsRead?: boolean;
+  groupContexts?: OwnerContext[];
+  groupActivity?: GroupActivity;
 }
 /** The fields of `GET /read-state` and `PUT /read-state/today` that the account keeps. */
 export interface UnreadAnswer {
@@ -79,6 +92,18 @@ export interface UnreadAnswer {
 /** The key a space's Main Chat is kept under: Personal, or a Family by its ownerId. */
 export const spaceKey = (owner: string | undefined) =>
   owner ? owner.toLowerCase() : "personal";
+
+export function spaceLastMessages(spaces: SpaceUnread[] | undefined, contexts: OwnerContext[] | undefined) {
+  const messages = new Map<string, LastMessage | null>();
+  for (const context of contexts ?? []) {
+    const last = decodeLastMessage(context.lastMessage);
+    if (last !== undefined) messages.set(spaceKey(context.kind === "personal" ? undefined : context.ownerId), last);
+  }
+  spaces?.forEach((space, index) => {
+    if (space.lastMessage !== undefined) messages.set(spaceKey(index === 0 ? undefined : space.ownerId), space.lastMessage);
+  });
+  return messages;
+}
 
 const count = (value: unknown) =>
   typeof value === "number" && Number.isInteger(value) && value >= 0
@@ -91,11 +116,19 @@ export function decodeSpaces(value: unknown): SpaceUnread[] {
   const seen = new Set<string>();
   return value.flatMap((entry) => {
     if (!entry || typeof entry !== "object") return [];
-    const { ownerId, chatUnread, todayNew } = entry as Record<string, unknown>;
+    const { ownerId, chatUnread, todayNew, lastActivityAt, lastMessage, muted, mentioned } = entry as Record<string, unknown>;
     if (typeof ownerId !== "string" || !ownerId) return [];
     if (seen.has(ownerId.toLowerCase())) return [];
     seen.add(ownerId.toLowerCase());
-    return [{ ownerId, chatUnread: count(chatUnread) ?? 0, todayNew: todayNew === true }];
+    const activity = decodeActivityAt(lastActivityAt);
+    const preview = decodeLastMessage(lastMessage);
+    return [{
+      ownerId, chatUnread: count(chatUnread) ?? 0, todayNew: todayNew === true,
+      ...(activity !== undefined ? { lastActivityAt: activity } : {}),
+      ...(preview !== undefined ? { lastMessage: preview } : {}),
+      ...(muted === true ? { muted: true } : {}),
+      ...(mentioned === true ? { mentioned: true } : {}),
+    }];
   });
 }
 /** The answer's `appBadge`: unread chat in every space. Today never counts in it (contracts/read-state.md, App badge). */
@@ -160,14 +193,31 @@ export function unreadFromRead(
   const mainChats = { ...kept?.mainChats };
   if (merged.mainChat.conversationId)
     mainChats[spaceKey(owner)] = merged.mainChat.conversationId;
+  const previousPreviews = new Map(kept?.spaces.map((space) => [space.ownerId.toLowerCase(), space.lastMessage]));
+  const spaces = decodeSpaces(answer.spaces).map((space) => {
+    const previous = previousPreviews.get(space.ownerId.toLowerCase());
+    return space.lastMessage === undefined && previous !== undefined ? { ...space, lastMessage: previous } : space;
+  });
+  const groupActivity = mergeGroupActivity(kept?.groupActivity, spaces.slice(1));
   const unread: AccountUnread = {
-    spaces: decodeSpaces(answer.spaces),
+    ...kept,
+    spaces,
     sessions: merged.sessions,
     mainChats,
     appBadge: decodeAppBadge(answer),
     sessionsRead: true,
+    ...(groupActivity ? { groupActivity } : {}),
   };
   return withOpenSpace(unread, owner, merged);
+}
+
+export function unreadWithContexts(kept: AccountUnread | undefined, contexts: OwnerContext[]): AccountUnread {
+  const groupActivity = mergeGroupActivity(kept?.groupActivity, familyContexts(contexts));
+  return {
+    ...(kept ?? noAccountUnread),
+    groupContexts: contexts,
+    ...(groupActivity ? { groupActivity } : {}),
+  };
 }
 
 /**
@@ -213,16 +263,12 @@ export function spaceMark(space: SpaceUnread | undefined): SpaceMark {
   if (!space) return undefined;
   return countMark(space.chatUnread) ?? (space.todayNew ? { kind: "dot" } : undefined);
 }
-/** What a row's accessibility label adds for its mark. */
-export const spaceMarkLabel = (mark: SpaceMark) =>
-  mark?.kind === "count"
-    ? `${mark.count} unread messages`
-    : mark
-      ? "New posts in Moments"
-      : undefined;
 /** What a session's or Main Chat's accessibility label adds for its count. */
 export const countLabel = (mark: SpaceMark) =>
-  mark?.kind === "count" ? `${mark.count} unread messages` : undefined;
+  mark?.kind === "count" ? t("readStateLogic.unreadMessages", { count: mark.count }) : undefined;
+/** What a row's accessibility label adds for its mark. */
+export const spaceMarkLabel = (mark: SpaceMark) =>
+  mark?.kind === "dot" ? t("readStateLogic.newPostsMoments") : countLabel(mark);
 
 /**
  * The open space's Main Chat and Today marks while its own read has not answered yet (a switch): from the kept
@@ -272,24 +318,13 @@ export class OneAtATime<T> {
 }
 
 const unreadMessage = (message: Message, lastReadSequence: number) =>
-  (message.role === "assistant" ||
+  (unreadReply(message) ||
     (message.role === "user" && message.author?.self === false)) &&
   (message.status === "completed" || message.status === "failed") &&
   message.sequence > lastReadSequence;
 
 export function sessionUnread(messages: Message[], lastReadSequence: number) {
   return messages.some((m) => unreadMessage(m, lastReadSequence));
-}
-
-/** The highest finished sequence among the messages that have been on screen. */
-export function readThrough(messages: Message[], seen: Iterable<number>) {
-  const finished = new Set(
-    messages.filter((m) => terminal(m.status)).map((m) => m.sequence),
-  );
-  let highest = 0;
-  for (const sequence of seen)
-    if (finished.has(sequence)) highest = Math.max(highest, sequence);
-  return highest;
 }
 
 export const MAX_OLDER_PAGES_TO_FIRST_UNREAD = 3;
@@ -315,14 +350,26 @@ export function unreadAnchor(
   return { kind: "message", id: messages[index]!.id, index };
 }
 
-export type OpeningAnchor = UnreadAnchor | { kind: "wait" };
+export type OpeningAnchor = UnreadAnchor | { kind: "wait" } | { kind: "seek"; after: number; gap?: SyncGap };
 export function openingAnchor(
   messages: Message[],
   lastReadSequence: number,
   hasOlder: boolean,
   olderPagesLoaded: number,
   catchingUp: boolean,
+  gaps?: readonly SyncGap[],
+  checkedAfter?: number,
 ): OpeningAnchor {
+  if (gaps && lastReadSequence !== NOTHING_UNREAD) {
+    const index = messages.findIndex((message) => unreadMessage(message, lastReadSequence));
+    const first = messages[index];
+    const until = first?.sequence ?? Number.MAX_SAFE_INTEGER;
+    const gap = gaps.find((item) => item.beforeSequence > lastReadSequence + 1 && item.afterSequence < until - 1);
+    if (hasOlder && checkedAfter !== lastReadSequence && (messages[0]?.sequence ?? 0) > lastReadSequence + 1 &&
+        (!gap || gap.afterSequence > lastReadSequence)) return { kind: "seek", after: lastReadSequence };
+    if (gap) return { kind: "seek", after: Math.max(lastReadSequence, gap.afterSequence), gap };
+    return first ? { kind: "message", id: first.id, index } : { kind: "wait" };
+  }
   const anchor = unreadAnchor(
     messages,
     lastReadSequence,
@@ -456,7 +503,7 @@ export function decodeSessions(value: unknown): SessionUnread[] {
   const seen = new Set<string>();
   return value.flatMap((entry) => {
     if (!entry || typeof entry !== "object") return [];
-    const { sessionId, ownerId, taskId, place, lastReadSeq, unread, unreadCount } =
+    const { sessionId, ownerId, taskId, place, lastReadSeq, unread, unreadCount, newestUnreadSeq } =
       entry as Record<string, unknown>;
     const seq = count(lastReadSeq);
     if (typeof sessionId !== "string" || !sessionId || seq === undefined)
@@ -464,6 +511,7 @@ export function decodeSessions(value: unknown): SessionUnread[] {
     if (seen.has(sessionKey(sessionId))) return [];
     seen.add(sessionKey(sessionId));
     const items = count(unreadCount) ?? 0;
+    const newest = count(newestUnreadSeq);
     return [
       {
         sessionId,
@@ -473,9 +521,57 @@ export function decodeSessions(value: unknown): SessionUnread[] {
         lastReadSeq: seq,
         unread: unread === true || items > 0,
         unreadCount: items,
+        ...(newest !== undefined ? { newestUnreadSeq: newest } : {}),
       },
     ];
   });
+}
+
+export type PendingReadEntries = Readonly<Record<string, number>>;
+
+export function pendingCount(lastRead: number, unreadCount: number, newestUnread: number | undefined, pending: number | undefined): number {
+  if (pending === undefined || pending <= lastRead || newestUnread === undefined) return unreadCount;
+  return newestUnread <= pending ? 0 : Math.min(unreadCount, newestUnread - pending);
+}
+
+export function withPendingSessions<T extends Pick<SessionUnread, "sessionId" | "lastReadSeq" | "unreadCount" | "newestUnreadSeq">>(
+  sessions: T[],
+  pending: PendingReadEntries,
+): T[] {
+  if (!Object.keys(pending).length) return sessions;
+  return sessions.flatMap((row) => {
+    const entry = pending[sessionKey(row.sessionId)];
+    if (entry === undefined || entry <= row.lastReadSeq) return [row];
+    const unreadCount = pendingCount(row.lastReadSeq, row.unreadCount, row.newestUnreadSeq, entry);
+    return unreadCount > 0 ? [{ ...row, lastReadSeq: entry, unreadCount }] : [];
+  });
+}
+
+export function withPendingInventory<T extends { conversationId: string | null; lastReadSequence: number; unreadCount: number; newestUnreadSequence?: number }>(
+  spaces: readonly T[],
+  pending: PendingReadEntries,
+): readonly T[] {
+  if (!Object.keys(pending).length) return spaces;
+  return spaces.map((space) => {
+    const entry = space.conversationId ? pending[sessionKey(space.conversationId)] : undefined;
+    if (entry === undefined || entry <= space.lastReadSequence) return space;
+    return { ...space, lastReadSequence: entry,
+      unreadCount: pendingCount(space.lastReadSequence, space.unreadCount, space.newestUnreadSequence, entry) };
+  });
+}
+
+export function withPendingReadState(state: ReadState, pending: PendingReadEntries): ReadState {
+  if (!Object.keys(pending).length) return state;
+  const cursors = { ...state.cursors };
+  for (const [key, seq] of Object.entries(pending)) cursors[key] = Math.max(cursors[key] ?? 0, seq);
+  const sessions = withPendingSessions(state.sessions, pending);
+  const main = state.mainChat.conversationId;
+  const entry = main ? pending[sessionKey(main)] : undefined;
+  const mainChat = main && entry !== undefined && entry > state.mainChat.lastReadSequence
+    ? { ...state.mainChat, lastReadSequence: entry,
+        hasUnread: state.mainChat.hasUnread && (sessionOf(sessions, main) !== undefined || !sessionOf(state.sessions, main)) }
+    : state.mainChat;
+  return { ...state, cursors, sessions, mainChat };
 }
 
 export const sessionOf = (
@@ -489,6 +585,14 @@ export const sessionOfTask = (
 ) => (taskId ? sessions.find((row) => sameSession(row.taskId, taskId)) : undefined);
 
 export const NOTHING_UNREAD = Number.MAX_SAFE_INTEGER;
+
+export function mainChatOpeningCursor(space: SyncSpace | undefined, state: ReadState | undefined, pending: number | undefined) {
+  if (!space?.conversationId) return;
+  const known = state?.cursors[sessionKey(space.conversationId)] ?? 0;
+  const cursor = Math.max(space.lastReadSequence, known, pending ?? 0);
+  return pendingCount(space.lastReadSequence, space.unreadCount, space.newestUnreadSequence, cursor) > 0
+    ? cursor : NOTHING_UNREAD;
+}
 
 export function sessionCursor(
   state: ReadState | undefined,
@@ -587,33 +691,6 @@ export function sessionReadAnswer(
   };
 }
 
-export function undoSessionRead(
-  current: ReadState,
-  read: SessionRead,
-  before: ReadState,
-): ReadState {
-  const key = sessionKey(read.sessionId);
-  if (current.cursors[key] !== read.seq) return current;
-  const cursors = { ...current.cursors };
-  if (before.cursors[key] === undefined) delete cursors[key];
-  else cursors[key] = before.cursors[key];
-  const row = sessionOf(before.sessions, read.sessionId);
-  const main =
-    sameSession(current.mainChat.conversationId, read.sessionId) &&
-    sameSession(before.mainChat.conversationId, read.sessionId);
-  return {
-    ...current,
-    cursors,
-    sessions: [
-      ...current.sessions.filter(
-        (kept) => !sameSession(kept.sessionId, read.sessionId),
-      ),
-      ...(row ? [row] : []),
-    ],
-    mainChat: main ? before.mainChat : current.mainChat,
-  };
-}
-
 export function unreadAfterSessionRead(
   kept: AccountUnread | undefined,
   appBadge: unknown,
@@ -644,6 +721,7 @@ export interface Marks {
   gadgets: number;
   conversations: number;
   otherSpaces: number;
+  otherSpacesNew: boolean;
   sidebar: number;
   total: number;
   spaces: Record<string, number>;
@@ -664,16 +742,27 @@ export function marks({
   open,
   spaces,
   sessions,
+  todayNew = [],
+  muted = [],
 }: {
   open: string | undefined;
   spaces: readonly string[];
   sessions: readonly MarkSession[];
+  todayNew?: readonly string[];
+  muted?: readonly string[];
 }): Marks {
+  const other = (space: string) => !open || !sameSpace(space, open);
+  const silenced = (space: string) => muted.some((id) => sameSpace(id, space));
+  let mutedOpen = 0;
   const result: Marks = {
     mainChat: 0,
     gadgets: 0,
     conversations: 0,
     otherSpaces: 0,
+    otherSpacesNew: todayNew.some((id) => {
+      const space = spaces.find((candidate) => sameSpace(candidate, id));
+      return space !== undefined && other(space) && !silenced(space);
+    }),
     sidebar: 0,
     total: 0,
     spaces: Object.fromEntries(spaces.map((id) => [id, 0])),
@@ -690,14 +779,24 @@ export function marks({
     result.sessions[row.sessionId] = items;
     result.spaces[space] = (result.spaces[space] ?? 0) + items;
     const place = placeOf(row);
-    if (!open || !sameSpace(space, open)) result.otherSpaces += items;
+    if (!other(space) && silenced(space)) mutedOpen += items;
+    if (other(space)) result.otherSpaces += silenced(space) ? 0 : items;
     else if (place === "mainChat") result.mainChat += items;
     else if (place === "gadget") result.gadgets += items;
     else result.conversations += items;
   }
   result.sidebar = result.gadgets + result.conversations + result.otherSpaces;
-  result.total = result.mainChat + result.sidebar;
+  result.total = result.mainChat + result.sidebar - mutedOpen;
   return result;
+}
+
+export function mainChatMarks(open: string | undefined, spaces: readonly SpaceUnread[], sessions: readonly MarkSession[]) {
+  return marks({
+    open,
+    spaces: spaces.map((space) => space.ownerId),
+    sessions: sessions.filter((row) => placeOf(row) === "mainChat"),
+    muted: spaces.filter((space) => space.muted).map((space) => space.ownerId),
+  });
 }
 
 export function accountMarks(
@@ -707,22 +806,39 @@ export function accountMarks(
 ): Marks | undefined {
   if (!kept?.sessionsRead && !live) return undefined;
   const spaces = kept?.spaces ?? [];
-  return marks({
-    open: spaceOf(spaces, owner)?.ownerId,
-    spaces: spaces.map((space) => space.ownerId),
-    sessions: live ?? kept?.sessions ?? [],
-  });
+  return mainChatMarks(spaceOf(spaces, owner)?.ownerId, spaces, live ?? kept?.sessions ?? []);
+}
+
+export type ControlMark = "none" | "dot" | number;
+
+export const controlMark = (count: number, dot: boolean): ControlMark =>
+  count > 0 ? count : dot ? "dot" : "none";
+
+export const otherSpacesMark = (counts: Marks | undefined): ControlMark =>
+  controlMark(counts?.otherSpaces ?? 0, !!counts?.otherSpacesNew);
+
+const holdsDot = (counts: Marks | undefined, moreDot: boolean) =>
+  otherSpacesMark(counts) !== "none" || moreDot;
+
+export const sidebarButtonMark = (counts: Marks | undefined, moreDot: boolean): ControlMark =>
+  controlMark(counts?.sidebar ?? 0, holdsDot(counts, moreDot));
+
+export const expandButtonMark = (counts: Marks | undefined, moreDot: boolean): ControlMark =>
+  controlMark((counts?.conversations ?? 0) + (counts?.otherSpaces ?? 0), holdsDot(counts, moreDot));
+
+export function controlMarkLabel(label: string, mark: ControlMark): string {
+  if (typeof mark === "number") return `${label}, ${mark} unread messages`;
+  return mark === "dot" ? `${label}, new items` : label;
 }
 
 export const appBadgeOf = (
-  kept: AccountUnread | undefined,
+  _kept: AccountUnread | undefined,
   counts: Marks | undefined,
-) => counts?.total ?? kept?.appBadge;
+) => counts?.total;
 
 export function spaceRowMark(
   space: SpaceUnread | undefined,
   counts: Marks | undefined,
 ): SpaceMark {
-  if (!space || !counts) return spaceMark(space);
-  return spaceMark({ ...space, chatUnread: counts.spaces[space.ownerId] ?? 0 });
+  return space && counts ? countMark(counts.spaces[space.ownerId] ?? 0) : undefined;
 }

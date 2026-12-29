@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_too_large">This video is %1$s MB after compression. The limit is 200 MB. Trim the video or send it in parts.</string>
+    <string name="video_would_be_too_large">This video would be about %1$s MB after compression. The limit is 200 MB. Trim the video or send it in parts.</string>
+    <string name="video_remove_to_send">Remove the video to send your message without it.</string>
+    <string name="video_cant_send">Can\'t send this video</string>
+    <string name="video_reading">Reading video…</string>
+    <string name="video_preparing_progress">Preparing video… %1$s</string>
+    <string name="video_uploading_progress">Uploading video… %1$s</string>
+    <string name="video_couldnt_use">Couldn\'t use that video. Choose it again.</string>
+    <string name="video_preparing">Preparing video</string>
+    <string name="video_tile">Video, %1$s</string>
+    <string name="video_play">Play video %1$d of %2$d, %3$s</string>
+    <string name="video_save_failed">Couldn\'t save this video to Photos.</string>
+    <string name="video_save_denied">Allow Impo to add to Photos in Settings to save videos.</string>
+    <string name="video_download_failed">Couldn\'t download this video. Check your connection and try again.</string>
+    <string name="video_play_failed">Couldn\'t play this video.</string>
+    <string name="video_check_connection">Check your connection and try again.</string>
+    <string name="video_loading">Loading video…</string>
+    <string name="camera_take_photo">Take photo</string>
+    <string name="camera_record_video">Record video</string>
+    <string name="group_list_kind_video">[Video]</string>
+    <string name="group_info_chat_files">Images and files</string>
+</resources>

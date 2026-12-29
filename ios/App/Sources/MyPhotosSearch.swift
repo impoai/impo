@@ -14,27 +14,34 @@ enum MyPhotosRules {
 
 /// Photo Recap from the personal app's sidebar, for an account with or without a Family.
 struct MyPhotosSheet: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
+    let onBack: () -> Void
     var body: some View {
         ZStack {
             InstantBackground()
             VStack(spacing: 0) {
-                BackHeader(title: "Photo Recap", onBack: { dismiss() }).frame(height: AppLayout.headerHeight)
+                BackHeader(title: FeatureNames.photoRecap, onBack: onBack, wrapsTitle: true)
                 ScrollView {
                     // Photos never follow the open space: they are the person's, also while a Family is open.
                     FamilySpaceNote(text: FamilyText.photosNote).padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s2)
                         .frame(maxWidth: 680).frame(maxWidth: .infinity)
+                    #if targetEnvironment(macCatalyst)
+                    MacPhotoSearchUnavailable()
+                        .padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s8)
+                        .frame(maxWidth: 680).frame(maxWidth: .infinity)
+                    #else
                     MyPhotosView(onAskSent: {
                         model.switchContext(to: nil)
-                        model.selectedTab = 0
+                        model.openGroupPage()
                         model.syncMainChat()
-                        dismiss()
-                    }).padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s8)
+                        onBack()
+                    }).environment(model.photos)
+                        .padding(.horizontal, AppLayout.pageInset).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s8)
                         .frame(maxWidth: 680).frame(maxWidth: .infinity)
+                    #endif
                 }.frame(minHeight: 0, maxHeight: .infinity).scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).clipped()
             }.padding(.top, AppSpace.s2)
-        }.presentationDragIndicator(.visible)
+        }
     }
 }
 
@@ -125,13 +132,13 @@ final class MyPhotosScreen {
                 let known = Set(offset > 0 ? (matches ?? []).map(\.id) : [])
                 matches = (offset > 0 ? matches ?? [] : []) + page.matches.filter { !known.contains($0.id) }
                 total = page.total; reading = page.reading; title = last.title
-                if matches?.isEmpty == true { note = "No photos found for “\(last.title)”." }
+                if matches?.isEmpty == true { note = String(localized: "No photos found for “\(last.title)”.") }
             case .failure(PhotoIntelligenceError.photoAccessDenied):
                 denied()
             case .failure(is CancellationError):
                 matches = nil
             case .failure:
-                matches = nil; note = "Search isn't ready yet. Try again when indexing has started."
+                matches = nil; note = String(localized: "Search isn't ready yet. Try again when indexing has started.")
             }
         }
     }
@@ -142,7 +149,7 @@ final class MyPhotosScreen {
         let again = last
         reset(keepQuery: true)
         last = again
-        note = "Impo can't see your photos. Allow access in Settings."
+        note = String(localized: "Impo can't see your photos. Allow access in Settings.")
     }
 
     /// The library or the access to it changed: nothing from before stays; the same search and topics run again.
@@ -203,7 +210,7 @@ struct AssetThumbnail: View {
 
     private static func images(_ asset: PHAsset, options: PHImageRequestOptions, side: CGFloat) -> AsyncStream<UIImage> {
         AsyncStream { continuation in
-            let request = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side * 2, height: side * 2), contentMode: .aspectFill, options: options) { image, info in
+            let request = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side * 2, height: side * 2), contentMode: .aspectFill, options: options) { @Sendable image, info in
                 if let image { continuation.yield(image) }
                 if (info?[PHImageResultIsDegradedKey] as? Bool) != true { continuation.finish() }
             }

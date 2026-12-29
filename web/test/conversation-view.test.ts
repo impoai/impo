@@ -19,6 +19,8 @@ const message = (sequence: number, status: string, text = "hi"): Message =>
 const state = (messages: Message[], active: string[] = []): ConversationState => ({
   messages,
   active,
+  entries: [],
+  event: "open",
   loading: false,
   hasOlder: false,
   loadingOlder: false,

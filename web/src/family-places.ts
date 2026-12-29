@@ -1,10 +1,10 @@
+import { t, interfaceLanguage } from "./i18n/runtime";
 import type { ImpoClient } from "./api/client";
-import type { Family, FamilyPerson } from "./family";
+import type { Family, FamilyPerson, FamilyRole } from "./family";
 
 // A Family's places and shared photos on Web and Desktop (contracts/family-everyday.md, Map and Shared photos;
 // contracts/reply-parts.md, Trail links and Family photo links). The rules and copy follow iOS
 // (FamilyLocations.swift, FamilyLibrary.swift, FamilyMapView.swift, FamilyTrailCard.swift, FamilySharedPhotos.swift).
-// Web and Desktop never report a location and never share photos: each member's iPhone (or Android phone) does.
 
 /** A point a phone measured, in WGS-84. */
 export interface FamilyLocation {
@@ -16,12 +16,15 @@ export interface FamilyLocation {
   /** The place the reporting phone named, when it could. */
   place: string | null;
 }
+export type GroupCoordinate = Pick<FamilyLocation, "latitude" | "longitude">;
+
 /** An active member and their latest point; `location` is null before their first report and while sharing is off. */
 export interface FamilyMemberLocation {
   person: FamilyPerson;
-  role: "owner" | "member";
+  role: FamilyRole;
   sharing: boolean;
   location: FamilyLocation | null;
+  locationControl?: { point: GroupCoordinate | null };
 }
 /** One member's points over a time, oldest first; none while they do not share. */
 export interface FamilyTrail {
@@ -55,19 +58,29 @@ export type FamilyPhotoSharing = NonNullable<Family["photoSharing"]>;
 
 type Raw<T> = Omit<T, "sharing" | "location"> & { sharing?: boolean; location?: FamilyLocation | null };
 
-/** Every active member and their latest point (`GET /family/locations`). An older server omits `sharing`: on. */
 export const familyLocations = (api: ImpoClient, signal?: AbortSignal) =>
   api
     .get<{ members: Raw<FamilyMemberLocation>[] }>("/family/locations", signal)
     .then(({ members }) =>
-      members.map((member) => ({ ...member, sharing: member.sharing ?? true, location: member.location ?? null })),
+      members.map((member) => ({ ...member, sharing: member.sharing === true, location: member.sharing ? member.location ?? null : null })),
     );
 
 /** Turns the reader's own sharing on or off (`PUT /family/locations/sharing`); answers the new value. */
-export const setLocationSharing = (api: ImpoClient, sharing: boolean) =>
-  api
-    .mutate<{ sharing: boolean }>("/family/locations/sharing", { sharing }, "PUT")
-    .then((answer) => answer.sharing);
+export async function setLocationSharing(api: ImpoClient, sharing: boolean, signal?: AbortSignal): Promise<boolean> {
+  const saved = await api.mutate<{ sharing: boolean }>("/family/locations/sharing", { sharing }, "PUT", signal);
+  return saved.sharing;
+}
+
+export async function reportGroupLocation(api: ImpoClient, position: GeolocationPosition, signal: AbortSignal) {
+  const { latitude, longitude, accuracy } = position.coords;
+  await api.response("/family/locations", {
+    method: "POST",
+    body: JSON.stringify({
+      points: [{ id: crypto.randomUUID(), latitude, longitude, accuracy, at: new Date(position.timestamp).toISOString() }],
+    }),
+    signal,
+  });
+}
 
 /** One member's points in a link's range, read with the viewer's own access (`GET /family/locations/trail`). */
 export const familyTrail = (api: ImpoClient, link: TrailLink, signal?: AbortSignal) =>
@@ -76,7 +89,7 @@ export const familyTrail = (api: ImpoClient, link: TrailLink, signal?: AbortSign
       `/family/locations/trail?${new URLSearchParams({ member: link.member, from: link.from, to: link.to })}`,
       signal,
     )
-    .then(({ trail }) => ({ ...trail, sharing: trail.sharing ?? true, truncated: trail.truncated ?? false }));
+    .then(({ trail }) => ({ ...trail, sharing: trail.sharing === true, points: trail.sharing ? trail.points : [], truncated: trail.truncated ?? false }));
 
 /** Every active member's shared photos, newest first, at most 500 (`GET /family/library`). */
 export const familyLibrary = (api: ImpoClient, signal?: AbortSignal) =>
@@ -84,6 +97,14 @@ export const familyLibrary = (api: ImpoClient, signal?: AbortSignal) =>
     photos: answer.photos,
     truncated: answer.truncated ?? false,
   }));
+
+export function canRemoveSharedPhoto(photo: Pick<FamilyLibraryPhoto, "person">, range?: FamilyPhotoSharing) {
+  return photo.person.self && range === "chosen";
+}
+
+export function removeSharedPhoto(api: ImpoClient, id: string) {
+  return api.mutate<{ removed: number }>(`/family/library/${encodeURIComponent(id)}`, {}, "DELETE");
+}
 
 /** Shared photos by id, in the order the answer named them; those no longer shared are left out. */
 export const familyLibraryPhotos = (api: ImpoClient, ids: string[], signal?: AbortSignal) =>
@@ -100,6 +121,7 @@ export function inLinkOrder(ids: string[], photos: FamilyLibraryPhoto[]): Family
 /** The react-query keys of these reads; `familyLocations` and `familyLibrary` notices refetch them (contracts/sync). */
 export const placesKeys = {
   locations: ["family-locations"] as const,
+  day: (member: string) => ["family-locations", "day", member] as const,
   trail: (link: TrailLink) => ["family-locations", "trail", link.member, link.from, link.to] as const,
   library: ["family-library"] as const,
   libraryPhotos: (ids: string[]) => ["family-library", "ids", ids.join(",")] as const,
@@ -121,11 +143,11 @@ export function ago(at: string, now = Date.now()): string | undefined {
   const time = parseTime(at);
   if (time === undefined) return undefined;
   const seconds = Math.max(0, (now - time) / 1000);
-  if (seconds < 60) return "Now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
-  if (seconds < 172_800) return "Yesterday";
-  return `${Math.floor(seconds / 86_400)} days ago`;
+  if (seconds < 60) return t("familyPlaces.now");
+  if (seconds < 3600) return t("familyPlaces.minutesAgo", { minutes: Math.floor(seconds / 60) });
+  if (seconds < 86_400) return t("familyPlaces.hoursAgo", { hours: Math.floor(seconds / 3600) });
+  if (seconds < 172_800) return t("messageTime.yesterday");
+  return t("familyPlaces.daysAgo", { days: Math.floor(seconds / 86_400) });
 }
 
 const sameDay = (a: Date, b: Date) =>
@@ -133,10 +155,10 @@ const sameDay = (a: Date, b: Date) =>
 
 /** "3:05 PM–4:50 PM" on one day, "Nov 17, 9:00 PM – Nov 18, 7:10 AM" across days. */
 export function span(start: number, end: number, locale?: string): string {
-  const time = (value: number) => new Date(value).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  const time = (value: number) => new Date(value).toLocaleTimeString(locale ?? interfaceLanguage(), { hour: "numeric", minute: "2-digit" });
   if (sameDay(new Date(start), new Date(end))) return start === end ? time(start) : `${time(start)}–${time(end)}`;
   const both = (value: number) =>
-    new Date(value).toLocaleString(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    new Date(value).toLocaleString(locale ?? interfaceLanguage(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return `${both(start)} – ${both(end)}`;
 }
 
@@ -157,7 +179,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FAMILY_LINK = /^ai\.impo:\/\/family\/(trail|photos)\/([^/?#]+)\/?(?:\?([^#]*))?(?:#.*)?$/i;
 
 /** The query's values without turning `+` into a space: an offset like +08:00 survives (RFC 3986). */
-function queryValues(query: string): Map<string, string> {
+export function queryValues(query: string): Map<string, string> {
   const values = new Map<string, string>();
   for (const pair of query.split("&")) {
     const equals = pair.indexOf("=");
@@ -293,7 +315,7 @@ export const located = (members: FamilyMemberLocation[]) =>
 export const memberName = (person: FamilyPerson) => (person.self ? `${person.name} (you)` : person.name);
 
 /** A pin's label: "You" for the reader. */
-export const pinName = (person: FamilyPerson) => (person.self ? "You" : person.name);
+export const pinName = (person: FamilyPerson) => (person.self ? t("settings.you") : person.name);
 
 /**
  * A member row's second line. The reader's own row has their switch on the right, so its time goes with the place;
@@ -302,18 +324,18 @@ export const pinName = (person: FamilyPerson) => (person.self ? "You" : person.n
 export function memberDetail(member: FamilyMemberLocation, now = Date.now()): { line: string; trailing?: string } {
   const when = member.location ? ago(member.location.at, now) : undefined;
   const line = !member.sharing
-    ? "Not sharing location"
+    ? t("familyPlaces.notSharingLocation")
     : !member.location
-      ? "No location yet"
+      ? t("familyPlaces.noLocationYet")
       : // The reporting phone names the place; this computer has no geocoder of its own.
-        (member.location.place ?? "On the map");
+        (member.location.place ?? t("familyPlaces.map"));
   if (member.person.self) return { line: [line, when].filter(Boolean).join(" · ") };
   return { line, trailing: when };
 }
 
-export const locationEmpty = "Each member shows here once they open the group's Home on their phone.";
+export const locationEmpty = () => t("familyPlaces.peopleShowHereWhenThey");
 /** A gadget row says whether it is online; gadgets have no location yet (contracts/family-everyday.md, Map). */
-export const gadgetStatus = (online: boolean) => (online ? "Online" : "Offline");
+export const gadgetStatus = (online: boolean) => (online ? t("chat.online") : t("gadgets.offline"));
 
 // --- Trails ----------------------------------------------------------------------------------
 
@@ -327,7 +349,7 @@ export function trailSummary(trail: FamilyTrail, locale?: string): string {
   }
   const start = parseTime(trail.points[0]?.at), end = parseTime(trail.points.at(-1)?.at);
   if (start !== undefined && end !== undefined) parts.push(span(start, end, locale));
-  if (trail.truncated) parts.push("first 1,000 points");
+  if (trail.truncated) parts.push(t("familyPlaces.firstThousand"));
   return parts.join(" · ");
 }
 
@@ -345,7 +367,7 @@ export function trailStops(trail: FamilyTrail): TrailStop[] {
     if (at === undefined) continue;
     const last = stops.at(-1);
     if (last && (point.place === null || point.place === last.place)) last.end = at;
-    else stops.push({ place: point.place ?? "Unknown place", start: at, end: at });
+    else stops.push({ place: point.place ?? t("familyPlaces.unknownPlace"), start: at, end: at });
   }
   return stops;
 }
@@ -353,7 +375,7 @@ export function trailStops(trail: FamilyTrail): TrailStop[] {
 /** What a trail card says instead of a map, or undefined when it draws one. */
 export function trailNote(trail: FamilyTrail): string | undefined {
   if (!trail.sharing) return `${trail.person.name} doesn't share their location.`;
-  if (!trail.points.length) return "No places were reported in this time.";
+  if (!trail.points.length) return t("familyPlaces.noPlacesWereReportedThis");
   return undefined;
 }
 
@@ -380,22 +402,20 @@ export const photosOf = (photos: FamilyLibraryPhoto[], member: string | undefine
 export const keptMember = (photos: FamilyLibraryPhoto[], member: string | undefined) =>
   member && photos.some((photo) => photo.person.userId === member) ? member : undefined;
 
-const photoPerson = (person: FamilyPerson, start: boolean) => (person.self ? (start ? "You" : "you") : person.name);
+const photoPerson = (person: FamilyPerson, start: boolean) => (person.self ? (start ? t("settings.you") : t("familyPlaces.youLowercase")) : person.name);
 
 /** "Mia · Nov 17, 3:05 PM · Olympic Park, Chaoyang" */
 export function photoCaption(photo: FamilyLibraryPhoto, locale?: string): string {
   const parts = [photoPerson(photo.person, true)];
   const taken = parseTime(photo.takenAt);
   if (taken !== undefined)
-    parts.push(new Date(taken).toLocaleString(locale, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }));
+    parts.push(new Date(taken).toLocaleString(locale ?? interfaceLanguage(), { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }));
   if (photo.place) parts.push(photo.place);
   return parts.join(" · ");
 }
 
-/** "Mia, you and David": a list joined the English way. */
 export function joined(names: string[]): string {
-  if (names.length <= 2) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return new Intl.ListFormat(interfaceLanguage()).format(names);
 }
 
 /** "Shared by Mia · Nov 15 – Nov 17": who shared them and when they were taken. */
@@ -405,10 +425,10 @@ export function photosSummary(photos: FamilyLibraryPhoto[], locale?: string): st
     const name = photoPerson(photo.person, false);
     if (!names.includes(name)) names.push(name);
   }
-  const parts = [`Shared by ${joined(names)}`];
+  const parts = [t("familyPlaces.sharedByValue", { value: joined(names) })];
   const dates = photos.flatMap((photo) => parseTime(photo.takenAt) ?? []).sort((a, b) => a - b);
   if (dates.length) {
-    const day = (value: number) => new Date(value).toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" });
+    const day = (value: number) => new Date(value).toLocaleDateString(locale ?? interfaceLanguage(), { month: "short", day: "numeric", year: "numeric" });
     const first = dates[0], last = dates.at(-1)!;
     parts.push(sameDay(new Date(first), new Date(last)) ? day(first) : `${day(first)} – ${day(last)}`);
   }
@@ -416,23 +436,18 @@ export function photosSummary(photos: FamilyLibraryPhoto[], locale?: string): st
 }
 
 /** The reader's own sharing, said the way the iPhone app sets it up; this computer only shows the Family's photos. */
-export function sharingLine(range: FamilyPhotoSharing | undefined, family: string): { title: string; body: string } {
-  if (range === "chosen")
-    return {
-      title: `Shared with ${family}`,
-      body: `Your iPhone shares a small copy of the photos you chose, and no others. Choose photos or stop sharing in Impo on iPhone.`,
-    };
-  const back = range === "recent" ? "the last 3 months" : range === "year" ? "the last year" : range === "all" ? "all your photos" : undefined;
-  if (!back)
-    return {
-      title: `Share your photos with ${family}`,
-      body: `Everyone in ${family} can see the photos you share, and ask the group's agent about them: where a trip went, what the kids did this week. Sharing starts in Impo on iPhone: open Photo Recap in ${family} and choose the photos to share. The original photos stay on your iPhone.`,
-    };
-  return {
-    title: `Shared with ${family}`,
-    body: `Your iPhone shares a small copy of your photos from ${back}, then every new photo. Change how far back or stop sharing in Impo on iPhone.`,
+export function sharingLine(range: FamilyPhotoSharing | undefined, family: string): { title: string; detail?: string } {
+  if (range === "chosen") return {
+    title: t("familyPlaces.sharedWithFamily", { family }),
+    detail: t("familyPlaces.sharingChosen"),
   };
+  const back = range === "recent" ? t("familyPlaces.threeMonths") : range === "year" ? t("familyPlaces.lastYear") : undefined;
+  if (range === "all") return { title: t("familyPlaces.sharedWithFamily", { family }), detail: t("groupRules.sharingAll") };
+  return back ? {
+    title: t("familyPlaces.sharedWithFamily", { family }),
+    detail: t("familyPlaces.sharingSince", { back }),
+  } : { title: t("familyPlaces.shareYourPhotosWithFamily", { family }), detail: t("familyPlaces.manageSharing") };
 }
 
-export const libraryEmpty = (family: string) => `No one in ${family} shares photos yet.`;
-export const libraryTruncated = "The newest 500 photos.";
+export const libraryEmpty = (family: string) => t("familyPlaces.noOneFamilySharesPhotos", { family });
+export const libraryTruncated = () => t("familyPlaces.newest500Photos");

@@ -1,3 +1,5 @@
+import { t } from "./i18n/runtime";
+import { useInterfaceLanguage } from "./i18n/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AttributionControl, Map as MapLibre, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
@@ -31,6 +33,8 @@ export interface FamilyMapProps {
   pins: MapPin[];
   /** A trail: a line through the points in order and a ring at the start. */
   route?: LngLat[];
+  routeColor?: string;
+  reserveHomeSheet?: boolean;
   /** Rings of how unsure a point is, in metres. */
   rings?: { at: LngLat; radius: number }[];
   /** Where to look; the map moves there again whenever `fitKey` changes. */
@@ -45,13 +49,15 @@ export interface FamilyMapProps {
   className?: string;
   /** The map could not start (no WebGL): the caller says so in its own words. */
   onFailure?: () => void;
+  onPick?: (point: LngLat) => void;
 }
 
 const EMPTY = { type: "FeatureCollection" as const, features: [] };
 
 /** Draws the route and the rings into the current style; a style change (light, dark) clears them, so it runs again. */
-function drawOverlays(map: MapLibre, route: LngLat[] | undefined, rings: FamilyMapProps["rings"], dark: boolean) {
+function drawOverlays(map: MapLibre, route: LngLat[] | undefined, rings: FamilyMapProps["rings"], dark: boolean, routeColor?: string) {
   const color = materialColors.primary[dark ? 1 : 0];
+  const stroke = routeColor ?? color;
   const routeData = route && route.length > 1
     ? { type: "FeatureCollection" as const, features: [{ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: route } }] }
     : EMPTY;
@@ -80,24 +86,38 @@ function drawOverlays(map: MapLibre, route: LngLat[] | undefined, rings: FamilyM
     map.addLayer({
       id: "impo-route", type: "line", source: "impo-route",
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": color, "line-width": 4 },
+      paint: { "line-color": stroke, "line-width": 4 },
     });
   if (!map.getLayer("impo-start"))
     map.addLayer({
       id: "impo-start", type: "circle", source: "impo-start",
-      paint: { "circle-radius": 6, "circle-color": "#FFFFFF", "circle-stroke-color": color, "circle-stroke-width": 3 },
+      paint: { "circle-radius": 6, "circle-color": "#FFFFFF", "circle-stroke-color": stroke, "circle-stroke-width": 3 },
     });
+  map.setPaintProperty("impo-route", "line-color", stroke);
+  map.setPaintProperty("impo-start", "circle-stroke-color", stroke);
+}
+
+function mapPadding(host: HTMLElement | null, reserveHomeSheet: boolean) {
+  if (!reserveHomeSheet || !host) return 48;
+  const padding = Math.min(48, host.clientWidth / 8, host.clientHeight / 8);
+  const peek = Math.min(200, Math.max(148, host.clientHeight * 0.28));
+  return { top: padding, left: padding, right: padding, bottom: padding + Math.min(peek, host.clientHeight / 2) };
 }
 
 export default function FamilyMap({
-  label, pins, route, rings, fit, fitKey, focus, interactive = true, cooperative = false, className = "", onFailure,
+  label, pins, route, routeColor, reserveHomeSheet = false, rings, fit, fitKey, focus,
+  interactive = true, cooperative = false, className = "", onFailure, onPick,
 }: FamilyMapProps) {
+  const { language } = useInterfaceLanguage();
   const host = useRef<HTMLElement | null>(null);
   const [map, setMap] = useState<MapLibre>();
   const [loaded, setLoaded] = useState(false);
   const { resolved } = useAppearance();
   const dark = resolved === "dark";
   const styleShown = useRef<string>(undefined);
+  const savedCamera = useRef<{ center: LngLat; zoom: number }>(undefined);
+  const lastFit = useRef<string>(undefined);
+  const lastFocus = useRef<FamilyMapProps["focus"]>(undefined);
   const failed = useRef(onFailure);
   failed.current = onFailure;
   // Pins live in elements the map positions; React draws into them.
@@ -112,10 +132,19 @@ export default function FamilyMap({
       created = new MapLibre({
         container: host.current as HTMLElement,
         style: STYLE[dark ? "dark" : "light"],
-        ...(fit ? { bounds: fit, fitBoundsOptions: { padding: 48 } } : { center: [0, 20], zoom: 1 }),
+        ...(savedCamera.current ?? (fit ? { bounds: fit, fitBoundsOptions: { padding: mapPadding(host.current, reserveHomeSheet) } } : { center: [0, 20], zoom: 1 })),
         interactive,
         cooperativeGestures: cooperative,
         attributionControl: false,
+        locale: {
+          "NavigationControl.ZoomIn": t("map.zoomIn"),
+          "NavigationControl.ZoomOut": t("map.zoomOut"),
+          "AttributionControl.ToggleAttribution": t("map.disclaimer"),
+          "AttributionControl.MapFeedback": t("map.feedback"),
+          "CooperativeGesturesHandler.WindowsHelpText": t("map.cooperativeWheel", { modifier: "Ctrl" }),
+          "CooperativeGesturesHandler.MacHelpText": t("map.cooperativeWheel", { modifier: "⌘" }),
+          "CooperativeGesturesHandler.MobileHelpText": t("map.cooperativeTouch"),
+        },
         dragRotate: false,
         pitchWithRotate: false,
         touchPitch: false,
@@ -136,14 +165,14 @@ export default function FamilyMap({
     setMap(created);
     const markers = elements.current;
     return () => {
+      if (reserveHomeSheet) savedCamera.current = { center: created.getCenter().toArray(), zoom: created.getZoom() };
       for (const { marker } of markers.values()) marker.remove();
       markers.clear();
       created.remove();
       setMap(undefined);
       setLoaded(false);
     };
-    // The map is made once; later props move or redraw it below.
-  }, []);
+  }, [language]);
 
   // Light or dark follows the app's appearance.
   useEffect(() => {
@@ -155,8 +184,18 @@ export default function FamilyMap({
   }, [map, dark]);
 
   useEffect(() => {
-    if (map && loaded) drawOverlays(map, route, rings, dark);
-  }, [map, loaded, route, rings, dark]);
+    if (map && loaded) drawOverlays(map, route, rings, dark, routeColor);
+  }, [map, loaded, route, rings, dark, routeColor]);
+
+  useEffect(() => {
+    if (!map || !onPick) return;
+    const pick = ({ lngLat }: { lngLat: { wrap(): { lng: number; lat: number } } }) => {
+      const { lng, lat } = lngLat.wrap();
+      onPick([lng, lat]);
+    };
+    map.on("click", pick);
+    return () => { map.off("click", pick); };
+  }, [map, onPick]);
 
   // Pins: one element and marker per id, moved in place when a point changes.
   useEffect(() => {
@@ -186,13 +225,17 @@ export default function FamilyMap({
 
   // A new set of places: show them all.
   useEffect(() => {
-    if (map && fit) map.fitBounds(fit, { padding: 48, animate: false });
+    if (map && fit && (!reserveHomeSheet || lastFit.current !== fitKey))
+      map.fitBounds(fit, { padding: mapPadding(host.current, reserveHomeSheet), animate: false });
+    if (map) lastFit.current = fitKey;
     // `fitKey` names the set; the bounds of the same set can change without moving the map away from the person.
   }, [map, fitKey]);
 
   useEffect(() => {
-    if (map && focus) map.fitBounds(focus.bounds, { padding: 48, duration: 350 });
-  }, [map, focus]);
+    if (map && focus && (!reserveHomeSheet || lastFocus.current !== focus))
+      map.fitBounds(focus.bounds, { padding: mapPadding(host.current, reserveHomeSheet), duration: 350 });
+    if (map) lastFocus.current = focus;
+  }, [map, focus, reserveHomeSheet]);
 
   return (
     <VStack ref={host} className={`family-map ${className}`} role="region" aria-label={label}>

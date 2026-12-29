@@ -1,5 +1,7 @@
 package ai.impo.photos
 
+import ai.impo.R
+import ai.impo.appString
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -99,11 +101,11 @@ class MyPhotosSearch(private val scope: CoroutineScope) {
                     val known = if (offset > 0) (matches ?: emptyList()).map { it.id }.toSet() else emptySet()
                     matches = (if (offset > 0) matches ?: emptyList() else emptyList()) + page.matches.filter { it.id !in known }
                     total = page.total; reading = page.reading; title = last.title
-                    if (matches?.isEmpty() == true) note = "No photos found for “${last.title}”."
+                    if (matches?.isEmpty() == true) note = appString(R.string.photo_search_empty, last.title)
                 }
                 outcome.exceptionOrNull() is PhotoIntelligenceError.PhotoAccessDenied -> denied()
                 outcome.exceptionOrNull() is CancellationException -> matches = null
-                else -> { matches = null; note = "Search isn't ready yet. Try again when indexing has started." }
+                else -> { matches = null; note = appString(R.string.photo_search_not_ready) }
             }
         }
     }
@@ -113,7 +115,7 @@ class MyPhotosSearch(private val scope: CoroutineScope) {
         val again = last
         reset(keepQuery = true)
         last = again
-        note = "Impo can't see your photos. Allow access in Settings."
+        note = appString(R.string.photo_search_access_denied)
     }
 
     /** The library or the access to it changed: nothing from before stays; the same search and topics run again. */

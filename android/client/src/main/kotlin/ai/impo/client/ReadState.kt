@@ -9,7 +9,7 @@ import java.time.Instant
  * app icon badge: the unread chat items of every session they follow (App badge). Today never counts in it.
  */
 @Serializable data class ReadState(val mainChat: MainChatReadState = MainChatReadState(), val today: TodayReadState = TodayReadState(),
-    val spaces: List<SpaceUnread> = emptyList(), val appBadge: Int? = null, val sessions: List<SessionUnread> = emptyList())
+    @Serializable(with = ListedSpaces::class) val spaces: List<SpaceUnread> = emptyList(), val appBadge: Int? = null, val sessions: List<SessionUnread> = emptyList())
 /** The open space's Main Chat session: its id, the reader's cursor in it and whether it is unread. */
 @Serializable data class MainChatReadState(val conversationId: String? = null, val lastReadSequence: Int = 0, val hasUnread: Boolean = false)
 /** The open space's Today position and whether a post after it is new (contracts/read-state.md, Today: never a count). */
@@ -18,7 +18,15 @@ import java.time.Instant
  * One space the person can open, from their own positions there: Personal first, then each Family (contracts/read-state.md,
  * Spaces). [chatUnread] is the unread chat items of the sessions listed under it; [todayNew] whether its Today has a new post.
  */
-@Serializable data class SpaceUnread(val ownerId: String, val chatUnread: Int = 0, val todayNew: Boolean = false) {
+@Serializable data class SpaceUnread(val ownerId: String, val chatUnread: Int = 0, val todayNew: Boolean = false,
+    /** As [OwnerContext.lastActivityAt]: the newest item in the space, so an open group list re-sorts without a context read. */
+    val lastActivityAt: String? = null,
+    /** As [OwnerContext.lastMessage]: the space's newest message, so the group list shows it without a context read. */
+    val lastMessage: SpaceLastMessage? = null,
+    /** The answer carried [lastMessage], null included; false from a server before the field. */
+    val lastMessageListed: Boolean = false,
+    val muted: Boolean = false,
+    val mentioned: Boolean = false) {
     /** What its row in the switch's menu ends with: the chat count, else a dot for new Today posts. */
     val mark: UnreadMark get() = spaceMark(chatUnread, todayNew)
 }
@@ -34,10 +42,6 @@ fun firstUnreadMayBeOlder(messages: List<ConversationMessage>, lastReadSequence:
     val oldest = messages.minOfOrNull { it.sequence } ?: return false
     return oldest > lastReadSequence + 1
 }
-
-/** The highest finished sequence among the messages that have been on screen. */
-fun highestReadSequence(messages: List<ConversationMessage>, seenIds: Set<String>): Int? =
-    messages.filter { it.id in seenIds && it.status in finished }.maxOfOrNull { it.sequence }
 
 /** Feed order: `scheduledAt`, then `id`. */
 private fun after(at: String, id: String, positionAt: String?, positionId: String?): Boolean {
@@ -128,22 +132,20 @@ fun ReadState.withSessions(reads: SessionReads): ReadState {
     return if (known == mainChat) this else copy(mainChat = known)
 }
 
-/**
- * The spaces of the switch's menu, each with its count from [reads] once this device holds sessions from a read
- * ([SessionReads.read]); until then the answer's `chatUnread`. Their `todayNew` is always the server's
- * (contracts/read-state.md, Marks and Spaces).
- */
 fun ReadState.menuSpaces(reads: SessionReads, openOwnerId: String?): List<SpaceUnread> {
-    if (!reads.read) return spaces
-    val marks = reads.marks(spaces, openOwnerId)
-    return spaces.map { space -> marks.space(space.ownerId).let { if (it == space.chatUnread) space else space.copy(chatUnread = it) } }
+    val marks = if (reads.hasCounts) reads.marks(spaces, openOwnerId) else SessionReads().merged(this).marks(spaces, openOwnerId)
+    return reads.visibleSpaces(spaces).map { space ->
+        val count = marks.space(space.ownerId)
+        space.copy(chatUnread = count, todayNew = false, mentioned = space.mentioned && count > 0)
+    }
 }
 
-/**
- * The app icon badge (contracts/read-state.md, App badge): Marks `total` once this device holds sessions from a read,
- * so it always equals the marks on screen; before that the last `appBadge` a server answer gave, null until one did.
- */
-fun ReadState.badge(reads: SessionReads, openOwnerId: String?): Int? = if (reads.read) reads.marks(spaces, openOwnerId).total else appBadge
+fun ReadState.badge(reads: SessionReads, openOwnerId: String?): Int? = when {
+    reads.hasCounts -> reads.marks(spaces, openOwnerId).total
+    sessions.isNotEmpty() -> SessionReads().merged(this).marks(spaces, openOwnerId).total
+    appBadge == 0 -> 0
+    else -> null
+}
 
 /**
  * What a switch to another space of the same account keeps: the spaces, the sessions and the badge, which are the
@@ -193,27 +195,8 @@ fun ReadState.mainChatMark(reads: SessionReads, openOwnerId: String?): UnreadMar
 fun ReadState.todayEntryMark(loaded: Boolean, openOwnerId: String?): UnreadMark =
     todayMark(if (loaded) today.hasUnread else openSpace(openOwnerId)?.todayNew == true)
 
-/** The entry's spoken name: "Main Chat, 3 unread messages", "Moments, new posts" or the title alone. */
-fun unreadDescription(title: String, mark: UnreadMark): String = when (mark) {
-    is UnreadMark.Count -> "$title, ${countLabel(mark.count)}"
-    UnreadMark.Dot -> "$title, new posts"
-    UnreadMark.None -> title
-}
-
-private fun countLabel(count: Int) = if (count == 1) "1 unread message" else "$count unread messages"
-
-/** What a session's row adds to its spoken name (contracts/read-state.md, Session list): "{n} unread messages", or nothing. */
-fun sessionUnreadLabel(mark: UnreadMark): String? = (mark as? UnreadMark.Count)?.let { countLabel(it.count) }
-
 /** The last `appBadge` a server answer gave; null until one did. The app shows [badge], which follows the sessions. */
 val ReadState.badgeCount: Int? get() = appBadge
-
-/** What a space row of the switch's menu adds to its spoken name: "{n} unread messages", "New posts in Moments", or nothing. */
-fun spaceUnreadLabel(mark: UnreadMark): String? = when (mark) {
-    is UnreadMark.Count -> countLabel(mark.count)
-    UnreadMark.Dot -> "New posts in ${FeatureNames.moments}"
-    UnreadMark.None -> null
-}
 
 /**
  * One `GET /read-state` at a time (contracts/read-state.md, Refresh): a refresh while one is in flight joins it and

@@ -1,5 +1,8 @@
 package ai.impo.ui
 
+import ai.impo.data.FileDraft
+
+import ai.impo.TestAppCatalog
 import ai.impo.client.UploadedAttachment
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -10,10 +13,14 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ComposerAttachmentsTest {
+    @get:Rule val translations: TestRule = TestAppCatalog()
+
     private fun draft(id: String) = FileDraft(id, "$id.jpg", "image/jpeg", byteArrayOf(1, 2, 3))
     private fun uploaded(draft: FileDraft) = UploadedAttachment(draft.id, draft.name, draft.type, draft.bytes.size.toLong(), "ready")
     private fun TestScope.store(owner: String = "alice") = ComposerAttachments(StandardTestDispatcher(testScheduler), owner)
@@ -43,6 +50,22 @@ class ComposerAttachmentsTest {
         first.sent(captured, capturedNotice, 7)
         assertEquals(listOf("later"), recreated.files.map { it.id })
         assertEquals("Later share notice", recreated.notice)
+    }
+
+    @Test fun aRecordingTakesOnlyTheFilesOfItsPressThatAreStillThere() = runTest {
+        val store = store()
+        listOf("photo", "removed").forEach { store.add(draft(it), { file -> uploaded(file) }) }
+        runCurrent()
+        val pressed = store.snapshot()
+        store.sentIds(listOf("removed"), null, null)
+        store.add(draft("later"), { uploaded(it) })
+        runCurrent()
+        val taken = pressed.only(store.order)
+        assertEquals(listOf("photo"), taken.ids)
+        assertEquals(listOf("photo.jpg"), taken.files.map { it.name })
+        store.sentIds(taken.ids, store.notice, null)
+        assertEquals("a file added during the hold stays", listOf("later"), store.files.map { it.id })
+        assertEquals(listOf("later"), store.order.toList())
     }
 
     @Test fun uploadsFinishingInTheSameFrameKeepEveryFile() = runTest {
@@ -190,6 +213,27 @@ class ComposerAttachmentsTest {
         assertEquals(0, alice.count)
         assertEquals(0, bob.count)
         assertSame(bob, stores.get("chat" to ("bob" to "session"), "bob"))
+    }
+
+    @Test fun aRetainedComposerKeepsThePhotosItIsStillReadingAndUploadsThemWhenItOpensAgain() = runTest {
+        val stores = stores()
+        val key = "chat" to ("alice" to "session")
+        val first = stores.get(key, "alice", retain = true); stores.hold(first)
+        val picture = CompletableDeferred<FileDraft>()
+        val uploads = mutableListOf<String>()
+        first.reserve(listOf("a"))
+        first.read { first.add(picture.await(), { uploads += it.id; uploaded(it) }); first.release(listOf("a")) }
+        stores.release(key, first, keep = false)
+        picture.complete(draft("a"))
+        advanceUntilIdle()
+        assertEquals(listOf("a"), first.drafts.map { it.id })
+        assertTrue(uploads.isEmpty())
+        val again = stores.get(key, "alice", retain = true); stores.hold(again)
+        assertSame(first, again)
+        again.resume { uploads += it.id; uploaded(it) }
+        advanceUntilIdle()
+        assertEquals(listOf("a"), uploads)
+        assertEquals(listOf("a"), again.files.map { it.id })
     }
 
     @Test fun readingBlocksSendUntilItEndsOrIsCancelled() = runTest {

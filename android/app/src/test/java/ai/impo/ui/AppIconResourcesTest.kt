@@ -17,38 +17,38 @@ class AppIconResourcesTest {
         return (0 until nodes.length).map { nodes.item(it) as Element }
     }
 
-    @Test fun adaptiveIconUsesWaterAndSuppliesAThemedLayer() {
+    @Test fun adaptiveIconKeepsTheSmileInsideTheSafeCircleInBothAppearances() {
         val path = "mipmap-anydpi-v26/impo_icon.xml"
-        assertEquals("@drawable/impo_icon_water", elements(path, "background").single().android("drawable"))
-        assertEquals("@drawable/impo_icon_foreground", elements(path, "foreground").single().android("drawable"))
-        assertEquals("@drawable/impo_icon_monochrome", elements(path, "monochrome").single().android("drawable"))
-        assertTrue(File(resources, "drawable-nodpi/impo_icon_water.png").isFile)
-        assertTrue(File(resources, "drawable-nodpi/avatar_impo.png").isFile)
-        assertFalse(File(resources, "drawable/impo_icon_background.xml").exists())
+        for (layer in listOf("background", "foreground", "monochrome")) {
+            assertEquals("@drawable/impo_icon_$layer", elements(path, layer).single().android("drawable"))
+        }
+        val art = File(resources, "drawable-nodpi/impo_icon_foreground.png").readTestImage()
+        assertEquals(432, art.width)
+        assertEquals(art.width, art.height)
+        var visible = 0
+        for (y in 0 until art.height) for (x in 0 until art.width) {
+            if (art.argb[y * art.width + x] ushr 24 < 16) continue
+            visible++
+            val dx = x - 215.5
+            val dy = y - 215.5
+            assertTrue(dx * dx + dy * dy <= 132 * 132)
+        }
+        assertTrue(visible > 10_000)
+        val backgrounds = listOf("drawable-nodpi", "drawable-night-nodpi").map {
+            val image = File(resources, "$it/impo_icon_background.png").readTestImage()
+            assertEquals(art.width, image.width)
+            assertEquals(art.height, image.height)
+            assertTrue(image.argb.all { pixel -> pixel ushr 24 == 255 })
+            image.argb[216 * image.width + 216]
+        }
+        assertNotEquals(backgrounds.first(), backgrounds.last())
     }
 
-    @Test fun foregroundAndMonochromeKeepIdenticalSafeGeometry() {
-        val foreground = "drawable/impo_icon_foreground.xml"
-        val monochrome = "drawable/impo_icon_monochrome.xml"
-        val fg = elements(foreground, "path")
-        val mono = elements(monochrome, "path")
-        assertEquals(listOf("#FFFFFFFF", "#FFE0914D"), fg.map { it.android("fillColor") })
-        assertEquals(listOf("#FFFFFFFF", "#FFFFFFFF"), mono.map { it.android("fillColor") })
-        assertEquals(fg.map { it.android("pathData") }, mono.map { it.android("pathData") })
-        for (attribute in listOf("width", "height", "viewportWidth", "viewportHeight")) {
-            assertEquals(xml(foreground).documentElement.android(attribute), xml(monochrome).documentElement.android(attribute))
-        }
-        val fgGroups = elements(foreground, "group")
-        val monoGroups = elements(monochrome, "group")
-        assertEquals(fgGroups.size, monoGroups.size)
-        fgGroups.zip(monoGroups).forEach { (a, b) ->
-            for (attribute in listOf("translateX", "translateY", "scaleX", "scaleY")) assertEquals(a.android(attribute), b.android(attribute))
-        }
-        // The shared source artwork sits in a 1,254-unit canvas, centered inside the 108 dp layer.
-        // Its canvas is smaller than the 66 dp safe zone; both layers retain the same placement.
-        val viewport = xml(foreground).documentElement.android("viewportWidth").toFloat()
-        assertTrue(1254f / viewport * 108f <= 66f)
-        assertEquals((viewport - 1254f) / 2f, fgGroups.first().android("translateX").toFloat(), .01f)
-        assertEquals(fgGroups.first().android("translateX"), fgGroups.first().android("translateY"))
+    @Test fun themedIconKeepsTheFaceAndSeparateBody() {
+        val path = "drawable/impo_icon_monochrome.xml"
+        val layers = elements(path, "path")
+        assertEquals(2, layers.size)
+        assertTrue(layers.all { it.android("fillColor") == "#FFFFFFFF" && it.android("fillType") == "evenOdd" })
+        assertTrue(layers.first().android("pathData").count { it == 'M' } >= 4)
     }
 }
