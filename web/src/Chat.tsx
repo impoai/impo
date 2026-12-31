@@ -108,7 +108,7 @@ import { phoneLayoutQuery, useMediaQuery, useSidebarControl } from "./AppSidebar
 import { OwnerSwitch, useActiveFamilyName, useActiveOwner, useFamily, useFamilyMembers, useFamilyShown, useOpenGroupWork, useOwnerSwitchShown, useSpaceLook, useSwitchSpace } from "./FamilyContext";
 import { useFamilyJoin } from "./FamilyJoin";
 import { keepOwnSpaceMessages } from "./spaces";
-import { desktopRewindBusy, useDesktopRewind } from "./DesktopRewind";
+import { useDesktopRewind } from "./DesktopRewind";
 import { IMPO_AGENT_NAME, sentMentions, type MemberMention } from "../../contracts/main-chat-mentions";
 import { insertMention } from "./member-mentions";
 import { ContextMenu } from "@astryxdesign/core/ContextMenu";
@@ -206,17 +206,15 @@ export default function Chat({
   const { state: rewind } = useDesktopRewind();
   const rewindMicrophone = !!recorder && rewind?.status !== "idle" && rewind?.sources?.microphone === "on";
   const [phoneApps, setPhoneApps] = useState(false);
-  const startRewind = async () => {
-    const currentPage = pageWork();
+  const startRewind = () => {
     if (!recorder?.rewindStart) {
       setPhoneApps(true);
       return;
     }
-    const busy = await desktopRewindBusy();
-    if (currentPage()) navigate(busy ? "/rewind" : "/rewind/start");
+    navigate(rewind && rewind.status !== "idle" ? "/rewind" : "/rewind/start");
   };
   const openingActions = {
-    rewind: { icon: <RewindMark size={26} />, run: () => void startRewind() },
+    rewind: { icon: <RewindMark size={26} />, run: startRewind },
     connect: { icon: <Plug size={22} />, run: () => navigate("/connections") },
     create: { icon: <Users size={22} />, run: () => navigate("/settings?create=1#family") },
     join: { icon: <UserPlus size={22} />, run: () => join.start() },

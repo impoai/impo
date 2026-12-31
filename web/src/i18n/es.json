@@ -2590,7 +2590,7 @@
   "localRewind.legacyWaiting": "Guardada localmente por una versión anterior.",
   "localRewind.legacySend": "Reanudar transcripción anterior en la nube",
   "localRewind.legacyConsent": "Esta grabación anterior usaba transcripción en la nube. ¿Quieres enviar el audio restante a Impo para terminar el proceso?",
-  "localRewind.cloud": "Grabaciones sincronizadas",
+  "localRewind.cloud": "Historial de audios sincronizados",
   "localRewind.cloudHint": "Solo aparece el audio que elegiste sincronizar. Las grabaciones largas pueden dividirse en varias partes. Las transcripciones y los resúmenes permanecen en el dispositivo original.",
   "localRewind.cloudEmpty": "Aún no hay grabaciones sincronizadas.",
   "localRewind.oldServer": "Las grabaciones sincronizadas aún no están disponibles en este servidor. Vuelve a intentarlo más tarde.",
@@ -2602,5 +2602,11 @@
   "localRewind.gone": "Este audio ya no está disponible. Actualiza la lista.",
   "localRewind.deleteFailed": "No se ha confirmado la eliminación en la nube. Comprueba la conexión y vuelve a intentarlo.",
   "localRewind.kept": "No se pudo sustituir la transcripción. El texto anterior sigue disponible.",
-  "localRewind.unreadable": "No se pudo leer parte del texto. Puedes escuchar el audio y volver a intentar la transcripción."
+  "localRewind.unreadable": "No se pudo leer parte del texto. Puedes escuchar el audio y volver a intentar la transcripción.",
+  "localRewind.noInput": "Sin entrada de audio",
+  "localRewind.earlier": "Rewinds anteriores",
+  "localRewind.summary": "Resumen",
+  "localRewind.needsText": "Para obtener un resumen se necesita una transcripción completa con contenido hablado. Comprueba el idioma y vuelve a intentarlo en este Mac si es necesario.",
+  "localRewind.waitForText": "Podrás solicitar un resumen cuando termine la transcripción.",
+  "localRewind.summaryHelp": "Solo cuando confirmes se enviarán la transcripción, el idioma y los tiempos para generar el resumen."
 }

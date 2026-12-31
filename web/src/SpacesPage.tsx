@@ -39,6 +39,7 @@ import { useSession } from "./session";
 import { enablePush, pushState } from "./push";
 import { spaceSettingsRoute } from "./wide-navigation";
 import { GroupListRewindButton, useDesktopRewind } from "./DesktopRewind";
+import { rewindCapturing } from "./rewind-controls";
 import { useConversationPages } from "./SidebarConversations";
 import { moveInList, rememberRow, useRowFocusReturn } from "./list-keys";
 import { GroupWorkLink } from "./GroupWorkRecovery";
@@ -95,7 +96,7 @@ function useWorkingStatus() {
   const name = personalAgentName();
   const working = conversations.some(({ status }) => status === "queued" || status === "in_progress");
   return (choice: SpaceChoice) => !choice.owner && familyOnly ? switchText.setUp
-    : !choice.owner && rewind?.status === "recording" ? t("spacesPage.rewindRecording")
+    : !choice.owner && rewind?.status === "recording" ? t(rewindCapturing(rewind) ? "spacesPage.rewindRecording" : "localRewind.noInput")
     : choice.open && working ? t("spacesPage.agentWorking", { agent: name }) : undefined;
 }
 

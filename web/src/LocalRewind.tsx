@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceAction, DevicePage, DeviceRecording, DeviceTransfer } from "../../contracts/desktop";
 import { useSession } from "./session";
 import { t } from "./i18n/runtime";
 import { bridgeError, useDesktopRewind } from "./DesktopRewind";
-import { Button, Confirm, ErrorNotice, Eyebrow, HStack, Loading, TopBar, VStack, dateTime } from "./ui";
+import { Button, Confirm, ErrorNotice, Eyebrow, HStack, Loading, SegmentedControl, SegmentedControlItem, TopBar, VStack, dateTime } from "./ui";
 import { RewindLanguage } from "./RewindLanguage";
 import { RewindPlayer } from "./rewind-player";
 import { RewindPlayerDock } from "./RewindPlayer";
 import { recordingDuration } from "./rewind-reading";
 import { playbackOffset } from "./rewind-audio";
 
-function speech(r: DeviceRecording) {
-  switch (r.speech) {
+function speech(r: DeviceRecording, blank = false) {
+  switch (blank ? "silent" : r.speech) {
     case "working": return t("localRewind.working", { done: r.completed, count: r.count });
     case "unsupported": return t("localRewind.unsupported");
     case "missing": return t("localRewind.missing");
@@ -43,6 +43,19 @@ function issues(item: DeviceRecording) {
   if (item.issue) return t(`localRewind.${item.issue}` as const);
   return speech(item);
 }
+
+function passages(page: DevicePage) {
+  return page.parts.flatMap(part => {
+    const text = part.lines?.map(line => line.text.trim()).filter(Boolean).join(" ");
+    if (!text) return [];
+    const time = Date.parse(part.startedAt);
+    const end = Date.parse(part.endedAt);
+    const timed = Number.isFinite(time) && time >= page.item.startedAt && end > time;
+    return [{ index: part.index, text, time: timed ? time : undefined }];
+  });
+}
+
+type Reading = DevicePage & { offset: number; passages: ReturnType<typeof passages>; next?: number };
 
 export function LocalHistory({ open }: { open: (id: string) => void }) {
   const { account, api } = useSession();
@@ -77,7 +90,7 @@ export function LocalHistory({ open }: { open: (id: string) => void }) {
       {list?.slice(0, limit).map(item => (
         <VStack key={item.id} gap={1}>
           <Button label={title(item)} variant="ghost" isDisabled={item.deleting} onClick={() => open(item.id)} />
-          <small className="muted">{issues(item)}</small>
+          <small className="muted">{[issues(item), item.summary === "complete" && t("echoNoteSession.summaryReady")].filter(Boolean).join(" · ")}</small>
           {item.deleting && <Button label={t("app.retry")} variant="secondary" onClick={() => {
             void bridge?.rewindChange?.({ account, id: item.id, action: "resume" }).catch(e => setError(bridgeError(e)));
           }} />}
@@ -120,49 +133,93 @@ function useLocalPlayer(account: string, id: string, available: boolean) {
 export function LocalReader({ id, back }: { id: string; back: () => void }) {
   const { account, api } = useSession();
   const { state } = useDesktopRewind();
-  const [offset, setOffset] = useState(0);
-  const [page, setPage] = useState<DevicePage>();
+  const [section, setSection] = useState("transcript");
+  const [offsets, setOffsets] = useState([0]);
+  const offset = offsets.at(-1)!;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [page, setPage] = useState<Reading>();
+  const [paging, setPaging] = useState(false);
   const [error, setError] = useState<unknown>();
   const [locale, setLocale] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [revision, refresh] = useState(0);
-  const enabled = !!state?.device && !api.owner;
+  const read = window.impoDesktop?.rewindRead;
+  const enabled = !!state?.device && !!read && !api.owner;
   const item = enabled ? page?.item : undefined;
   const player = useLocalPlayer(account, id, !!item?.count);
   const reload = useCallback(() => refresh(n => n + 1), []);
+  useEffect(() => { heading.current?.scrollIntoView({ block: "start" }); }, [offset]);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !read) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
+    const seek = async (start: number): Promise<Reading | undefined> => {
+      let cursor = start;
+      while (current) {
+        const value = await read({ account, id, offset: cursor });
+        if (!current) return;
+        const visible = passages(value);
+        const next = cursor + value.parts.length;
+        if (visible.length || value.unreadableText || value.item.speech === "silent" || next <= cursor || next >= value.item.completed)
+          return { ...value, offset: cursor, passages: visible };
+        cursor = next;
+      }
+    };
+    setPaging(true);
+    let last: Reading | undefined;
     const load = async () => {
       try {
-        const value = await window.impoDesktop!.rewindRead!({ account, id, offset });
-        if (!current) return;
-        setPage(value);
+        const value = await seek(last?.offset ?? offset);
+        if (!current || !value) return;
         setError(undefined);
-        const { speech, audio, summary } = value.item;
+        const { speech, audio, summary, completed } = value.item;
+        const next = value.offset + value.parts.length;
+        if (last && last.offset === value.offset && last.item.completed === completed && last.item.speech === speech) {
+          value.next = last.next;
+        } else if (speech !== "silent" && value.parts.length && next < completed) {
+          if (!last) setPage({ ...value });
+          try {
+            const following = await seek(next);
+            if (!current) return;
+            if (following && (following.passages.length || following.unreadableText)) value.next = following.offset;
+          } catch (e) {
+            if (!current) return;
+            setError(bridgeError(e));
+          }
+        }
+        last = value;
+        setPage({ ...value });
         if (speech === "working" || [audio, summary].some(s => s && ["pending", "waiting", "removing"].includes(s)))
           timer = setTimeout(load, 1800);
       } catch (e) {
-        if (current) { setPage(undefined); setError(bridgeError(e)); }
-      }
+        if (current) {
+          setPage(undefined);
+          setError(bridgeError(e));
+        }
+      } finally { if (current) setPaging(false); }
     };
     void load();
     return () => { current = false; clearTimeout(timer); };
-  }, [account, id, offset, enabled, revision]);
+  }, [account, id, offset, enabled, read, revision]);
   const change = async (action: DeviceAction) => {
     setBusy(true);
     try {
       await window.impoDesktop!.rewindChange!({ account, id, action, locale: locale ?? item?.locale });
       if (action === "delete") { player?.detach(); back(); }
-      else reload();
+      else {
+        if (action === "retry") setOffsets([0]);
+        reload();
+      }
     } catch (e) { throw bridgeError(e); }
     finally { setBusy(false); }
   };
+  const blank = item?.speech === "complete" && !page?.passages.length && !page?.unreadableText;
+  const canSummarize = item?.speech === "complete" && !!item.count && item.issue !== "recovery" && !page?.unreadableText && !blank;
+  const needsRetry = !canSummarize || item?.retryFailed;
   const control = (audio: boolean) => {
     if (!item || !item.count || item.issue === "recovery") return null;
     const job = audio ? item.audio : item.summary;
-    if (!audio && !job && (item.speech !== "complete" || page?.unreadableText)) return null;
+    if (!audio && !job && !canSummarize) return null;
     const label = t(audio ? "localRewind.sync" : "localRewind.summarize");
     const cancel = t(audio ? "localRewind.revoke" : "localRewind.withdraw");
     return (
@@ -171,7 +228,9 @@ export function LocalReader({ id, back }: { id: string; back: () => void }) {
           description={t(audio ? "localRewind.audioConsent" : "localRewind.textConsent")}
           action={() => change(audio ? "audio" : "summary")} /> : (
           <>
-            <p role="status">{label} · {status(job, audio)}</p>
+            <p role="status">{status(job, audio)}</p>
+            {(job === "waiting" || job === "removing") && <Button label={t("app.retry")} variant="secondary"
+              isDisabled={busy} onClick={() => void change("resume").catch(setError)} />}
             {job !== "removing" && <Confirm title={cancel} label={cancel} isDisabled={busy}
               description={t(audio ? "localRewind.removeCloud" : "localRewind.removeSummary")}
               action={() => change(audio ? "cancelAudio" : "cancelSummary")} />}
@@ -180,6 +239,13 @@ export function LocalReader({ id, back }: { id: string; back: () => void }) {
       </VStack>
     );
   };
+  const retry = item && item.speech !== "working" && !item.summary && (!!item.count || item.issue === "recovery") && (
+    <VStack gap={2}>
+      <RewindLanguage account={account} locale={locale ?? item.locale} choose={setLocale} disabled={busy} />
+      <Button label={t("localRewind.retry")} isDisabled={busy} variant="secondary"
+        onClick={() => void change("retry").catch(setError)} />
+    </VStack>
+  );
   return (
     <>
       <TopBar title={t("localRewind.library")} onBack={back} trailing={<></>} />
@@ -189,35 +255,51 @@ export function LocalReader({ id, back }: { id: string; back: () => void }) {
           description={t("localRewind.delete")} isDisabled={busy} action={() => change("delete")} />}
         {!item && !error && <Loading />}
         {page && item && <>
-          <h2 className="page-title">{title(item)}</h2>
+          <h2 className="page-title" ref={heading}>{title(item)}</h2>
+          <SegmentedControl label={t("app.rewind")} value={section} onChange={setSection} layout="fill">
+            <SegmentedControlItem value="transcript" label={t("echoNoteSession.transcript")} />
+            <SegmentedControlItem value="summary" label={t(item.summary === "complete" ? "echoNoteSession.summaryReady" : "localRewind.summary")} />
+          </SegmentedControl>
           {item.issue && <p role="alert" className="status attention">{t(`localRewind.${item.issue}` as const)}</p>}
           {item.retryFailed && <p role="alert" className="status attention">{t("localRewind.kept")}</p>}
-          {item.count > 0 && <p role="status">{page.unreadableText ? t("localRewind.unreadable") : speech(item)}</p>}
-          {item.speech !== "working" && !item.summary && (!!item.count || item.issue === "recovery") &&
-            <VStack gap={2}>
-              <RewindLanguage account={account} locale={locale ?? item.locale} choose={setLocale} disabled={busy} />
-              <Button label={t("localRewind.retry")} isDisabled={busy} variant="secondary"
-                onClick={() => void change("retry").catch(setError)} />
-            </VStack>}
-          {control(false)}
-          {control(true)}
-          {[item.summary, item.audio].some(s => s === "waiting" || s === "removing") &&
-            <Button label={t("app.retry")} variant="secondary" isDisabled={busy} onClick={() => void change("resume").catch(setError)} />}
-          {page.summaries.map((summary, index) => <p key={index} style={{ whiteSpace: "pre-wrap" }}>{summary}</p>)}
+          {section === "transcript" ? (
+            <VStack as="section" aria-label={t("echoNoteSession.transcript")} gap={4}>
+              {item.count > 0 && <p role="status" className="muted">{page.unreadableText
+                ? t("localRewind.unreadable") : speech(item, blank)}</p>}
+              {needsRetry && retry}
+              {page.passages.map(({ index, time, text }) => (
+                <VStack key={index} gap={1}>
+                  {time !== undefined && <HStack>
+                    <Button label={playbackOffset(time - item.startedAt)} variant="ghost" size="sm"
+                      isDisabled={!player} onClick={() => player?.cue(time)} />
+                  </HStack>}
+                  <p>{text}</p>
+                </VStack>
+              ))}
+              {(offsets.length > 1 || page.next !== undefined) && <HStack gap={2} wrap="wrap">
+                <Button label={t("drive.previousPage")} variant="secondary" isDisabled={paging || offsets.length === 1}
+                  onClick={() => setOffsets(offsets.slice(0, -1))} />
+                <Button label={t("drive.nextPage")} variant="secondary" isDisabled={paging || page.next === undefined}
+                  onClick={() => { if (page.next !== undefined) setOffsets([...offsets, page.next]); }} />
+              </HStack>}
+              {!needsRetry && retry}
+            </VStack>
+          ) : (
+            <VStack as="section" aria-label={t("localRewind.summary")} gap={3}>
+              {page.summaries.map((summary, index) => <p key={index} style={{ whiteSpace: "pre-wrap" }}>{summary}</p>)}
+              {!item.summary && item.count > 0 && <p className="muted">{canSummarize
+                ? t("localRewind.summaryHelp") : t(item.speech === "working" ? "localRewind.waitForText" : "localRewind.needsText")}</p>}
+              {!item.summary && !canSummarize && (!!item.count || item.issue === "recovery") &&
+                <Button label={t("echoNoteSession.transcript")} variant="secondary" onClick={() => setSection("transcript")} />}
+              {control(false)}
+            </VStack>
+          )}
+          {item.count > 0 && item.issue !== "recovery" && <VStack gap={2}>
+            <Eyebrow>{t("rewindStart.audio")}</Eyebrow>
+            {control(true)}
+          </VStack>}
           <Confirm label={t("ui.delete")} title={t("rewind.localDeleteTitle")} description={t("localRewind.delete")}
             isDisabled={busy} action={() => change("delete")} />
-          {item.count > 0 && <Eyebrow>{t("echoNoteSession.transcript")}</Eyebrow>}
-          {page.parts.map(part => (
-            <VStack key={part.index} gap={1}>
-              <HStack><Button label={playbackOffset(Date.parse(part.startedAt) - item.startedAt)} variant="ghost" size="sm"
-                onClick={() => player?.cue(Date.parse(part.startedAt))} /></HStack>
-              <p>{part.lines?.map(line => line.text).join(" ") || (part.lines ? t("echoNoteSession.noSpeechWasDetected") : "—")}</p>
-            </VStack>
-          ))}
-          {item.count > 30 && <HStack gap={2}>
-            <Button label={t("drive.previousPage")} variant="secondary" isDisabled={!offset} onClick={() => setOffset(offset - 30)} />
-            <Button label={t("drive.nextPage")} variant="secondary" isDisabled={offset + 30 >= item.count} onClick={() => setOffset(offset + 30)} />
-          </HStack>}
         </>}
       </VStack>
       {player && <RewindPlayerDock player={player} />}

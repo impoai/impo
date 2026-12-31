@@ -61,4 +61,11 @@
     <string name="phone_delete_local">この端末からのみ削除</string>
     <string name="phone_delete_local_detail">個人アカウントの同期済み音声を残し、この端末の録音、文字起こし、要約を完全に削除しますか？「同期済みの録音」に残るのは音声のみです。Impo が先にオンラインでクラウドのコピーを確認します。</string>
     <string name="phone_keep_unconfirmed">クラウドのコピーが完全か確認できなかったため、削除しませんでした。接続と「同期済みの録音」を確認して再試行してください。</string>
+    <string name="phone_summary_tab">要約</string>
+    <string name="phone_summary_info">文字起こしと時刻情報だけを送って要約を依頼できます。別途同期を選ばない限り音声は端末に残ります。</string>
+    <string name="phone_summary_again">もう一度要約を依頼</string>
+    <string name="phone_summary_empty">要約のテキストは保存されていません。</string>
+    <string name="phone_library_open">同期済みの録音を見る</string>
+    <string name="phone_summary_failed">要約に失敗しました。この依頼を取り消してから再度依頼してください。端末の文字起こしは保持されます。</string>
+    <string name="phone_start_retry">Rewind の準備ができていません。少し待ってからもう一度お試しください。</string>
 </resources>

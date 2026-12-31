@@ -7,6 +7,7 @@ import ai.impo.client.otherSpacesMark
 import ai.impo.data.AppState
 import ai.impo.data.AppViewModel
 import ai.impo.data.inviteGroup
+import ai.impo.nativebridge.EchoRecordingState
 import ai.impo.unreadDescription
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -160,7 +161,7 @@ private val AppState.circleName: String get() = activeFamily?.name?.trim()?.take
 }
 
 @Composable internal fun GroupDetailsHeader(vm: AppViewModel, state: AppState, tabs: List<GroupTab>, selected: GroupTab, mark: UnreadMark,
-    recording: Boolean, back: () -> Unit, go: (String) -> Unit, choose: (GroupTab) -> Unit) {
+    recording: EchoRecordingState, back: () -> Unit, go: (String) -> Unit, choose: (GroupTab) -> Unit) {
     var inviting by remember(state.account?.contextScope) { mutableStateOf(false) }
     val invite = state.inviteGroup?.takeIf { selected != GroupTab.Members }
     val status = agentStatus(vm, state)
@@ -196,7 +197,8 @@ private val AppState.circleName: String get() = activeFamily?.name?.trim()?.take
     }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
         val colors = LocalImpoColors.current
-        val size = ((maxWidth.coerceAtMost(500.dp) - 6.dp) / tabs.size).coerceAtLeast(44.dp)
+        val height = if (GroupTab.Rewind in tabs) 48.dp else 44.dp
+        val size = ((maxWidth.coerceAtMost(500.dp) - 6.dp) / tabs.size).coerceAtLeast(height)
         Row(Modifier.clip(CircleShape).background(colors.ink.copy(alpha = .06f)).border(1.dp, Border, CircleShape)
             .horizontalScroll(rememberScrollState()).selectableGroup().padding(3.dp).testTag("group.tabs")) {
             tabs.forEach { tab ->
@@ -212,8 +214,12 @@ private val AppState.circleName: String get() = activeFamily?.name?.trim()?.take
                     GroupTab.Toymix -> R.string.circle_toymix
                     GroupTab.Chat -> R.string.circle_back
                 })
-                Box(Modifier.size(size, 44.dp).clip(CircleShape).background(if (active) colors.raisedPaper else Color.Transparent)
-                    .selectable(active, role = Role.Tab) { choose(tab) }.semantics { contentDescription = title }.testTag("nav."+tab.route),
+                val rewindStatus = if (tab == GroupTab.Rewind && !recording.canStart) stringResource(GroupListRewind.title(recording)) else null
+                Box(Modifier.size(size, height).clip(CircleShape).background(if (active) colors.raisedPaper else Color.Transparent)
+                    .selectable(active, role = Role.Tab) { choose(tab) }.semantics {
+                        contentDescription = title
+                        if (rewindStatus != null) stateDescription = rewindStatus
+                    }.testTag("nav."+tab.route),
                     contentAlignment = Alignment.Center) {
                     val icon = when (tab) {
                         GroupTab.Tasks -> ImpoIcons.SquareCheckBig
@@ -227,9 +233,9 @@ private val AppState.circleName: String get() = activeFamily?.name?.trim()?.take
                         icon != null -> Icon(icon, null, Modifier.size(22.dp), tint = if (active) Forest else Muted)
                         tab == GroupTab.Agent -> ImpoHomeMark(26.dp)
                         tab == GroupTab.Toymix -> ToymixMark(26.dp)
-                        tab == GroupTab.Rewind -> RewindMark(24.dp)
+                        tab == GroupTab.Rewind -> RewindControlMark(recording, 44.dp)
                     }
-                    if ((tab == GroupTab.Rewind && recording) || (tab == GroupTab.Agent && state.connectorsExpired > 0))
+                    if (tab == GroupTab.Agent && state.connectorsExpired > 0)
                         Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(6.dp).background(colors.apricot, CircleShape))
                 }
             }

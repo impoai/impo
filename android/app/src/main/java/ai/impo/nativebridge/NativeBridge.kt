@@ -35,10 +35,13 @@ data class EchoRecordingState(
     val uploadFailing: Boolean = false,
     val queued: Boolean = false,
     val offline: Boolean = false,
+    val inputSilenced: Boolean = false,
 ) {
     val isRecording get() = status == "recording"; val isPaused get() = status == "paused"
     val isStarting get() = status == "starting"; val isStopping get() = status == "stopping"
     val isActive get() = isRecording || isPaused
+    val isCapturing get() = isRecording && !inputSilenced
+    val canStart get() = !isStarting && !isStopping && !isActive
     val syncStatus: String? get() = if (isActive && (queued || uploadFailing || offline)) RewindCopy.QUEUED else null
     val notice: String? get() = syncStatus ?: message
 }
@@ -207,14 +210,22 @@ object NativeBridge {
         }
     }
 
+    internal fun startUnavailable() {
+        mutableRecording.update { if (it.canStart) EchoRecordingState(message = appString(R.string.phone_start_retry)) else it }
+    }
+
     fun startEcho(context: Context, accountId: String, lengthSeconds: Long, language: String) {
-        if (EchoRecordingService.running() && recording.value.let { it.isStarting || it.isStopping || it.isActive }) return
-        if (account() == null) { mutableRecording.value = EchoRecordingState(message = appString(R.string.native_bridge_sign_in_to_use_rewind)); return }
+        val before = recording.value
+        if (!before.canStart) return
+        val capturedAccount = accountFor(accountId)
+        if (capturedAccount == null || EchoRecordingService.running()) {
+            startUnavailable()
+            return
+        }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             mutableRecording.value = EchoRecordingState(message = appString(R.string.native_bridge_microphone_access_is_off_enable)); return
         }
         if (lengthSeconds !in sessionLengthSeconds) return
-        val capturedAccount = accountFor(accountId) ?: return
         if (language !in PhoneSpeech.languages) return
         preferences(context).edit().putLong(accountKey("phone_length", accountId), lengthSeconds).apply()
         setPhoneLanguage(context, accountId, language)
@@ -222,15 +233,18 @@ object NativeBridge {
             mutableRecording.update { it.copy(message = appString(R.string.native_bridge_finish_voice_input_before_starting)) }
             return
         }
+        val starting = EchoRecordingState(status = "starting", sessionId = phoneId())
+        if (!mutableRecording.compareAndSet(before, starting)) return
         runCatching {
             val intent = Intent(context, EchoRecordingService::class.java).setAction(EchoRecordingService.ACTION_START)
                 .putExtra(EchoRecordingService.EXTRA_SESSION, capturedAccount.captureSession.token)
+                .putExtra(EchoRecordingService.EXTRA_REQUEST, starting.sessionId)
                 .putExtra(EchoRecordingService.EXTRA_LENGTH_SECONDS, lengthSeconds)
                 .putExtra(EchoRecordingService.EXTRA_LANGUAGE, language)
             ContextCompat.startForegroundService(context, intent)
         }.onFailure { failure ->
             report("rewind_service_start_refused", failure)
-            if (account() === capturedAccount) mutableRecording.value = EchoRecordingState(message = appString(R.string.native_bridge_couldnt_start_the_microphone_close))
+            mutableRecording.compareAndSet(starting, EchoRecordingState(message = appString(R.string.native_bridge_couldnt_start_the_microphone_close)))
         }
     }
     internal suspend fun withdrawSummaries(context: Context) = withContext(Dispatchers.IO) {

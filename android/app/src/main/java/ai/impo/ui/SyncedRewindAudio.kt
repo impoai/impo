@@ -29,8 +29,11 @@ import kotlinx.coroutines.*
     val shelf by PhoneRewindStore.shelf.collectAsStateWithLifecycle()
     val id = login.id
     var show by remember(login.contextScope) { mutableStateOf(false) }
-    TextButton({ show = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(appString(R.string.phone_library), color = Forest)
+    TextButton({ show = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp)) {
+        Icon(ImpoIcons.History, null, Modifier.size(18.dp), tint = Muted)
+        Text(appString(R.string.phone_library_open), Modifier.weight(1f).padding(horizontal = 10.dp),
+            color = Muted, style = MaterialTheme.typography.labelLarge)
+        Icon(ImpoIcons.ChevronRight, null, Modifier.size(16.dp), tint = Muted)
     }
     if (!show || !LocalTabVisible.current || shelf.owner != id) return
     val account = NativeBridge.accountFor(id) ?: return

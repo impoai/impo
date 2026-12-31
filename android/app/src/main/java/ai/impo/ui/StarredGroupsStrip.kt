@@ -112,7 +112,7 @@ private sealed interface StripEntry {
             }
             GroupAddMenu(menu, { menu = false }, create, join)
         }
-        if (recording != null) Box(Modifier.width(55.dp)) { StripRewind(recording, rewind) }
+        if (recording != null) Box(Modifier.width(60.dp)) { StripRewind(recording, rewind) }
         if (groups.isNotEmpty()) {
             Box(Modifier.padding(start = 5.dp, top = 16.dp).size(1.dp, 30.dp).alpha(.6f).background(colors.borderStrong, CircleShape))
             if (starred.isEmpty() && stars.removed == null) StripEmpty(Modifier.weight(1f)) { choosing = true }
@@ -172,10 +172,8 @@ private fun Modifier.stripButton(label: String, tag: String, state: String? = nu
     StripCell(timer ?: stringResource(R.string.common_rewind), Modifier.stripButton(stringResource(GroupListRewind.title(recording)), "groups.rewind", timer,
         GroupListRewind.enabled(recording), open), dims = !recording.isActive, strong = timer != null) {
         Box(Modifier.fillMaxSize().impoGlass(colors, CircleShape), contentAlignment = Alignment.Center) {
-            if (recording.isStarting && !recording.isActive) ImpoLoadingIndicator(Modifier.size(24.dp), "") else RewindMark(38.dp)
+            RewindControlMark(recording, 50.dp)
         }
-        if (recording.isActive) Box(Modifier.align(Alignment.TopEnd).size(14.dp).background(if (recording.isPaused) Muted else colors.record, CircleShape)
-            .border(2.dp, colors.raisedPaper, CircleShape))
     }
 }
 

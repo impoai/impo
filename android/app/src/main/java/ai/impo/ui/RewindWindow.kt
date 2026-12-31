@@ -52,11 +52,13 @@ private fun rewindClock(value: Long): String {
 internal object GroupListRewind {
     fun shown(familyOnly: Boolean, recording: EchoRecordingState): Boolean = !familyOnly || recording.isActive
     fun opensLive(recording: EchoRecordingState): Boolean = recording.isActive
-    fun enabled(recording: EchoRecordingState): Boolean = !recording.isStarting || recording.isActive
+    fun enabled(recording: EchoRecordingState): Boolean = recording.isActive || recording.canStart
     fun title(recording: EchoRecordingState): Int = when {
         recording.isPaused -> R.string.rewind_rewind_paused
+        recording.isRecording && recording.inputSilenced -> R.string.echo_recording_service_rewind_waiting_for_microphone
         recording.isActive -> R.string.rewind_rewind_in_progress
         recording.isStarting -> R.string.rewind_starting
+        recording.isStopping -> R.string.rewind_saving_your_rewind
         else -> R.string.common_rewind
     }
 }

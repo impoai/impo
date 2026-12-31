@@ -61,4 +61,11 @@
     <string name="phone_delete_local">Delete only from this phone</string>
     <string name="phone_delete_local_detail">Keep the synced audio in your personal account and permanently delete the audio, transcript and summaries on this phone? Only the audio will be available in Synced recordings. Impo will check the cloud copy online first.</string>
     <string name="phone_keep_unconfirmed">Could not confirm a complete cloud copy. Nothing was deleted. Check your connection and Synced recordings before retrying.</string>
+    <string name="phone_summary_tab">Summary</string>
+    <string name="phone_summary_info">Request a summary using only the transcript and its timing. Audio stays on this phone unless you sync it separately.</string>
+    <string name="phone_summary_again">Request another summary</string>
+    <string name="phone_summary_empty">No summary text was saved.</string>
+    <string name="phone_library_open">View synced recordings</string>
+    <string name="phone_summary_failed">Summary failed. Withdraw this request, then request a new summary. Your local transcript is safe.</string>
+    <string name="phone_start_retry">Rewind is not ready yet. Try again in a moment.</string>
 </resources>

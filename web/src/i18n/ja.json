@@ -2590,7 +2590,7 @@
   "localRewind.legacyWaiting": "以前のバージョンで端末に保存しました。",
   "localRewind.legacySend": "以前のクラウド文字起こしを再開",
   "localRewind.legacyConsent": "以前の録音にはクラウド文字起こしが使われていました。残りの音声をImpoに送信して処理を完了しますか？",
-  "localRewind.cloud": "同期した録音",
+  "localRewind.cloud": "同期済み録音の履歴",
   "localRewind.cloudHint": "同期を選んだ音声だけが表示されます。長い録音は複数に分かれる場合があります。文字起こしと要約は録音した端末に残ります。",
   "localRewind.cloudEmpty": "同期した録音はまだありません。",
   "localRewind.oldServer": "このサーバーは同期録音の表示にまだ対応していません。後でもう一度お試しください。",
@@ -2602,5 +2602,11 @@
   "localRewind.gone": "この音声は利用できません。一覧を更新してください。",
   "localRewind.deleteFailed": "クラウドでの削除が確認できません。接続を確認して再試行してください。",
   "localRewind.kept": "再度の文字起こしに失敗しました。以前のテキストは残っています。",
-  "localRewind.unreadable": "一部のテキストを読み込めませんでした。録音の再生や文字起こしの再試行は可能です。"
+  "localRewind.unreadable": "一部のテキストを読み込めませんでした。録音の再生や文字起こしの再試行は可能です。",
+  "localRewind.noInput": "音声入力なし",
+  "localRewind.earlier": "以前の Rewind",
+  "localRewind.summary": "要約",
+  "localRewind.needsText": "要約には音声の内容を含む完全な文字起こしが必要です。言語を確認し、必要に応じてこの Mac で再試行してください。",
+  "localRewind.waitForText": "文字起こしが完了したら、ここで要約を依頼できます。",
+  "localRewind.summaryHelp": "確認後、文字起こし、言語、時間情報のみを要約のために送信します。"
 }

@@ -1,11 +1,12 @@
 import { t } from "./i18n/runtime";
 import { useNavigate, useSearchParams } from "react-router";
 import { useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
-import { Button, Dialog, DialogBody, DialogHeader, HStack, RewindMark, TopBar, VStack } from "./ui";
+import { ChevronRight, History, SlidersHorizontal } from "lucide-react";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { Button, Dialog, DialogBody, DialogHeader, Eyebrow, HStack, RewindMark, TopBar, VStack } from "./ui";
 import { RewindAudioSetting } from "./RewindAudioChoice";
 import { EchoNoteList, EchoNoteReader } from "./EchoNotes";
-import { DesktopRewindControl } from "./DesktopRewind";
+import { DesktopRewindControl, useDesktopRewind } from "./DesktopRewind";
 import { BrowserRewindNotice } from "./BrowserRewindNotice";
 import { LocalHistory, LocalReader } from "./LocalRewind";
 import { SyncedRewinds } from "./SyncedRewinds";
@@ -20,6 +21,7 @@ import { rewindCueTime } from "./rewind-link";
 export default function Rewind({ localOnly = false }: { localOnly?: boolean }) {
   const navigate = useNavigate();
   const { account, api } = useSession();
+  const { state } = useDesktopRewind();
   const [synced, setSynced] = useState(false);
   const [localId, setLocalId] = useState<string>();
   const [params, setParams] = useSearchParams();
@@ -42,19 +44,25 @@ export default function Rewind({ localOnly = false }: { localOnly?: boolean }) {
       <TopBar title={t("app.rewind")} onBack={localOnly ? () => navigate("/") : undefined} trailing={<Button label={t("rewind.settings")} icon={<SlidersHorizontal />} isIconOnly
         variant="ghost" onClick={() => setSettings(true)} data-testid="rewind.settings" />} />
       <VStack className="page" gap={6}>
-        <HStack gap={3} vAlign="center">
+        {(!state || state.status === "idle") && <HStack gap={3} vAlign="center">
           <RewindMark size={42} />
           <p className="lede">
-            {window.impoDesktop
+            {state?.available && !api.owner
               ? t("rewind.startRewindNowReturnDetails")
               : t("rewind.yourRewindsNotesTranscriptsOne")}
           </p>
-        </HStack>
-        <BrowserRewindNotice />
-        <DesktopRewindControl openSession={(note) => setParams({ note })} />
-        {!api.owner && <Button label={t("localRewind.cloud")} variant="secondary" onClick={() => setSynced(true)} />}
+        </HStack>}
+        {!api.owner && <DesktopRewindControl openSession={(note) => setParams({ note })} />}
         <LocalHistory key={account} open={setLocalId} />
-        {!localOnly && <EchoNoteList open={(note) => setParams({ note })} />}
+        {!api.owner && <List>
+          <ListItem label={t("localRewind.cloud")} startContent={<History />} endContent={<ChevronRight />}
+            onClick={() => setSynced(true)} />
+        </List>}
+        <BrowserRewindNotice />
+        {!localOnly && <VStack gap={3}>
+          <Eyebrow>{t("localRewind.earlier")}</Eyebrow>
+          <EchoNoteList open={(note) => setParams({ note })} />
+        </VStack>}
       </VStack>
       {settings && <Dialog isOpen width={480} onOpenChange={setSettings}>
         <DialogHeader title={t("rewind.settings")} onOpenChange={setSettings} />

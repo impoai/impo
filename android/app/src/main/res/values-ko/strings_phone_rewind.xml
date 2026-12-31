@@ -61,4 +61,11 @@
     <string name="phone_delete_local">이 휴대전화에서만 삭제</string>
     <string name="phone_delete_local_detail">개인 계정의 동기화된 오디오를 유지하고 이 휴대전화의 녹음, 녹취록, 요약을 영구 삭제할까요? 동기화된 녹음에는 오디오만 남습니다. 먼저 Impo가 온라인으로 클라우드 사본을 확인합니다.</string>
     <string name="phone_keep_unconfirmed">클라우드 사본이 완전한지 확인하지 못해 삭제하지 않았습니다. 연결과 동기화된 녹음을 확인한 후 다시 시도하세요.</string>
+    <string name="phone_summary_tab">요약</string>
+    <string name="phone_summary_info">녹취록과 시간 정보만 보내 요약을 요청할 수 있습니다. 따로 동기화하지 않으면 오디오는 이 휴대전화에만 저장됩니다.</string>
+    <string name="phone_summary_again">요약 다시 요청</string>
+    <string name="phone_summary_empty">저장된 요약 내용이 없습니다.</string>
+    <string name="phone_library_open">동기화된 녹음 보기</string>
+    <string name="phone_summary_failed">요약에 실패했습니다. 이 요청을 철회한 후 다시 요청하세요. 이 휴대전화의 녹취록은 유지됩니다.</string>
+    <string name="phone_start_retry">Rewind가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.</string>
 </resources>

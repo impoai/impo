@@ -148,11 +148,14 @@ internal fun rewindSpan(startedAt: String, endedAt: String?): String? {
 
 /** A Rewind library row: quiet icon, title, then the time and a muted detail; top-aligned, as on iOS. */
 @Composable internal fun RewindRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, caption: String, detail: String,
-    modifier: Modifier = Modifier, chevron: Boolean = true, onClick: (() -> Unit)? = null, end: @Composable () -> Unit = {}) {
+    modifier: Modifier = Modifier, chevron: Boolean = true, onClick: (() -> Unit)? = null,
+    recording: EchoRecordingState? = null, end: @Composable () -> Unit = {}) {
     Row(modifier.fillMaxWidth().impoReadingCard().heightIn(min = 56.dp).clip(RoundedCornerShape(22.dp))
         .then(if (onClick != null) Modifier.swipeCancelsClick().clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(24.dp, 22.dp), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(19.dp), tint = QuietIcon) }
+        Box(Modifier.size(24.dp, 22.dp), contentAlignment = Alignment.Center) {
+            if (recording != null) RewindSignal(recording) else Icon(icon, null, Modifier.size(19.dp), tint = QuietIcon)
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Ink)
             Text(caption, style = MaterialTheme.typography.labelMedium, color = Muted)
@@ -161,6 +164,13 @@ internal fun rewindSpan(startedAt: String, endedAt: String?): String? {
         }
         if (chevron) Icon(ImpoIcons.ChevronRight, null, Modifier.padding(top = 3.dp).size(14.dp), tint = QuietIcon)
     }
+}
+
+@Composable internal fun CurrentPhoneRewind(recording: EchoRecordingState) {
+    RewindRow(ImpoIcons.AudioLines, stringResource(GroupListRewind.title(recording)),
+        recording.startedAt?.let { shortDate(it.toString()) } ?: stringResource(R.string.rewind_now),
+        recording.message ?: stringResource(if (recording.isPaused) R.string.rewind_microphone_paused else R.string.phone_recording),
+        chevron = false, recording = recording)
 }
 
 internal fun deviceRewindCaption(rewind: LocalRewind): String {
@@ -201,7 +211,7 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
     val device by NativeBridge.deviceRewinds.collectAsStateWithLifecycle()
     LaunchedEffect(state.account?.contextScope) { NativeBridge.refreshDeviceRewinds(context) }
     val held = device.rewinds.takeIf { device.accountId != null && device.accountId == state.account?.id && state.activeFamily == null }.orEmpty()
-    val local = rememberPhoneHistory(state)
+    val local = rememberPhoneHistory(vm, state)
     val heldRows = held.filter { recording.sessionId == null || it.sessionId != recording.sessionId }
     val heldIds = heldRows.mapTo(mutableSetOf()) { it.sessionId }
     var deleting by remember { mutableStateOf<LocalRewind?>(null) }
@@ -240,18 +250,13 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
                         }
                     }
                 }
-                if (state.activeFamily == null && !state.familyOnly) item { SyncedAudioEntry(state) }
                 if (active || local.items.isNotEmpty() || heldRows.isNotEmpty()) item { Eyebrow(stringResource(R.string.rewind_on_this_device), Modifier.padding(top = 8.dp, bottom = 4.dp)) }
-                if (active) item {
-                    RewindRow(ImpoIcons.AudioLines, stringResource(R.string.rewind_rewind_in_progress),
-                        recording.startedAt?.let { shortDate(it.toString()) } ?: stringResource(R.string.rewind_now),
-                        recording.message ?: stringResource(if (recording.isPaused) R.string.rewind_microphone_paused else R.string.phone_recording),
-                        chevron = false)
-                }
+                if (active) item { CurrentPhoneRewind(recording) }
                 phoneRows(local)
                 items(heldRows, key = { "device:${it.sessionId}" }) { rewind ->
                     DeviceRewindRow(rewind, retry = { retrying = rewind }) { deleting = rewind }
                 }
+                if (state.activeFamily == null && !state.familyOnly) item(key = "synced-history") { SyncedAudioEntry(state) }
                 if (empty) item {
                     // iOS: an h2 line and a muted explanation, no icon.
                     Column(Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("echo.sessions-empty"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -606,10 +611,12 @@ private const val ENERGY_SAMPLES = 32
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(recording.sessionId) { while (true) { now = Instant.now(); delay(1_000) } }
     val levels = remember(recording.sessionId) { mutableStateListOf<Float>() }
-    val latest by rememberUpdatedState(recording)
-    LaunchedEffect(recording.sessionId) {
+    val showLevels = recording.isCapturing && mode == RewindWindowMode.Full && motionEnabled()
+    LaunchedEffect(recording.sessionId, showLevels) {
+        levels.clear()
+        if (!showLevels) return@LaunchedEffect
         while (true) {
-            levels.add(if (latest.isRecording) NativeBridge.meter.value.level.coerceIn(0f, 1f) else 0f)
+            levels.add(NativeBridge.meter.value.level.coerceIn(0f, 1f))
             if (levels.size > ENERGY_SAMPLES) levels.removeAt(0)
             delay(200)
         }
@@ -636,12 +643,13 @@ private const val ENERGY_SAMPLES = 32
         if (mode == RewindWindowMode.Compact) {
             val timer = rewindTimer(recording, now)
             val expand = stringResource(R.string.nav_shell_expand_rewind_controls)
-            Row(placed.height(44.dp).background(StripSurface, CircleShape).clip(CircleShape).then(drag)
+            val label = stringResource(GroupListRewind.title(recording))
+            Row(placed.height(48.dp).background(StripSurface, CircleShape).clip(CircleShape).then(drag)
                 .clickable(role = Role.Button) { choose(RewindWindowMode.Full) }.testTag("echo.expand")
-                .clearAndSetSemantics { contentDescription = expand; stateDescription = timer; role = Role.Button }
+                .clearAndSetSemantics { contentDescription = expand; stateDescription = "$label · $timer"; role = Role.Button }
                 .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                Box(Modifier.size(8.dp).background(LocalImpoColors.current.record, CircleShape))
+                RewindSignal(recording)
                 Text(timer, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, color = StripInk,
                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
             }
@@ -656,9 +664,9 @@ private const val ENERGY_SAMPLES = 32
             Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                 .clickable(onClickLabel = stringResource(R.string.rewind_start_page_see_all_rewinds), onClick = open),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(28.dp).background(Color(0xFFFAF5E9), CircleShape), contentAlignment = Alignment.Center) { RewindMark(24.dp) }
+                RewindSignal(recording, diameter = 26.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (recording.isPaused) stringResource(R.string.rewind_rewind_paused) else stringResource(R.string.common_rewind), fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    Text(if (recording.isCapturing) stringResource(R.string.common_rewind) else stringResource(GroupListRewind.title(recording)), fontSize = 14.sp, fontWeight = FontWeight.Medium,
                         lineHeight = 18.sp, color = StripInk)
                     val status = recording.message
                         ?: if (recording.isPaused) recording.message ?: appString(R.string.rewind_microphone_paused)
@@ -666,7 +674,7 @@ private const val ENERGY_SAMPLES = 32
                     Text(status, fontSize = 11.sp, lineHeight = 14.sp, color = StripInk.copy(alpha = .78f),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
                 }
-                if (recording.isRecording) RewindEnergy(levels, true, Modifier.width(32.dp).height(28.dp))
+                if (showLevels && width >= 340.dp) RewindEnergy(levels, true, Modifier.width(32.dp).height(28.dp))
             }
             IconButton(onClick = pause) {
                 Icon(if (recording.isPaused) ImpoIcons.Play else ImpoIcons.Pause,

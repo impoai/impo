@@ -389,12 +389,13 @@ private fun groupContext(state: AppState, space: ShareSpace): OwnerContext? = sp
     LaunchedEffect(inFamily) { if (inFamily) newTask = false }
     var inviteAfterCreate by remember { mutableStateOf(false) }
     val recording by NativeBridge.recording.collectAsStateWithLifecycle()
-    var explainEcho by remember { mutableStateOf(false) }
+    var explainEcho by rememberSaveable { mutableStateOf(false) }
     var microphoneDenied by remember { mutableStateOf(false) }
-    val startPhone = rememberPhoneStart(vm, state) { microphoneDenied = true }
     val requestEcho: () -> Unit = {
-        microphoneDenied = false
-        explainEcho = true
+        if (!state.familyOnly && NativeBridge.recording.value.canStart) {
+            microphoneDenied = false
+            explainEcho = true
+        }
     }
     val openListRewind: () -> Unit = {
         if (GroupListRewind.opensLive(recording)) { if (!state.familyOnly) vm.openGroup(null, GroupTab.Rewind.route) }
@@ -408,8 +409,8 @@ private fun groupContext(state: AppState, space: ShareSpace): OwnerContext? = sp
     LaunchedEffect(shortcutTap, shortcutAvailable) {
         if (shortcutTap == null || !shortcutAvailable) return@LaunchedEffect
         when (ai.impo.RewindShortcut.take()) {
-            ai.impo.RewindShortcut.Start -> if (!recording.isActive && !recording.isStarting && !recording.isStopping) {
-                vm.openGroup(null, GroupTab.Rewind.route)
+            ai.impo.RewindShortcut.Start -> if (recording.canStart) {
+                if (!inFamily) vm.openGroup(null, GroupTab.Rewind.route)
                 requestEcho()
             }
             ai.impo.RewindShortcut.Stop -> if (recording.isActive || recording.isStarting) {
@@ -422,7 +423,7 @@ private fun groupContext(state: AppState, space: ShareSpace): OwnerContext? = sp
     val rewindProblem = if (microphoneDenied) appString(R.string.navigation_microphone_access_is_off_enable) else recording.notice
     var closedNotice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(rewindProblem) { if (rewindProblem == null) closedNotice = null }
-    val rewindNotice = rewindProblem.takeIf { it != closedNotice && !reconnecting }
+    val rewindNotice = rewindProblem.takeIf { it != closedNotice && (!reconnecting || recording.syncStatus == null) }
     val closeRewindNotice = { microphoneDenied = false; closedNotice = recording.notice }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val columns = configuration.smallestScreenWidthDp >= 600 && configuration.screenWidthDp >= 660
@@ -557,7 +558,7 @@ private fun groupContext(state: AppState, space: ShareSpace): OwnerContext? = sp
     Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, contentWindowInsets = WindowInsets.safeDrawing) { padding ->
         Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             if (choosing) ForwardSelectionHeader(vm.forwarding.selection.ids.size) { vm.forwarding.cancel() }
-            if (details) GroupDetailsHeader(vm, state, tabs, selected, chatMark, recording.isRecording, back, go) {
+            if (details) GroupDetailsHeader(vm, state, tabs, selected, chatMark, recording, back, go) {
                 tabName = it.name
             }
             if (inGroup) BoostIntro(state) { go(GroupRoutes.BOOST) }
@@ -704,9 +705,6 @@ private fun groupContext(state: AppState, space: ShareSpace): OwnerContext? = sp
     if (inviteAfterCreate) state.inviteGroup?.let { group -> GroupCreatedFlow(vm, state, group) { inviteAfterCreate = false } }
     var linksPromptDone by rememberSaveable(state.account?.contextScope) { mutableStateOf(false) }
     if (!linksPromptDone && needsLinksPrompt(state, vm.debugOnboarding) && inGroup && selected == GroupTab.Chat) ProfileLinksPromptSheet(vm, state) { linksPromptDone = true }
-    if (rewindStartShown(explainEcho, route)) RewindStartPage(state, dismiss = { explainEcho = false },
-        seeAll = if (state.familyOnly) null else ({ vm.openGroup(null, GroupTab.Rewind.route) })) { seconds, language ->
-        explainEcho = false
-        startPhone(seconds, language)
-    }
+    if (rewindStartShown(explainEcho, route, columns)) RewindStartPage(vm, state, dismiss = { explainEcho = false },
+        denied = { microphoneDenied = true }, seeAll = if (state.familyOnly) null else ({ vm.openGroup(null, GroupTab.Rewind.route) }))
 }

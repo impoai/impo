@@ -1,5 +1,10 @@
 import type { DesktopRewindState } from "../../contracts/desktop";
 
+export function rewindCapturing(state?: Pick<DesktopRewindState, "status" | "sources">) {
+  return state?.status === "recording" &&
+    (!state.sources || state.sources.microphone === "on" || state.sources.systemAudio === "on");
+}
+
 export function rewindShortcutAction(status: DesktopRewindState["status"] | undefined) {
   if (status === "starting") return "starting";
   return status === "recording" || status === "ending" ? "live" : "start";

@@ -3,6 +3,9 @@ package ai.impo.ui
 import ai.impo.appString
 import ai.impo.R
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -38,31 +41,55 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import ai.impo.nativebridge.NativeBridge
 
-internal fun rewindStartShown(open: Boolean, route: String): Boolean = open && !route.startsWith("plan/")
+internal fun rewindStartShown(open: Boolean, route: String, listAlongside: Boolean = false): Boolean =
+    open && (listAlongside || !route.startsWith("plan/"))
 
-@Composable internal fun rememberPhoneStart(vm: AppViewModel, state: AppState, denied: () -> Unit): (Long, String) -> Unit {
+private class PhoneStart(val pending: Boolean, val launch: (Long, String) -> Unit)
+
+@Composable private fun rememberPhoneStart(vm: AppViewModel, state: AppState, dismiss: () -> Unit, denied: () -> Unit): PhoneStart {
     val context = LocalContext.current
     val login = state.account
-    var request by remember(login?.requestScope) { mutableStateOf<Pair<Long, String>?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        val choice = request ?: return@rememberLauncherForActivityResult
+    var request by rememberSaveable(login?.requestScope) { mutableStateOf<Triple<String, Long, String>?>(null) }
+    fun permitted() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    fun finish() {
+        val choice = request ?: return
         request = null
-        if (login == null || state.familyOnly || login.requestScope != vm.auth.state.value.account?.requestScope)
-            return@rememberLauncherForActivityResult
-        if (Manifest.permission.RECORD_AUDIO in grants) context.noteDevicePermission(Manifest.permission.RECORD_AUDIO)
-        if (grants[Manifest.permission.RECORD_AUDIO] == true)
-            NativeBridge.startEcho(context, login.id, choice.first, choice.second)
-        else denied()
+        dismiss()
+        if (login == null || state.familyOnly || login.requestScope != vm.auth.state.value.account?.requestScope) return
+        if (NativeBridge.accountFor(login.id)?.captureSession?.token != choice.first) {
+            NativeBridge.startUnavailable()
+            return
+        }
+        if (permitted()) NativeBridge.startEcho(context, login.id, choice.second, choice.third) else denied()
     }
-    return { seconds, language ->
-        request = seconds to language
-        launcher.launch(buildList {
-            add(Manifest.permission.RECORD_AUDIO)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (Manifest.permission.RECORD_AUDIO in grants) context.noteDevicePermission(Manifest.permission.RECORD_AUDIO)
+        finish()
+    }
+    return PhoneStart(request != null) launch@{ seconds, language ->
+        if (request != null || login == null || state.familyOnly) return@launch
+        if (!NativeBridge.recording.value.canStart) { dismiss(); return@launch }
+        val account = NativeBridge.accountFor(login.id)
+        if (account == null) {
+            dismiss()
+            NativeBridge.startUnavailable()
+            return@launch
+        }
+        request = Triple(account.captureSession.token, seconds, language)
+        val needed = buildList {
+            if (!permitted()) add(Manifest.permission.RECORD_AUDIO)
             if (context.canRequestNotificationPermission()) {
                 context.noteNotificationRequest()
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
-        }.toTypedArray())
+        }
+        if (needed.isEmpty()) finish() else try {
+            launcher.launch(needed.toTypedArray())
+        } catch (_: IllegalStateException) {
+            request = null
+            dismiss()
+            NativeBridge.startUnavailable()
+        }
     }
 }
 
@@ -127,15 +154,21 @@ internal fun phoneLanguageTitle(tag: String, display: Locale): String {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun RewindStartPage(state: AppState, dismiss: () -> Unit, seeAll: (() -> Unit)? = null, start: (Long, String) -> Unit) {
+@Composable internal fun RewindStartPage(vm: AppViewModel, state: AppState, dismiss: () -> Unit,
+    denied: () -> Unit, seeAll: (() -> Unit)? = null) {
     val context = LocalContext.current
     val id = state.account?.id ?: return
+    val start = rememberPhoneStart(vm, state, dismiss, denied)
     val preferences = remember { context.getSharedPreferences("rewind_introduction", Context.MODE_PRIVATE) }
     val key = "local_consent_$id"
     val firstTime = remember(key) { !preferences.getBoolean(key, false) }
     var length by remember(id) { mutableLongStateOf(NativeBridge.sessionLengthSeconds(context, id)) }
     var language by remember(id) { mutableStateOf(NativeBridge.phoneLanguage(context, id)) }
     RewindPageDialog(appString(R.string.rewind_start_page_start_rewind), dismiss, tag = "rewind.start") {
+        if (start.pending) {
+            ImpoLoading(appString(R.string.rewind_starting))
+            return@RewindPageDialog
+        }
         if (seeAll != null) Column(Modifier.fillMaxWidth().impoReadingCard()) {
             StudyRow(appString(R.string.rewind_start_page_see_all_rewinds), icon = ImpoIcons.List, modifier = Modifier.testTag("rewind.start.seeAll"),
                 onClick = { dismiss(); seeAll() })
@@ -161,7 +194,7 @@ internal fun phoneLanguageTitle(tag: String, display: Locale): String {
         }
         Button(onClick = {
             preferences.edit().putBoolean(key, true).apply()
-            start(length, language)
+            start.launch(length, language)
         }, shape = CircleShape, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("echo.confirm")) {
             RewindMark(26.dp); Spacer(Modifier.width(8.dp))
             Text(appString(if (firstTime) R.string.rewind_start_page_agree_and_start_rewind else R.string.rewind_start_page_start_rewind))

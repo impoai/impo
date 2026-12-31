@@ -1,5 +1,6 @@
 import { t } from "./i18n/runtime";
 import type { DesktopRewindState } from "../../contracts/desktop";
+import { rewindCapturing } from "./rewind-controls";
 import { reconnectNotice } from "./connectors";
 
 export type SidebarPage = "root" | "more";
@@ -22,18 +23,20 @@ export interface RewindRow {
 }
 
 export function rewindRow(
-  recorder: Pick<DesktopRewindState, "available" | "status"> | undefined,
+  recorder: Pick<DesktopRewindState, "available" | "status" | "sources"> | undefined,
   desktop: boolean,
 ): RewindRow {
   const idle = { hint: t("sidebarModel.recordConversation"), busy: false };
   if (!desktop || !recorder?.available) return { ...idle, hint: t("rewind.yourRewindsNotesTranscriptsOne") };
   if (recorder.status === "recording" || recorder.status === "ending")
     return {
-      hint: t("sidebarModel.recording"),
+      hint: recorder.status === "ending" ? t("driveWriting.saving")
+        : t(rewindCapturing(recorder) ? "sidebarModel.recording" : "localRewind.noInput"),
       control: "stop",
       busy: recorder.status === "ending",
     };
-  return { ...idle, control: "start", busy: recorder.status === "starting" };
+  return { hint: recorder.status === "starting" ? t("desktop.rewind.starting") : idle.hint,
+    control: "start", busy: recorder.status === "starting" };
 }
 
 export function moreMark(momentsNew: boolean, attention: number): boolean {

@@ -61,4 +61,11 @@
     <string name="phone_delete_local">Eliminar solo de este teléfono</string>
     <string name="phone_delete_local_detail">¿Quieres conservar el audio sincronizado en tu cuenta personal y eliminar de forma permanente el audio, la transcripción y los resúmenes de este teléfono? En Grabaciones sincronizadas solo quedará el audio. Impo comprobará primero la copia en la nube.</string>
     <string name="phone_keep_unconfirmed">No se pudo confirmar una copia completa en la nube. No se eliminó nada. Comprueba la conexión y las Grabaciones sincronizadas antes de volver a intentarlo.</string>
+    <string name="phone_summary_tab">Resumen</string>
+    <string name="phone_summary_info">Puedes pedir un resumen enviando solo la transcripción y sus marcas de tiempo. El audio se queda en este teléfono salvo que elijas sincronizarlo por separado.</string>
+    <string name="phone_summary_again">Pedir otro resumen</string>
+    <string name="phone_summary_empty">No se guardó el texto del resumen.</string>
+    <string name="phone_library_open">Ver grabaciones sincronizadas</string>
+    <string name="phone_summary_failed">No se pudo generar el resumen. Retira esta solicitud y pide otro resumen. La transcripción local se conserva.</string>
+    <string name="phone_start_retry">Rewind aún no está listo. Vuelve a intentarlo en un momento.</string>
 </resources>

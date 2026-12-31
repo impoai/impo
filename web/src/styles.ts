@@ -707,7 +707,9 @@ body:has(.impo-shell[data-full-page]:not([data-wide-columns])) .rewind-overlay[d
 .rewind-clock{font-size:var(--impo-meta-size);color:var(--color-text-secondary);font-variant-numeric:tabular-nums}
 .rewind-overlay[data-compact] .rewind-window{border-radius:var(--radius-full)}
 .rewind-countdown{display:inline-flex;align-items:center;gap:var(--spacing-2);font-variant-numeric:tabular-nums;white-space:nowrap}
-.rewind-record-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--color-error)}
+.rewind-record-dot{width:var(--spacing-3);height:var(--spacing-3)}
+.star-cell-face img.rewind-mark{width:var(--spacing-10);height:var(--spacing-10)}
+.star-cell-label .rewind-countdown{font-size:inherit}
 .rewind-pill-button,.group-list-rewind{flex:none}
 .pixel-wave{width:var(--spacing-12);min-width:0;height:var(--spacing-7);color:var(--color-text-secondary)}
 /* Rewind confirmation: only the final action carries solid destructive colour. */

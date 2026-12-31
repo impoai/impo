@@ -61,4 +61,11 @@
     <string name="phone_delete_local">仅从本机删除</string>
     <string name="phone_delete_local_detail">保留个人账号中的云端原音，永久删除本机的录音、文字稿和总结？“已同步的录音”里只保留原音。Impo 会先联网核实云端副本。</string>
     <string name="phone_keep_unconfirmed">无法确认云端原音是否完整，未删除任何内容。请检查网络和“已同步的录音”后重试。</string>
+    <string name="phone_summary_tab">总结</string>
+    <string name="phone_summary_info">可只发送文字稿和时间信息来生成总结。原音保留在本机，除非你另行选择同步。</string>
+    <string name="phone_summary_again">再次请求总结</string>
+    <string name="phone_summary_empty">未保存总结文字。</string>
+    <string name="phone_library_open">查看已同步的录音</string>
+    <string name="phone_summary_failed">总结失败。请先撤回此次请求，再重新请求总结。本机文字稿仍保留。</string>
+    <string name="phone_start_retry">回放尚未就绪，请稍后重试。</string>
 </resources>

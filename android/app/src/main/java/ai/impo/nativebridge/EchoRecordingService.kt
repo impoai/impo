@@ -17,7 +17,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.time.Duration
 import java.time.Instant
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 import kotlinx.coroutines.*
@@ -45,7 +44,7 @@ class EchoRecordingService : Service() {
     private var owner: NativeAccount? = null
     private var session: PhoneCapture? = null
     private lateinit var language: String
-    private val sessionId = UUID.randomUUID().toString()
+    private var sessionId = ""
     private var sessionLength: Duration? = null
     private val stats = CaptureStats()
     @Volatile private var recorder: AudioRecord? = null
@@ -88,16 +87,22 @@ class EchoRecordingService : Service() {
 
     private fun start(intent: Intent) {
         val account = NativeBridge.account()
-        val fresh = owner == null && !closing && account != null &&
+        val pending = NativeBridge.recording.value
+        val fresh = owner == null && !closing && account != null && pending.isStarting &&
+            pending.sessionId != null && pending.sessionId == intent.getStringExtra(EXTRA_REQUEST) &&
             account.captureSession.accepts(intent.getStringExtra(EXTRA_SESSION), account.captureSession)
         if (fresh) {
+            sessionId = checkNotNull(pending.sessionId)
             language = intent.getStringExtra(EXTRA_LANGUAGE)?.takeIf { it in PhoneSpeech.languages }
                 ?: NativeBridge.phoneLanguage(this, checkNotNull(account).accountId)
-            NativeBridge.mutableRecording.value = EchoRecordingState(status = "starting")
         }
         val foreground = enterForeground()
         if (!fresh || account == null) {
-            if (owner == null && !closing) refuse(appString(R.string.echo_recording_service_sign_in_to_use_rewind)) else if (owner == null) quit()
+            if (owner == null) {
+                if (pending.isStarting && pending.sessionId == intent.getStringExtra(EXTRA_REQUEST))
+                    NativeBridge.mutableRecording.compareAndSet(pending, EchoRecordingState(message = appString(R.string.phone_start_retry)))
+                if (!NativeBridge.recording.value.isStarting) quit()
+            }
             return
         }
         if (!foreground) { refuse(appString(R.string.echo_recording_service_open_impo_to_resume_microphone)); return }
@@ -121,7 +126,7 @@ class EchoRecordingService : Service() {
     }
 
     private fun refuse(message: String) {
-        NativeBridge.mutableRecording.value = EchoRecordingState(message = message)
+        publish { EchoRecordingState(message = message) }
         quit()
     }
 
@@ -153,8 +158,7 @@ class EchoRecordingService : Service() {
         }
         deadline.start(startedAt, sessionLength)
         if (sessionLength != null) armStopTimer()
-        NativeBridge.mutableRecording.value = EchoRecordingState(status = "recording", stopAt = deadline.plannedEndAt,
-            sessionId = sessionId, startedAt = startedAt)
+        publish { it.copy(stopAt = deadline.plannedEndAt, startedAt = startedAt) }
         refreshNotification()
         capture = scope.launch(Dispatchers.IO) { record(account, candidate) }
     }
@@ -168,7 +172,7 @@ class EchoRecordingService : Service() {
             return
         }
         if (deadline.expired()) { requestStop(RewindStop.LENGTH); return }
-        publish { it.copy(status = "recording", message = null) }
+        publish { it.copy(status = "starting", inputSilenced = false, message = null) }
         refreshNotification()
         capture = scope.launch(Dispatchers.IO) { record(account, active) }
     }
@@ -178,7 +182,7 @@ class EchoRecordingService : Service() {
         val previous = capture; stopCapture(); previous?.join(); capture = null
         if (closing) return
         NativeBridge.mutableMeter.value = EchoMeter()
-        publish { it.copy(status = "paused", message = null) }
+        publish { it.copy(status = "paused", inputSilenced = false, message = null) }
         refreshNotification()
     }
 
@@ -220,6 +224,7 @@ class EchoRecordingService : Service() {
             if (expired) { requestStop(RewindStop.LENGTH); return }
             if (opened.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw CaptureFailure(RewindStop.MICROPHONE, detail = "stage=state")
             val frame = ShortArray(512)
+            var firstRead = true
             var levelFrame = 0
             while (currentCoroutineContext().isActive) {
                 if (deadline.expired()) { requestStop(RewindStop.LENGTH); break }
@@ -242,7 +247,8 @@ class EchoRecordingService : Service() {
                     } else session.write(frame, read)
                 } catch (failure: Exception) { throw CaptureFailure(RewindStop.STORAGE, failure) }
                 currentCoroutineContext().ensureActive()
-                if (silenced != waitingForMicrophone) {
+                if (firstRead || silenced != waitingForMicrophone) {
+                    firstRead = false
                     if (silenced && !stats.silencedReported) {
                         stats.silencedReported = true
                         NativeBridge.report("rewind_microphone_silenced", detail = "afterSeconds=${stats.seconds}")
@@ -251,7 +257,7 @@ class EchoRecordingService : Service() {
                         currentCoroutineContext().ensureActive()
                         waitingForMicrophone = silenced
                         NativeBridge.mutableMeter.value = EchoMeter()
-                        publish { it.copy(
+                        publish { it.copy(status = "recording", inputSilenced = silenced,
                             message = if (silenced) appString(R.string.echo_recording_service_microphone_temporarily_unavailable_rewind_will) else null) }
                         refreshNotification()
                     }
@@ -334,7 +340,7 @@ class EchoRecordingService : Service() {
         val account = owner
         val active = session
         if (account == null || active == null) {
-            if (NativeBridge.recording.value.isStarting) NativeBridge.mutableRecording.value = EchoRecordingState(message = stop.message)
+            publish { if (it.isStarting) EchoRecordingState(message = stop.message) else it }
             if (account != null) stop.code?.let { NativeBridge.report(it, cause, "stage=starting") }
             return null
         }
@@ -420,7 +426,7 @@ class EchoRecordingService : Service() {
         val title = if (paused) appString(R.string.echo_recording_service_rewind_paused) else if (waitingForMicrophone) appString(R.string.echo_recording_service_rewind_waiting_for_microphone) else appString(R.string.common_rewind)
         val text = when {
             closing -> appString(R.string.echo_recording_service_saving_your_rewind)
-            session == null -> appString(R.string.echo_recording_service_starting)
+            session == null || state.isStarting -> appString(R.string.echo_recording_service_starting)
             paused -> appString(R.string.echo_recording_service_microphone_paused)
             waitingForMicrophone -> appString(R.string.echo_recording_service_continues_automatically_when_the_microphone)
             else -> appString(R.string.phone_recording)
@@ -430,7 +436,8 @@ class EchoRecordingService : Service() {
             .setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
         if (!closing && session != null) {
-            builder.addAction(0, if (paused) appString(R.string.common_resume) else appString(R.string.common_pause), control(if (paused) ACTION_RESUME else ACTION_PAUSE, 1))
+            if (!state.isStarting)
+                builder.addAction(0, if (paused) appString(R.string.common_resume) else appString(R.string.common_pause), control(if (paused) ACTION_RESUME else ACTION_PAUSE, 1))
             builder.addAction(0, appString(R.string.common_stop), control(ACTION_STOP, 2))
         }
         return builder.build()
@@ -457,6 +464,7 @@ class EchoRecordingService : Service() {
         const val ACTION_STOP = "ai.impo.echo.STOP"
         const val ACTION_ACCOUNT_CHANGED = "ai.impo.echo.ACCOUNT_CHANGED"
         const val EXTRA_SESSION = "recordingSession"
+        const val EXTRA_REQUEST = "recordingRequest"
         const val EXTRA_LENGTH_SECONDS = "sessionLengthSeconds"
         const val EXTRA_LANGUAGE = "speechLanguage"
         private const val CHANNEL = "echo_recording"

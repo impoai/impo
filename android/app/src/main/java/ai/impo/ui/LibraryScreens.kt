@@ -503,9 +503,10 @@ private data class TimelineRow(val key: String, val date: String? = null, val re
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = RewindInset).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) {
-            if (!recording.isRecording && !recording.isPaused) Button(onClick = recordEcho, shape = androidx.compose.foundation.shape.CircleShape,
+            if (!recording.isActive) Button(onClick = recordEcho, enabled = recording.canStart, shape = androidx.compose.foundation.shape.CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = Sage, contentColor = Ink), modifier = Modifier.heightIn(min = 48.dp).testTag("echo.start")) {
-                RewindMark(22.dp); Spacer(Modifier.width(8.dp)); Text(appString(R.string.library_start_rewind), style = MaterialTheme.typography.labelLarge)
+                RewindMark(22.dp); Spacer(Modifier.width(8.dp))
+                Text(appString(if (recording.canStart) R.string.library_start_rewind else GroupListRewind.title(recording)), style = MaterialTheme.typography.labelLarge)
             }
         }
         Box {
@@ -522,9 +523,12 @@ private data class TimelineRow(val key: String, val date: String? = null, val re
         }
     }
     if (recording.isRecording || recording.isPaused) PaperCard(Modifier.fillMaxWidth().padding(horizontal = RewindInset, vertical = 6.dp)) {
-        StatusLine(if (recording.isPaused) appString(R.string.library_rewind_paused) else appString(R.string.common_rewind))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RewindSignal(recording)
+            Text(appString(GroupListRewind.title(recording)), color = Ink, style = MaterialTheme.typography.labelLarge)
+        }
         recording.stopAt?.let { stop -> Text(appString(R.string.library_stops_1_s, localePattern("EEEMMMdjmz").withZone(java.time.ZoneId.systemDefault()).format(stop)), color = Muted, style = MaterialTheme.typography.bodySmall) }
-        RewindLevelBar()
+        if (recording.isCapturing && motionEnabled()) RewindLevelBar()
     }
     BusyLine(requestedDate != null)
     ErrorNotice(state.errors["echo"], { vm.refreshEcho() })

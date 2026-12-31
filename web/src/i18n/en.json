@@ -2590,7 +2590,7 @@
   "localRewind.legacyWaiting": "Saved locally by an earlier version.",
   "localRewind.legacySend": "Resume earlier cloud transcription",
   "localRewind.legacyConsent": "This earlier recording used cloud transcription. Send its remaining audio to Impo to finish that process?",
-  "localRewind.cloud": "Synced recordings",
+  "localRewind.cloud": "Synced audio history",
   "localRewind.cloudHint": "Only audio you chose to sync appears here. Long recordings may have several parts. Transcripts and summaries stay on the original device.",
   "localRewind.cloudEmpty": "No synced recordings yet.",
   "localRewind.oldServer": "Synced recordings are not available on this server yet. Try again later.",
@@ -2602,5 +2602,11 @@
   "localRewind.gone": "This audio is no longer available. Refresh the list.",
   "localRewind.deleteFailed": "Cloud deletion hasn’t been confirmed. Check your connection and retry.",
   "localRewind.kept": "Couldn’t replace the transcript. Your previous text is still available.",
-  "localRewind.unreadable": "Some text could not be read. You can still play the audio and retry transcription."
+  "localRewind.unreadable": "Some text could not be read. You can still play the audio and retry transcription.",
+  "localRewind.noInput": "No audio input",
+  "localRewind.earlier": "Earlier Rewinds",
+  "localRewind.summary": "Summary",
+  "localRewind.needsText": "A summary needs a complete transcript with speech. Check the transcription language and retry on this Mac if needed.",
+  "localRewind.waitForText": "You can request a summary when transcription finishes.",
+  "localRewind.summaryHelp": "Only the transcript, language and timing are sent for a summary, after you confirm."
 }

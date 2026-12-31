@@ -33,7 +33,7 @@ import {
 
 export default function RewindStart() {
   const bridge = window.impoDesktop;
-  const { state } = useDesktopRewind();
+  const { state, stateError } = useDesktopRewind();
   const connection = useDesktopConnection();
   const switchSpace = useSwitchSpace();
   const { account, api } = useSession();
@@ -53,16 +53,14 @@ export default function RewindStart() {
       <TopBar title={t("rewindStart.startRewind")} onBack={leave} trailing={<></>} />
       <VStack className="page rewind-start" gap={6} data-testid="rewind.start">
         {!state ? (
-          connection.error ? <ErrorNotice error={connection.error} retry={connection.retry} /> : <Loading />
+          connection.error || stateError ? <ErrorNotice error={connection.error || stateError} retry={connection.retry} /> : <Loading />
         ) : (
           <RewindStartForm
             key={account}
             account={account}
             state={state}
             leave={leave}
-            starting={() => {
-              started.current = true;
-            }}
+            started={started}
           />
         )}
       </VStack>
@@ -74,12 +72,12 @@ function RewindStartForm({
   account,
   state,
   leave,
-  starting,
+  started,
 }: {
   account: string;
   state: DesktopRewindState;
   leave: () => void;
-  starting: () => void;
+  started: { current: boolean };
 }) {
   const bridge = window.impoDesktop!;
   const { update } = useDesktopRewind();
@@ -88,20 +86,23 @@ function RewindStartForm({
   const firstTime = !memory.consent;
   const [hours, choose] = useState<RewindHours>(() => rewindStartDefaults({ lastHours: memory.hours }).hours);
   const [locale, setLocale] = useState(memory.locale ?? interfaceLanguage());
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const busy = submitting || state.status !== "idle";
   const [error, setError] = useState<unknown>();
   const needsScreen = state.permissions.screen !== "granted" && state.status === "idle";
   async function start() {
+    if (busy || started.current) return;
+    started.current = true;
     const current = pageWork();
-    setBusy(true);
+    setSubmitting(true);
     setError(undefined);
     try {
-      starting();
       update(await bridge.rewindStart({ account, hours, locale }));
       writeRewindStart(rewindStartStorage(), account, { hours, locale, consent: true });
     } catch (failure) {
+      started.current = false;
       setError(bridgeError(failure));
-      setBusy(false);
+      setSubmitting(false);
       return;
     }
     if (current()) leave();
@@ -180,9 +181,9 @@ function RewindStartForm({
           />
         </HStack>
       )}
-      {busy && !!state.activity && (
+      {busy && (
         <p className="note-hint" role="status">
-          {state.activity}
+          {state.status === "idle" ? t("desktop.rewind.starting") : state.activity}
         </p>
       )}
       {!!error && <ErrorNotice error={error} />}

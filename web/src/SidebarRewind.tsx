@@ -2,6 +2,7 @@ import { t } from "./i18n/runtime";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Button, ErrorNotice } from "./ui";
 import {
+  RecordingDot,
   StopRewindDialog,
   bridgeError,
   useDesktopRewind,
@@ -45,6 +46,7 @@ export function SidebarRewindRow({
         label={label}
         icon={icon}
         hint={row.hint}
+        end={state && <RecordingDot state={state} />}
         selected={selected}
         onClick={onClick}
         testId="sidebar-rewind"

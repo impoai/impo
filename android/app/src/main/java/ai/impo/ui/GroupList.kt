@@ -90,8 +90,8 @@ import kotlin.math.roundToInt
     val running = remember(state.tasks, state.gadgets) { runningGroupTasks(state.tasks, state.gadgets) }
     fun status(space: ShareSpace): String? = when {
         space.ownerId == null && setUp -> OwnerSwitchText.setUp
-        space.ownerId == null && (recording.isRecording || recording.isPaused) ->
-            if (recording.isPaused) appString(R.string.scheduled_task_paused) else appString(R.string.nav_shell_rewind_recording)
+        space.ownerId == null && !recording.canStart ->
+            appString(if (recording.isCapturing) R.string.nav_shell_rewind_recording else GroupListRewind.title(recording))
         space.active && running > 0 -> appString(R.string.nav_shell_agent_working_1, agent)
         else -> null
     }
@@ -235,12 +235,13 @@ private fun LazyListScope.groupRows(rows: List<GroupListEntry>, pinInvitations: 
     val density = LocalDensity.current
     var leadingWidth by remember { mutableStateOf(44.dp) }
     var trailingWidth by remember { mutableStateOf(44.dp) }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp)) {
+        val timerFits = maxWidth >= 360.dp
         GroupListTitle(vm, account, Modifier.fillMaxWidth().padding(horizontal = maxOf(leadingWidth, trailingWidth) + 8.dp))
         Row(Modifier.align(Alignment.CenterStart).onSizeChanged { leadingWidth = with(density) { it.width.toDp() } }, verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlassCircleButton(ImpoIcons.Settings, stringResource(R.string.nav_shell_me_settings), settings, Modifier.testTag("groups.me"))
-            recording?.let { GroupListRewindButton(it, rewind) }
+            recording?.let { GroupListRewindButton(it, timerFits, rewind) }
         }
         Box(Modifier.align(Alignment.CenterEnd).onSizeChanged { trailingWidth = with(density) { it.width.toDp() } }) {
             GlassCircleButton(ImpoIcons.Plus, stringResource(R.string.nav_shell_create_or_join), { menu = true }, Modifier.testTag("groups.add"))
@@ -249,28 +250,28 @@ private fun LazyListScope.groupRows(rows: List<GroupListEntry>, pinInvitations: 
     }
 }
 
-@Composable private fun GroupListRewindButton(recording: EchoRecordingState, onClick: () -> Unit) {
+@Composable private fun GroupListRewindButton(recording: EchoRecordingState, timerFits: Boolean, onClick: () -> Unit) {
     val colors = LocalImpoColors.current
-    val active = recording.isActive
     val title = stringResource(GroupListRewind.title(recording))
     val timer = rememberRewindCountdown(recording)
     val enabled = GroupListRewind.enabled(recording)
-    Box(Modifier.heightIn(min = GlassCircleSize).widthIn(min = GlassCircleSize).impoGlass(colors, CircleShape).clip(CircleShape)
+    Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp, max = 96.dp).impoGlass(colors, CircleShape).clip(CircleShape)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = title; timer?.let { stateDescription = it } }.testTag("groups.rewind"),
         contentAlignment = Alignment.Center) {
-        Row(Modifier.clearAndSetSemantics { }.padding(horizontal = if (active) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.clearAndSetSemantics { }.padding(horizontal = if (timerFits && timer != null) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            when {
-                active -> {
-                    Box(Modifier.size(8.dp).background(colors.record, CircleShape))
-                    if (timer != null) Text(timer, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-                        color = Ink, maxLines = 1)
-                    else RewindMark(22.dp)
+            if (timerFits && timer != null) {
+                RewindSignal(recording)
+                Text(timer, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                    color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (timer != null) {
+                Column(Modifier.width(62.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    RewindSignal(recording)
+                    Text(timer, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                recording.isStarting -> ImpoLoadingIndicator(Modifier.size(18.dp), "")
-                else -> RewindMark(28.dp)
-            }
+            } else RewindControlMark(recording, 48.dp)
         }
     }
 }

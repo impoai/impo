@@ -61,4 +61,11 @@
     <string name="phone_delete_local">只從本機刪除</string>
     <string name="phone_delete_local_detail">保留個人帳號中的雲端原音，永久刪除本機的錄音、逐字稿和摘要？「已同步的錄音」只保留原音。Impo 會先連線確認雲端副本。</string>
     <string name="phone_keep_unconfirmed">無法確認雲端原音是否完整，未刪除任何內容。請檢查網路和「已同步的錄音」後重試。</string>
+    <string name="phone_summary_tab">摘要</string>
+    <string name="phone_summary_info">可只傳送逐字稿和時間資訊來產生摘要。除非你另外選擇同步，原音會留在本機。</string>
+    <string name="phone_summary_again">再次要求摘要</string>
+    <string name="phone_summary_empty">未儲存摘要文字。</string>
+    <string name="phone_library_open">查看已同步的錄音</string>
+    <string name="phone_summary_failed">摘要產生失敗。請先撤回這次要求，再重新要求摘要。本機逐字稿仍會保留。</string>
+    <string name="phone_start_retry">回放尚未就緒，請稍後重試。</string>
 </resources>

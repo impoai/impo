@@ -2590,7 +2590,7 @@
   "localRewind.legacyWaiting": "이전 버전에서 이 기기에 저장했습니다.",
   "localRewind.legacySend": "이전 클라우드 변환 재개",
   "localRewind.legacyConsent": "이전 녹음은 클라우드 변환을 사용했습니다. 남은 오디오를 Impo에 보내 작업을 완료할까요?",
-  "localRewind.cloud": "동기화된 녹음",
+  "localRewind.cloud": "동기화된 녹음 기록",
   "localRewind.cloudHint": "직접 동기화한 오디오만 표시됩니다. 긴 녹음은 여러 부분으로 나뉠 수 있습니다. 텍스트와 요약은 녹음한 기기에 남습니다.",
   "localRewind.cloudEmpty": "아직 동기화된 녹음이 없습니다.",
   "localRewind.oldServer": "이 서버는 아직 동기화된 녹음을 지원하지 않습니다. 나중에 다시 시도하세요.",
@@ -2602,5 +2602,11 @@
   "localRewind.gone": "이 오디오는 더 이상 사용할 수 없습니다. 목록을 새로 고치세요.",
   "localRewind.deleteFailed": "클라우드 삭제가 확인되지 않았습니다. 연결을 확인한 후 다시 시도하세요.",
   "localRewind.kept": "다시 전사하지 못했습니다. 이전 텍스트는 그대로 남아 있습니다.",
-  "localRewind.unreadable": "일부 텍스트를 읽지 못했습니다. 녹음을 재생하거나 전사를 다시 시도할 수 있습니다."
+  "localRewind.unreadable": "일부 텍스트를 읽지 못했습니다. 녹음을 재생하거나 전사를 다시 시도할 수 있습니다.",
+  "localRewind.noInput": "오디오 입력 없음",
+  "localRewind.earlier": "이전 Rewind",
+  "localRewind.summary": "요약",
+  "localRewind.needsText": "요약하려면 음성이 포함된 전체 전사 내용이 필요합니다. 전사 언어를 확인하고 필요한 경우 이 Mac에서 다시 시도하세요.",
+  "localRewind.waitForText": "전사가 끝나면 여기에서 요약을 요청할 수 있습니다.",
+  "localRewind.summaryHelp": "확인한 후에만 요약을 위해 전사 내용, 언어 및 시간 정보를 보냅니다."
 }

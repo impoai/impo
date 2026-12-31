@@ -2590,7 +2590,7 @@
   "localRewind.legacyWaiting": "旧版应用保存在本机的录音。",
   "localRewind.legacySend": "继续旧版云端转写",
   "localRewind.legacyConsent": "这条旧录音使用云端转写。要将剩余原音发送给 Impo 完成转写吗？",
-  "localRewind.cloud": "已同步的录音",
+  "localRewind.cloud": "已同步的录音历史",
   "localRewind.cloudHint": "这里只显示你主动同步的原音。长录音可能分成多卷。转写和总结保留在录制设备上。",
   "localRewind.cloudEmpty": "还没有已同步的录音。",
   "localRewind.oldServer": "此服务器暂不支持查看已同步的录音。请稍后重试。",
@@ -2602,5 +2602,11 @@
   "localRewind.gone": "此原音已不可用，请刷新列表。",
   "localRewind.deleteFailed": "云端尚未确认删除。请检查网络连接后重试。",
   "localRewind.kept": "重新转写未成功，已保留原来的文字。",
-  "localRewind.unreadable": "部分文字无法读取。仍可播放录音并重试转写。"
+  "localRewind.unreadable": "部分文字无法读取。仍可播放录音并重试转写。",
+  "localRewind.noInput": "无音频输入",
+  "localRewind.earlier": "以往的回放",
+  "localRewind.summary": "总结",
+  "localRewind.needsText": "总结需要含有语音内容的完整文字记录。请检查转写语言，必要时在此 Mac 上重试。",
+  "localRewind.waitForText": "转写完成后，可在这里请求总结。",
+  "localRewind.summaryHelp": "确认后，仅发送文字记录、语言和时间信息用于生成总结。"
 }
