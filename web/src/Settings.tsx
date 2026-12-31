@@ -1290,6 +1290,8 @@ function DeleteAccount({ close }: { close: () => void }) {
     };
     const key = `impo:deletion:${encodeURIComponent(account)}`;
     try {
+      if (window.impoDesktop?.platform === "darwin")
+        await window.impoDesktop.prepareRewindErasure?.({ account, challengeId: challenge.challengeId });
       localStorage.setItem(key, JSON.stringify({ ...body, confirmed: true }));
       let result: DeletionReceipt;
       try {
@@ -1306,6 +1308,7 @@ function DeleteAccount({ close }: { close: () => void }) {
         if (!response.ok) throw e;
         result = await response.json();
       }
+      if (window.impoDesktop?.platform === "darwin") await window.impoDesktop.eraseDeletedAccountRewinds?.({ account, challengeId: challenge.challengeId });
       localStorage.removeItem(key);
       await deleteGameStorage(account);
       if (api.controller.signal.aborted) return;

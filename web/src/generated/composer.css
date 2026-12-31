@@ -440,13 +440,6 @@
     --impo-composer-focus-border: var(--color-accent);
     --impo-composer-shadow: var(--shadow-med);
     --impo-composer-disabled-opacity: 0.45;
-    --impo-recording-blue: light-dark(#0568cf, #123f78);
-    --impo-recording-glow: light-dark(#68c9ff80, #246da880);
-    --impo-recording-ink: #ffffff;
-    --impo-recording-cancel: light-dark(#c2412d, #7d2a1f);
-    --impo-recording-cancel-glow: light-dark(#ff9b8a80, #b4513f80);
-    --impo-recording-control-fill: #ffffff1f;
-    --impo-recording-control-hover: #ffffff33;
   }
 
   :scope {
@@ -898,14 +891,14 @@
     padding: 0;
     border-radius: var(--radius-full);
     flex-shrink: 0;
-    background-color: var(--impo-recording-control-fill);
-    color: var(--impo-recording-ink);
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
     border-width: 0;
     --_button-radius: var(--radius-full);
   }
 
   .astryx-button[data-variant="composer-recording"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
-    background-color: var(--impo-recording-control-hover);
+    opacity: 0.9;
   }
 
   .astryx-button[data-variant="composer-hold"] {
@@ -924,11 +917,6 @@
 
   .astryx-button[data-variant="composer-hold"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
     background-color: var(--color-overlay-hover);
-  }
-
-  .astryx-button[data-variant="composer-hold"]:is(.is-recording *) {
-    color: var(--impo-recording-ink);
-    background-color: transparent;
   }
 
   .astryx-button[data-variant="composer-send"] {
@@ -1305,16 +1293,6 @@
   .astryx-stack:is(.message-composer):focus-within {
     border-color: var(--impo-composer-focus-border);
     outline: var(--impo-line) solid var(--impo-composer-focus-border);
-  }
-
-  .astryx-stack:is(.message-composer.is-recording.is-cancelling) {
-    background-image: linear-gradient(to top, var(--impo-recording-cancel) 0%, var(--impo-recording-cancel) 40%, var(--impo-recording-cancel-glow) 70%, transparent 100%);
-    border-color: var(--impo-recording-cancel);
-  }
-
-  .astryx-stack:is(.message-composer.is-recording) {
-    background-image: linear-gradient(to top, var(--impo-recording-blue) 0%, var(--impo-recording-blue) 40%, var(--impo-recording-glow) 70%, transparent 100%);
-    border-color: var(--impo-recording-blue);
   }
 
   .astryx-text-area-control {

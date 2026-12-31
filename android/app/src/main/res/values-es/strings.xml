@@ -84,8 +84,8 @@
     <string name="ai_consent_if_you_turn_on_photo">Si activas el Resumen de fotos: un resumen en texto de lo que muestran tus fotos (cantidades, fechas, ciudades, tipos de lugar, etiquetas), nunca las fotos</string>
     <string name="ai_consent_impo_is_an_ai_agent">Impo es un agente de IA. Para responderte y para escribir tus publicaciones de Momentos, notas de Rewind y recuerdos, Impo envía tus datos a los servicios de IA que se indican abajo. No se envía nada hasta que lo permitas.</string>
     <string name="ai_consent_impo_shares_your_data_with">Impo comparte tus datos con ellos solo para ofrecer estas funciones. Puedes retirar el permiso en Configuración > Privacidad y datos de IA en cualquier momento; Impo dejará de enviar datos.</string>
-    <string name="ai_consent_impo_stops_sending_your_data">Impo deja de enviar tus datos a los servicios de IA. El chat, Rewind, Momentos y los recuerdos se desactivan, y un Rewind en curso se detiene. Tu cuenta y tus datos se conservan.</string>
-    <string name="ai_consent_impos_chat_rewind_moments_and">El chat, Rewind, Momentos y los recuerdos de Impo necesitan servicios de IA para funcionar, así que permanecen desactivados hasta que permitas el procesamiento con IA. Tu cuenta y tus datos se conservan. También puedes cerrar sesión o eliminar tu cuenta.</string>
+    <string name="ai_consent_impo_stops_sending_your_data">Impo dejará de enviar datos a servicios de IA. Se desactivarán el chat, los Momentos, los recuerdos y los nuevos resúmenes en la nube. La grabación y transcripción locales seguirán disponibles en Personal.</string>
+    <string name="ai_consent_impos_chat_rewind_moments_and">El chat, los Momentos, los recuerdos y los resúmenes en la nube requieren IA. Tu cuenta y tus datos se conservan. Puedes grabar y transcribir localmente en Personal.</string>
     <string name="ai_consent_in_a_group_your_shared">En un grupo: tu ubicación compartida y tu recorrido, y copias de las fotos que compartes allí, cuando alguien del grupo le pregunta al agente del grupo</string>
     <string name="ai_consent_makes_images_on_the_free">crea imágenes en el plan gratuito, a través de Rebyte.</string>
     <string name="ai_consent_not_allowed_impo_sends_nothing">No permitido. Impo no envía nada a los servicios de IA y sus funciones de IA están desactivadas.</string>
@@ -99,7 +99,7 @@
     <string name="ai_consent_provider_seedream">ByteDance (Seedream)</string>
     <string name="ai_consent_read_the_privacy_policy">Leer la política de privacidad</string>
     <string name="ai_consent_review">Revisar</string>
-    <string name="ai_consent_rewind_recordings_their_transcripts_and">Grabaciones de Rewind, sus transcripciones y lugares</string>
+    <string name="ai_consent_rewind_recordings_their_transcripts_and">Transcripciones de Rewind que envías para resumir y grabaciones, textos y lugares anteriores en la nube</string>
     <string name="ai_consent_runs_impos_agent_and_passes">ejecuta el agente de Impo y pasa cada solicitud al modelo que la responde.</string>
     <string name="ai_consent_turns_voice_into_text_when">convierte la voz en texto cuando es tu servicio de entrada de voz (el predeterminado para chino).</string>
     <string name="ai_consent_what_is_sent">Qué se envía</string>
@@ -1523,7 +1523,7 @@
     <string name="pro_plan_duplicate">Estás pagando Impo Pro más de una vez. Esta cuenta tiene más de una suscripción activa. Conserva una y cancela la otra donde la compraste.</string>
     <string name="pro_plan_duplicate_on">Estás pagando Impo Pro más de una vez. Hay otra suscripción activa en %1$s. Conserva una y cancela la otra donde la compraste.</string>
     <string name="pro_plan_free">Gratis</string>
-    <string name="pro_plan_free_includes_images_the_balanced">Gratis incluye imágenes, el modelo Equilibrado y Rewinds de 1 hora. El plan de tu cuenta se aplica en todos los dispositivos.</string>
+    <string name="pro_plan_free_includes_images_the_balanced">El plan gratuito incluye imágenes, el modelo Equilibrado y grabación local sin límite de tiempo. Tu plan se aplica a todos tus dispositivos.</string>
     <string name="pro_plan_impo_pro">Impo Pro</string>
     <string name="pro_plan_keep_a_whole_morning_or">Guarda toda una mañana o una reunión larga en un solo Rewind.</string>
     <string name="pro_plan_longer_rewinds_are_part_of">Los Rewinds más largos forman parte de Impo Pro</string>
@@ -1728,7 +1728,7 @@
     <string name="rewind_session_rewind_stopped_because_microphone_access">Rewind se detuvo porque se desactivó el acceso al micrófono.</string>
     <string name="rewind_session_rewind_stopped_because_of_a">Rewind se detuvo por un problema de grabación en este teléfono.</string>
     <string name="rewind_session_rewind_stopped_because_the_microphone">Rewind se detuvo porque el micrófono dejó de estar disponible.</string>
-    <string name="rewind_session_rewind_stopped_because_this_phone">Rewind se detuvo porque este teléfono no pudo guardar el audio.</string>
+    <string name="rewind_session_rewind_stopped_because_this_phone">Rewind se detuvo porque el teléfono no pudo guardar el audio. Comprueba el espacio disponible y vuelve a intentarlo.</string>
     <string name="rewind_session_rewind_stopped_because_your_sign">Rewind se detuvo porque cambió tu inicio de sesión.</string>
     <string name="rewind_session_some_audio_didnt_reach_impo">Parte del audio no llegó a Impo antes de que detuvieras la grabación y no se guardó.</string>
     <string name="rewind_some_audio_couldnt_be_transcribed">Parte del audio no se pudo transcribir. Esta transcripción está incompleta.</string>
@@ -1739,7 +1739,7 @@
     <string name="rewind_speaker_unknown_speaker">Hablante desconocido</string>
     <string name="rewind_speakers">Hablantes</string>
     <string name="rewind_start_a_rewind_now_return">Inicia un Rewind ahora. Vuelve a los detalles más tarde.</string>
-    <string name="rewind_start_a_rewind_when_it">Inicia un Rewind. Cuando termine, encontrarás aquí el resumen, los puntos clave y la transcripción completa.</string>
+    <string name="rewind_start_a_rewind_when_it">Graba aquí y vuelve para escuchar el audio y leer la transcripción en este teléfono.</string>
     <string name="rewind_start_page_agree_and_start_rewind">Aceptar e iniciar Rewind</string>
     <string name="rewind_start_page_audio_is_saved_on_your">El audio se guarda en tu teléfono mientras Rewind está activo y se sincroniza con Impo para su transcripción; luego tu agente prepara un resumen. Abre Rewinds para leer el resumen y la transcripción completa.</string>
     <string name="rewind_start_page_before_you_start_a_rewind">Antes de iniciar un Rewind de una conversación, avisa a todos y pide su permiso.</string>
@@ -1889,8 +1889,8 @@
     <string name="settings_everyone_in_1_s_2">Todos en %1$s%2$s pueden ver y cambiar esto.</string>
     <string name="settings_frames_per_second_slow_frames">Fotogramas por segundo, fotogramas lentos y memoria, en el borde izquierdo de la pantalla.</string>
     <string name="settings_free">Gratis</string>
-    <string name="settings_free_pro_adds_power_mode">Gratis · Pro agrega el modo Potente, mejores imágenes y Rewinds de hasta 8 horas. El plan de tu cuenta se aplica en todos los dispositivos.</string>
-    <string name="settings_free_pro_adds_power_mode_better">Gratis · Pro agrega el modo Potente, mejores imágenes y Rewinds de hasta 8 horas</string>
+    <string name="settings_free_pro_adds_power_mode">Gratis · Pro añade el modo Potente y mejores imágenes. Tu plan se aplica a todos tus dispositivos.</string>
+    <string name="settings_free_pro_adds_power_mode_better">Gratis · Pro añade el modo Potente y mejores imágenes</string>
     <string name="settings_get_health_connect">Obtener Health Connect</string>
     <string name="settings_get_help_from_the_impo">Recibe ayuda de la comunidad de Impo</string>
     <plurals name="settings_group_member_count">

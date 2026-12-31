@@ -84,6 +84,21 @@ export function messageLinks(text: string): MessageLink[] {
   return links;
 }
 
+const REPLY_ADDRESS = /^https?:\/\/(?:[\w-]+\.)+([\w-]+)(?::[0-9]{1,5})?([/?#].*)?$/i;
+
+export function replyAddresses(text: string): MessageLink[] {
+  if (!text.includes("://")) return [];
+  return messageLinks(text).filter((link) => {
+    const address = link.kind === "url" ? REPLY_ADDRESS.exec(link.text) : null;
+    if (!address) return false;
+    const next = text[link.end];
+    if (next === undefined) return true;
+    if (next === "\\" || next === "{") return false;
+    if (next <= "\x7f" || !/[\p{L}\p{N}]/u.test(next)) return true;
+    return next >= "\u2e80" && isAlnum(text[link.end - 1]) && (!!address[2] || MESSAGE_LINK_TLDS.has(address[1].toLowerCase()));
+  });
+}
+
 export function safeMessageHref(href: string): string | undefined {
   return /^(https?:\/\/|mailto:|tel:)/.test(href) && !/[\s\\]/.test(href) ? href : undefined;
 }

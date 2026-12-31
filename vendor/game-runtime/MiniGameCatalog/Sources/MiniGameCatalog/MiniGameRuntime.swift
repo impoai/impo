@@ -65,6 +65,10 @@ public enum MiniGameRuntime: Int, Sendable {
     }
 
     public static let current: MiniGameRuntime = {
+        #if os(visionOS)
+        // The spatial host ships Godot but does not request camera, head or hand data.
+        return resources("godot") == nil ? .host22 : .godot
+        #else
         let tracking = resources("tracking") != nil
         #if os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
         let face = resources("gnm") != nil
@@ -82,6 +86,7 @@ public enum MiniGameRuntime: Int, Sendable {
         if face { return tracking ? .host26Face : .face }
         #endif
         return tracking ? .host26 : .host24
+        #endif
     }()
     public static let baseline = MiniGameRuntime.sdk20
 

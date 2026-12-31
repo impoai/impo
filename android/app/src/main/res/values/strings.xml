@@ -85,8 +85,8 @@
     <string name="ai_consent_if_you_turn_on_photo">If you turn on Photo Recap: a text summary of what your photos show (counts, dates, cities, kinds of place, labels), never the photos</string>
     <string name="ai_consent_impo_is_an_ai_agent">Impo is an AI agent. To answer you and to write your Moments posts, Rewind notes and memories, Impo sends your data to the AI services below. Nothing is sent until you allow it.</string>
     <string name="ai_consent_impo_shares_your_data_with">Impo shares your data with them only to provide these features. You can withdraw in Settings &gt; Privacy &amp; AI data at any time; Impo then stops sending data.</string>
-    <string name="ai_consent_impo_stops_sending_your_data">Impo stops sending your data to AI services. Chat, Rewind, Moments and memories turn off, and an active Rewind stops. Your account and data are kept.</string>
-    <string name="ai_consent_impos_chat_rewind_moments_and">Impo\'s chat, Rewind, Moments and memories need AI services to work, so they stay off until you allow AI processing. Your account and data are kept. You can also sign out or delete your account.</string>
+    <string name="ai_consent_impo_stops_sending_your_data">Impo stops sending data to AI services. Chat, Moments, memories and new cloud summaries turn off. Local recording and transcription remain available in Personal.</string>
+    <string name="ai_consent_impos_chat_rewind_moments_and">Chat, Moments, memories and cloud summaries require AI processing. Your account and data are kept. You can still record and transcribe locally in Personal.</string>
     <string name="ai_consent_in_a_group_your_shared">In a group: your shared location and trail, and copies of the photos you share there, when someone in the group asks the group\'s agent</string>
     <string name="ai_consent_makes_images_on_the_free">makes images on the Free plan, through Rebyte.</string>
     <string name="ai_consent_not_allowed_impo_sends_nothing">Not allowed. Impo sends nothing to AI services, and its AI features are off.</string>
@@ -100,7 +100,7 @@
     <string name="ai_consent_provider_seedream">ByteDance (Seedream)</string>
     <string name="ai_consent_read_the_privacy_policy">Read the privacy policy</string>
     <string name="ai_consent_review">Review</string>
-    <string name="ai_consent_rewind_recordings_their_transcripts_and">Rewind recordings, their transcripts and places</string>
+    <string name="ai_consent_rewind_recordings_their_transcripts_and">Rewind transcripts you send for a summary, and earlier cloud recordings, transcripts and places</string>
     <string name="ai_consent_runs_impos_agent_and_passes">runs Impo\'s agent and passes each request to the model that answers it.</string>
     <string name="ai_consent_turns_voice_into_text_when">turns voice into text when it is your voice input service (the default for Chinese).</string>
     <string name="ai_consent_what_is_sent">What is sent</string>
@@ -1524,7 +1524,7 @@
     <string name="pro_plan_duplicate">You are paying for Impo Pro more than once. This account has more than one active subscription. Keep one and cancel the other where you bought it.</string>
     <string name="pro_plan_duplicate_on">You are paying for Impo Pro more than once. Another subscription is active on %1$s. Keep one and cancel the other where you bought it.</string>
     <string name="pro_plan_free">Free</string>
-    <string name="pro_plan_free_includes_images_the_balanced">Free includes images, the Balanced model and 1-hour Rewinds. Your account\'s plan applies on every device.</string>
+    <string name="pro_plan_free_includes_images_the_balanced">Free includes images, the Balanced model and unlimited local recording. Your plan applies on every device.</string>
     <string name="pro_plan_impo_pro">Impo Pro</string>
     <string name="pro_plan_keep_a_whole_morning_or">Keep a whole morning or a long meeting in one Rewind.</string>
     <string name="pro_plan_longer_rewinds_are_part_of">Longer Rewinds are part of Impo Pro</string>
@@ -1729,7 +1729,7 @@
     <string name="rewind_session_rewind_stopped_because_microphone_access">Rewind stopped because microphone access was turned off.</string>
     <string name="rewind_session_rewind_stopped_because_of_a">Rewind stopped because of a recording problem on this phone.</string>
     <string name="rewind_session_rewind_stopped_because_the_microphone">Rewind stopped because the microphone became unavailable.</string>
-    <string name="rewind_session_rewind_stopped_because_this_phone">Rewind stopped because this phone couldn\'t save the audio.</string>
+    <string name="rewind_session_rewind_stopped_because_this_phone">Rewind stopped because this phone could not save audio. Check the available storage and retry.</string>
     <string name="rewind_session_rewind_stopped_because_your_sign">Rewind stopped because your sign-in changed.</string>
     <string name="rewind_session_some_audio_didnt_reach_impo">Some audio didn\'t reach Impo before you stopped and wasn\'t saved.</string>
     <string name="rewind_some_audio_couldnt_be_transcribed">Some audio couldn\'t be transcribed. This transcription is incomplete.</string>
@@ -1740,7 +1740,7 @@
     <string name="rewind_speaker_unknown_speaker">Unknown speaker</string>
     <string name="rewind_speakers">Speakers</string>
     <string name="rewind_start_a_rewind_now_return">Start a Rewind now. Return to the details later.</string>
-    <string name="rewind_start_a_rewind_when_it">Start a Rewind. When it ends, find the summary, key points and full transcription here.</string>
+    <string name="rewind_start_a_rewind_when_it">Record here, then return to play the audio and read the transcript on this phone.</string>
     <string name="rewind_start_page_agree_and_start_rewind">Agree and start Rewind</string>
     <string name="rewind_start_page_audio_is_saved_on_your">Audio is saved on your phone while Rewind is on and syncs to Impo for transcription, then your agent prepares a summary. Open Rewinds to read the summary and full transcription.</string>
     <string name="rewind_start_page_before_you_start_a_rewind">Before you start a Rewind of a conversation, let everyone know and get their permission.</string>
@@ -1890,8 +1890,8 @@
     <string name="settings_everyone_in_1_s_2">Everyone in %1$s%2$s sees and changes these.</string>
     <string name="settings_frames_per_second_slow_frames">Frames per second, slow frames and memory, at the left edge of the screen.</string>
     <string name="settings_free">Free</string>
-    <string name="settings_free_pro_adds_power_mode">Free · Pro adds Power mode, better images and Rewinds up to 8 hours. Your account\'s plan applies on every device.</string>
-    <string name="settings_free_pro_adds_power_mode_better">Free · Pro adds Power mode, better images and Rewinds up to 8 hours</string>
+    <string name="settings_free_pro_adds_power_mode">Free · Pro adds Power mode and better images. Your plan applies on every device.</string>
+    <string name="settings_free_pro_adds_power_mode_better">Free · Pro adds Power mode and better images</string>
     <string name="settings_get_health_connect">Get Health Connect</string>
     <string name="settings_get_help_from_the_impo">Get help from the Impo community</string>
     <plurals name="settings_group_member_count">

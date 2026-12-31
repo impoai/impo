@@ -131,6 +131,18 @@ class RichResponseTest {
         assertTrue(plainResponseText(markdown).contains("4008208820"))
     }
 
+    @Test fun bareAddressesBecomeLinksOutsideCodeAndExistingLinks() {
+        val markdown = "- 博客：https://example.com/live/day-1.html\n- **日历：https://example.com/b**这里\n- `https://example.com/code`\n" +
+            "- [：https://example.com/label](https://example.com/c)\n- https://example.com/_d_/e\n\n| 来源 |\n| --- |\n| 博客：https://example.com/f |"
+        val root = org.commonmark.parser.Parser.builder()
+            .extensions(listOf(org.commonmark.ext.gfm.tables.TablesExtension.create())).build().parse(markdown)
+        ai.impo.ui.linkResponseAddresses(root)
+        fun addresses(node: org.commonmark.node.Node): List<String> =
+            if (node is org.commonmark.node.Link) listOf(node.destination)
+            else generateSequence(node.firstChild) { it.next }.flatMap { addresses(it).asSequence() }.toList()
+        assertEquals(listOf("https://example.com/live/day-1.html", "https://example.com/b", "https://example.com/c", "https://example.com/f"), addresses(root))
+    }
+
     @Test fun wholeReplyCopyKeepsReplyLinkLabelsAndDropsUrls() {
         val plain = plainResponseText("Try [Make it formal](ai.impo://reply).\n\n- [Yes](ai.impo://reply)")
         assertEquals("Try Make it formal.\n\n• Yes", plain)

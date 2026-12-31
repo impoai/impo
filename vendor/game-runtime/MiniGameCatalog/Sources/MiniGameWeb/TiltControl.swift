@@ -30,7 +30,8 @@ import UIKit
         cooldown = 0
     }
 
-    func start(_ key: Int, on view: UIView, send: @escaping @MainActor ([String: Any]) -> Void) -> Bool {
+    /// `keep` is asked before every sample. The first no ends the control.
+    func start(_ key: Int, on view: UIView, keep: (@MainActor () -> Bool)? = nil, send: @escaping @MainActor ([String: Any]) -> Void) -> Bool {
         guard task == nil else { return false }
         let manager = CMMotionManager()
         guard manager.isGyroAvailable, manager.isDeviceMotionAvailable else { return false }
@@ -42,6 +43,7 @@ import UIKit
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(33))
                 guard !Task.isCancelled, let self, self.active == key else { return }
+                if let keep, !keep() { return self.stop(key) }
                 guard let frame = self.sensors?.deviceMotion, frame.timestamp - self.last >= 0.029,
                       let window = view?.window, window.isKeyWindow, let scene = window.windowScene else { continue }
                 let a = frame.gravity.x, b = -frame.gravity.y

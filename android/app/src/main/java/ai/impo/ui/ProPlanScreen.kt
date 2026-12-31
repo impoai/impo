@@ -34,7 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal enum class ProReason(val route: String, private val headlineId: Int) {
     PLAN("plan", R.string.pro_plan_impo_pro), POWER("power", R.string.pro_plan_power_mode_is_part_of),
-    REWIND("rewind", R.string.pro_plan_longer_rewinds_are_part_of), BOOST(ai.impo.client.BoostRules.PAYWALL_REASON, R.string.boost_pro_includes);
+    REWIND("rewind", R.string.pro_plan_impo_pro), BOOST(ai.impo.client.BoostRules.PAYWALL_REASON, R.string.boost_pro_includes);
     val headline get() = appString(headlineId)
 
     companion object { fun from(route: String?) = entries.firstOrNull { it.route == route } ?: PLAN }
@@ -149,7 +149,6 @@ internal fun deletionStores(profile: UserSettings): List<PlanStore> =
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(BrandTileColor), contentAlignment = Alignment.Center) { ImpoBrandMark(Modifier.size(26.dp)) }
                 Text(reason.headline, style = MaterialTheme.typography.headlineMedium, color = Ink)
                 ProBenefit(ImpoIcons.Sparkles, appString(R.string.pro_plan_power_model), appString(R.string.pro_plan_more_capable_reasoning_for_every), reason == ProReason.POWER)
-                ProBenefit(ImpoIcons.History, appString(R.string.pro_plan_rewinds_up_to_8_hours), appString(R.string.pro_plan_keep_a_whole_morning_or), reason == ProReason.REWIND)
                 ProBenefit(ImpoIcons.Image, appString(R.string.pro_plan_better_images), appString(R.string.pro_plan_more_detailed_pictures_when_you), false)
                 ProBenefit(ImpoIcons.Zap, appString(R.string.boost_benefit_title), appString(R.string.boost_benefit_body), reason == ProReason.BOOST)
                 Text(appString(R.string.pro_plan_free_includes_images_the_balanced), style = MaterialTheme.typography.labelMedium, color = Muted)

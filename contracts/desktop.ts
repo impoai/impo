@@ -69,6 +69,7 @@ export interface DesktopState {
  */
 export interface DesktopRewindState {
   status: 'idle' | 'starting' | 'recording' | 'ending';
+  device?: boolean;
   registrationPending?: boolean;
   /** Whether this build can record at all (macOS with the helper bundle). */
   available: boolean;
@@ -90,7 +91,7 @@ export interface DesktopRewindState {
   error?: string;
 }
 /** The lengths the start control offers, in hours (the same as the iPhone's). */
-export const desktopRewindHours = [1, 2, 3, 8] as const;
+export const desktopRewindHours = [1, 2, 3, 8, 0] as const;
 /** In-app update progress. Only a downloaded, signature-checked update is "ready". */
 export interface DesktopUpdate { status: 'unavailable' | 'idle' | 'checking' | 'downloading' | 'ready' | 'installing' | 'error'; version?: string; checked?: boolean }
 export type DesktopMicrophoneStatus = 'not-determined' | 'granted' | 'denied' | 'restricted' | 'unknown';
@@ -164,9 +165,19 @@ export interface DesktopBridge {
    * Rewind records only in Personal (contracts/family-everyday.md, One app, one owner at a time):
    * the page offers it only there, and a running recording blocks the space switch.
    */
-  rewindStart(input: { hours: number; audioChoice?: 'keep' | 'delete' }): Promise<DesktopRewindState>;
+  rewindStart(input: DesktopRewindScope & { hours: number; locale: string }): Promise<DesktopRewindState>;
   rewindStop(): Promise<DesktopRewindState>;
   rewindState(): Promise<DesktopRewindState>;
+  prepareRewindErasure?(input: DesktopRewindScope & { challengeId: string }): Promise<void>;
+  eraseDeletedAccountRewinds?(input: DesktopRewindScope & { challengeId: string }): Promise<void>;
+  rewindRestore?(input: { account: string; sessionId: string }): Promise<boolean>;
+  rewindLanguages?(input: DesktopRewindScope & { install?: string }): Promise<RewindLanguages>;
+  rewindHistory?(input: DesktopRewindScope): Promise<DeviceRecording[]>;
+  rewindRead?(input: DeviceKey & { offset: number }): Promise<DevicePage>;
+  rewindRemoved?(input: DeviceKey): Promise<void>;
+  rewindTimeline?(input: DeviceKey): Promise<{ startedAt: string; endedAt: string }[]>;
+  rewindPlay?(input: DeviceKey & { index: number }): Promise<Uint8Array>;
+  rewindChange?(input: DeviceKey & { action: DeviceAction; locale?: string }): Promise<void>;
   rewindLocalList?(scope: DesktopRewindScope): Promise<DesktopLocalRewind[]>;
   rewindLocalRetry?(scope: DesktopRewindScope & { id: string }): Promise<void>;
   rewindLocalDelete?(scope: DesktopRewindScope & { id: string }): Promise<void>;
@@ -180,6 +191,31 @@ export interface DesktopBridge {
 }
 
 export interface DesktopRewindScope { account: string; ownerId?: string }
+export type DeviceKey = DesktopRewindScope & { id: string };
+export type DeviceAction = 'retry' | 'summary' | 'audio' | 'cancelSummary' | 'cancelAudio' | 'delete' | 'resume';
+export type DeviceTransfer = 'pending' | 'waiting' | 'failed' | 'removing' | 'complete' | 'consent';
+export type RewindLanguages = { state: 'ready' | 'unsupported' | 'missing' | 'failed'; languages?: { locale: string; installed: boolean }[] };
+export interface DeviceRecording {
+  id: string;
+  locale: string;
+  startedAt: number;
+  endedAt?: number;
+  issue?: 'interrupted' | 'storage' | 'empty' | 'recovery';
+  speech: 'working' | 'missing' | 'unsupported' | 'failed' | 'complete' | 'silent';
+  retryFailed?: boolean;
+  count: number;
+  completed: number;
+  audio?: DeviceTransfer;
+  summary?: DeviceTransfer;
+  deleting?: boolean;
+}
+export interface RewindLine { startMs: number; endMs: number; text: string }
+export interface DevicePage {
+  item: DeviceRecording;
+  unreadableText?: boolean;
+  summaries: string[];
+  parts: { index: number; startedAt: string; endedAt: string; lines?: RewindLine[] }[];
+}
 export interface DesktopLocalRewind {
   id: string;
   startedAt: number;

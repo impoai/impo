@@ -423,14 +423,15 @@ class VoiceHoldTest {
 
     @Test fun theHoldScreenStaysReadableInBothAppearances() {
         fun contrast(a: Color, b: Color) = listOf(a.copy(alpha = 1f).luminance(), b.copy(alpha = 1f).luminance()).sorted().let { (it[1] + .05f) / (it[0] + .05f) }
-        for (colors in listOf(LightHoldColors, DarkHoldColors)) {
-            for (background in colors.veil + colors.card) {
+        for (colors in listOf(LightImpoColors, DarkImpoColors)) {
+            for (background in listOf(colors.paper, colors.raisedPaper)) {
                 assertTrue(contrast(colors.ink, background) >= 7f)
-                assertTrue(contrast(colors.quiet, background) >= 4.5f)
+                assertTrue(contrast(colors.muted, background) >= 4.5f)
             }
-            for (wave in listOf(colors.blue, colors.indigo)) assertTrue(contrast(wave, colors.card) >= 3f)
-            assertTrue(contrast(colors.cancel, colors.cancelCard) >= 3f)
-            for (fill in colors.fill + colors.cancelFill) assertTrue(contrast(colors.onFill, fill) >= 3f)
+            assertTrue(contrast(colors.forest, colors.raisedPaper) >= 3f)
+            assertTrue(contrast(colors.destructive, colors.raisedPaper) >= 3f)
+            assertTrue(contrast(colors.onForest, colors.forest) >= 3f)
+            assertTrue(contrast(colors.onDestructive, colors.destructive) >= 3f)
         }
     }
 }

@@ -1,16 +1,3 @@
-// Rewind on this Mac: what plays on the machine (ScreenCaptureKit's audio stream, macOS 13 and
-// later — the same Screen Recording grant the screenshots use) mixed with the microphone, written
-// as numbered AAC parts the shell uploads as Rewind batches (contracts/echo-sessions.md, Sources:
-// `desktop`). Headphones change nothing: the system stream is the mix sent to the output device,
-// so a meeting heard in AirPods is recorded as it is heard, and the microphone adds the person.
-//
-// Routes (Service.swift): POST /audio/start { directory, part_seconds?, microphone? } starts a
-// recording into `directory`; GET /audio/status lists the finished parts and the capture's health;
-// POST /audio/stop finishes the last part. A part is `part-<sequence>-<startMs>-<endMs>.m4a`
-// (16 kHz mono AAC at 24 kbit/s, as the iPhone writes them); the shell reads the capture range
-// from the name, uploads the bytes and deletes the file, so the recorder keeps no list the shell
-// depends on and a shell that restarts finds the parts on disk.
-//
 // Clocks: the microphone's hardware clock paces the mix when the microphone is on (system audio
 // waits in a FIFO and is drained frame for frame; silence from ScreenCaptureKit may be no buffers
 // at all, so the system stream cannot be the clock while a microphone runs). Without a microphone
@@ -19,6 +6,7 @@
 
 import AVFoundation
 import CoreAudio
+import CoreGraphics
 import CoreMedia
 import Foundation
 import ScreenCaptureKit
@@ -33,24 +21,6 @@ final class AudioRecorder: NSObject {
         case message(String)
         var description: String {
             switch self { case .message(let text): return text }
-        }
-    }
-
-    struct Part {
-        let sequence: Int
-        let url: URL
-        let startedAt: Date
-        let endedAt: Date
-        let bytes: Int
-
-        var json: [String: Any] {
-            [
-                "sequence": sequence,
-                "file": url.path,
-                "started_at": AudioRecorder.iso.string(from: startedAt),
-                "ended_at": AudioRecorder.iso.string(from: endedAt),
-                "bytes": bytes,
-            ]
         }
     }
 
@@ -91,11 +61,11 @@ final class AudioRecorder: NSObject {
     private var lastSystemAt: Date?
     private var lastMicrophoneAt: Date?
     // the parts
-    private var file: AVAudioFile?
+    private var file: FileHandle?
+    private var journal: URL?
     private var fileFrames: AVAudioFramePosition = 0
-    private var fileStartedAt: Date?
     private var sequence = 0
-    private var parts: [Part] = []
+    private var lastEnd: Date?
     private var error = ""
 
     private override init() {
@@ -114,17 +84,11 @@ final class AudioRecorder: NSObject {
     }
 
 
-    /// Starts a recording into `directory` (made if needed, emptied of earlier parts); `microphone`
-    /// false records the system stream alone. Throws when neither source could start.
     func start(directory: URL, partSeconds: Double, microphone: Bool) throws {
         try queue.sync {
             if running { throw Failure.message("a recording is already running; stop it first") }
-            let manager = FileManager.default
-            let pendingDirectory = directory.appendingPathComponent("pending", isDirectory: true)
-            try manager.createDirectory(at: pendingDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            for item in (try? manager.contentsOfDirectory(at: pendingDirectory, includingPropertiesForKeys: nil)) ?? [] {
-                try? manager.removeItem(at: item)
-            }
+            try RewindFiles.checkSpace(directory)
+            let pendingDirectory = try RewindFiles.pending(directory)
             self.directory = directory
             self.pending = pendingDirectory
             partFrames = AVAudioFramePosition((max(10, min(300, partSeconds)) * AudioRecorder.sampleRate).rounded())
@@ -135,9 +99,9 @@ final class AudioRecorder: NSObject {
             lastMicrophoneAt = nil
             file = nil
             fileFrames = 0
-            fileStartedAt = nil
+            journal = nil
             sequence = 0
-            parts = []
+            lastEnd = nil
             error = ""
             running = true
             microphoneWanted = microphone
@@ -170,14 +134,14 @@ final class AudioRecorder: NSObject {
                 stopSources()
                 throw Failure.message("no audio source: system audio — \(systemFailure); microphone — \(microphone ? microphoneFailure : "off")")
             }
-            if microphone { startWatch() }
+            startWatch()
         }
     }
 
-    /// Ends the recording: the last part is finished and listed. Quiet when nothing runs.
     func stop() {
         queue.sync {
             guard running else { return }
+            paceWithSystem()
             running = false
             stopSources()
             closePart()
@@ -188,13 +152,10 @@ final class AudioRecorder: NSObject {
 
     func status() -> [String: Any] {
         queue.sync {
-            let manager = FileManager.default
-            // only the parts still on disk: the shell deletes each one after its receipt
-            parts = parts.filter { manager.fileExists(atPath: $0.url.path) }
             let heard = lastAudioAt.map { Date().timeIntervalSince($0) < 2 } ?? false
             var body: [String: Any] = [
                 "recording": running,
-                "parts": parts.map { $0.json },
+                "parts": [] as [String],
                 "sequence": sequence,
                 "level": heard ? Double(level) : 0,
                 "system_audio": systemState,
@@ -366,13 +327,30 @@ final class AudioRecorder: NSObject {
     private func startWatch() {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + .milliseconds(500), repeating: .milliseconds(500))
-        timer.setEventHandler { [weak self] in self?.checkMicrophone() }
+        timer.setEventHandler { [weak self] in self?.checkSources() }
         watch = timer
         timer.resume()
     }
 
-    private func checkMicrophone() {
-        guard running, microphoneWanted, microphoneRestart == nil else { return }
+    private func checkSources() {
+        guard running else { return }
+        if stream != nil && !CGPreflightScreenCaptureAccess() {
+            let revoked = stream
+            stream = nil
+            revoked?.stopCapture { _ in }
+            systemState = "error: permission"
+            systemConverter = nil
+        }
+        if microphoneWanted && Permissions.microphoneState() != .granted {
+            microphoneWanted = false
+            microphoneRestart?.cancel()
+            microphoneRestart = nil
+            closeMicrophone()
+            microphoneState = "error: permission"
+            paceWithSystem()
+        }
+        if !microphoneWanted && stream == nil { return endWithoutSource("permission") }
+        guard microphoneWanted, microphoneRestart == nil else { return }
         ticksWithoutSource = systemState == "on" || microphoneState == "on" ? 0 : ticksWithoutSource + 1
         if ticksWithoutSource > 20 { return endWithoutSource("no audio source is left: \(microphoneState)") }
         let now = Date()
@@ -386,10 +364,11 @@ final class AudioRecorder: NSObject {
     }
 
     private func closePartAfterGap() {
-        if microphoneWanted, let at = lastAudioAt, Date().timeIntervalSince(at) > 4 { closePart() }
+        if let at = lastAudioAt, Date().timeIntervalSince(at) > 4 { closePart() }
     }
 
     private func endWithoutSource(_ message: String) {
+        paceWithSystem()
         closePart()
         if running { fail(message) }
     }
@@ -474,13 +453,11 @@ final class AudioRecorder: NSObject {
             guard let file = file else { return }
             let room = Int(partFrames - fileFrames)
             let count = min(room, samples.count - offset)
-            guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: AudioRecorder.format, frameCapacity: AVAudioFrameCount(count)) else { return }
-            buffer.frameLength = AVAudioFrameCount(count)
-            samples.withUnsafeBufferPointer { source in
-                buffer.floatChannelData![0].update(from: source.baseAddress! + offset, count: count)
-            }
+            guard count > 0 else { return }
             do {
-                try file.write(from: buffer)
+                try samples.withUnsafeBufferPointer { source in
+                    try file.write(contentsOf: Data(bytes: source.baseAddress! + offset, count: count * 4))
+                }
             } catch {
                 fail("could not write the audio part: \(error.localizedDescription)")
                 return
@@ -493,47 +470,36 @@ final class AudioRecorder: NSObject {
 
     private func openPart() {
         guard let pending = pending else { return }
-        let url = pending.appendingPathComponent("part-\(sequence + 1).m4a")
-        try? FileManager.default.removeItem(at: url)
         do {
-            // the iPhone's settings (ListeningSegmentWriter.swift): AAC, 16 kHz, mono, 24 kbit/s
-            file = try AVAudioFile(forWriting: url, settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: AudioRecorder.sampleRate,
-                AVNumberOfChannelsKey: 1,
-                AVEncoderBitRateKey: 24_000,
-            ])
-            fileFrames = 0
-            // continuous parts: the next starts where the last ended, as the clock sees it
+            try RewindFiles.checkSpace(pending)
             let now = Date()
-            fileStartedAt = parts.last.map { max($0.endedAt, now.addingTimeInterval(-1)) } ?? now
+            let start = lastEnd.map { max($0, now.addingTimeInterval(-1)) } ?? now
+            let url = pending.appendingPathComponent("\(sequence + 1)-\(Int64(start.timeIntervalSince1970 * 1000)).pcm")
+            guard !FileManager.default.fileExists(atPath: url.path),
+                  FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+                throw RewindFiles.Failure.invalid
+            }
+            file = try FileHandle(forWritingTo: url)
+            journal = url
+            fileFrames = 0
             sequence += 1
+        } catch RewindFiles.Failure.space {
+            fail("low_space")
         } catch {
-            fail("could not open an audio part: \(error.localizedDescription)")
+            fail("write_failed")
         }
     }
 
     private func closePart() {
-        guard let file = file, let directory = directory, let startedAt = fileStartedAt else { return }
-        let source = file.url
-        let frames = fileFrames
-        self.file = nil  // closes and finalises the container
-        fileFrames = 0
-        fileStartedAt = nil
-        guard frames > 0 else {
-            try? FileManager.default.removeItem(at: source)
-            return
-        }
-        let endedAt = startedAt.addingTimeInterval(Double(frames) / AudioRecorder.sampleRate)
-        let name = "part-\(sequence)-\(Int(startedAt.timeIntervalSince1970 * 1000))-\(Int(endedAt.timeIntervalSince1970 * 1000)).m4a"
-        let target = directory.appendingPathComponent(name)
+        guard let journal, let handle = file else { return }
+        file = nil
+        self.journal = nil
         do {
-            try? FileManager.default.removeItem(at: target)
-            try FileManager.default.moveItem(at: source, to: target)
-            let bytes = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            parts.append(Part(sequence: sequence, url: target, startedAt: startedAt, endedAt: endedAt, bytes: bytes))
+            try handle.synchronize()
+            try handle.close()
+            lastEnd = try RewindFiles.seal(journal)
         } catch {
-            fail("could not finish an audio part: \(error.localizedDescription)")
+            fail("write_failed")
         }
     }
 
@@ -583,7 +549,7 @@ final class AudioRecorder: NSObject {
 
 extension AudioRecorder: SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard #available(macOS 13.0, *), type == .audio, sampleBuffer.isValid,
+        guard #available(macOS 13.0, *), self.stream === stream, type == .audio, sampleBuffer.isValid,
               let description = CMSampleBufferGetFormatDescription(sampleBuffer) else { return }
         let frames = CMSampleBufferGetNumSamples(sampleBuffer)
         guard frames > 0 else { return }
@@ -598,7 +564,7 @@ extension AudioRecorder: SCStreamOutput, SCStreamDelegate {
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         queue.async {
-            guard self.running else { return }
+            guard self.running, self.stream === stream else { return }
             self.systemState = "error: \(ScreenCapture.describe(error))"
             self.stream = nil
             if !self.microphoneWanted {

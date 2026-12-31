@@ -7,6 +7,8 @@ import ai.impo.client.KnownPerson
 import ai.impo.client.ProtocolJson
 import ai.impo.data.AppState
 import ai.impo.data.AppViewModel
+import ai.impo.data.PhoneNumbers
+import ai.impo.interfaceLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -26,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
@@ -33,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.encodeToString
 
 internal val GroupCreateSaver = Saver<GroupCreateDraft, String>(
@@ -63,31 +68,43 @@ private val largeText: Boolean @Composable get() = LocalDensity.current.fontScal
     update: ((GroupCreateDraft) -> GroupCreateDraft) -> Unit) {
     val focus = LocalFocusManager.current
     val density = LocalDensity.current
-    val known = draft.inviteChoices(rememberKnownPeople(vm, state))
+    val known = draft.inviteChoices(rememberKnownPeople(vm, state)).filterNot {
+        it.person.self || it.id.isBlank() || it.id.equals(state.account?.id, ignoreCase = true)
+    }
+    val phone by vm.auth.phone.collectAsStateWithLifecycle()
+    val region = draft.region ?: PersonInviteInput.region(LocalConfiguration.current.locales[0]?.country, interfaceLocale())
+    val contact = InvitePicking.typed(draft.contact, region)
+    val self = when (val method = contact?.method) {
+        is InviteMethod.Email -> method.value.equals(state.account?.email, ignoreCase = true)
+        is InviteMethod.Phone -> method.value == phone?.number
+        null -> false
+    }
+    val invitees = chosenInvitees(known, draft.people) + listOfNotNull(contact?.takeUnless { self })
+    val canCreate = draft.invited != null || (!self && (draft.contact.isBlank() || contact != null) && invitees.isNotEmpty())
     val templates = rememberGroupTemplates(vm, state)
     var dockHeight by remember { mutableStateOf(72.dp) }
     val created = draft.created
     val error = if (busy) null else GroupCreateBusy.firstNotNullOfOrNull { state.errors[it] }
-        ?: stringResource(R.string.group_setup_unfinished).takeIf { created != null }
-    fun invitees() = chosenInvitees(known, draft.people)
+        ?: stringResource(R.string.group_setup_unfinished).takeIf { draft.invited != null }
     Box(modifier.fillMaxWidth().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("family.list"), horizontalAlignment = Alignment.CenterHorizontally) {
-            CircleCreateForm(draft, known, templates, busy, update, Modifier.widthIn(max = CreateWidth).fillMaxWidth()
+            CircleCreateForm(draft, known, templates, region, self, busy, update, Modifier.widthIn(max = CreateWidth).fillMaxWidth()
                 .padding(start = 22.dp, end = 22.dp, top = 4.dp, bottom = dockHeight + 24.dp))
         }
         Column(Modifier.align(Alignment.BottomCenter).widthIn(max = CreateWidth).fillMaxWidth()
             .onSizeChanged { dockHeight = with(density) { it.height.toDp() } }.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (error != null) CircleCreateProblem(error, if (created == null) null else ({ vm.finishCircle(draft, created, invitees()) }))
-            CircleCreateDock(draft, busy) {
+            if (error != null) CircleCreateProblem(error, if (created == null || draft.invited == null) null else ({ vm.finishCircle(draft, created, invitees) }))
+            CircleCreateDock(draft, busy, canCreate) {
                 focus.clearFocus()
-                vm.createCircle(draft, invitees())
+                vm.createCircle(draft, invitees)
             }
         }
     }
 }
 
-@Composable private fun CircleCreateForm(draft: GroupCreateDraft, known: List<KnownPerson>, templates: List<GroupTemplate>, busy: Boolean, update: ((GroupCreateDraft) -> GroupCreateDraft) -> Unit,
+@Composable private fun CircleCreateForm(draft: GroupCreateDraft, known: List<KnownPerson>, templates: List<GroupTemplate>, region: String, self: Boolean,
+    busy: Boolean, update: ((GroupCreateDraft) -> GroupCreateDraft) -> Unit,
     modifier: Modifier = Modifier) {
     val colors = LocalImpoColors.current
     val focus = LocalFocusManager.current
@@ -97,8 +114,19 @@ private val largeText: Boolean @Composable get() = LocalDensity.current.fontScal
     Column(modifier.testTag("family.create.form")) {
         Text(stringResource(R.string.group_setup_scene_question), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = colors.ink)
         Text(stringResource(R.string.circle_scene_subtitle), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = colors.muted)
+        val editable = !busy && draft.invited == null
+        var choosingRegion by remember { mutableStateOf(false) }
+        OutlinedTextField(value = draft.contact, onValueChange = { value -> update { it.copy(contact = value.take(254)) } },
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("family.create.contact"), enabled = editable, singleLine = true,
+            label = { Text(stringResource(R.string.gadget_sharing_text_email_or_phone_number)) }, isError = self,
+            supportingText = if (self) ({ Text(stringResource(R.string.circle_invite_self)) }) else null,
+            leadingIcon = if (draft.contact.isNotBlank() && PersonInviteInput.showsCountry(draft.contact)) ({
+                val country = remember(region) { PhoneNumbers.country(region) }
+                TextButton(enabled = editable, onClick = { choosingRegion = true }) { Text("${country.flag} +${country.dialCode}") }
+            }) else null)
+        if (choosingRegion) CountryPicker(region, { value -> update { it.copy(region = value) }; choosingRegion = false }) { choosingRegion = false }
+        KnownPeoplePicker(known, draft.people, { people -> update { it.copy(people = people) } }, Modifier.padding(top = 16.dp), enabled = editable)
         CircleNameCard(draft, busy, update, Modifier.padding(top = 16.dp))
-        if (draft.initialPerson != null) KnownPeoplePicker(known, draft.people, { people -> update { it.copy(people = people) } }, Modifier.padding(top = 20.dp), enabled = !busy)
         Column(Modifier.selectableGroup().padding(top = 20.dp)) {
             SceneChoice(CircleScene.Blank, draft.scene == CircleScene.Blank, !busy, choose, Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -201,7 +229,7 @@ private val largeText: Boolean @Composable get() = LocalDensity.current.fontScal
     }
 }
 
-@Composable private fun CircleCreateDock(draft: GroupCreateDraft, busy: Boolean, create: () -> Unit) {
+@Composable private fun CircleCreateDock(draft: GroupCreateDraft, busy: Boolean, canCreate: Boolean, create: () -> Unit) {
     val colors = LocalImpoColors.current
     val large = largeText
     Row(Modifier.fillMaxWidth().impoGlass(colors, RoundedCornerShape(30.dp)).padding(start = if (large) 8.dp else 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -211,7 +239,7 @@ private val largeText: Boolean @Composable get() = LocalDensity.current.fontScal
             Text(draft.name ?: draft.typedName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Button(create, Modifier.then(if (large) Modifier.weight(1f) else Modifier).heightIn(min = 48.dp).testTag("family.create"), enabled = !busy && draft.name != null,
+        Button(create, Modifier.then(if (large) Modifier.weight(1f) else Modifier).heightIn(min = 48.dp).testTag("family.create"), enabled = !busy && canCreate && draft.name != null,
             shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = colors.forest, contentColor = colors.onForest,
                 disabledContainerColor = colors.forest.copy(alpha = .45f), disabledContentColor = colors.onForest)) {
             Text(stringResource(if (busy) R.string.common_creating else R.string.circle_create), style = MaterialTheme.typography.labelLarge)

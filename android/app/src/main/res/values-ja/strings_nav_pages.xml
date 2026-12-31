@@ -31,8 +31,8 @@
     <string name="client_notice_too_many_unsent">ここには未送信のメッセージが多すぎます。先にいずれかを再試行するか削除してください。</string>
     <string name="interface_language">ja-JP</string>
     <string name="ai_consent_pro_openai">は、Pro モードのリクエストを処理し、音声入力のテキストを整え、記憶を書いて整理し、プロフィールを調べ、Rewindのノートを書き、テキストの要約から写真のふりかえりを作成します。</string>
-    <string name="ai_consent_chinese_google">は、音声メッセージとRewindを文字起こしし、音声入力をテキストに変換することがあります。また、通話とGadget Liveを支え、Impo Proで画像を作成し、返信を読み上げ、記憶を検索用にインデックス化し、チャットの分岐を要約します。</string>
-    <string name="ai_consent_other_google">は、音声とRewindをテキストに変換し、通話とGadget Liveであなたと話し、Impo Proで画像を作成し、返信を読み上げ、記憶を検索用にインデックス化します。</string>
+    <string name="ai_consent_chinese_google">は、音声メッセージと従来のクラウド Rewindを文字起こしし、音声入力をテキストに変換することがあります。また、通話とGadget Liveを支え、Impo Proで画像を作成し、返信を読み上げ、記憶を検索用にインデックス化し、チャットの分岐を要約します。</string>
+    <string name="ai_consent_other_google">は、音声と従来のクラウド Rewindをテキストに変換し、通話とGadget Liveであなたと話し、Impo Proで画像を作成し、返信を読み上げ、記憶を検索用にインデックス化します。</string>
     <string name="ai_consent_chinese_doubao">は、選択された場合やフォールバックとして使われる場合に、音声入力をテキストに変換します。</string>
     <string name="ai_consent_chinese_openai">は、音声入力のテキストを整え、記憶を書いて整理し、プロフィールを調べ、Rewindのノートを書き、テキストの要約から写真のふりかえりを作成します。</string>
     <string name="ai_consent_chinese_anthropic">は、通話やGadget Liveからエージェントに引き継がれたテキストのリクエストに回答することがあります。</string>

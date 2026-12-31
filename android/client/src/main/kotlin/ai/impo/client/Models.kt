@@ -86,6 +86,7 @@ fun wireTimestamp(instant: Instant): String = timestampFormatter.format(instant)
     val speechInput: String? = null,
     /** What happens to a new Rewind's audio once its transcript and Note are done ([RewindAudio]); null until the person chose, or from an older server. */
     val rewindAudio: String? = null,
+    val deviceTranscription: Boolean = false,
 )
 
 fun displayNameRequired(profile: AccountProfile?): Boolean? = profile?.let { it.displayName.isNullOrBlank() }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { messageLinks, safeMessageHref } from "../src/message-links.ts";
+import { messageLinks, replyAddresses, safeMessageHref } from "../src/message-links.ts";
 import { messageFold } from "../src/message-fold.ts";
 import { splitQuotedDraft } from "../src/quoted-draft.ts";
 
@@ -14,6 +14,11 @@ test("every shared message link case", () => {
     assert.deepEqual(found.map(({ text, kind, href }) => ({ text, kind, href })), item.links, item.name);
     for (const link of found) assert.equal(item.text.slice(link.start, link.end), link.text, item.name);
   }
+});
+
+test("every shared reply address case", () => {
+  assert.ok(fixture.replyAddresses.length > 0);
+  for (const item of fixture.replyAddresses) assert.deepEqual(replyAddresses(item.text).map((link) => link.text), item.links, item.name);
 });
 
 test("every shared quote case", () => {

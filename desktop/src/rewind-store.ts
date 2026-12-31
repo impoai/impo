@@ -30,7 +30,7 @@ function requireThat(value: unknown): asserts value { if (!value) throw new Erro
 function flushDirectory(path: string) { const fd = openSync(path, 'r'); try { fsyncSync(fd); } finally { closeSync(fd); } }
 
 /** Flush the file before publication. A failed write never authorizes a network request. */
-export function writeRewindSession(path: string, value: RewindSession) {
+export function writeRewindSession(path: string, value: unknown) {
   const temporary = `${path}.${randomUUID()}.tmp`;
   let fd: number | undefined;
   try {
@@ -52,7 +52,7 @@ export function parsePartName(name: string): { sequence: number; startedAt: stri
 }
 
 export class RewindStore {
-  constructor(readonly root: string, private readonly persist = writeRewindSession) {}
+  constructor(readonly root: string, private readonly persist: (path: string, value: RewindSession) => void = writeRewindSession) {}
   ownerDirectory(owner: RewindOwner) {
     requireThat(owner.account && owner.account.length <= 256 && new URL(owner.origin).origin === owner.origin);
     return join(this.root, 'v1', digest(`${owner.origin}\n${owner.account}`));

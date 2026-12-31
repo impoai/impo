@@ -31,8 +31,8 @@
     <string name="client_notice_too_many_unsent">Too many unsent messages here. Retry or delete one first.</string>
     <string name="interface_language">en-US</string>
     <string name="ai_consent_pro_openai">handles Pro requests, tidies the text of voice input, writes and organizes memories, researches your profile, writes Rewind notes and prepares Photo Recap from text summaries.</string>
-    <string name="ai_consent_chinese_google">transcribes voice messages and Rewinds, can turn dictation into text, powers Calls and Gadget Live, makes images on Impo Pro, reads replies aloud, indexes memories for search and summarizes chat branches.</string>
-    <string name="ai_consent_other_google">turns voice and Rewinds into text, talks with you in Calls and Gadget Live, makes images on Impo Pro, reads replies aloud and indexes memories for search.</string>
+    <string name="ai_consent_chinese_google">transcribes voice messages and older cloud Rewinds, can turn dictation into text, powers Calls and Gadget Live, makes images on Impo Pro, reads replies aloud, indexes memories for search and summarizes chat branches.</string>
+    <string name="ai_consent_other_google">turns voice and older cloud Rewinds into text, talks with you in Calls and Gadget Live, makes images on Impo Pro, reads replies aloud and indexes memories for search.</string>
     <string name="ai_consent_chinese_doubao">turns dictation into text when selected or when used as a fallback.</string>
     <string name="ai_consent_chinese_openai">tidies the text of voice input, writes and organizes memories, researches your profile, writes Rewind notes and prepares Photo Recap from text summaries.</string>
     <string name="ai_consent_chinese_anthropic">can answer text requests passed to the agent from Calls or Gadget Live.</string>

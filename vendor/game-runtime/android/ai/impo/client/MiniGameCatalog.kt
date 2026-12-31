@@ -69,6 +69,10 @@ data class MiniGame(
     internal val mayTrack: Boolean get() = !multiplayer && !agent && !needsUpdate &&
         runtime == MiniGameRuntime.SDK20 && minRuntime == MiniGameRuntime.Host26.value
 
+    /** Only a first-party solo Godot toy can add tilt to its touch controls. Its pack must say so too. */
+    internal val mayTiltGodot: Boolean get() = !user && !multiplayer && !agent && !needsUpdate &&
+        runtime == MiniGameRuntime.Godot && minRuntime == MiniGameRuntime.Godot.value
+
     /** The longest input of the two games that have a first-party model route, or null for every other game. */
     val readingLimit: Int? get() = when {
         user || multiplayer || needsUpdate || faceMotion != null -> null
@@ -125,7 +129,9 @@ class PlayableMiniGame(val game: MiniGame, val files: Map<String, ByteArray>, va
     val camera: Boolean = false,
     /** `body` or `hand`: the pack follows it with the engine and the models of the host. */
     val tracking: String? = null,
-    val faceMotion: String? = null)
+    val faceMotion: String? = null,
+    /** The verified Godot pack can use tilt. Without a motion sensor it plays with touch, as on an older host. */
+    val godotTilt: Boolean = false)
 
 /**
  * Checks what the API says about games and every pack against it (contracts/mini-games.md, Games from the API). The
@@ -299,7 +305,9 @@ object MiniGameVerifier {
         val camera = game.mayUseCamera && (config["camera"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
         val tracking = if (game.mayTrack) config.text("tracking")?.takeIf { it == "body" || it == "hand" } else null
         if (game.mayTrack && (!camera || tracking == null)) fail(MiniGameFailure.Package)
-        return PlayableMiniGame(game, files, game.runtime.assets(config, files) ?: fail(MiniGameFailure.Package), camera, tracking, game.faceMotion)
+        // Older hosts ignore this flag, so a wrong one grants nothing and never refuses the pack.
+        val godotTilt = game.mayTiltGodot && "camera" !in config && "tracking" !in config && config["godotTilt"] == JsonPrimitive(true)
+        return PlayableMiniGame(game, files, game.runtime.assets(config, files) ?: fail(MiniGameFailure.Package), camera, tracking, game.faceMotion, godotTilt)
     }
 
     fun sha256Hex(data: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }

@@ -52,6 +52,23 @@ internal fun messageLinks(text: String): List<MessageLink> {
     return links
 }
 
+private val replyAddress = Regex("https?://(?:[\\w\\-]+\\.)+([\\w\\-]+)(?::[0-9]{1,5})?([/?#].*)?", RegexOption.IGNORE_CASE)
+
+internal fun replyAddresses(text: String, joined: Boolean = false): List<MessageLink> {
+    if ("://" !in text) return emptyList()
+    return messageLinks(text).filter { link ->
+        if (link.kind != MessageLink.Kind.Url) return@filter false
+        val address = replyAddress.matchEntire(link.text) ?: return@filter false
+        val complete = text[link.end - 1].isAsciiAlnum()
+        val next = text.getOrNull(link.end) ?: return@filter complete || !joined
+        when {
+            next == '\\' || next == '{' -> false
+            next <= '\u007f' || !next.isLetterOrDigit() -> true
+            else -> next >= '\u2e80' && complete && (address.groups[2] != null || address.groupValues[1].lowercase() in messageLinkTopLevelDomains)
+        }
+    }
+}
+
 private fun trimmedEnd(text: String, start: Int, end: Int): Int {
     var to = end
     while (to > start) {

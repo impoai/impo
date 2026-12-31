@@ -71,7 +71,7 @@ let service = Service(token: token, version: bundleVersion)
 let queue = DispatchQueue(label: "ai.impo.desktop.computer-use.http")
 func makeServer() -> HTTPServer {
     do {
-        return try HTTPServer(queue: queue) { request in service.handle(request) }
+        return try HTTPServer(queue: queue) { request, reply in service.handle(request, reply: reply) }
     } catch {
         FileHandle.standardError.write(Data("Impo Computer Use: no listener: \(error)\n".utf8))
         exit(1)
@@ -106,6 +106,7 @@ let parentWatch: DispatchSourceTimer? = {
     timer.schedule(deadline: .now() + 2, repeating: 2)
     timer.setEventHandler {
         if kill(parent, 0) != 0 && errno == ESRCH {
+            AudioRecorder.shared.stop()
             exit(0)
         }
     }

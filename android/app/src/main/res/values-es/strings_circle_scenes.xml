@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="circle_scene_subtitle">Elige una escena e Impo sabrá cómo ayudar. Puedes dejar el nombre vacío.</string>
+    <string name="circle_scene_subtitle">Invita al menos a otra persona para crear un círculo.</string>
+    <string name="circle_invite_self">No puedes invitarte a ti mismo.</string>
     <string name="circle_scene_auto_name">Nombre automático</string>
     <string name="circle_scene_clear_name">Borrar y usar el nombre automático</string>
     <string name="circle_scene_empty_name">Si lo dejas vacío, será “%1$s”</string>

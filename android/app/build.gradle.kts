@@ -21,8 +21,8 @@ val releaseApiUrl = config("impo.release.apiUrl").ifBlank { config("impo.apiUrl"
 val releaseClerkKey = config("impo.release.clerkKey").ifBlank { config("impo.clerkKey") }
 val signingFile = rootProject.file(config("impo.signingProperties").ifBlank { "../.local/android/release/signing.properties" })
 val signing = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
-val releaseVersionCode = config("impo.versionCode").ifBlank { "312" }.toInt()
-val releaseVersionName = config("impo.versionName").ifBlank { "0.1.310" }
+val releaseVersionCode = config("impo.versionCode").ifBlank { "313" }.toInt()
+val releaseVersionName = config("impo.versionName").ifBlank { "0.1.311" }
 val gameRuntime = rootProject.file("../vendor/game-runtime")
 val gameAssets = tasks.register<Sync>("copyGameRuntime") {
     from(File(gameRuntime, "minigames")) { exclude("gnm/**") }
@@ -75,6 +75,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            buildConfigField("boolean", "STORY_PREVIEW", (config("impo.storyPreview") == "true").toString())
             buildConfigField("String", "FIREBASE_APPID", quoted(config("impo.firebase.debug.appId")))
             configure<CrashlyticsExtension> {
                 mappingFileUploadEnabled = false
@@ -224,6 +225,7 @@ dependencies {
     implementation("androidx.health.connect:connect-client:1.1.0")
     // The release the photo models' SDK is built and verified with (Silero VAD runs on it too).
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("com.google.mlkit:genai-speech-recognition:1.0.0-beta1")
     // Photo Recap's on-device index (contracts/photo-intelligence.md; npm run setup:photo-intelligence). Debug builds take
     // the debug AAR: development attestation and plain http to a local server.
     debugImplementation("com.photolife:photointelligence-debug:0.1.1")

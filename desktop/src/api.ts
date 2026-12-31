@@ -27,7 +27,19 @@ export class DesktopApi {
       console.warn('Impo API response error', { status: response.status });
       throw new ApiError(response.status, t('client.requestCouldNotComplete'), code);
     }
+    if (response.status === 204) return undefined as T;
     return await response.json() as T;
+  }
+  async putDeviceAudio(ticket: { url?: string; headers?: Record<string, string> }, body: Buffer, signal: AbortSignal) {
+    const url = new URL(ticket.url || '');
+    if (url.protocol !== 'https:' || !url.hostname.endsWith('.amazonaws.com') || url.username || url.password || url.port)
+      throw new ApiError(400, t('desktop.api.invalidUploadDestination'));
+    const headers = new Headers(ticket.headers);
+    for (const key of headers.keys()) if (['authorization', 'cookie', 'host', 'proxy-authorization'].includes(key.toLowerCase()))
+      throw new ApiError(400, t('desktop.api.invalidUploadHeader'));
+    const response = await this.fetcher(url, { method: 'PUT', body: new Uint8Array(body), headers, redirect: 'error',
+      credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
+    if (!response.ok) throw new ApiError(503, t('desktop.api.invalidUploadTicket'));
   }
   /** `owner` is the invocation's owner, so the file belongs to the context whose turn asked for it. */
   async uploadScreen(bytes: Buffer, signal: AbortSignal, owner?: string) {

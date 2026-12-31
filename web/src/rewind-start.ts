@@ -6,77 +6,49 @@ export type RewindHours = (typeof desktopRewindHours)[number];
 
 export interface RewindStartMemory {
   hours?: number;
-  audio?: RewindAudioChoice;
+  locale?: string;
   consent: boolean;
+  audio?: RewindAudioChoice;
 }
 
-export interface RewindStartChoice {
-  hours: RewindHours;
-  audio: RewindAudioChoice;
-}
+export const rewindLengthAllowed = (hours: number, _pro?: boolean) =>
+  desktopRewindHours.some(value => hours === value);
 
-export const freeRewindHours = 1;
+export const rewindLengthLabel = (hours: number, _pro?: boolean) =>
+  hours === 0 ? t("localRewind.untilStop") : t("rewindStart.duration", { hours, plan: "free" });
 
-export const rewindLengthAllowed = (hours: number, pro: boolean) =>
-  pro || hours <= freeRewindHours;
-
-export const rewindLengthLabel = (hours: number, pro: boolean) =>
-  t("rewindStart.duration", { hours, plan: rewindLengthAllowed(hours, pro) ? 'free' : 'pro' });
-
-export const rewindLengthCaption = (pro: boolean) =>
-  pro
-    ? t("rewindStart.rewindStopsByItselfAfter")
-    : t("rewindStart.rewindStopsByItselfAfter2");
+export const rewindLengthCaption = (_pro?: boolean) => t("localRewind.length");
 
 export function rewindStartDefaults(input: {
   lastHours?: number;
-  pro: boolean;
+  pro?: boolean;
   audio?: RewindAudioChoice | null;
-}): RewindStartChoice {
-  const last = desktopRewindHours.find((value) => value === input.lastHours);
-  return {
-    hours: last !== undefined && rewindLengthAllowed(last, input.pro) ? last : freeRewindHours,
-    audio: input.audio ?? "keep",
-  };
+}): RewindStartMemory & { hours: RewindHours } {
+  return { hours: desktopRewindHours.find(value => value === input.lastHours) ?? 1, consent: false };
 }
 
 export const rewindStartKey = (account: string) =>
-  `impo:rewind-start:${encodeURIComponent(account)}`;
+  `impo:local-rewind-start:${encodeURIComponent(account)}`;
 
-export function readRewindStart(
-  storage: Pick<Storage, "getItem"> | undefined,
-  account: string,
-): RewindStartMemory {
+export function readRewindStart(storage: Pick<Storage, "getItem"> | undefined, account: string): RewindStartMemory {
   try {
-    const value: unknown = JSON.parse(storage?.getItem(rewindStartKey(account)) ?? "null");
-    if (!value || typeof value !== "object") return { consent: false };
-    const { hours, audio, consent } = value as Record<string, unknown>;
+    const { hours, locale, consent } = JSON.parse(storage?.getItem(rewindStartKey(account)) ?? "{}");
     return {
-      hours: typeof hours === "number" ? hours : undefined,
-      ...(audio === "keep" || audio === "delete" ? { audio } : {}),
+      hours: rewindLengthAllowed(hours) ? hours : undefined,
+      locale: typeof locale === "string" ? locale : undefined,
       consent: consent === true,
     };
-  } catch {
-    return { consent: false };
-  }
+  } catch { return { consent: false }; }
 }
 
 export function writeRewindStart(
-  storage: Pick<Storage, "setItem"> | undefined,
-  account: string,
-  memory: RewindStartMemory,
+  storage: Pick<Storage, "setItem"> | undefined, account: string, { hours, locale, consent }: RewindStartMemory,
 ) {
-  try {
-    storage?.setItem(rewindStartKey(account), JSON.stringify(memory));
-  } catch {
-    return;
-  }
+  try { storage?.setItem(rewindStartKey(account), JSON.stringify({ hours, locale, consent })); }
+  catch { return; }
 }
 
 export function rewindStartStorage(): Storage | undefined {
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
+  try { return window.localStorage; }
+  catch { return undefined; }
 }

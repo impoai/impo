@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="circle_scene_subtitle">장면을 고르면 Impo가 도울 방법을 맞춰요. 이름은 비워 두어도 돼요.</string>
+    <string name="circle_scene_subtitle">서클을 만들려면 다른 사람을 한 명 이상 초대하세요.</string>
+    <string name="circle_invite_self">자기 자신을 초대할 수 없어요.</string>
     <string name="circle_scene_auto_name">자동 이름</string>
     <string name="circle_scene_clear_name">지우고 자동 이름 쓰기</string>
     <string name="circle_scene_empty_name">비워 두면 이 이름을 써요: %1$s</string>

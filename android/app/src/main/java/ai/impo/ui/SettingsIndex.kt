@@ -61,7 +61,7 @@ internal object AppLanguage {
 }
 internal fun settingsDeviceRows() = listOf(appString(R.string.common_appearance), appString(R.string.chat_read_replies_aloud), appString(R.string.settings_permissions),
     appString(R.string.storage_title))
-internal fun settingsPrivacyRows() = listOf(appString(R.string.rewind_audio_choice_rewind_audio),
+internal fun settingsPrivacyRows() = listOf(appString(R.string.phone_language),
     appString(R.string.settings_usage_analytics), appString(R.string.settings_privacy_policy))
 internal fun settingsAboutRows() = listOf(appString(R.string.settings_impo_on_your_other_devices), appString(R.string.settings_privacy_policy),
     appString(R.string.settings_terms_of_service), appString(R.string.settings_open_source_notices), appString(R.string.settings_debug))

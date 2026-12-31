@@ -45,7 +45,8 @@ internal class TiltControl(private val view: View, private val emit: (Int, Float
         x0 = 0f; y0 = 0f; lastX = 0f; lastY = 0f
     }
 
-    fun start(key: Int): Boolean {
+    /** [keep] is asked before every sample. The first no ends the control. */
+    fun start(key: Int, keep: (() -> Boolean)? = null): Boolean {
         if (listener != null) return false
         val sensors = view.context.getSystemService(SensorManager::class.java) ?: return false
         val sensor = sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: return false
@@ -53,7 +54,9 @@ internal class TiltControl(private val view: View, private val emit: (Int, Float
             private val matrix = FloatArray(9)
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
             override fun onSensorChanged(event: SensorEvent) {
-                if (listener !== this || !view.isShown || !view.hasWindowFocus()) return
+                if (listener !== this) return
+                if (keep?.invoke() == false) return stop(key)
+                if (!view.isShown || !view.hasWindowFocus()) return
                 val now = event.timestamp / 1_000_000
                 if (now - last < 30) return
                 SensorManager.getRotationMatrixFromVector(matrix, event.values)

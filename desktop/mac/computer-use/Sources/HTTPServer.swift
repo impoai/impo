@@ -21,13 +21,13 @@ struct HTTPResponse {
 final class HTTPServer {
     private let listener: NWListener
     private let queue: DispatchQueue
-    private let handler: (HTTPRequest) -> HTTPResponse
+    private let handler: (HTTPRequest, @escaping (HTTPResponse) -> Void) -> Void
     /// The port, once bound.
     var onReady: ((UInt16) -> Void)?
     /// A listener that failed or was cancelled; the process should end.
     var onFailure: ((String) -> Void)?
 
-    init(queue: DispatchQueue, handler: @escaping (HTTPRequest) -> HTTPResponse) throws {
+    init(queue: DispatchQueue, handler: @escaping (HTTPRequest, @escaping (HTTPResponse) -> Void) -> Void) throws {
         let parameters = NWParameters.tcp
         // loopback only, any free port
         parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
@@ -69,12 +69,12 @@ private final class HTTPConnection {
 
     private let connection: NWConnection
     private let queue: DispatchQueue
-    private let handler: (HTTPRequest) -> HTTPResponse
+    private let handler: (HTTPRequest, @escaping (HTTPResponse) -> Void) -> Void
     private var buffer = Data()
     /// Keeps this object alive until the answer is on the wire (nothing else holds it).
     private var retained: HTTPConnection?
 
-    init(_ connection: NWConnection, queue: DispatchQueue, handler: @escaping (HTTPRequest) -> HTTPResponse) {
+    init(_ connection: NWConnection, queue: DispatchQueue, handler: @escaping (HTTPRequest, @escaping (HTTPResponse) -> Void) -> Void) {
         self.connection = connection
         self.queue = queue
         self.handler = handler
@@ -141,7 +141,7 @@ private final class HTTPConnection {
             headers[pair[0].trimmingCharacters(in: .whitespaces).lowercased()] = pair[1].trimmingCharacters(in: .whitespaces)
         }
         let contentLength = Int(headers["content-length"] ?? "0") ?? 0
-        if contentLength > HTTPConnection.bodyLimit {
+        if contentLength < 0 || contentLength > HTTPConnection.bodyLimit {
             respond(HTTPResponse(status: 413, body: ["error": "too_large", "message": "the request body is over 8 MB"]))
             return true
         }
@@ -150,7 +150,9 @@ private final class HTTPConnection {
         let body = buffer.subdata(in: bodyStart..<(bodyStart + contentLength))
         let path = String(requestLine[1]).components(separatedBy: "?")[0]
         let request = HTTPRequest(method: String(requestLine[0]), path: path, headers: headers, body: body)
-        respond(handler(request))
+        handler(request) { response in
+            self.queue.async { self.respond(response) }
+        }
         return true
     }
 

@@ -24,13 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -61,26 +59,16 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.core.view.WindowCompat
 
-internal data class HoldColors(
-    val ink: Color, val quiet: Color, val veil: List<Color>, val card: Color, val cardEdge: Color, val cancelCard: Color,
-    val quietFill: Color, val blue: Color, val indigo: Color, val cancel: Color,
-    val fill: List<Color> = listOf(Color(0xFF3D74FF), Color(0xFF6A5AF0)),
-    val cancelFill: List<Color> = listOf(Color(0xFFF0525F), Color(0xFFD93A52)),
-    val onFill: Color = Color.White,
-)
+private fun Modifier.holdCard(colors: ImpoColors, radius: Dp, cancelling: Boolean = false): Modifier = RoundedCornerShape(radius).let { shape ->
+    shadow(8.dp, shape, clip = false, ambientColor = colors.floatShadow, spotColor = colors.floatShadow)
+        .background(colors.raisedPaper, shape)
+        .border(1.dp, if (cancelling) colors.destructive.copy(alpha = .35f) else colors.border, shape)
+}
 
-internal val LightHoldColors = HoldColors(ink = Color(0xFF1F2B5C), quiet = Color(0xFF46538A),
-    veil = listOf(Color(0xC7EFF3FF), Color(0xF2DCE6FF), Color(0xFFC3CFFF)), card = Color(0xE6F8FAFF), cardEdge = Color(0xF2FFFFFF),
-    cancelCard = Color(0xF0FFF0F1), quietFill = Color(0xB8FFFFFF), blue = Color(0xFF3D74FF), indigo = Color(0xFF6A5AF0), cancel = Color(0xFFD93A52))
-internal val DarkHoldColors = HoldColors(ink = Color(0xFFEDF0FF), quiet = Color(0xFFB9C3EC),
-    veil = listOf(Color(0xC710142A), Color(0xF2161D42), Color(0xFF2A3680)), card = Color(0xE61C2450), cardEdge = Color(0x4D8FA4FF),
-    cancelCard = Color(0xF03A1B2E), quietFill = Color(0x338FA4FF), blue = Color(0xFF86B0FF), indigo = Color(0xFFA596FF), cancel = Color(0xFFFF9AA5))
-
-private val holdColors: HoldColors @Composable get() = if (Paper.luminance() < .5f) DarkHoldColors else LightHoldColors
-
-private fun Modifier.holdCard(colors: HoldColors, radius: Dp, cancelling: Boolean = false): Modifier = RoundedCornerShape(radius).let { shape ->
-    background(if (cancelling) colors.cancelCard else colors.card, shape)
-        .border(1.dp, if (cancelling) colors.cancel.copy(alpha = .35f) else colors.cardEdge, shape)
+private fun Modifier.holdControl(colors: ImpoColors, active: Boolean, cancel: Boolean = false): Modifier {
+    val fill = if (!active) colors.raisedPaper else if (cancel) colors.destructive else colors.forest
+    val edge = if (!active) colors.border else (if (cancel) colors.onDestructive else colors.onForest).copy(alpha = .14f)
+    return background(fill, CircleShape).border(1.dp, edge, CircleShape)
 }
 
 private object WindowCenter : PopupPositionProvider {
@@ -115,8 +103,8 @@ internal data class HoldSendPlace(val left: Float, val right: Float, val bottom:
     if (shown.stage.covers) Dialog(onDismissRequest = hold::back,
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
-        val colors = holdColors
-        val light = colors === LightHoldColors
+        val colors = LocalImpoColors.current
+        val light = colors.paper.luminance() >= .5f
         DisposableEffect(view, light) {
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
                 window.setDimAmount(0f)
@@ -129,28 +117,27 @@ internal data class HoldSendPlace(val left: Float, val right: Float, val bottom:
             }
             onDispose {}
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors.veil)).testTag("$prefix.voice.hold")) {
+        Box(Modifier.fillMaxSize().background(colors.paper.copy(alpha = .96f)).testTag("$prefix.voice.hold")) {
             if (shown.stage == HoldStage.Editing) HoldEditor(hold, shown, prefix) else HoldRecorder(hold, shown, prefix)
         }
     }
 }
 
 @Composable private fun HoldFeedback(prefix: String, stage: HoldStage) {
-    val colors = holdColors
+    val colors = LocalImpoColors.current
     val empty = stage == HoldStage.Empty
     val message = if (empty) R.string.voice_input_controller_didnt_catch_that else R.string.voice_hold_too_short
     Column(Modifier.holdCard(colors, 24.dp).padding(24.dp)
         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive }
         .testTag(if (empty) "$prefix.voice.empty" else "$prefix.voice.tooShort"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(ImpoIcons.Mic, null, Modifier.size(34.dp), tint = colors.indigo)
+        Icon(ImpoIcons.Mic, null, Modifier.size(34.dp), tint = colors.forest)
         Text(stringResource(message), style = MaterialTheme.typography.bodyMedium, color = colors.ink)
     }
 }
 
 @Composable private fun HoldRecorder(hold: VoiceHold, shown: HoldView, prefix: String) {
     val low = LocalConfiguration.current.screenHeightDp < 520
-    val colors = holdColors
     val motion = motionEnabled()
     val density = LocalDensity.current
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -170,10 +157,10 @@ internal data class HoldSendPlace(val left: Float, val right: Float, val bottom:
             fun choose(zone: HoldZone) { hold.move(zone); hold.release() }
             Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                 HoldChoice(shown.zone == HoldZone.Cancel, stringResource(if (shown.zone == HoldZone.Cancel) R.string.voice_hold_release_cancel else R.string.common_cancel),
-                    stringResource(R.string.common_cancel), ImpoIcons.X, colors.cancelFill, Modifier.testTag("$prefix.voice.hold.cancel")) { choose(HoldZone.Cancel) }
+                    stringResource(R.string.common_cancel), ImpoIcons.X, Modifier.testTag("$prefix.voice.hold.cancel"), cancel = true) { choose(HoldZone.Cancel) }
                 HoldChoice(shown.zone == HoldZone.Text, stringResource(R.string.voice_note_text),
                     stringResource(if (shown.zone == HoldZone.Text) R.string.voice_hold_release_edit else R.string.voice_hold_to_text),
-                    ImpoIcons.CaseSensitive, colors.fill, Modifier.testTag("$prefix.voice.hold.text")) { choose(HoldZone.Text) }
+                    ImpoIcons.CaseSensitive, Modifier.testTag("$prefix.voice.hold.text")) { choose(HoldZone.Text) }
             }
             SendPill(shown, Modifier.heightIn(min = if (low) 0.dp else 185.dp).testTag("$prefix.voice.hold.send"), PaddingValues.Absolute(left = left, right = right, bottom = place.bottom.dp)) { choose(HoldZone.Send) }
         }
@@ -183,21 +170,14 @@ internal data class HoldSendPlace(val left: Float, val right: Float, val bottom:
 
 @Composable private fun HoldBubble(shown: HoldView, prefix: String) {
     val cancelling = shown.zone == HoldZone.Cancel
-    val colors = holdColors
-    val glow = if (cancelling) colors.cancel else colors.indigo
-    val loudness = if (shown.stage == HoldStage.Holding) VoiceWaveform.loudness(shown.levels.lastOrNull() ?: 0f) else 0f
-    val swell by animateFloatAsState(if (motionEnabled()) loudness else 0f, tween(180), label = "voice hold glow")
+    val colors = LocalImpoColors.current
     Column(Modifier.widthIn(max = if (cancelling) 132.dp else if (shown.showsWords) 340.dp else 232.dp).fillMaxWidth()
-        .drawBehind {
-            val radius = 190.dp.toPx() * (.82f + .4f * swell)
-            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .42f), glow.copy(alpha = .14f), Color.Transparent), center, radius), radius, center)
-        }
         .holdCard(colors, 28.dp, cancelling).padding(22.dp).testTag("$prefix.voice.hold.bubble"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (shown.showsWords && !cancelling && shown.heard.isNotEmpty()) HeardWords(shown.heard)
         val left = shown.secondsLeft
         if (shown.stage == HoldStage.Finishing) Working()
-        else if (left != null) Text(stringResource(R.string.voice_hold_countdown, left), color = if (cancelling) colors.cancel else colors.ink, textAlign = TextAlign.Center,
+        else if (left != null) Text(stringResource(R.string.voice_hold_countdown, left), color = if (cancelling) colors.destructive else colors.ink, textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"))
         else SoundWave(shown.levels, cancelling)
     }
@@ -222,54 +202,56 @@ internal object VoiceWaveform {
 }
 
 @Composable private fun SoundWave(levels: List<Float>, cancelling: Boolean) {
-    val colors = holdColors
+    val colors = LocalImpoColors.current
     val heights = VoiceWaveform.heights(levels, if (cancelling) VoiceWaveform.CANCEL_BARS else VoiceWaveform.BARS)
-    val brush = if (cancelling) SolidColor(colors.cancel) else Brush.horizontalGradient(listOf(colors.blue, colors.indigo))
+    val wave = if (cancelling) colors.destructive else colors.forest
     Canvas(Modifier.size((heights.size * 7 - 3).dp, (VoiceWaveform.REST + VoiceWaveform.SWING).dp)) {
         val bar = 4.dp.toPx()
         heights.forEachIndexed { i, tall ->
             val height = tall.dp.toPx()
-            drawRoundRect(brush, Offset(i * 7.dp.toPx(), (size.height - height) / 2), Size(bar, height), CornerRadius(bar / 2))
+            drawRoundRect(wave, Offset(i * 7.dp.toPx(), (size.height - height) / 2), Size(bar, height), CornerRadius(bar / 2))
         }
     }
 }
 
 @Composable private fun HeardWords(words: String) = Text(words,
     Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState(), reverseScrolling = true),
-    color = holdColors.ink, style = MaterialTheme.typography.bodyLarge)
+    color = Ink, style = MaterialTheme.typography.bodyLarge)
 
 @Composable private fun Working() {
     val label = stringResource(R.string.voice_panel_finishing)
-    CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = label }, color = holdColors.indigo, strokeWidth = 2.dp)
+    CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = label }, color = Forest, strokeWidth = 2.dp)
 }
 
-@Composable private fun HoldChoice(active: Boolean, caption: String, label: String, icon: ImageVector, fill: List<Color>, modifier: Modifier, choose: () -> Unit) {
-    val colors = holdColors
+@Composable private fun HoldChoice(active: Boolean, caption: String, label: String, icon: ImageVector, modifier: Modifier, cancel: Boolean = false, choose: () -> Unit) {
+    val colors = LocalImpoColors.current
     val scale by animateFloatAsState(if (active) 1.15f else 1f, if (motionEnabled()) tween(150) else snap(), label = "voice hold choice")
     Column(modifier.width(130.dp).clickable(role = Role.Button, onClick = choose).clearAndSetSemantics { contentDescription = label }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(caption, style = MaterialTheme.typography.bodySmall, color = if (active) colors.ink else colors.quiet, textAlign = TextAlign.Center, maxLines = 2)
-        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(72.dp).background(if (active) Brush.linearGradient(fill) else SolidColor(colors.quietFill), CircleShape),
-            contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(28.dp), tint = if (active) colors.onFill else colors.ink) }
+        Text(caption, style = MaterialTheme.typography.bodySmall, color = if (!active) colors.muted else if (cancel) colors.destructive else colors.ink, textAlign = TextAlign.Center, maxLines = 2)
+        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(72.dp).holdControl(colors, active, cancel),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(28.dp), tint = if (!active) colors.ink else if (cancel) colors.onDestructive else colors.onForest)
+        }
     }
 }
 
 @Composable private fun SendPill(shown: HoldView, modifier: Modifier, place: PaddingValues, choose: () -> Unit) {
     val active = shown.zone == HoldZone.Send
-    val colors = holdColors
+    val colors = LocalImpoColors.current
     val label = stringResource(if (shown.inserts) R.string.voice_panel_insert else R.string.common_send)
     Column(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = choose).clearAndSetSemantics { contentDescription = label }.padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
         Text(stringResource(if (shown.inserts) R.string.voice_hold_release_insert else R.string.voice_hold_release_send),
             style = MaterialTheme.typography.bodySmall, color = colors.ink.copy(alpha = if (active) 1f else 0f))
         Box(Modifier.padding(place).fillMaxWidth().height(HoldSendPlace.HEIGHT.dp)
-            .background(if (active) Brush.linearGradient(colors.fill) else SolidColor(colors.quietFill), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(ImpoIcons.AudioLines, null, Modifier.size(26.dp), tint = if (active) colors.onFill else colors.quiet)
+            .holdControl(colors, active), contentAlignment = Alignment.Center) {
+            Icon(ImpoIcons.AudioLines, null, Modifier.size(26.dp), tint = if (active) colors.onForest else colors.muted)
         }
     }
 }
 
 @Composable private fun HoldEditor(hold: VoiceHold, shown: HoldView, prefix: String) {
     var field by remember(shown.settled) { mutableStateOf(TextFieldValue(shown.words, TextRange(shown.words.length))) }
-    val colors = holdColors
+    val colors = LocalImpoColors.current
     val inkStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.ink)
     val empty = stringResource(R.string.voice_hold_no_words)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp).padding(bottom = 24.dp),
@@ -278,10 +260,10 @@ internal object VoiceWaveform {
             horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (shown.settled) BasicTextField(field, { field = it; hold.type(it.text) },
                 Modifier.fillMaxWidth().semantics { if (field.text.isEmpty()) contentDescription = empty }.testTag("$prefix.voice.hold.words"),
-                textStyle = inkStyle, cursorBrush = SolidColor(colors.indigo), maxLines = 8,
+                textStyle = inkStyle, cursorBrush = SolidColor(colors.forest), maxLines = 8,
                 decorationBox = { inner ->
                     Box {
-                        if (field.text.isEmpty()) Text(empty, style = inkStyle, color = colors.quiet)
+                        if (field.text.isEmpty()) Text(empty, style = inkStyle, color = colors.muted)
                         inner()
                     }
                 })
@@ -302,14 +284,14 @@ internal object VoiceWaveform {
 
 @Composable private fun EditorAction(icon: ImageVector, label: String, tag: String, enabled: Boolean = true, main: Boolean = false, onClick: () -> Unit) {
     val side = if (main) 78.dp else 60.dp
-    val colors = holdColors
+    val colors = LocalImpoColors.current
     Column(Modifier.width(96.dp).testTag(tag).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.height(78.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(side).background(if (main && enabled) Brush.linearGradient(colors.fill) else SolidColor(colors.quietFill), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(if (main) 30.dp else 24.dp), tint = if (!enabled) colors.quiet.copy(alpha = .6f) else if (main) colors.onFill else colors.ink)
+            Box(Modifier.size(side).holdControl(colors, main && enabled), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(if (main) 30.dp else 24.dp), tint = if (!enabled) colors.muted.copy(alpha = .6f) else if (main) colors.onForest else colors.ink)
             }
         }
-        Text(label, style = MaterialTheme.typography.bodySmall, color = colors.quiet, textAlign = TextAlign.Center)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = colors.muted, textAlign = TextAlign.Center)
     }
 }

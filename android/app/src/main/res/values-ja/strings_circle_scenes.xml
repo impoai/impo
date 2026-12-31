@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="circle_scene_subtitle">シーンを選ぶと、Impoが手伝い方を合わせます。名前は空のままでも大丈夫です。</string>
+    <string name="circle_scene_subtitle">サークルを作るには、ほかの人を1人以上招待してください。</string>
+    <string name="circle_invite_self">自分を招待することはできません。</string>
     <string name="circle_scene_auto_name">自動の名前</string>
     <string name="circle_scene_clear_name">消して自動の名前に戻す</string>
     <string name="circle_scene_empty_name">空のままなら「%1$s」になります</string>

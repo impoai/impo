@@ -140,7 +140,7 @@ private sealed interface StripEntry {
     val active = recording.isActive
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(active, recording.stopAt) { while (active) { now = Instant.now(); kotlinx.coroutines.delay(1_000) } }
-    return recording.stopAt?.takeIf { active }?.let { rewindCountdown(it, now) }
+    return if (active) rewindTimer(recording, now) else null
 }
 
 private fun Modifier.stripButton(label: String, tag: String, state: String? = null, enabled: Boolean = true, onClick: () -> Unit): Modifier =

@@ -80,6 +80,8 @@ site/app/
 # Generated public handbook and discovery files
 site/docs/
 site/sitemap.xml
+site/llms.txt
+site/_headers
 site/robots.txt
 site/stickers/v1/catalog.json
 site/gadgets/shop/v1.json

@@ -41,6 +41,18 @@ class MessageLinksTest {
         }
     }
 
+    @Test fun everySharedReplyAddressCase() {
+        val cases = fixture.getValue("replyAddresses").jsonArray
+        assertTrue(cases.isNotEmpty())
+        for (value in cases) {
+            val item = value.jsonObject
+            val expected = item.getValue("links").jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(item.getValue("name").jsonPrimitive.content, expected, replyAddresses(item.getValue("text").jsonPrimitive.content).map { it.text })
+        }
+        assertTrue(replyAddresses("https://example.com/", joined = true).isEmpty())
+        assertEquals(1, replyAddresses("https://example.com/a", joined = true).size)
+    }
+
     @Test fun everySharedQuoteCase() {
         for (value in fixture.getValue("quotes").jsonArray) {
             val item = value.jsonObject

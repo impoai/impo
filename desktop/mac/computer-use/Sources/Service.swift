@@ -13,7 +13,17 @@ final class Service {
         self.version = version
     }
 
-    func handle(_ request: HTTPRequest) -> HTTPResponse {
+    func handle(_ request: HTTPRequest, reply: @escaping (HTTPResponse) -> Void) {
+        if request.method == "POST", request.path == "/audio/speech",
+           request.headers["authorization"] == "Bearer \(token)",
+           let body = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] {
+            Task { reply(await RewindSpeech.handle(body)) }
+        } else {
+            reply(handle(request))
+        }
+    }
+
+    private func handle(_ request: HTTPRequest) -> HTTPResponse {
         guard request.headers["authorization"] == "Bearer \(token)" else {
             return Service.failure(401, "unauthorized", "a bearer token is required")
         }
@@ -51,6 +61,18 @@ final class Service {
             return window(body)
         case ("POST", "/execute"):
             return execute(body)
+        case ("POST", "/audio/recover"):
+            do {
+                let directory = try RewindFiles.directory(body["directory"] as? String ?? "")
+                let status = AudioRecorder.shared.status()
+                guard status["recording"] as? Bool != true || status["directory"] as? String != directory.path else {
+                    throw RewindFiles.Failure.invalid
+                }
+                try RewindFiles.recover(directory)
+                return HTTPResponse(status: 200, body: ["ok": true])
+            } catch {
+                return Service.failure(500, "audio_failed", "recovery failed")
+            }
         case ("POST", "/audio/start"):
             return audioStart(body)
         case ("GET", "/audio/status"):
@@ -201,7 +223,7 @@ final class Service {
             return Service.screenDenied(Permissions.screenDetail())
         }
         do {
-            try AudioRecorder.shared.start(directory: URL(fileURLWithPath: path, isDirectory: true), partSeconds: partSeconds, microphone: microphone)
+            try AudioRecorder.shared.start(directory: RewindFiles.directory(path), partSeconds: partSeconds, microphone: microphone)
             return HTTPResponse(status: 200, body: AudioRecorder.shared.status())
         } catch {
             return Service.failure(500, "audio_failed", "no recording: \(error)")

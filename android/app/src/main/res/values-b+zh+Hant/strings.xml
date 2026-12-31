@@ -84,8 +84,8 @@
     <string name="ai_consent_if_you_turn_on_photo">如果開啟照片回顧：傳送照片內容的文字摘要，包括數量、日期、城市、地點型別和標籤。照片本身不會傳送</string>
     <string name="ai_consent_impo_is_an_ai_agent">應諾是一個 AI 智慧體。為了回答你，並撰寫動態、回放筆記和記憶，應諾會把相關資料發給下方的 AI 服務。得到你的允許後才會傳送。</string>
     <string name="ai_consent_impo_shares_your_data_with">應諾只為提供這些功能而分享資料。你可以隨時在「設定」&gt;「隱私與 AI 資料」中撤回許可。撤回後，應諾會停止傳送資料。</string>
-    <string name="ai_consent_impo_stops_sending_your_data">應諾將停止向 AI 服務傳送你的資料。聊天、回放、動態和記憶會關閉，正在進行的回放也會停止。你的帳號和資料會保留。</string>
-    <string name="ai_consent_impos_chat_rewind_moments_and">應諾的聊天、回放、動態和記憶需要 AI 服務。你允許 AI 處理後，這些功能才會開啟。你的帳號和資料會保留。你也可以退出登入或刪除帳號。</string>
+    <string name="ai_consent_impo_stops_sending_your_data">應諾將停止向 AI 服務傳送資料。聊天、動態、記憶和新的雲端摘要會關閉。個人空間仍可在本機錄音和轉錄。</string>
+    <string name="ai_consent_impos_chat_rewind_moments_and">聊天、動態、記憶和雲端摘要需要 AI 處理。帳號和資料會保留。仍可在個人空間本機錄音和轉錄。</string>
     <string name="ai_consent_in_a_group_your_shared">當群組成員向群組智慧體提問時：你在群組中分享的位置、軌跡和照片副本</string>
     <string name="ai_consent_makes_images_on_the_free">透過 Rebyte 為免費版生成圖片。</string>
     <string name="ai_consent_not_allowed_impo_sends_nothing">未允許。應諾不會向 AI 服務傳送資料，AI 功能已關閉。</string>
@@ -99,7 +99,7 @@
     <string name="ai_consent_provider_seedream">位元組跳動（即夢）</string>
     <string name="ai_consent_read_the_privacy_policy">閱讀隱私政策</string>
     <string name="ai_consent_review">檢視</string>
-    <string name="ai_consent_rewind_recordings_their_transcripts_and">回放的錄音、文字稿和地點</string>
+    <string name="ai_consent_rewind_recordings_their_transcripts_and">你主動傳送以產生摘要的回放逐字稿，以及舊版雲端錄音、逐字稿和地點</string>
     <string name="ai_consent_runs_impos_agent_and_passes">執行應諾智慧體，並將請求交給負責回答的模型。</string>
     <string name="ai_consent_turns_voice_into_text_when">選為語音輸入服務時，將語音轉成文字。中文預設使用此服務。</string>
     <string name="ai_consent_what_is_sent">傳送的內容</string>
@@ -1523,7 +1523,7 @@
     <string name="pro_plan_duplicate">你正在為應諾 Pro 重複付費。此帳號有多個有效訂閱。請保留一個，並在購買的地方取消另一個。</string>
     <string name="pro_plan_duplicate_on">你正在為應諾 Pro 重複付費。%1$s 上還有一個有效訂閱。請保留一個，並在購買的地方取消另一個。</string>
     <string name="pro_plan_free">免費版</string>
-    <string name="pro_plan_free_includes_images_the_balanced">免費版支援圖片、均衡模型和 1 小時回放。帳號訂閱適用於你的所有裝置。</string>
+    <string name="pro_plan_free_includes_images_the_balanced">免費方案包含圖像、均衡模型和不限時本機錄音。方案適用於所有裝置。</string>
     <string name="pro_plan_impo_pro">應諾 Pro</string>
     <string name="pro_plan_keep_a_whole_morning_or">用一段回放錄下整個上午，或完整記錄一場長會議。</string>
     <string name="pro_plan_longer_rewinds_are_part_of">應諾 Pro 支援更長的回放</string>
@@ -1728,7 +1728,7 @@
     <string name="rewind_session_rewind_stopped_because_microphone_access">麥克風許可權已關閉，回放已結束。</string>
     <string name="rewind_session_rewind_stopped_because_of_a">這部手機遇到了錄音問題，回放已結束。</string>
     <string name="rewind_session_rewind_stopped_because_the_microphone">麥克風無法使用，回放已結束。</string>
-    <string name="rewind_session_rewind_stopped_because_this_phone">這部手機無法儲存錄音，回放已結束。</string>
+    <string name="rewind_session_rewind_stopped_because_this_phone">本機無法儲存錄音，回放已停止。請檢查可用儲存空間後重試。</string>
     <string name="rewind_session_rewind_stopped_because_your_sign">登入狀態已變化，回放已結束。</string>
     <string name="rewind_session_some_audio_didnt_reach_impo">你停止錄音前，部分錄音未傳到應諾，因此沒有儲存。</string>
     <string name="rewind_some_audio_couldnt_be_transcribed">部分錄音未能轉成文字，因此文字記錄不完整。</string>
@@ -1739,7 +1739,7 @@
     <string name="rewind_speaker_unknown_speaker">未知說話者</string>
     <string name="rewind_speakers">說話者</string>
     <string name="rewind_start_a_rewind_now_return">現在開始回放，稍後回來檢視詳情。</string>
-    <string name="rewind_start_a_rewind_when_it">開始一段回放。錄音結束後，可以在這裡檢視摘要、要點和完整文字記錄。</string>
+    <string name="rewind_start_a_rewind_when_it">在本機錄音，稍後回來播放錄音和閱讀逐字稿。</string>
     <string name="rewind_start_page_agree_and_start_rewind">同意並開始回放</string>
     <string name="rewind_start_page_audio_is_saved_on_your">回放開啟時，錄音會先儲存在手機上，再同步到應諾並轉成文字。智慧體隨後會整理摘要。開啟「回放」就能檢視摘要和完整文字稿。</string>
     <string name="rewind_start_page_before_you_start_a_rewind">開始錄製對話前，請告訴在場的人，並取得他們的同意。</string>
@@ -1889,8 +1889,8 @@
     <string name="settings_everyone_in_1_s_2">%1$s%2$s 中的所有人都能檢視和修改這些設定。</string>
     <string name="settings_frames_per_second_slow_frames">在螢幕左側顯示每秒幀數、慢幀數和記憶體。</string>
     <string name="settings_free">免費版</string>
-    <string name="settings_free_pro_adds_power_mode">免費版 · 升級可用 Pro 模式、更精細的圖片和最長 8 小時的回放。帳號訂閱適用於你的所有裝置。</string>
-    <string name="settings_free_pro_adds_power_mode_better">免費版 · 升級可用 Pro 模式、更精細的圖片和最長 8 小時的回放</string>
+    <string name="settings_free_pro_adds_power_mode">免費 · Pro 提供強力模式和更好的圖像。方案適用於所有裝置。</string>
+    <string name="settings_free_pro_adds_power_mode_better">免費 · Pro 提供強力模式和更好的圖像</string>
     <string name="settings_get_health_connect">獲取健康連結</string>
     <string name="settings_get_help_from_the_impo">在應諾社群尋求幫助</string>
     <plurals name="settings_group_member_count">

@@ -11,14 +11,9 @@ import ai.impo.appString
 import androidx.compose.ui.res.stringResource
 import ai.impo.R
 import ai.impo.userText
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -180,13 +175,13 @@ fun openWeb(context: Context, raw: String) {
         if (joinVisible) join?.let { flow -> FamilyJoinScreen(vm, state, flow) { vm.endFamilyJoin(flow) } }
         if (rewindActive && state.nameRequired == false && join == null) key(login?.requestScope) {
             FloatingRewind(recording, overGroupList = groupListShown,
-                open = { vm.openGroup(null, recording.sessionId?.takeIf { !recording.queued }?.let { "echo-note/$it" } ?: "memories") },
+                open = { vm.openGroup(null, GroupTab.Rewind.route) },
                 pause = { if (recording.isRecording) NativeBridge.pauseEcho(vm.app) else NativeBridge.resumeEcho(vm.app) },
                 stop = { confirmStop = true })
         }
     } } }
     if (rewindActive && confirmStop) AlertDialog(onDismissRequest = { confirmStop = false }, title = { Text(stringResource(R.string.navigation_stop_rewind_question)) },
-        text = { Text(stringResource(if (recording.syncStatus != null) R.string.rewind_stop_while_waiting else R.string.navigation_impo_finishes_the_notes_from)) },
+        text = { Text(stringResource(R.string.phone_stop)) },
         confirmButton = { TextButton(onClick = { confirmStop = false; NativeBridge.stopEcho(vm.app) }, Modifier.testTag("echo.stop.confirm")) { Text(stringResource(R.string.navigation_stop_rewind)) } },
         dismissButton = { TextButton(onClick = { confirmStop = false }) { Text(stringResource(R.string.navigation_keep_going)) } })
     if (login != null && state.account?.requestScope == login.requestScope && state.accountReady && state.nameRequired == false) FamilyLocationReporting(vm, state)
@@ -395,24 +390,11 @@ private fun groupContext(state: AppState, space: ShareSpace): OwnerContext? = sp
     var inviteAfterCreate by remember { mutableStateOf(false) }
     val recording by NativeBridge.recording.collectAsStateWithLifecycle()
     var explainEcho by remember { mutableStateOf(false) }
-    var startPicks by remember { mutableStateOf(RewindStartPicks()) }
     var microphoneDenied by remember { mutableStateOf(false) }
-    var echoLength by remember { mutableStateOf(NativeBridge.sessionLengthSeconds(context)) }
-    var echoAudio by remember { mutableStateOf<String?>(null) }
-    val personalPro = personalPlanProfile(state.profile, inFamily, state.billing.plan).planPro
-    val personalAudio by vm.personalRewindAudio.collectAsStateWithLifecycle()
-    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (Manifest.permission.RECORD_AUDIO in grants) context.noteDevicePermission(Manifest.permission.RECORD_AUDIO)
-        if (state.familyOnly || state.account?.requestScope != vm.auth.state.value.account?.requestScope) return@rememberLauncherForActivityResult
-        if (grants[Manifest.permission.RECORD_AUDIO] == true) {
-            microphoneDenied = false
-            val seconds = if (personalPro) echoLength else minOf(echoLength, NativeBridge.freeMaxLengthSeconds)
-            NativeBridge.startEcho(context, state.profile.recordingLocation, seconds, echoAudio)
-        } else microphoneDenied = true
-    }
+    val startPhone = rememberPhoneStart(vm, state) { microphoneDenied = true }
     val requestEcho: () -> Unit = {
-        microphoneDenied = false; echoLength = NativeBridge.sessionLengthSeconds(context)
-        vm.refreshPersonalRewindAudio(); startPicks = RewindStartPicks(); explainEcho = true
+        microphoneDenied = false
+        explainEcho = true
     }
     val openListRewind: () -> Unit = {
         if (GroupListRewind.opensLive(recording)) { if (!state.familyOnly) vm.openGroup(null, GroupTab.Rewind.route) }
@@ -428,9 +410,7 @@ private fun groupContext(state: AppState, space: ShareSpace): OwnerContext? = sp
         when (ai.impo.RewindShortcut.take()) {
             ai.impo.RewindShortcut.Start -> if (!recording.isActive && !recording.isStarting && !recording.isStopping) {
                 vm.openGroup(null, GroupTab.Rewind.route)
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                    NativeBridge.startEcho(context, state.profile.recordingLocation, ai.impo.RewindShortcut.LENGTH_SECONDS, null)
-                else requestEcho()
+                requestEcho()
             }
             ai.impo.RewindShortcut.Stop -> if (recording.isActive || recording.isStarting) {
                 vm.openGroup(null, GroupTab.Rewind.route)
@@ -724,21 +704,9 @@ private fun groupContext(state: AppState, space: ShareSpace): OwnerContext? = sp
     if (inviteAfterCreate) state.inviteGroup?.let { group -> GroupCreatedFlow(vm, state, group) { inviteAfterCreate = false } }
     var linksPromptDone by rememberSaveable(state.account?.contextScope) { mutableStateOf(false) }
     if (!linksPromptDone && needsLinksPrompt(state, vm.debugOnboarding) && inGroup && selected == GroupTab.Chat) ProfileLinksPromptSheet(vm, state) { linksPromptDone = true }
-    if (rewindStartShown(explainEcho, route)) RewindStartPage(state, echoLength, personalPro,
-        personalAudio.takeIf { it.scope == state.account?.requestScope } ?: PersonalRewindAudio(state.account?.requestScope, state.profile.rewindAudio.takeIf { !inFamily }),
-        startPicks, { startPicks = it }, dismiss = { explainEcho = false }, pro = { go("plan/rewind") },
-        seeAll = if (state.familyOnly) null else ({ vm.openGroup(null, GroupTab.Rewind.route) })) { seconds, audio ->
+    if (rewindStartShown(explainEcho, route)) RewindStartPage(state, dismiss = { explainEcho = false },
+        seeAll = if (state.familyOnly) null else ({ vm.openGroup(null, GroupTab.Rewind.route) })) { seconds, language ->
         explainEcho = false
-        echoLength = seconds
-        echoAudio = audio
-        NativeBridge.setSessionLengthSeconds(context, seconds)
-        val permissions = buildList {
-            add(Manifest.permission.RECORD_AUDIO)
-            if (context.canRequestNotificationPermission()) {
-                context.noteNotificationRequest()
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-        microphonePermission.launch(permissions.toTypedArray())
+        startPhone(seconds, language)
     }
 }

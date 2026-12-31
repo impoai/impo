@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="circle_scene_subtitle">选一个场景，应诺就知道怎么帮忙。名字可以先空着。</string>
+    <string name="circle_scene_subtitle">创建圈子时，请至少邀请一位朋友。</string>
+    <string name="circle_invite_self">不能邀请自己。</string>
     <string name="circle_scene_auto_name">自动命名</string>
     <string name="circle_scene_clear_name">清空，恢复自动命名</string>
     <string name="circle_scene_empty_name">留空就叫「%1$s」</string>

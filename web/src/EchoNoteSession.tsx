@@ -56,6 +56,9 @@ export interface EchoSpeakerLabels {
 }
 /** `GET /listening/sessions/:id`; see contracts/echo-sessions.md. */
 export interface EchoSession {
+  transcriptionRoute?: "device" | "cloud";
+  deviceAudio?: boolean;
+  deviceSummary?: boolean;
   id: string;
   /** Who recorded it, in a Family context (contracts/family.md, Authorship). */
   author?: MessageAuthor;
@@ -87,6 +90,11 @@ export interface EchoSession {
 
 /** Same wording as the iOS Recordings list. */
 export function sessionStatusLabel(status: string, session?: EchoSession) {
+  if (session?.transcriptionRoute === "device") {
+    if (status === "failed") return t("localRewind.syncFailed");
+    if (status === "ended" || status === "recording") return t("localRewind.waiting");
+    if (status === "empty" && session.audioAvailable) return t("localRewind.synced");
+  }
   const message = session && rewindCompletion(session).messages[0];
   if (message) return message;
   switch (status) {
@@ -113,7 +121,10 @@ export function useEchoSession(id: string) {
     queryKey: ["echo-session", id, debug],
     queryFn: ({ signal }) =>
       api.get<{ session: EchoSession }>(`/listening/sessions/${id}${debug ? "?usage=true" : ""}`, signal),
-    // Live entries and the summary arrive as `rewind` notices (contracts/sync.md), not on a timer.
+    refetchInterval: query => {
+      const item = query.state.data?.session;
+      return item?.transcriptionRoute === "device" && sessionProcessing(item.status) ? 8000 : false;
+    },
   });
 }
 

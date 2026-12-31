@@ -31,8 +31,8 @@
     <string name="client_notice_too_many_unsent">這裡未傳送的訊息太多。請先重試或刪除一則。</string>
     <string name="interface_language">zh-TW</string>
     <string name="ai_consent_pro_openai">處理 Pro 模式的請求，整理語音輸入的文字、撰寫和整理記憶、查找個人資料、撰寫回放筆記，並根據文字摘要撰寫照片回顧。</string>
-    <string name="ai_consent_chinese_google">將語音訊息和回放轉成文字，也可處理語音輸入。它也支援通話和小裝置即時通話，為應諾 Pro 生成圖片、朗讀回覆、為記憶建立搜尋索引，並摘要聊天分支。</string>
-    <string name="ai_consent_other_google">將語音和回放轉成文字，用於通話和小裝置的實時通話，為應諾 Pro 生成圖片，朗讀回覆，並整理記憶以便搜尋。</string>
+    <string name="ai_consent_chinese_google">將語音訊息和舊版雲端回放轉成文字，也可處理語音輸入。它也支援通話和小裝置即時通話，為應諾 Pro 生成圖片、朗讀回覆、為記憶建立搜尋索引，並摘要聊天分支。</string>
+    <string name="ai_consent_other_google">將語音和舊版雲端回放轉成文字，用於通話和小裝置的實時通話，為應諾 Pro 生成圖片，朗讀回覆，並整理記憶以便搜尋。</string>
     <string name="ai_consent_chinese_doubao">在你選擇豆包或需要備援服務時，將語音輸入轉成文字。</string>
     <string name="ai_consent_chinese_openai">整理語音輸入的文字、撰寫和整理記憶、查找個人資料、撰寫回放筆記，並根據文字摘要撰寫照片回顧。</string>
     <string name="ai_consent_chinese_anthropic">可能回答由通話或小裝置即時通話轉交給智慧體的文字請求。</string>

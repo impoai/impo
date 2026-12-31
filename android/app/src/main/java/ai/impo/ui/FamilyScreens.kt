@@ -94,7 +94,7 @@ internal fun familyDate(value: String?): String? = familyInstant(value)?.atZone(
     val busy = state.busy.any { it in GroupCreateBusy }
     LaunchedEffect(made) {
         made ?: return@LaunchedEffect
-        draft = draft.copy(created = made.group)
+        draft = draft.copy(created = made.group, invited = made.invited.firstOrNull())
         if (made.ready) {
             GroupCreateBusy.forEach(vm::dismissError)
             vm.openNewCircle(made)

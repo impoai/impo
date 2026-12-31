@@ -5,6 +5,7 @@ import type { InterfaceLanguageState, LanguageChoice } from '../../web/src/i18n/
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopAlert, DesktopAppearance, DesktopAttention, DesktopBridge, DesktopCommand, DesktopConfirm, DesktopNotice, DesktopUpdate } from '../../contracts/desktop';
 const { exposeClerkBridge } = require('@clerk/electron/preload') as { exposeClerkBridge(): void };
+let verifiedAccount: string | undefined;
 const bridge: DesktopBridge & Partial<DesktopChatImages> & DesktopLocalStorage = {
   platform: process.platform,
   ...(process.platform === 'darwin' ? {
@@ -25,8 +26,14 @@ const bridge: DesktopBridge & Partial<DesktopChatImages> & DesktopLocalStorage =
       return () => { ipcRenderer.removeListener('impo:command', receive); };
     },
   } : {}),
-  connect: input => ipcRenderer.invoke('impo:connect', input),
-  disconnect: account => ipcRenderer.invoke('impo:disconnect', account),
+  connect: async input => {
+    await ipcRenderer.invoke('impo:connect', input);
+    verifiedAccount = input.account;
+  },
+  disconnect: account => {
+    if (verifiedAccount === account) verifiedAccount = undefined;
+    return ipcRenderer.invoke('impo:disconnect', account);
+  },
   state: () => ipcRenderer.invoke('impo:state'),
   configure: input => ipcRenderer.invoke('impo:configure', input),
   chooseFolder: () => ipcRenderer.invoke('impo:choose-folder'),
@@ -79,15 +86,29 @@ const bridge: DesktopBridge & Partial<DesktopChatImages> & DesktopLocalStorage =
   },
   openExternal: url => ipcRenderer.invoke('impo:open-external', url),
   copyChatImage: bytes => ipcRenderer.invoke('impo:copy-chat-image', bytes),
-  localRewindBytes: () => ipcRenderer.invoke('impo:local-rewind-bytes'),
+  localRewindBytes: () => ipcRenderer.invoke('impo:local-rewind-bytes', { account: verifiedAccount }),
   ...(process.platform === 'darwin' ? { shareChatImage: input => ipcRenderer.invoke('impo:share-chat-image', input) } : {}),
   stop: () => ipcRenderer.invoke('impo:stop'),
   update: () => ipcRenderer.invoke('impo:update'),
   ...(process.platform === 'darwin' ? { checkForUpdates: () => ipcRenderer.invoke('impo:check-for-updates') } : {}),
   installUpdate: () => ipcRenderer.invoke('impo:install-update'),
   rewindStart: input => ipcRenderer.invoke('impo:rewind-start', input),
-  rewindStop: () => ipcRenderer.invoke('impo:rewind-stop'),
-  rewindState: () => ipcRenderer.invoke('impo:rewind-state'),
+  rewindStop: () => ipcRenderer.invoke('impo:rewind-stop', { account: verifiedAccount }),
+  rewindState: () => ipcRenderer.invoke('impo:rewind-state', { account: verifiedAccount }),
+  prepareRewindErasure: input => ipcRenderer.invoke('impo:rewind-prepare-erasure', input),
+  eraseDeletedAccountRewinds: input => ipcRenderer.invoke('impo:erase-deleted-account-rewinds', input),
+  rewindRestore: async input => {
+    const restored = await ipcRenderer.invoke('impo:rewind-restore', input);
+    if (restored) verifiedAccount = input.account;
+    return restored;
+  },
+  rewindLanguages: input => ipcRenderer.invoke('impo:rewind-languages', input),
+  rewindHistory: input => ipcRenderer.invoke('impo:rewind-history', input),
+  rewindRead: input => ipcRenderer.invoke('impo:rewind-read', input),
+  rewindRemoved: input => ipcRenderer.invoke('impo:rewind-removed', input),
+  rewindTimeline: input => ipcRenderer.invoke('impo:rewind-timeline', input),
+  rewindPlay: input => ipcRenderer.invoke('impo:rewind-play', input),
+  rewindChange: input => ipcRenderer.invoke('impo:rewind-change', input),
   rewindLocalList: scope => ipcRenderer.invoke('impo:rewind-local-list', scope),
   rewindLocalRetry: scope => ipcRenderer.invoke('impo:rewind-local-retry', scope),
   rewindLocalDelete: scope => ipcRenderer.invoke('impo:rewind-local-delete', scope),

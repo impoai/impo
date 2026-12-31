@@ -8,7 +8,7 @@ import { zoneHint, type HoldZone } from "./composer-hold";
 import { impoComposerTheme } from "./generated/impo-composer";
 import { MessageComposerInput } from "./MessageComposer";
 import { Button, HStack, VStack } from "./ui";
-import { CANCEL_WAVE_BARS, loudness, WAVE_BARS, waveHeights, type HoldView, type VoiceHold } from "./voice-hold";
+import { CANCEL_WAVE_BARS, WAVE_BARS, waveHeights, type HoldView, type VoiceHold } from "./voice-hold";
 
 const SEND_INSET = 18;
 const SEND_WIDE = 640;
@@ -70,7 +70,6 @@ function HoldLayer({ view, hold, from }: { view: HoldView; hold: VoiceHold; from
           <Mic /><span>{announcement}</span>
         </VStack>
       ) : <>
-        <i className="voice-hold-glow" aria-hidden="true" style={{ "--voice-level": holding ? loudness(view.levels.at(-1) ?? 0) : 0 } as CSSProperties} />
         <HoldBubble view={view} />
         {holding ? <div aria-hidden="true">
           <div className="voice-hold-zones">
@@ -113,8 +112,7 @@ function HoldBubble({ view }: { view: HoldView }) {
 function SoundWave({ levels, bars }: { levels: readonly number[]; bars: number }) {
   return (
     <span className="voice-hold-wave">
-      {waveHeights(levels, bars).map((height, index) =>
-        <i key={index} style={{ height: `${height}px`, "--voice-across": `${Math.round((100 * index) / (bars - 1))}%` } as CSSProperties} />)}
+      {waveHeights(levels, bars).map((height, index) => <i key={index} style={{ height }} />)}
     </span>
   );
 }

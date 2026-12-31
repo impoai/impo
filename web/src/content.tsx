@@ -58,6 +58,7 @@ import { ReplyMapCard } from "./ReplyMapCard";
 import { StickerReply } from "./Stickers";
 import { MessagePhoneLink } from "./MessageText";
 import { isPhoneHref, remarkReplyPhoneLinks } from "./reply-phone-links";
+import { remarkReplyAddresses } from "./reply-addresses";
 
 function CodeBlock({ children }: { children?: ReactNode }) {
   const code = isValidElement<{ children?: string; className?: string }>(
@@ -224,8 +225,8 @@ const markdownComponents: Components = {
   img: ({ alt }) => <em>{alt || t("momentsMedia.image")}</em>,
 };
 
-const remarkPlugins = [remarkGfm, remarkMath];
-const replyRemarkPlugins = [remarkGfm, remarkMath, remarkReplyParts];
+const remarkPlugins = [remarkGfm, remarkMath, remarkReplyAddresses];
+const replyRemarkPlugins = [...remarkPlugins, remarkReplyParts];
 const phoneRemarkPlugins = [...remarkPlugins, remarkReplyPhoneLinks];
 const replyPhoneRemarkPlugins = [...replyRemarkPlugins, remarkReplyPhoneLinks];
 const markdownLink = (url: string) => isPhoneHref(url) ? url : markdownURL(url);

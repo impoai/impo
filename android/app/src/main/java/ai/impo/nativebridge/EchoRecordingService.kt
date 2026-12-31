@@ -9,8 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.*
-import android.net.ConnectivityManager
-import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -21,7 +19,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
@@ -30,12 +27,9 @@ import kotlinx.coroutines.sync.withLock
 
 internal class CaptureStats {
     @Volatile var frames = 0L
-    @Volatile var speechFrames = 0L
     @Volatile var silencedFrames = 0L
-    @Volatile var peak = 0
     @Volatile var silencedReported = false
     val seconds: Long get() = (frames + silencedFrames) * 512 / EchoBatchStore.SAMPLE_RATE
-    fun detail(): String = "frames=$frames speechFrames=$speechFrames silencedFrames=$silencedFrames peakPercent=${peak * 100 / 32768}"
 }
 
 /** Explicit user-started foreground capture. START_NOT_STICKY prevents surprise microphone restarts. */
@@ -44,22 +38,17 @@ class EchoRecordingService : Service() {
         CoroutineExceptionHandler { _, failure -> requestStop(RewindStop.CAPTURE, failure) })
     private val transition = Mutex()
     private var capture: Job? = null
-    private var uploads: Job? = null
     private var closer: Job? = null
     private val deadline = EchoStopDeadline()
     private var stopTimer: Job? = null
     private var closing = false
     private var owner: NativeAccount? = null
-    private var session: RewindSession? = null
-    private var startAudio: String? = null
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private val streamId = UUID.randomUUID().toString()
+    private var session: PhoneCapture? = null
+    private lateinit var language: String
     private val sessionId = UUID.randomUUID().toString()
     private var sessionLength: Duration? = null
     private val stats = CaptureStats()
-    @Volatile private var includeLocation = false
     @Volatile private var recorder: AudioRecord? = null
-    @Volatile private var activeLocation: RecordingLocation? = null
     @Volatile private var waitingForMicrophone = false
 
     override fun onCreate() {
@@ -102,8 +91,8 @@ class EchoRecordingService : Service() {
         val fresh = owner == null && !closing && account != null &&
             account.captureSession.accepts(intent.getStringExtra(EXTRA_SESSION), account.captureSession)
         if (fresh) {
-            includeLocation = intent.getBooleanExtra("includeLocation", false)
-            startAudio = intent.getStringExtra(EXTRA_AUDIO)?.takeIf { it in ai.impo.client.RewindAudio.all }
+            language = intent.getStringExtra(EXTRA_LANGUAGE)?.takeIf { it in PhoneSpeech.languages }
+                ?: NativeBridge.phoneLanguage(this, checkNotNull(account).accountId)
             NativeBridge.mutableRecording.value = EchoRecordingState(status = "starting")
         }
         val foreground = enterForeground()
@@ -115,18 +104,14 @@ class EchoRecordingService : Service() {
         if (VoiceMicrophone.inUse.value) { refuse(appString(R.string.echo_recording_service_finish_voice_input_before_starting)); return }
         if (!hasMicrophonePermission()) { refuse(appString(R.string.echo_recording_service_sign_in_and_allow_microphone)); return }
         owner = account
-        getSharedPreferences("native_preferences", MODE_PRIVATE).edit()
-            .putBoolean("location_${sha256(account.accountId.toByteArray())}", includeLocation).apply()
-        sessionLength = intent.getLongExtra(EXTRA_LENGTH_SECONDS, 0L).takeIf { it in NativeBridge.sessionLengthSeconds }?.let(Duration::ofSeconds)
-            ?: Duration.ofSeconds(NativeBridge.sessionLengthSeconds(this, account.accountId))
-        scope.launch { transition.withLock { begin(account) } }
+        sessionLength = intent.getLongExtra(EXTRA_LENGTH_SECONDS, 0L)
+            .takeIf { it > 0 && it in NativeBridge.sessionLengthSeconds }?.let(Duration::ofSeconds)
+        scope.launch { transition.withLock { withContext(NonCancellable) { begin(account) } } }
     }
 
     private fun enterForeground(): Boolean = try {
         val microphoneType = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        val locationType = if (Build.VERSION.SDK_INT >= 29 && includeLocation && RecordingLocation.hasPermission(this))
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-        val types = microphoneType or locationType
+        val types = microphoneType
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification(), types)
         else startForeground(NOTIFICATION_ID, notification())
         true
@@ -146,54 +131,32 @@ class EchoRecordingService : Service() {
     }
 
     private suspend fun begin(account: NativeAccount) {
-        val length = sessionLength
-        if (closing || length == null) return
-        val accountId = account.accountId
+        if (closing || NativeBridge.account() !== account) {
+            refuse(appString(R.string.echo_recording_service_sign_in_to_use_rewind))
+            return
+        }
         val startedAt = Instant.now()
-        val plannedEndAt = startedAt.plus(length)
-        val local = LocalRewind(sessionId, startedAt.toEpochMilli(), plannedEndAt.toEpochMilli(), java.util.TimeZone.getDefault().id, audio = startAudio)
+        val store = PhoneRewindStore(this, account)
         val candidate = try {
             withContext(Dispatchers.IO) {
-                val store = EchoBatchStore.open(NativeBridge.audioRoot(applicationContext), accountId, sessionId, AacSpeechEncoder)
-                try { store.saveRecord(local) } catch (failure: Exception) { store.close(); throw failure }
-                RewindSession(store, ApiRewindTransport { NativeBridge.accountFor(accountId)?.api ?: account.api },
-                    NativeBridge.pendingSessionEnds(applicationContext, accountId), NativeBridge::report, ::uploadState, ::deliveryState)
+                store.open(sessionId, language, startedAt.toEpochMilli())
             }
-        } catch (cancelled: CancellationException) { throw cancelled }
-          catch (failure: Exception) {
-            NativeBridge.report(checkNotNull(RewindStop.STORAGE.code), failure)
+        } catch (_: Exception) {
             refuse(checkNotNull(RewindStop.STORAGE.message))
             return
         }
-        if (closing) { withContext(Dispatchers.IO) { candidate.discard() }; return }
         session = candidate
-        deadline.start(startedAt, length)
-        armStopTimer()
-        NativeBridge.mutableRecording.value = EchoRecordingState(status = "recording", stopAt = plannedEndAt, sessionId = sessionId, startedAt = startedAt, queued = true)
+        if (closing || NativeBridge.account() !== account) {
+            close(RewindStop.ACCOUNT)
+            stopSelf()
+            return
+        }
+        deadline.start(startedAt, sessionLength)
+        if (sessionLength != null) armStopTimer()
+        NativeBridge.mutableRecording.value = EchoRecordingState(status = "recording", stopAt = deadline.plannedEndAt,
+            sessionId = sessionId, startedAt = startedAt)
         refreshNotification()
         capture = scope.launch(Dispatchers.IO) { record(account, candidate) }
-        uploads = scope.launch(Dispatchers.IO) { candidate.deliverWhileRecording { refusal -> requestStop(refusal.stop) } }
-        watchNetwork(candidate)
-        NativeBridge.refreshDeviceRewinds(applicationContext)
-    }
-
-    private fun watchNetwork(active: RewindSession) {
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { networkState(offline = false); active.nudge() }
-            override fun onLost(network: Network) { networkState(offline = true) }
-        }
-        try {
-            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
-            networkCallback = callback
-        } catch (failure: Exception) {
-            NativeBridge.report("rewind_network_watch_failed", failure)
-        }
-    }
-
-    private fun unwatchNetwork() {
-        val callback = networkCallback ?: return
-        networkCallback = null
-        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback) }
     }
 
     private fun resume(account: NativeAccount) {
@@ -220,10 +183,8 @@ class EchoRecordingService : Service() {
     }
 
     @Suppress("MissingPermission")
-    private suspend fun record(account: NativeAccount, session: RewindSession) {
+    private suspend fun record(account: NativeAccount, session: PhoneCapture) {
         var audio: AudioRecord? = null
-        var journal: SpeechJournalWriter? = null
-        var vad: SileroVad? = null
         var stop: RewindStop? = null
         var problem: Throwable? = null
         val inputSilenced = AtomicBoolean(false)
@@ -231,26 +192,12 @@ class EchoRecordingService : Service() {
         val wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "impo:echo")
             .apply { setReferenceCounted(false) }
         var renewedAt = 0L
-        val segmenter = SpeechSegmenter()
-        val places = EchoLocationHistory()
-        var location = if (includeLocation && RecordingLocation.hasPermission(this)) RecordingLocation(this, places) else null
-        activeLocation = location
-        fun write(events: List<SpeechSegmenter.Event>) {
-            val writer = journal ?: return
-            try { events.forEach(writer::accept) }
-            catch (failure: SpeechEncodingFailure) { throw CaptureFailure(RewindStop.ENCODER, failure.cause) }
-            catch (failure: Exception) { throw CaptureFailure(RewindStop.STORAGE, failure) }
-        }
         try {
             currentCoroutineContext().ensureActive()
             if (!hasMicrophonePermission()) throw CaptureFailure(RewindStop.PERMISSION)
             val opened = openMicrophone()
             audio = opened
             recorder = opened
-            val detector = try { SileroVad(this) }
-                catch (failure: Exception) { throw CaptureFailure(RewindStop.VAD, failure, "stage=load") }
-                catch (failure: LinkageError) { throw CaptureFailure(RewindStop.VAD, failure, "stage=load") }
-            vad = detector
             if (Build.VERSION.SDK_INT >= 29) {
                 val audioSession = opened.audioSessionId
                 val callback = object : AudioManager.AudioRecordingCallback() {
@@ -261,29 +208,18 @@ class EchoRecordingService : Service() {
                 opened.registerAudioRecordingCallback(ContextCompat.getMainExecutor(this), callback)
                 recordingCallback = callback
             }
-            // Identity replacement and microphone acquisition run on the same main dispatcher.
-            // Model loading/recovery may have suspended long enough for this account to disappear.
             val expired = withContext(Dispatchers.Main.immediate) {
                 currentCoroutineContext().ensureActive()
-                if (owner !== account) throw CaptureFailure(RewindStop.ACCOUNT)
+                if (owner !== account || NativeBridge.account() !== account) throw CaptureFailure(RewindStop.ACCOUNT)
                 if (VoiceMicrophone.inUse.value) throw CaptureFailure(RewindStop.MICROPHONE, detail = "stage=voice_input")
                 if (deadline.expired()) return@withContext true
-                try { opened.startRecording() }
-                catch (failure: Exception) { throw CaptureFailure(RewindStop.MICROPHONE, failure, "stage=start") }
+                try { opened.startRecording() } catch (failure: Exception) { throw CaptureFailure(RewindStop.MICROPHONE, failure, "stage=start") }
                 if (Build.VERSION.SDK_INT >= 29) inputSilenced.set(opened.activeRecordingConfiguration?.isClientSilenced == true)
                 false
             }
             if (expired) { requestStop(RewindStop.LENGTH); return }
             if (opened.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw CaptureFailure(RewindStop.MICROPHONE, detail = "stage=state")
-            val writer = try { SpeechJournalWriter(session.store, streamId, Instant.now(), places, session::partSealed) }
-                catch (failure: Exception) { throw CaptureFailure(RewindStop.STORAGE, failure) }
-            journal = writer
-            withContext(Dispatchers.Main) {
-                if (includeLocation && activeLocation === location && owner === account) location?.start()
-                else location?.stop()
-            }
             val frame = ShortArray(512)
-            var count = 0
             var levelFrame = 0
             while (currentCoroutineContext().isActive) {
                 if (deadline.expired()) { requestStop(RewindStop.LENGTH); break }
@@ -291,19 +227,22 @@ class EchoRecordingService : Service() {
                     wakeLock.acquire(10 * 60_000L); renewedAt = android.os.SystemClock.elapsedRealtime()
                 }
                 if (!hasMicrophonePermission()) throw CaptureFailure(RewindStop.PERMISSION)
-                val read = opened.read(frame, count, frame.size - count, AudioRecord.READ_BLOCKING)
-                if (!currentCoroutineContext().isActive) break
-                if (deadline.expired()) { requestStop(RewindStop.LENGTH); break }
-                if (read <= 0) throw CaptureFailure(RewindStop.MICROPHONE, detail = "stage=read result=$read")
-                count += read
-                if (count < frame.size) continue
-                count = 0
-                // Android 10+ keeps this AudioRecord alive while a higher-priority app owns
-                // the input. Releasing it here would discard the OS's automatic handback.
+                if (NativeBridge.account() !== account) throw CaptureFailure(RewindStop.ACCOUNT)
+                val read = opened.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING)
+                if (read <= 0) {
+                    currentCoroutineContext().ensureActive()
+                    throw CaptureFailure(RewindStop.MICROPHONE, detail = "stage=read result=$read")
+                }
                 val silenced = inputSilenced.get()
-                if (silenced) { stats.silencedFrames++; write(segmenter.skip(frame.size)) }
+                try {
+                    if (silenced) {
+                        stats.silencedFrames++
+                        session.gap = true
+                        session.cut()
+                    } else session.write(frame, read)
+                } catch (failure: Exception) { throw CaptureFailure(RewindStop.STORAGE, failure) }
+                currentCoroutineContext().ensureActive()
                 if (silenced != waitingForMicrophone) {
-                    detector.reset()
                     if (silenced && !stats.silencedReported) {
                         stats.silencedReported = true
                         NativeBridge.report("rewind_microphone_silenced", detail = "afterSeconds=${stats.seconds}")
@@ -314,52 +253,46 @@ class EchoRecordingService : Service() {
                         NativeBridge.mutableMeter.value = EchoMeter()
                         publish { it.copy(
                             message = if (silenced) appString(R.string.echo_recording_service_microphone_temporarily_unavailable_rewind_will) else null) }
-                        if (silenced) {
-                            location?.stop()
-                            if (activeLocation === location) activeLocation = null
-                            location = null
-                        } else if (includeLocation && RecordingLocation.hasPermission(this@EchoRecordingService)) {
-                            location = RecordingLocation(this@EchoRecordingService, places)
-                            activeLocation = location
-                            location?.start()
-                        }
                         refreshNotification()
                     }
                 }
-                // Do not run VAD or save system-silenced samples. The sample clock still
-                // advances, so speech after the gap keeps its actual capture timestamps.
                 if (silenced) continue
-                val probability = try { detector.probability(frame) }
-                    catch (failure: Exception) { throw CaptureFailure(RewindStop.VAD, failure, "stage=run") }
                 stats.frames++
-                if (probability >= .5f) stats.speechFrames++
-                val loudest = frame.maxOf { abs(it.toInt()) }
-                if (loudest > stats.peak) stats.peak = loudest
-                write(segmenter.consume(frame.copyOf(), probability))
                 if (++levelFrame % 4 == 0) {
-                    val rms = sqrt(frame.sumOf { val value = it.toDouble() / 32768; value * value } / frame.size).toFloat()
-                    NativeBridge.mutableMeter.value = EchoMeter((rms * 5).coerceIn(0f, 1f), segmenter.isSpeaking)
+                    var power = 0.0
+                    for (index in 0 until read) {
+                        val sample = frame[index] / 32768.0
+                        power += sample * sample
+                    }
+                    val rms = sqrt(power / read).toFloat()
+                    NativeBridge.mutableMeter.value = EchoMeter((rms * 5).coerceIn(0f, 1f), rms > .015f)
                 }
             }
-        } catch (cancelled: CancellationException) { throw cancelled }
-          catch (failure: CaptureFailure) { stop = failure.stop; problem = failure }
-          catch (failure: Exception) { stop = RewindStop.CAPTURE; problem = failure }
-          catch (failure: LinkageError) { stop = RewindStop.CAPTURE; problem = failure }
-          finally {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: CaptureFailure) {
+            stop = failure.stop
+            problem = failure
+        } catch (failure: Exception) {
+            if (currentCoroutineContext().isActive) {
+                stop = RewindStop.CAPTURE
+                problem = failure
+            }
+        } catch (failure: LinkageError) {
+            stop = RewindStop.CAPTURE
+            problem = failure
+        } finally {
             waitingForMicrophone = false
             if (Build.VERSION.SDK_INT >= 29) recordingCallback?.let { callback -> runCatching { audio?.unregisterAudioRecordingCallback(callback) } }
-            runCatching { audio?.stop() }; audio?.release(); recorder = null
+            runCatching { audio?.stop() }
+            runCatching { audio?.release() }
+            recorder = null
             NativeBridge.mutableMeter.value = EchoMeter()
-            location?.stop()
-            if (activeLocation === location) activeLocation = null
-            try { write(segmenter.finish()); journal?.close() }
-            catch (failure: Exception) {
-                if (stop == null) {
-                    problem = failure as? CaptureFailure ?: CaptureFailure(if (failure is SpeechEncodingFailure) RewindStop.ENCODER else RewindStop.STORAGE, failure.cause ?: failure)
-                    stop = (problem as CaptureFailure).stop
-                }
+            try { session.cut() } catch (failure: Exception) {
+                problem = failure
+                stop = RewindStop.STORAGE
             }
-            runCatching { vad?.close() }
+            session.failure = stop ?: session.failure
             runCatching { if (wakeLock.isHeld) wakeLock.release() }
             stop?.let { requestStop(it, problem) }
         }
@@ -373,8 +306,6 @@ class EchoRecordingService : Service() {
             AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                // Four seconds: this loop also seals each segment, encoding up to 30 s of it to
-                // AAC (well under a second), and the sample clock must not lose what arrives meanwhile.
                 .setBufferSizeInBytes(maxOf(minimum * 2, 16000 * 2 * 4)).build()
         } catch (failure: Exception) { throw CaptureFailure(RewindStop.MICROPHONE, failure, "stage=open") }
         if (audio.state != AudioRecord.STATE_INITIALIZED) {
@@ -407,27 +338,53 @@ class EchoRecordingService : Service() {
             if (account != null) stop.code?.let { NativeBridge.report(it, cause, "stage=starting") }
             return null
         }
-        unwatchNetwork()
         val captureJob = capture
-        val uploadJob = uploads
         stopCapture()
         NativeBridge.mutableMeter.value = EchoMeter()
         publish { it.copy(status = "stopping", message = null, uploadFailing = false) }
         refreshNotification()
         val length = sessionLength?.seconds?.let(NativeBridge::lengthLabel)
-        return closeSession(applicationContext, account.accountId, active, stop, cause, captureJob, uploadJob, length, stats).also { closer = it }
+        val context = applicationContext
+        val end = System.currentTimeMillis()
+        return NativeBridge.scope.launch {
+            val lock = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "impo:echo-end")
+            var message = stop.message
+            try {
+                runCatching { lock.acquire(60_000L) }
+                captureJob?.join()
+                active.drain()
+                val reason = active.failure ?: stop
+                message = rewindStopMessage(reason, length, 0)
+                val store = PhoneRewindStore(context, account)
+                store.finish(sessionId, end, reason, active.gap)
+                PhoneRewindWorker.enqueue(context, account.accountId)
+                reason.code?.let { NativeBridge.report(it, detail = failureDetail(cause)) }
+            } catch (_: Exception) {
+                message = RewindStop.STORAGE.message
+                runCatching { PhoneRewindWorker.enqueue(context, account.accountId) }
+            } finally {
+                NativeBridge.mutableRecording.update { if (it.sessionId == sessionId) EchoRecordingState(message = message) else it }
+                if (message != null && NativeBridge.account() === account)
+                    announceEnd(context, appString(R.string.echo_recording_service_rewind_stopped), message.orEmpty())
+                runCatching { if (lock.isHeld) lock.release() }
+            }
+        }.also { closer = it }
     }
 
     private suspend fun discard() {
         closer?.let { it.join(); capture?.join(); return }
         closing = true
         stopTimer?.cancel(); stopTimer = null
-        unwatchNetwork()
         val captureJob = capture
-        val uploadJob = uploads
-        stopCapture(); captureJob?.join(); uploadJob?.cancelAndJoin()
-        val active = session
-        withContext(Dispatchers.IO) { active?.discard() }
+        stopCapture()
+        captureJob?.join()
+        session?.drain()
+        NativeBridge.mutableRecording.update { if (it.sessionId == sessionId) EchoRecordingState() else it }
+        owner?.let { account ->
+            withContext(Dispatchers.IO) {
+                PhoneRewindStore(applicationContext, account).finish(sessionId, System.currentTimeMillis(), RewindStop.ACCOUNT, false)
+            }
+        }
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
 
@@ -438,35 +395,8 @@ class EchoRecordingService : Service() {
                 val stop = deadline.plannedEndAt ?: return@launch
                 val remaining = Duration.between(Instant.now(), stop).toMillis()
                 if (remaining <= 0) { requestStop(RewindStop.LENGTH); return@launch }
-                val now = Instant.now()
-                session?.let { active -> withContext(Dispatchers.IO) { active.alive(now) } }
                 delay(minOf(remaining, 30_000))
             }
-        }
-    }
-
-    private fun deliveryState(record: LocalRewind) {
-        scope.launch {
-            if (closing) return@launch
-            publish { it.copy(queued = !record.registered) }
-            refreshNotification()
-            NativeBridge.refreshDeviceRewinds(applicationContext)
-        }
-    }
-
-    private fun uploadState(failing: Boolean) {
-        scope.launch {
-            if (closing) return@launch
-            publish { it.copy(uploadFailing = failing) }
-            refreshNotification()
-        }
-    }
-
-    private fun networkState(offline: Boolean) {
-        scope.launch {
-            if (closing || NativeBridge.recording.value.offline == offline) return@launch
-            publish { it.copy(offline = offline) }
-            refreshNotification()
         }
     }
 
@@ -491,10 +421,9 @@ class EchoRecordingService : Service() {
         val text = when {
             closing -> appString(R.string.echo_recording_service_saving_your_rewind)
             session == null -> appString(R.string.echo_recording_service_starting)
-            state.syncStatus != null -> state.syncStatus
             paused -> appString(R.string.echo_recording_service_microphone_paused)
             waitingForMicrophone -> appString(R.string.echo_recording_service_continues_automatically_when_the_microphone)
-            else -> appString(R.string.echo_recording_service_uploading_while_rewind_is_on)
+            else -> appString(R.string.phone_recording)
         }
         val builder = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(ai.impo.R.drawable.rewind_mark)
             .setContentTitle(title).setContentText(text)
@@ -516,7 +445,6 @@ class EchoRecordingService : Service() {
     override fun onDestroy() {
         if (activeService?.get() === this) activeService = null
         if (!closing) close(RewindStop.DESTROYED)
-        unwatchNetwork()
         stopCapture(); scope.cancel()
         runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
         super.onDestroy()
@@ -530,13 +458,11 @@ class EchoRecordingService : Service() {
         const val ACTION_ACCOUNT_CHANGED = "ai.impo.echo.ACCOUNT_CHANGED"
         const val EXTRA_SESSION = "recordingSession"
         const val EXTRA_LENGTH_SECONDS = "sessionLengthSeconds"
-        const val EXTRA_AUDIO = "rewindAudio"
+        const val EXTRA_LANGUAGE = "speechLanguage"
         private const val CHANNEL = "echo_recording"
         private const val NOTIFICATION_ID = 2401
         private const val END_CHANNEL = "echo_stopped"
         private const val END_NOTIFICATION_ID = 2402
-        private const val CAPTURE_JOIN_MS = 5_000L
-        private const val NO_PARTS_AFTER_SECONDS = 60L
         @Volatile private var activeService: java.lang.ref.WeakReference<EchoRecordingService>? = null
 
         internal fun running(): Boolean = activeService?.get() != null
@@ -553,71 +479,6 @@ class EchoRecordingService : Service() {
             service.scope.launch { service.onStartCommand(Intent(service, EchoRecordingService::class.java).setAction(action).putExtra(EXTRA_SESSION, token), 0, 0) }
             return true
         }
-        internal fun disableLocation() {
-            activeService?.get()?.let { service ->
-                service.includeLocation = false
-                service.activeLocation?.stop(); service.activeLocation = null
-            }
-        }
-
-        private fun closeSession(context: Context, accountId: String, session: RewindSession, stop: RewindStop, cause: Throwable?,
-            capture: Job?, uploads: Job?, length: String?, stats: CaptureStats): Job = NativeBridge.scope.launch {
-            val endedAt = Instant.now()
-            val wakeLock = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "impo:echo-end")
-                .apply { setReferenceCounted(false) }
-            var message: String? = stop.message
-            var unsaved: String? = null
-            try {
-                wakeLock.acquire(60_000L)
-                stop.code?.let { code ->
-                    val origin = (cause as? CaptureFailure)?.cause ?: cause?.takeUnless { it is CaptureFailure }
-                    val detail = listOfNotNull((cause as? CaptureFailure)?.detail, failureDetail(origin),
-                        if (stop == RewindStop.ACCOUNT) "now=${accountNow(accountId)}" else null).joinToString(" ").ifEmpty { null }
-                    NativeBridge.report(code, origin, detail)
-                }
-                uploads?.cancel()
-                withTimeoutOrNull(CAPTURE_JOIN_MS) { capture?.join() }
-                uploads?.join()
-                val keepCapture = stop != RewindStop.ACCOUNT && stop != RewindStop.CONSENT && stop != RewindStop.PLAN
-                if (keepCapture && capture != null && !capture.isCompleted) {
-                    session.recordStop(stop.reason, endedAt)
-                    capture.invokeOnCompletion {
-                        session.store.detach()
-                        if (!session.record.unavailable) EchoUploadWorker.enqueue(context, accountId)
-                        NativeBridge.refreshDeviceRewinds(context)
-                    }
-                    if (message == null) message = RewindCopy.QUEUED
-                    return@launch
-                }
-                val finish = session.finish(stop.reason, endedAt, keepCapture)
-                unsaved = rewindUnsaved(finish.droppedParts, session.droppedMs)
-                message = rewindStopMessage(stop, length, finish.droppedParts, session.droppedMs) ?: RewindCopy.QUEUED.takeIf { finish.kept }
-                if (session.sealedParts == 0 && stats.seconds >= NO_PARTS_AFTER_SECONDS) NativeBridge.report("rewind_no_parts", detail = stats.detail())
-                if (finish.endPending || finish.kept && !session.record.unavailable) EchoUploadWorker.enqueue(context, accountId)
-                NativeBridge.refreshDeviceRewinds(context)
-            } catch (failure: Exception) {
-                NativeBridge.report("rewind_close_failed", failure)
-            } finally {
-                NativeBridge.mutableRecording.update { if (it.sessionId == session.sessionId) EchoRecordingState(message = message) else it }
-                when (stop) {
-                    RewindStop.USER -> Unit
-                    RewindStop.LENGTH -> announceEnd(context, appString(if (unsaved == null) R.string.echo_recording_service_rewind_saved else R.string.echo_recording_service_rewind_stopped), listOfNotNull(length?.let { appString(R.string.echo_recording_service_it_stopped_after_the_1, it) },
-                        unsaved).joinToString(" "))
-                    else -> announceEnd(context, appString(R.string.echo_recording_service_rewind_stopped), message.orEmpty())
-                }
-                runCatching { if (wakeLock.isHeld) wakeLock.release() }
-            }
-        }
-
-        private fun accountNow(accountId: String): String {
-            val now = NativeBridge.account()
-            return if (now == null) "signedOut" else if (now.accountId == accountId) "sameAccount" else "otherAccount"
-        }
-
-        /**
-         * A Rewind that stopped without the person's tap says so (contracts/echo-sessions.md, End alert). The foreground
-         * notification goes away with the service, so this one stays; the system decides how it shows while Impo is open.
-         */
         private fun announceEnd(context: Context, title: String, body: String) {
             val manager = NotificationManagerCompat.from(context)
             if (!manager.areNotificationsEnabled()) return
@@ -627,7 +488,7 @@ class EchoRecordingService : Service() {
                 .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setContentIntent(content).setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_STATUS).build()
-            try { manager.notify(END_NOTIFICATION_ID, alert) } catch (_: SecurityException) { /* permission withdrawn meanwhile */ }
+            try { manager.notify(END_NOTIFICATION_ID, alert) } catch (_: SecurityException) {  }
         }
     }
 }

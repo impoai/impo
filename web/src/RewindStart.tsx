@@ -1,34 +1,28 @@
-import { t } from "./i18n/runtime";
+import { interfaceLanguage, t } from "./i18n/runtime";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import { Link } from "@astryxdesign/core/Link";
 import { ShieldCheck } from "lucide-react";
 import type { DesktopRewindState } from "../../contracts/desktop";
 import { desktopRewindHours } from "../../contracts/desktop";
-import type { Profile } from "./api/types";
 import { bridgeError, useDesktopRewind } from "./DesktopRewind";
-import { useActiveOwner, useSwitchSpace } from "./FamilyContext";
+import { useDesktopConnection } from "./Desktop";
+import { useSwitchSpace } from "./FamilyContext";
 import { rewindShortcutAction } from "./rewind-controls";
-import { RewindAudioOptions, rewindAudioCopy } from "./RewindAudioChoice";
-import { StripePlan } from "./StripePlan";
+import { RewindLanguage } from "./RewindLanguage";
 import { usePageWork } from "./page-activity";
-import { usePersonalProfile, useSession } from "./session";
+import { useSession } from "./session";
 import {
   readRewindStart,
-  rewindLengthAllowed,
   rewindLengthCaption,
   rewindLengthLabel,
   rewindStartDefaults,
   rewindStartStorage,
   writeRewindStart,
-  type RewindStartChoice,
   type RewindHours,
 } from "./rewind-start";
 import {
   Button,
-  Dialog,
-  DialogBody,
-  DialogHeader,
   ErrorNotice,
   HStack,
   Loading,
@@ -40,31 +34,30 @@ import {
 export default function RewindStart() {
   const bridge = window.impoDesktop;
   const { state } = useDesktopRewind();
-  const { cacheForOwner } = useActiveOwner();
-  const profile = usePersonalProfile(true, cacheForOwner?.());
+  const connection = useDesktopConnection();
   const switchSpace = useSwitchSpace();
-  const { account } = useSession();
+  const { account, api } = useSession();
   const navigate = useNavigate();
   const { key } = useLocation();
   const started = useRef(false);
   const leave = () => (key === "default" ? navigate("/rewind", { replace: true }) : navigate(-1));
   const live = !started.current && rewindShortcutAction(state?.status) === "live";
   useEffect(() => {
-    if (live) switchSpace(undefined, () => navigate("/rewind", { replace: true }));
-  }, [live, switchSpace, navigate]);
-  if (!bridge?.rewindStart || (state && !state.available)) return <Navigate to="/rewind" replace />;
-  if (live) return null;
+    if (api.owner) switchSpace(undefined);
+    else if (live) switchSpace(undefined, () => navigate("/rewind", { replace: true }));
+  }, [live, switchSpace, navigate, api.owner]);
+  if (!bridge?.rewindLanguages || (state && !state.available)) return <Navigate to="/rewind" replace />;
+  if (live || api.owner) return null;
   return (
     <>
       <TopBar title={t("rewindStart.startRewind")} onBack={leave} trailing={<></>} />
       <VStack className="page rewind-start" gap={6} data-testid="rewind.start">
         {!state ? (
-          <Loading />
+          connection.error ? <ErrorNotice error={connection.error} retry={connection.retry} /> : <Loading />
         ) : (
           <RewindStartForm
             key={account}
             account={account}
-            profile={profile.data}
             state={state}
             leave={leave}
             starting={() => {
@@ -79,13 +72,11 @@ export default function RewindStart() {
 
 function RewindStartForm({
   account,
-  profile,
   state,
   leave,
   starting,
 }: {
   account: string;
-  profile: Profile | undefined;
   state: DesktopRewindState;
   leave: () => void;
   starting: () => void;
@@ -93,27 +84,21 @@ function RewindStartForm({
   const bridge = window.impoDesktop!;
   const { update } = useDesktopRewind();
   const pageWork = usePageWork();
-  const pro = profile?.plan?.tier === "pro";
   const [memory] = useState(() => readRewindStart(rewindStartStorage(), account));
   const firstTime = !memory.consent;
-  const [picked, setChoice] = useState<RewindStartChoice>();
-  const choice = picked ?? rewindStartDefaults({ lastHours: memory.hours, pro, audio: profile?.rewindAudio ?? memory.audio });
+  const [hours, choose] = useState<RewindHours>(() => rewindStartDefaults({ lastHours: memory.hours }).hours);
+  const [locale, setLocale] = useState(memory.locale ?? interfaceLanguage());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [paywall, setPaywall] = useState(false);
   const needsScreen = state.permissions.screen !== "granted" && state.status === "idle";
-  const choose = (hours: RewindHours) => {
-    if (!rewindLengthAllowed(hours, pro)) setPaywall(true);
-    else setChoice({ ...choice, hours });
-  };
   async function start() {
     const current = pageWork();
     setBusy(true);
     setError(undefined);
-    writeRewindStart(rewindStartStorage(), account, { ...choice, consent: true });
     try {
       starting();
-      update(await bridge.rewindStart({ hours: choice.hours, audioChoice: choice.audio }));
+      update(await bridge.rewindStart({ account, hours, locale }));
+      writeRewindStart(rewindStartStorage(), account, { hours, locale, consent: true });
     } catch (failure) {
       setError(bridgeError(failure));
       setBusy(false);
@@ -121,10 +106,10 @@ function RewindStartForm({
     }
     if (current()) leave();
   }
-  async function allowScreen() {
+  async function allow(kind: "screen" | "microphone") {
     setError(undefined);
     try {
-      await bridge.permission("screen");
+      await bridge.permission(kind);
       update(await bridge.rewindState());
     } catch (failure) {
       setError(bridgeError(failure));
@@ -132,51 +117,44 @@ function RewindStartForm({
   }
   return (
     <>
-      {firstTime && (
-        <VStack gap={5} data-testid="listening.introduction">
+      <VStack gap={5} data-testid="listening.introduction">
           <RewindMark size={42} />
           <h2 className="page-title">{t("rewindStart.keepWordsThatMatter")}</h2>
           <HStack className="surface" gap={3} vAlign="start">
             <ShieldCheck className="row-icon" strokeWidth={1.5} aria-hidden="true" />
             <p>
-              {t("rewindStart.audioSavedThisMacWhile")}
+              {t("localRewind.privacy")}
             </p>
           </HStack>
-        </VStack>
-      )}
+      </VStack>
       <VStack gap={3} data-testid="listening.length">
         <h3 className="rewind-choices-label" id="rewind-start-length">
           {t("rewindStart.rewind")}
         </h3>
         <HStack gap={2} wrap="wrap" vAlign="center" role="group" aria-labelledby="rewind-start-length">
-          {desktopRewindHours.map((hours) => (
+          {desktopRewindHours.map((length) => (
             <Button
-              key={hours}
-              label={rewindLengthLabel(hours, pro)}
-              variant={hours === choice.hours ? "primary" : "secondary"}
-              aria-pressed={hours === choice.hours}
+              key={length}
+              label={rewindLengthLabel(length)}
+              variant={length === hours ? "primary" : "secondary"}
+              aria-pressed={length === hours}
               isDisabled={busy}
-              data-testid={`echo.length.${hours}h`}
-              onClick={() => choose(hours)}
+              data-testid={`echo.length.${length}h`}
+              onClick={() => choose(length)}
             />
           ))}
         </HStack>
         <small className="note-hint">
-          {t("rewindStart.recordsWhatPlaysThisMac")}{" "}
-          {rewindLengthCaption(pro)}
+          {t("localRewind.sources")}{" "}
+          {rewindLengthCaption()}
         </small>
       </VStack>
-      <VStack gap={3} data-testid="echo.audio">
-        <h3 className="rewind-choices-label">{t("rewindStart.audio")}</h3>
-        <VStack className="surface" gap={3}>
-          <RewindAudioOptions
-            value={choice.audio}
-            onChange={(audio) => setChoice({ ...choice, audio })}
-            isDisabled={busy}
-          />
-        </VStack>
-        <small className="note-hint">{rewindAudioCopy.body}</small>
-      </VStack>
+      <RewindLanguage account={account} locale={locale} choose={setLocale} disabled={busy} />
+      {state.permissions.microphone !== "granted" && <VStack gap={2}>
+        <p className="note-hint">{t("localRewind.microphone")}</p>
+        {state.permissions.microphone === "unknown" && <Button label={t("desktopRewind.microphone")}
+          variant="secondary" isDisabled={busy} onClick={() => void allow("microphone")} />}
+      </VStack>}
       {firstTime && (
         <VStack gap={2}>
           <p className="note-hint">
@@ -198,7 +176,7 @@ function RewindStartForm({
             variant="secondary"
             size="sm"
             isDisabled={busy}
-            onClick={() => void allowScreen()}
+            onClick={() => void allow("screen")}
           />
         </HStack>
       )}
@@ -227,15 +205,6 @@ function RewindStartForm({
           onClick={leave}
         />
       </VStack>
-      {paywall && (
-        <Dialog isOpen width={480} onOpenChange={setPaywall}>
-          <DialogHeader title={t("settings.impoPro")} onOpenChange={setPaywall} />
-          <DialogBody>
-            <p>{t("rewindStart.rewindsLongerThanHourAre")}</p>
-            <StripePlan plan={profile?.plan} />
-          </DialogBody>
-        </Dialog>
-      )}
     </>
   );
 }

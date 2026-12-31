@@ -51,6 +51,7 @@ export function AccountRecovery({ children }: { children: ReactNode }) {
           );
         const receipt = await response.json();
         if (controller.signal.aborted) return;
+        if (window.impoDesktop?.platform === "darwin") await window.impoDesktop.eraseDeletedAccountRewinds?.({ account, challengeId: intent.challengeId });
         showDeletionOnSignOut({ ...receipt, receiptToken: intent.token });
         localStorage.removeItem(key);
         api.close();

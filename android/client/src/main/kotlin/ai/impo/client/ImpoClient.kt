@@ -270,9 +270,9 @@ class ImpoClient(
     suspend fun contexts(): List<OwnerContext> = get<ContextsResponse>(listOf("contexts")).contexts
     suspend fun family(): FamilyStatus = get<FamilyResponse>(listOf("family")).let { FamilyStatus(it.family, it.canCreate, it.creationRequiresPro) }
     suspend fun createFamily(name: String): Family = createFamily(GroupCreateRequest(name))
-    suspend fun createFamily(request: GroupCreateRequest): Family =
-        personal().send<FamilyResponse>("POST", listOf("family"), ProtocolJson.encodeToJsonElement(request.copy(name = request.name.trim())), expected = 201)
-            .family ?: throw ProtocolException("No Group in the answer")
+    suspend fun createFamily(request: GroupCreateRequest): Family = createGroup(request).family
+    suspend fun createGroup(request: GroupCreateRequest): CreatedGroup =
+        personal().send<CreatedGroup>("POST", listOf("family"), ProtocolJson.encodeToJsonElement(request.copy(name = request.name.trim())), expected = 201)
     suspend fun groupTemplates(): List<GroupTemplate> = personal().get<GroupTemplateCatalog>(listOf("group-templates")).templates
     suspend fun renameFamily(name: String): Family =
         send<FamilyResponse>("PATCH", listOf("family"), buildJsonObject { put("name", name.trim()) }).family ?: throw ProtocolException("No Group in the answer")
@@ -1009,6 +1009,46 @@ class ImpoClient(
         if (!link.url.startsWith("https://")) throw ProtocolException("Video link is not secure")
         return link
     }
+
+    suspend fun registerPhoneRewind(sessionId: String, start: String, end: String, zone: String, summary: Boolean): EchoSession =
+        echoSessionPost(listOf("listening", "sessions"), buildJsonObject {
+            put("sessionId", identifier(sessionId))
+            put("startedAt", start)
+            put("plannedEndAt", end)
+            put("timeZone", zone)
+            put("source", "phone")
+            put("transcriptionRoute", "device")
+            put("deviceSummary", summary)
+            put("deviceAudio", !summary)
+        })
+
+    suspend fun endPhoneRewind(sessionId: String, end: String, parts: List<DeviceRewindPart>, timed: Boolean): EchoSession =
+        echoSessionPost(listOf("listening", "sessions", identifier(sessionId), "end"), buildJsonObject {
+            put("endedAt", end)
+            put("reason", if (timed) "duration" else "manual")
+            put("parts", ProtocolJson.encodeToJsonElement(parts))
+        })
+
+    suspend fun submitPhoneTranscript(sessionId: String, part: DeviceRewindPart, segmentId: String, locale: String, text: String) {
+        val sent = part.transcript(segmentId, locale, text)
+        val receipt = send<DeviceTranscriptReceipt>("POST", listOf("listening", "sessions", identifier(sessionId), "transcripts"), sent)
+        if (receipt.partId != part.partId || receipt.sequence != part.sequence || receipt.status != "transcribed")
+            throw ProtocolException("Invalid device transcript acknowledgment")
+    }
+
+    suspend fun syncedRewindAudio(cursor: String? = null): SyncedRewindPage =
+        get(listOf("listening", "device-audio"), query("cursor" to cursor))
+
+    suspend fun preparePhoneAudio(manifest: UploadManifest): UploadTicket {
+        require(manifest.batch.items.all { it.locations == null } && manifest.batch.streamId == manifest.batch.sessionId)
+        return send("POST", listOf("listening", "device-audio"), ProtocolJson.encodeToJsonElement(manifest))
+    }
+
+    suspend fun completePhoneAudio(partId: String): BatchReceipt =
+        send("POST", listOf("listening", "device-audio", identifier(partId), "complete"))
+
+    suspend fun revokePhoneRewind(sessionId: String, summary: Boolean) =
+        sendNoContent("DELETE", listOf("listening", "sessions", identifier(sessionId), if (summary) "device-summary" else "device-audio"))
 
     suspend fun prepareAudioUpload(manifest: UploadManifest): UploadTicket = send("POST", listOf("listening", "uploads"), ProtocolJson.encodeToJsonElement(manifest))
     suspend fun completeAudioUpload(batchId: String): BatchReceipt = send("POST", listOf("listening", "uploads", identifier(batchId), "complete"), expected = 202)

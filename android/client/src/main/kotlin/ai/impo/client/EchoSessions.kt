@@ -23,6 +23,9 @@ import java.time.Instant
     val audioAvailable: Boolean = false,
     /** True while [retryEchoSession] can transcribe or summarize again; false from an older server. */
     val canRetry: Boolean = false,
+    val transcriptionRoute: String? = null,
+    val deviceSummary: Boolean = false,
+    val deviceAudio: Boolean = false,
 ) { val isProcessing get() = status in setOf("recording", "ended", "summarizing") }
 @Serializable data class EchoSessionPage(val sessions: List<EchoSession>, val nextCursor: String? = null)
 @Serializable data class EchoSessionLive(val chapters: List<EchoNoteChapter> = emptyList(), val transcription: List<EchoNoteSource> = emptyList(), val coveredUntil: String? = null, val watermark: String? = null)

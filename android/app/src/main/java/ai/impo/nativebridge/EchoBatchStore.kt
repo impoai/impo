@@ -197,7 +197,7 @@ class EchoBatchStore internal constructor(root: File, val accountId: String, val
             atomicWrite(File(target, "${moved.batchId}.batch.json"), nativeJson.encodeToString(moved).toByteArray(Charsets.UTF_8))
         }
         val rest = LocalRewind(id, first.toEpochMilli(), last.toEpochMilli(), current.timeZone, audio = audio,
-            endedAt = last.toEpochMilli(), reason = current.reason, recovered = true)
+            endedAt = last.toEpochMilli(), reason = current.reason, recovered = true, legacyApproved = current.legacyApproved)
         atomicWrite(File(target, RECORD), nativeJson.encodeToString(rest).toByteArray())
         close()
         return rest
@@ -239,6 +239,11 @@ class EchoBatchStore internal constructor(root: File, val accountId: String, val
             if (directory.absolutePath in live || !directory.isDirectory) return null
             return open(root, accountId, sessionId, encoder)
         }
+
+        internal fun pendingFiles(root: File, accountId: String, sessionId: String): Boolean =
+            File(accountDirectory(root, accountId), validId(sessionId)).listFiles()?.any {
+                it.name.endsWith(".batch.json") || it.name.endsWith(".capture.json") || it.name.endsWith(".pcm")
+            } ?: true
 
         internal fun records(root: File, accountId: String): List<LocalRewind> = accountDirectory(root, accountId).listFiles().orEmpty()
             .filter { it.isDirectory }

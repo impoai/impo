@@ -7,7 +7,7 @@ import { MobileDownloadDialog } from "./MobileDownloadDialog";
 /** Browsers read synced Rewinds; recording stays in the native apps. */
 export function BrowserRewindNotice() {
   const [phoneApps, setPhoneApps] = useState(false);
-  if (window.impoDesktop) return null;
+  if (window.impoDesktop?.platform === "darwin") return null;
   return (
     <>
       <VStack
@@ -23,7 +23,7 @@ export function BrowserRewindNotice() {
             {t("browserRewindNotice.rewindRecordingRequiresImpoApp")}
           </p>
           <p className="muted">
-            {t("browserRewindNotice.signWithSameAccountRead")}
+            {t("localRewind.browser")}
           </p>
         </VStack>
         <HStack gap={3} wrap="wrap">

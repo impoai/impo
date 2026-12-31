@@ -129,13 +129,18 @@ async function main() {
       await wait('!!document.querySelector("[data-hold-bar]") && !document.querySelector("[data-hold-bar]").disabled');
       await js('window.__voiceStopped=false');
       await space('keydown');
-      // The words fade to the recording ink with the button's color transition.
-      await wait('!!document.querySelector(".message-composer.is-recording") && getComputedStyle(document.querySelector(".composer-hold")).color === "rgb(255, 255, 255)"');
-      const visual = await js<{ gradient: string; inner: string; ink: string; hint: string }>(`(() => {const composer=document.querySelector('.message-composer');return {gradient:getComputedStyle(composer).backgroundImage,inner:getComputedStyle(composer.firstElementChild).backgroundColor,ink:getComputedStyle(document.querySelector('.composer-hold')).color,hint:document.querySelector('.voice-hold-send').innerText.trim()}})()`);
-      assert.match(visual.gradient, /linear-gradient/);
-      assert.match(visual.gradient, appearance === 'Light' ? /rgb\(5, 104, 207\)/ : /rgb\(18, 63, 120\)/);
+      await wait('!!document.querySelector(".message-composer.is-recording") && !!document.querySelector(".voice-hold[data-zone=send] .voice-hold-send i")');
+      const visual = await js<{ gradient: string; inner: string; fill: string; ink: string; hint: string }>(`(() => {
+        const composer = document.querySelector('.message-composer');
+        const send = document.querySelector('.voice-hold-send');
+        const control = getComputedStyle(send.querySelector('i'));
+        return {gradient:getComputedStyle(composer).backgroundImage, inner:getComputedStyle(composer.firstElementChild).backgroundColor,
+          fill:control.backgroundColor, ink:control.color, hint:send.innerText.trim()};
+      })()`);
+      assert.equal(visual.gradient, 'none');
       assert.equal(visual.inner, 'rgba(0, 0, 0, 0)');
-      assert.equal(visual.ink, 'rgb(255, 255, 255)');
+      assert.equal(visual.fill, appearance === 'Light' ? 'rgb(38, 77, 61)' : 'rgb(195, 216, 198)');
+      assert.equal(visual.ink, appearance === 'Light' ? 'rgb(249, 251, 246)' : 'rgb(32, 56, 44)');
       assert.equal(visual.hint, 'Release to send');
       await shot(`electron-recording-${appearance.toLowerCase()}.png`);
       await space('keyup');

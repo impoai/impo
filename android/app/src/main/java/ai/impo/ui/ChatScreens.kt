@@ -311,6 +311,7 @@ import kotlinx.serialization.encodeToString
                 }
                 if (askHint && askOn) ComposerNoticeCard(stringResource(R.string.chat_ask_impo_hint), Modifier.testTag("chat.askHint"))
                 ForwardNotice(vm, state, vm.forwarding)
+                if (groupId != null && !choosing && chatShown) StoryDoor(vm, state)
             },
             groupChat = state.groupChat, agentMentionName = state.agentMentionName.takeIf { state.groupChat },
             groupReplyLinks = if (!state.groupChat) null else GroupReplyLinks(usedReplyLinks[state.account?.dataKey].orEmpty()) { message, label ->

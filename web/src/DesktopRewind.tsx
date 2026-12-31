@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ChevronDown, Menu, Square } from "lucide-react";
 import { useSwitchSpace } from "./FamilyContext";
+import { useDesktopConnection } from "./Desktop";
 import { StripCell } from "./StarredCircles";
 import type { DesktopRewindState } from "../../contracts/desktop";
 import { rewindClock, rewindShortcutAction } from "./rewind-controls";
@@ -88,11 +89,6 @@ export async function desktopRewindBusy(): Promise<boolean> {
   }
 }
 
-/**
- * Rewind on this Mac (contracts/echo-sessions.md, Sources: `desktop`): the Desktop app records what
- * plays on the machine — a meeting heard in headphones included — together with the microphone, and
- * uploads it as a Rewind session. Shown only inside the Desktop app; the browser has no such recorder.
- */
 export function DesktopRewindControl({
   openSession,
 }: {
@@ -100,11 +96,14 @@ export function DesktopRewindControl({
 }) {
   const bridge = window.impoDesktop;
   const { state, update: setState } = useContext(RewindContext);
+  const connection = useDesktopConnection();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [confirming, setConfirming] = useState(false);
-  if (!bridge?.rewindState || !state?.available) return null;
+  if (!bridge?.rewindState || bridge.platform !== "darwin") return null;
+  if (!state) return connection.error ? <ErrorNotice error={connection.error} retry={connection.retry} /> : null;
+  if (!state.available) return <p role="status">{t("desktop.rewind.rewindThisComputerNeedsMacos")}</p>;
   const stop = async () => {
     setError(undefined);
     setBusy(true);
@@ -137,7 +136,7 @@ export function DesktopRewindControl({
             </small>
           )}
           <HStack gap={2} wrap="wrap">
-            {state.sessionId && !state.registrationPending && (
+            {state.sessionId && !state.device && !state.registrationPending && (
               <Button
                 label={t("desktopRewind.openLiveNotes")}
                 variant="secondary"
@@ -209,7 +208,7 @@ export function StopRewindDialog({
         onOpenChange={(open) => !open && onClose()}
       />
       <DialogBody gap={4}>
-        <p className="muted">{t("desktopRewind.impoFinishesNotesFromWhat")}</p>
+        <p className="muted">{t(state?.device ? "localRewind.stop" : "desktopRewind.impoFinishesNotesFromWhat")}</p>
         {state?.unsavedMs !== undefined && (
           <p className="status attention" role="alert">
             {t("desktopRewind.stopDeletesAudio", { minutes: Math.round(state.unsavedMs / 60_000) })}
@@ -256,7 +255,7 @@ export function GroupListRewindButton({ strip = false }: { strip?: boolean }) {
   if (!window.impoDesktop?.rewindStart || state?.available === false) return null;
   const open = () => {
     if (action === "live") switchSpace(undefined, () => navigate("/rewind"));
-    else if (action === "start") navigate("/rewind/start");
+    else if (action === "start") switchSpace(undefined, () => navigate("/rewind/start"));
   };
   if (strip)
     return (
@@ -538,12 +537,12 @@ function FloatingRewind({ state, stop }: { state: DesktopRewindState; stop: () =
                 {...dragHandlers}
               />
               <Button
-                label={t("desktopRewind.openLiveRewindNotesPersonal")}
+                label={t(state.device ? "desktopRewind.personalRewind" : "desktopRewind.openLiveRewindNotesPersonal")}
                 variant="ghost"
                 icon={<RewindMark size={24} />}
                 isDisabled={!state.sessionId || state.registrationPending}
                 onClick={() => {
-                  if (state.sessionId) switchSpace(undefined, () => navigate(`/rewind?note=${state.sessionId}`));
+                  if (state.sessionId) switchSpace(undefined, () => navigate(state.device ? "/rewind" : `/rewind?note=${state.sessionId}`));
                 }}
               >
                 <VStack as="span" hAlign="start">

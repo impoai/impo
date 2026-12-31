@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "about": "contracts/message-actions.md, Message text: every client detects links in a person's message with one function and runs every case. links lists each detected link in order as its exact text, its kind (url, email or phone) and the address a tap opens. quotes checks the leading quote split: quote is null when the text has no leading quote.",
+  "about": "contracts/message-actions.md, Message text: every client detects links in a person's message with one function and runs every case. links lists each detected link in order as its exact text, its kind (url, email or phone) and the address a tap opens. quotes checks the leading quote split: quote is null when the text has no leading quote. replyAddresses checks contracts/reply-parts.md, Bare web addresses: links lists the exact text of each address in a run of an agent reply's text.",
   "links": [
     {
       "name": "A web address with a scheme, query and fragment",
@@ -128,6 +128,38 @@
       "text": "> 没有空行\n正文",
       "quote": null,
       "body": "> 没有空行\n正文"
+    }
+  ],
+  "replyAddresses": [
+    {
+      "name": "An address after a full-width colon, with a long path",
+      "text": "来源：https://example.com/markets/live/day-december-31-final-123612599.html",
+      "links": ["https://example.com/markets/live/day-december-31-final-123612599.html"]
+    },
+    {
+      "name": "Full-width punctuation and quotes end an address",
+      "text": "（https://example.com/a），“https://example.com/b”。https://example.com/c；\"http://example.com/d\"",
+      "links": ["https://example.com/a", "https://example.com/b", "https://example.com/c", "http://example.com/d"]
+    },
+    {
+      "name": "Balanced brackets, a query and a fragment stay; closing punctuation does not",
+      "text": "(https://en.wikipedia.org/wiki/Foo_(bar)) and https://example.com:8080/a,b?x=1&y=%20#top.",
+      "links": ["https://en.wikipedia.org/wiki/Foo_(bar)", "https://example.com:8080/a,b?x=1&y=%20#top"]
+    },
+    {
+      "name": "Chinese words right after a complete address",
+      "text": "看https://example.com/a这篇，也看https://example.com这里",
+      "links": ["https://example.com/a", "https://example.com"]
+    },
+    {
+      "name": "A part of a longer address is not a link",
+      "text": "https://zh.wikipedia.org/wiki/中文 https://example.com/?q=中文 https://fr.wikipedia.org/wiki/Café https://www.españa.es https://münchen.de https://example.com/{id} https://example.com/a\\b",
+      "links": []
+    },
+    {
+      "name": "User information, single-label hosts, other schemes and bare domains are not links",
+      "text": "https://user@example.com https://example.com@evil.example https://localhost/a ftp://example.com javascript:alert(1) example.com www.example.com a@example.com",
+      "links": []
     }
   ]
 }

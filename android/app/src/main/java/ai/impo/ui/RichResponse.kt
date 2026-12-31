@@ -303,17 +303,25 @@ internal fun plainResponseText(source: String): String {
 
 internal class ResponsePhone(val link: MessageLink) : CustomNode()
 
-internal fun linkResponsePhones(node: Node) {
+internal fun linkResponsePhones(node: Node) =
+    linkResponseText(node, { text -> messageLinks(text.literal).filter { it.kind == MessageLink.Kind.Phone } }, ::ResponsePhone)
+
+internal fun linkResponseAddresses(node: Node) = linkResponseText(node, { text ->
+    val next = text.next
+    replyAddresses(text.literal, joined = next != null && next !is SoftLineBreak && next !is HardLineBreak)
+}) { link -> Link(link.href, null).apply { appendChild(MarkdownText(link.text)) } }
+
+private fun linkResponseText(node: Node, find: (MarkdownText) -> List<MessageLink>, make: (MessageLink) -> Node) {
     when (node) {
         is Link, is org.commonmark.node.Image -> Unit
         is MarkdownText -> {
             val text = node.literal
-            val links = messageLinks(text).filter { it.kind == MessageLink.Kind.Phone }
+            val links = find(node)
             if (links.isEmpty()) return
             var last = 0
             for (link in links) {
                 if (last < link.start) node.insertBefore(MarkdownText(text.substring(last, link.start)))
-                node.insertBefore(ResponsePhone(link))
+                node.insertBefore(make(link))
                 last = link.end
             }
             if (last < text.length) node.insertBefore(MarkdownText(text.substring(last)))
@@ -323,7 +331,7 @@ internal fun linkResponsePhones(node: Node) {
             var child = node.firstChild
             while (child != null) {
                 val next = child.next
-                linkResponsePhones(child)
+                linkResponseText(child, find, make)
                 child = next
             }
         }
@@ -482,6 +490,7 @@ private class ResponseRenderer(context: Context, colors: ImpoColors, density: Fl
         .usePlugin(JLatexMathPlugin.create(16f * density * fontScale) { builder -> builder.inlinesEnabled(true); builder.errorHandler { latex, _ -> FormulaFallback(latex, 16f * density * fontScale, colors.ink.toArgb()) }; builder.theme().textColor(colors.ink.toArgb()).blockFitCanvas(false) })
         .usePlugin(object : AbstractMarkwonPlugin() {
             override fun beforeRender(node: Node) {
+                linkResponseAddresses(node)
                 if (target?.openPhone != null) linkResponsePhones(node)
             }
             override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {

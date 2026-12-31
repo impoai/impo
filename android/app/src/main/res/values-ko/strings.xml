@@ -84,8 +84,8 @@
     <string name="ai_consent_if_you_turn_on_photo">사진 돌아보기를 켜면: 사진이 보여 주는 내용(개수, 날짜, 도시, 장소 종류, 라벨)의 텍스트 요약만 보내고, 사진은 절대 보내지 않아요</string>
     <string name="ai_consent_impo_is_an_ai_agent">Impo는 AI 에이전트예요. 답변하고 모먼트 게시물, Rewind 노트, 기억을 작성하기 위해 내 데이터를 아래 AI 서비스로 보내요. 허용하기 전에는 아무것도 보내지 않아요.</string>
     <string name="ai_consent_impo_shares_your_data_with">Impo는 이 기능을 제공하는 데에만 내 데이터를 공유해요. 설정 > 개인정보 및 AI 데이터에서 언제든 철회할 수 있고, 철회하면 Impo는 데이터 전송을 멈춰요.</string>
-    <string name="ai_consent_impo_stops_sending_your_data">Impo가 AI 서비스로 내 데이터를 보내는 것을 멈춰요. 채팅, Rewind, 모먼트, 기억이 꺼지고, 진행 중인 Rewind도 중지돼요. 계정과 데이터는 그대로 유지돼요.</string>
-    <string name="ai_consent_impos_chat_rewind_moments_and">Impo의 채팅, Rewind, 모먼트, 기억은 AI 서비스가 있어야 작동해서, AI 처리를 허용하기 전까지 꺼져 있어요. 계정과 데이터는 그대로 유지돼요. 로그아웃하거나 계정을 삭제할 수도 있어요.</string>
+    <string name="ai_consent_impo_stops_sending_your_data">AI 서비스로 데이터 전송을 중지합니다. 채팅, 모먼트, 기억, 새 클라우드 요약이 꺼집니다. 개인 공간에서 기기 녹음과 텍스트 변환은 계속 사용할 수 있습니다.</string>
+    <string name="ai_consent_impos_chat_rewind_moments_and">채팅, 모먼트, 기억 및 클라우드 요약에는 AI 처리가 필요합니다. 계정과 데이터는 유지됩니다. 개인 공간에서 기기 녹음과 텍스트 변환을 사용할 수 있습니다.</string>
     <string name="ai_consent_in_a_group_your_shared">그룹에서: 그룹 멤버가 그룹 에이전트에게 요청할 때, 내가 공유한 위치와 이동 경로, 그리고 그곳에 공유한 사진의 사본</string>
     <string name="ai_consent_makes_images_on_the_free">Rebyte를 통해 무료 요금제에서 이미지를 만들어요.</string>
     <string name="ai_consent_not_allowed_impo_sends_nothing">허용 안 됨. Impo는 AI 서비스로 아무것도 보내지 않고, AI 기능은 꺼져 있어요.</string>
@@ -99,7 +99,7 @@
     <string name="ai_consent_provider_seedream">ByteDance(Seedream)</string>
     <string name="ai_consent_read_the_privacy_policy">개인정보 처리방침 읽기</string>
     <string name="ai_consent_review">검토</string>
-    <string name="ai_consent_rewind_recordings_their_transcripts_and">Rewind 녹음, 그 녹취록과 장소</string>
+    <string name="ai_consent_rewind_recordings_their_transcripts_and">요약을 위해 보낸 Rewind 텍스트와 이전 클라우드 녹음, 텍스트 및 장소</string>
     <string name="ai_consent_runs_impos_agent_and_passes">Impo의 에이전트를 실행하고, 각 요청을 답변할 모델에 전달해요.</string>
     <string name="ai_consent_turns_voice_into_text_when">내 음성 입력 서비스로 선택하면 음성을 텍스트로 바꿔요(중국어의 기본값).</string>
     <string name="ai_consent_what_is_sent">보내는 데이터</string>
@@ -1523,7 +1523,7 @@
     <string name="pro_plan_duplicate">Impo Pro 요금을 중복으로 내고 있어요. 이 계정에 활성 구독이 두 개 이상 있어요. 하나만 남기고 다른 구독은 구매한 곳에서 해지하세요.</string>
     <string name="pro_plan_duplicate_on">Impo Pro 요금을 중복으로 내고 있어요. %1$s에도 활성 구독이 있어요. 하나만 남기고 다른 구독은 구매한 곳에서 해지하세요.</string>
     <string name="pro_plan_free">무료</string>
-    <string name="pro_plan_free_includes_images_the_balanced">무료 요금제에는 이미지, 균형 모델, 1시간 Rewind가 포함돼요. 계정의 요금제는 모든 기기에 적용돼요.</string>
+    <string name="pro_plan_free_includes_images_the_balanced">무료 요금제에는 이미지, 균형 모델, 시간 제한 없는 로컬 녹음이 포함됩니다. 모든 기기에 같은 요금제가 적용됩니다.</string>
     <string name="pro_plan_impo_pro">Impo Pro</string>
     <string name="pro_plan_keep_a_whole_morning_or">오전 내내 또는 긴 회의를 Rewind 하나에 담으세요.</string>
     <string name="pro_plan_longer_rewinds_are_part_of">더 긴 Rewind는 Impo Pro에 포함돼요</string>
@@ -1728,7 +1728,7 @@
     <string name="rewind_session_rewind_stopped_because_microphone_access">마이크 접근이 꺼져서 Rewind가 중지되었어요.</string>
     <string name="rewind_session_rewind_stopped_because_of_a">이 휴대전화의 녹음 문제로 Rewind가 중지되었어요.</string>
     <string name="rewind_session_rewind_stopped_because_the_microphone">마이크를 사용할 수 없게 되어 Rewind가 중지되었어요.</string>
-    <string name="rewind_session_rewind_stopped_because_this_phone">이 휴대전화가 오디오를 저장하지 못해서 Rewind가 중지되었어요.</string>
+    <string name="rewind_session_rewind_stopped_because_this_phone">이 휴대전화에 오디오를 저장할 수 없어 Rewind를 중지했습니다. 저장 공간을 확인하고 다시 시도하세요.</string>
     <string name="rewind_session_rewind_stopped_because_your_sign">로그인 상태가 바뀌어서 Rewind가 중지되었어요.</string>
     <string name="rewind_session_some_audio_didnt_reach_impo">중지하기 전에 일부 오디오가 Impo에 도착하지 않아 저장되지 않았어요.</string>
     <string name="rewind_some_audio_couldnt_be_transcribed">일부 오디오를 텍스트로 변환하지 못했어요. 이 녹취록은 불완전해요.</string>
@@ -1739,7 +1739,7 @@
     <string name="rewind_speaker_unknown_speaker">알 수 없는 화자</string>
     <string name="rewind_speakers">화자</string>
     <string name="rewind_start_a_rewind_now_return">지금 Rewind를 시작하세요. 자세한 내용은 나중에 확인할 수 있어요.</string>
-    <string name="rewind_start_a_rewind_when_it">Rewind를 시작하세요. 끝나면 요약, 핵심 내용, 전체 녹취록을 여기서 볼 수 있어요.</string>
+    <string name="rewind_start_a_rewind_when_it">여기서 녹음한 뒤 이 휴대전화에서 오디오를 재생하고 텍스트를 읽으세요.</string>
     <string name="rewind_start_page_agree_and_start_rewind">동의하고 Rewind 시작</string>
     <string name="rewind_start_page_audio_is_saved_on_your">Rewind가 켜져 있는 동안 오디오는 휴대전화에 저장되고 녹취록 작성을 위해 Impo와 동기화돼요. 그다음 에이전트가 요약을 준비해요. Rewind를 열어 요약과 전체 녹취록을 읽어 보세요.</string>
     <string name="rewind_start_page_before_you_start_a_rewind">대화를 Rewind로 녹음하기 전에 모든 사람에게 알리고 허락을 받으세요.</string>
@@ -1889,8 +1889,8 @@
     <string name="settings_everyone_in_1_s_2">%1$s%2$s의 모든 사람이 이 설정을 보고 변경해요.</string>
     <string name="settings_frames_per_second_slow_frames">화면 왼쪽 가장자리에 초당 프레임 수, 느린 프레임, 메모리를 표시해요.</string>
     <string name="settings_free">무료</string>
-    <string name="settings_free_pro_adds_power_mode">무료 · Pro는 파워 모드, 더 나은 이미지, 최대 8시간 Rewind를 추가해요. 계정의 요금제는 모든 기기에 적용돼요.</string>
-    <string name="settings_free_pro_adds_power_mode_better">무료 · Pro는 파워 모드, 더 나은 이미지, 최대 8시간 Rewind를 추가해요</string>
+    <string name="settings_free_pro_adds_power_mode">무료 · Pro는 파워 모드와 더 나은 이미지를 제공합니다. 모든 기기에 적용됩니다.</string>
+    <string name="settings_free_pro_adds_power_mode_better">무료 · Pro는 파워 모드와 더 나은 이미지를 제공합니다</string>
     <string name="settings_get_health_connect">Health Connect 받기</string>
     <string name="settings_get_help_from_the_impo">Impo 커뮤니티에서 도움 받기</string>
     <plurals name="settings_group_member_count">

@@ -17,6 +17,7 @@ import {
   ConversationLayout,
   type HistoryOpening,
 } from "./ConversationHistory";
+import { extensions } from "./extensions";
 import { BranchHeader } from "./BranchHeader";
 import { type SetStateAction, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
@@ -176,6 +177,7 @@ export default function Chat({
   const { group, locked } = useOpenGroupWork();
   const groupName = useActiveFamilyName()?.trim() || group?.name || keptGroup?.name || t("settings.group");
   const soloGroup = familyIM && locked;
+  const stories = isMainChat && api.owner && !embedded && extensions.pages.find(page => page.to === "/stories");
   const chatBlocked = locked && !soloGroup;
   const ask = useGroupAsk();
   const personalMain = isMainChat && !api.owner;
@@ -1304,12 +1306,14 @@ export default function Chat({
           <VStack className="composer-region" gap={2} hAlign="center">
             <ComposerNotices status={connectionPill} />
             <GroupWorkNotice />
+            {stories && <Button label={stories.label} onClick={() => navigate(stories.to)} />}
             {isMainChat && owner && <HStack gap={2} wrap="wrap" hAlign="center">
               <GroupInviteButton family={group ?? { id: owner, name: keptGroup?.name ?? t("settings.group") }} />
             </HStack>}
           </VStack>
         ) : (
           <VStack className="composer-region" gap={2}>
+            {stories && <Button label={stories.label} onClick={() => navigate(stories.to)} />}
             <ComposerNotices status={connectionPill} summonHint={familyIM && ask.hint}>
               <OutgoingRecoveryNotice message={storageRecovery} reload={reloadSavedMessages} />
               <ForwardNotice forwarding={forwarding} />

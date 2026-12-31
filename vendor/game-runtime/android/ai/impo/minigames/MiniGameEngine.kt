@@ -158,14 +158,21 @@ internal class MiniGameEngine(context: Context, private val game: PlayableMiniGa
             (game.game.minRuntime == 12 || game.game.minRuntime == 14) && game.game.runtime == MiniGameRuntime.SDK20 &&
             !game.game.user && !game.game.id.startsWith("u-") && !game.game.agent && !game.game.multiplayer && !game.game.phoneTilt
     }
-    private val offersTilt get() = MiniGameRuntime.current.supportsTilt &&
+    private val offersTilt get() = MiniGameRuntime.current.supportsTilt && (game.godotTilt ||
         game.game.phoneTilt && game.game.minRuntime == MiniGameRuntime.Tilt.value &&
         !game.game.user && !game.game.id.startsWith("u-") &&
-        game.game.runtime == MiniGameRuntime.SDK20 && !game.camera && !game.game.agent && !game.game.multiplayer
+        game.game.runtime == MiniGameRuntime.SDK20 && !game.camera && !game.game.agent && !game.game.multiplayer)
     private val tilt = TiltControl(view) { key, x, y, shake ->
         if (running && !stopped && !failure && !paused) send(buildJsonObject {
             put("t", "tilt"); put("key", key); put("x", x); put("y", y); put("shake", shake)
         })
+    }
+
+    /** The tilt of a Godot toy ends as soon as its page is not in front. The page then needs a new tap. */
+    private fun keepsGodotTilt(key: Int): Boolean {
+        if (view.isInFront() && !ended) return true
+        send(buildJsonObject { put("t", "tiltStop"); put("key", key) })
+        return false
     }
 
     private fun launch(): String = buildJsonObject {
@@ -431,8 +438,10 @@ internal class MiniGameEngine(context: Context, private val game: PlayableMiniGa
                     if (key > 0 && value["key"] == JsonPrimitive(key) && value["params"] is JsonObject && params.isEmpty()) openFace(key, respond)
                     else respond(null, "unavailable")
                 } else if (name == "createTiltControl") {
-                    if (offersTilt && running && !paused && !failure && view.isShown && tilt.start(key)) respond(JsonPrimitive(true), null)
-                    else respond(null, "unavailable")
+                    val ready = offersTilt && running && !paused && !failure && view.isShown
+                    val opened = if (game.godotTilt) ready && !ended && view.isInFront() && tilt.start(key) { keepsGodotTilt(key) }
+                        else ready && tilt.start(key)
+                    if (opened) respond(JsonPrimitive(true), null) else respond(null, "unavailable")
                 } else if (name == "speakText") {
                     val request = GameSpeechRequest.parse(params)
                     if (!running || paused || failure || !view.isShown || request == null) respond(null, "unavailable")
@@ -531,6 +540,10 @@ private object FaceProfiles {
     }
 }
 
+/** The player sees this page now, in the focused window. */
+private fun View.isInFront() = isAttachedToWindow && isShown && windowVisibility == View.VISIBLE && hasWindowFocus() &&
+    alpha > 0f && getGlobalVisibleRect(android.graphics.Rect())
+
 private object GameHaptics {
     private val pulses = ArrayDeque<Long>()
     private var nextPulse = 0L
@@ -542,9 +555,7 @@ private object GameHaptics {
             "heavy", "long" -> HapticFeedbackConstants.LONG_PRESS
             else -> return
         }
-        if (!view.isAttachedToWindow || !view.isShown || view.windowVisibility != View.VISIBLE ||
-            !view.hasWindowFocus() || !view.isHapticFeedbackEnabled || view.alpha <= 0f ||
-            !view.getGlobalVisibleRect(android.graphics.Rect())) return
+        if (!view.isInFront() || !view.isHapticFeedbackEnabled) return
         val now = SystemClock.elapsedRealtime()
         if (now < nextPulse) return
         while (pulses.isNotEmpty() && now - pulses.first() >= 2000L) pulses.removeFirst()

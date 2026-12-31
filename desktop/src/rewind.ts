@@ -14,7 +14,7 @@ export interface RewindHelper {
   audioStatus(): Promise<HelperAudioStatus>;
   audioStop(): Promise<HelperAudioStatus>;
 }
-export interface RewindContext { owner: RewindOwner; api: DesktopApi; signal: AbortSignal }
+export interface RewindContext { readonly offline?: boolean; owner: RewindOwner; api: DesktopApi; signal: AbortSignal }
 function loginIdentity(token: string): string | undefined {
   try {
     const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
@@ -28,10 +28,16 @@ export class RewindAccount implements RewindContext {
   private readonly controller = new AbortController();
   private readonly login: string | undefined;
   get signal() { return this.controller.signal; }
-  constructor(origin: string, account: string, private token: string, fetcher?: typeof fetch) {
+  get offline() { return !this.token; }
+  get binding() { return this.login ? digest(this.owner.origin + '\n' + this.login) : undefined; }
+  constructor(origin: string, account: string, private token: string, fetcher?: typeof fetch, sessionId?: string) {
     this.owner = Object.freeze({ origin: new URL(origin).origin, account });
-    this.login = loginIdentity(token);
-    this.api = new DesktopApi(this.owner.origin, () => { this.signal.throwIfAborted(); return this.token; }, fetcher);
+    this.login = sessionId ? account + "\n" + sessionId : loginIdentity(token);
+    this.api = new DesktopApi(this.owner.origin, () => {
+      this.signal.throwIfAborted();
+      if (this.offline) throw new Error(t('client.couldNotReachImpoCheck'));
+      return this.token;
+    }, fetcher);
   }
   acceptsRefresh(token: string) { return !this.signal.aborted && loginIdentity(token) === this.login; }
   refresh(token: string) {
@@ -142,7 +148,7 @@ export class DesktopRewind {
     if (scope?.account !== owner.account || this.session?.id === id || this.startingId === id) return;
     try {
       const session = this.store.read(owner, id);
-      if (session.ownerId !== scope.ownerId || (!session.recordFirst && !session.blocked)) return;
+      if (session.ownerId !== scope.ownerId) return;
       const parts = this.store.parts(session);
       if (!parts.length) return;
       const endedAt = session.ended?.at ?? Math.max(session.heardUntil ?? session.startedAt, ...parts.map(part => Date.parse(part.endedAt)));
@@ -444,9 +450,7 @@ export class DesktopRewind {
       const kept = this.store.read(session.owner, session.id);
       if (!kept.registrationPending) return kept;
       const requestSignal = () => AbortSignal.any([signal, AbortSignal.timeout(endRequestMs)]);
-      if (session.audioChoice) await this.request(operation, session, '/profile', {
-        rewindAudio: session.audioChoice,
-      }, requestSignal(), 'PATCH');
+
       signal.throwIfAborted();
       const result = await this.request<{ session: { status: string } }>(operation, session, '/listening/sessions', {
         sessionId: session.id,
@@ -500,6 +504,7 @@ export class DesktopRewind {
         const retry = failure instanceof ApiError && !refused(failure);
         if (this.recording(session)) this.error = retry ? uploadInterrupted : partRefused;
         if (retry) { if (current()) this.retryAt = this.now() + partRetryMs; return; }
+        if (!current()) throw failure;
         if (current()) this.droppedMs += duration([part]);
       }
       this.store.removePart(session, part);
@@ -581,7 +586,8 @@ export class DesktopRewind {
         if (id === this.session?.id || id === this.startingId) continue;
         try {
           let session: RewindSession;
-          try { session = this.store.read(owner, id); } catch { this.store.remove(owner, id); continue; }
+          try { session = this.store.read(owner, id); } catch { continue; }
+          if (this.store.parts(session).length) continue;
           if (session.blocked) {
             if (!this.session && !this.error) {
               this.error = audioKept;
@@ -589,6 +595,7 @@ export class DesktopRewind {
             }
             continue;
           }
+          if (session.registrationPending) continue;
           if (session.recordFirst && (session.deferredStart || !session.ended)) {
             if (session.ownerId) continue;
             try {

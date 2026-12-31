@@ -48,7 +48,9 @@ import kotlinx.serialization.json.JsonDecoder
 
 @Serializable data class GroupTemplateSelection(val id: String, val instructions: String? = null, val skills: List<String>? = null)
 
-@Serializable data class GroupCreateRequest(val name: String, val template: GroupTemplateSelection? = null)
+@Serializable data class InitialInvite(val userId: String? = null, val email: String? = null, val phone: String? = null, val awaitAccount: Boolean? = null)
+@Serializable data class GroupCreateRequest(val name: String, val template: GroupTemplateSelection? = null, val initialInvite: InitialInvite? = null)
+@Serializable data class CreatedGroup(val family: Family, val initialInvite: FamilyMember? = null)
 
 @Serializable internal data class GroupTemplateCatalog(val templates: List<GroupTemplate>)
 

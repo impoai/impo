@@ -48,6 +48,11 @@ public struct MiniGame: Identifiable, Sendable, Equatable {
         !multiplayer && !agent && !needsUpdate && runtime == .sdk20 && minRuntime == MiniGameRuntime.host26.rawValue
     }
 
+    /// Only a first-party solo Godot toy can add tilt to its touch controls. Its pack must say so too.
+    var mayTiltGodot: Bool {
+        isSystem && !multiplayer && !agent && !needsUpdate && runtime == .godot && minRuntime == MiniGameRuntime.godot.rawValue
+    }
+
     /// The longest input of the two games that have a first-party model route, or nil for every other game.
     public var readingLimit: Int? {
         guard isSystem, !multiplayer, !needsUpdate else { return nil }
@@ -98,6 +103,8 @@ public struct PlayableGame: Sendable, Identifiable {
     public internal(set) var camera = false
     /// `body` or `hand`: the verified pack follows it with the engine and the models of the host.
     public internal(set) var tracking: String?
+    /// The verified Godot pack can use tilt. Without a motion sensor it plays with touch, as on an older host.
+    public internal(set) var godotTilt = false
     public var id: String { game.id }
 }
 
@@ -292,6 +299,11 @@ enum GameCatalog {
         if game.mayTrack {
             guard playable.camera, let kind = manifest["tracking"] as? String, ["body", "hand"].contains(kind) else { throw CatalogError.package }
             playable.tracking = kind
+        }
+        // Older hosts ignore this flag, so a wrong one grants nothing and never refuses the pack.
+        if game.mayTiltGodot, manifest["camera"] == nil, manifest["tracking"] == nil,
+           let flag = manifest["godotTilt"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() {
+            playable.godotTilt = flag.boolValue
         }
         return playable
     }

@@ -1,5 +1,6 @@
 import { t } from "./i18n/runtime";
 export interface RewindCompleteness {
+  transcriptionRoute?: "device" | "cloud";
   transcriptionIncomplete?: boolean | null;
   missingBatchCount?: number | null;
   chaptersIncomplete?: boolean | null;
@@ -14,7 +15,7 @@ export function rewindCompletion(session: RewindCompleteness) {
   return { sourceIncomplete, messages };
 }
 export function rewindVisible(session: RewindCompleteness & { status: string }) {
-  return session.status !== 'empty' || rewindCompletion(session).messages.length > 0;
+  return session.transcriptionRoute === 'device' || session.status !== 'empty' || rewindCompletion(session).messages.length > 0;
 }
 export function rewindEmptyText(session: RewindCompleteness & { status: string }) {
   return rewindCompletion(session).sourceIncomplete || session.status === 'failed'

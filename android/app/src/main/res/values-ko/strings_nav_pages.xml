@@ -31,8 +31,8 @@
     <string name="client_notice_too_many_unsent">여기에 보내지 않은 메시지가 너무 많아요. 먼저 하나를 다시 시도하거나 삭제하세요.</string>
     <string name="interface_language">ko-KR</string>
     <string name="ai_consent_pro_openai">Pro 모드의 요청을 처리하고, 음성 입력 텍스트를 다듬고, 기억을 작성하고 정리하고, 내 프로필을 조사하고, Rewind 노트를 작성하고, 텍스트 요약을 바탕으로 사진 돌아보기를 준비해요.</string>
-    <string name="ai_consent_chinese_google">음성 메시지와 Rewind를 텍스트로 변환하고, 음성 입력을 텍스트로 바꿀 수 있어요. 통화와 Gadget Live를 지원하고, Impo Pro에서 이미지를 만들고, 답변을 소리 내어 읽고, 검색을 위해 기억의 색인을 만들고, 채팅 분기를 요약해요.</string>
-    <string name="ai_consent_other_google">음성과 Rewind를 텍스트로 변환하고, 통화와 Gadget Live에서 나와 대화하고, Impo Pro에서 이미지를 만들고, 답변을 소리 내어 읽고, 검색을 위해 기억의 색인을 만들어요.</string>
+    <string name="ai_consent_chinese_google">음성 메시지와 기존 클라우드 Rewind를 텍스트로 변환하고, 음성 입력을 텍스트로 바꿀 수 있어요. 통화와 Gadget Live를 지원하고, Impo Pro에서 이미지를 만들고, 답변을 소리 내어 읽고, 검색을 위해 기억의 색인을 만들고, 채팅 분기를 요약해요.</string>
+    <string name="ai_consent_other_google">음성과 기존 클라우드 Rewind를 텍스트로 변환하고, 통화와 Gadget Live에서 나와 대화하고, Impo Pro에서 이미지를 만들고, 답변을 소리 내어 읽고, 검색을 위해 기억의 색인을 만들어요.</string>
     <string name="ai_consent_chinese_doubao">선택했거나 대체 서비스로 사용될 때 음성 입력을 텍스트로 바꿔요.</string>
     <string name="ai_consent_chinese_openai">음성 입력 텍스트를 다듬고, 기억을 작성하고 정리하고, 내 프로필을 조사하고, Rewind 노트를 작성하고, 텍스트 요약을 바탕으로 사진 돌아보기를 준비해요.</string>
     <string name="ai_consent_chinese_anthropic">통화나 Gadget Live에서 에이전트에게 넘겨진 텍스트 요청에 답할 수 있어요.</string>

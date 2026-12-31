@@ -26,7 +26,7 @@ export function rewindRow(
   desktop: boolean,
 ): RewindRow {
   const idle = { hint: t("sidebarModel.recordConversation"), busy: false };
-  if (!desktop || !recorder?.available) return idle;
+  if (!desktop || !recorder?.available) return { ...idle, hint: t("rewind.yourRewindsNotesTranscriptsOne") };
   if (recorder.status === "recording" || recorder.status === "ending")
     return {
       hint: t("sidebarModel.recording"),

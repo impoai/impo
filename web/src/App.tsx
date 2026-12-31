@@ -463,7 +463,8 @@ function ProfileGate() {
   const { api, signOut, firstName } = useSession();
   const holdPrompts = useContext(PromptsHeld);
   const { owner, spaces, settingUp, switchTo } = useActiveOwner();
-  const recoveryPage = useLocation().pathname === GROUP_RECOVERY_PATH;
+  const pathname = useLocation().pathname;
+  const recoveryPage = pathname === GROUP_RECOVERY_PATH;
   // Profile links are Personal only (contracts/family.md, Profile).
   const inFamily = !!owner;
   // The join asks for the AI choice itself (contracts/family-everyday.md, Invite codes).
@@ -549,6 +550,8 @@ function ProfileGate() {
         </>
       );
     }
+    if (profile?.aiConsent === false && !joining && !inFamily && (pathname === "/rewind" || pathname === "/rewind/start"))
+      return <Suspense fallback={<Loading />}>{pathname === "/rewind/start" ? <RewindStart /> : <Rewind localOnly />}</Suspense>;
     // No AI work before the account agrees, new accounts included; a missing field (older server) is not a refusal.
     if (profile?.aiConsent === false && !joining)
       return (

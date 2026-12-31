@@ -37,6 +37,8 @@
   const motion = !cameraMode && assetRuntime && launch.packRuntime === 7 &&
     (launch.faceMotion === 'tilt' || launch.faceMotion === 'jaw') ? launch.faceMotion : null;
   const tilt = !cameraMode && !motion && assetRuntime && launch.packRuntime === 7 && launch.tilt === true;
+  // A verified first-party Godot toy reads the same calibrated tilt from `toymix`. Its `wx` stays as it was.
+  const godotTilt = godot && launch.tilt === true;
   // Host 2.6 carries the tracking engine and its models. The pack only names what it follows.
   const trackingModels = { body: { 'vision-body': 4650216 }, hand: { 'vision-hand-detector': 1919420, 'vision-hand-landmark': 2023432 } };
   const tracking = assetRuntime && launch.packRuntime === 7 && !motion && !tilt && typeof launch.tracking === 'string' &&
@@ -1187,8 +1189,16 @@
   if (cameraMode || motion || tilt)
     for (const kind of ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'click', 'keydown'])
       G.addEventListener(kind, (event) => { if (event.isTrusted) tapped = performance.now(); }, { capture: true, passive: true });
+  // Godot hears a touch on its canvas one frame later. A key or another element is no tap for its tilt.
+  if (godotTilt)
+    for (const kind of ['touchstart', 'touchend', 'pointerdown', 'pointerup'])
+      G.addEventListener(kind, (event) => {
+        if (event.isTrusted && event.target === screen && !paused && !warming) tapped = performance.now();
+      }, { capture: true, passive: true });
   let tiltInput;
   function closeTilt(reason) {
+    // A tap from before an interruption must not start the tilt of a Godot toy after it.
+    if (godotTilt && reason) tapped = -Infinity;
     const item = tiltInput;
     if (!item) return;
     tiltInput = undefined;
@@ -1197,8 +1207,8 @@
     post({ t: 'tiltClose', key: item.key });
     if (reason) invoke(item.live ? item.opts.stop : item.opts.fail, { reason });
   }
-  if (tilt) wx.createTiltControl = (opts = {}) => {
-    const reason = !started || closed || paused ? 'unavailable' : tiltInput ? 'busy' :
+  const openTilt = (opts = {}) => {
+    const reason = !started || warming || closed || paused ? 'unavailable' : tiltInput ? 'busy' :
       performance.now() - tapped > 3000 ? 'gesture' : null;
     if (reason) {
       defer(() => invoke(opts.fail, { reason }));
@@ -1221,6 +1231,33 @@
       destroy() { if (tiltInput === item) closeTilt(); },
     });
   };
+  if (tilt) wx.createTiltControl = openTilt;
+  // Godot polls properties. They read the open control itself, so whatever closes it also clears them.
+  function godotTiltMembers() {
+    let control, failed = false;
+    const ended = (item, { reason }) => { if (item === control) failed = reason !== 'hide' && reason !== 'ended'; };
+    return Object.getOwnPropertyDescriptors({
+      tiltAvailable: true,
+      get tiltState() { return tiltInput ? (tiltInput.point ? 2 : 1) : failed ? -1 : 0; },
+      get tiltX() { return tiltInput?.point?.x ?? 0; },
+      get tiltY() { return tiltInput?.point?.y ?? 0; },
+      startTilt() {
+        if (tiltInput) return;
+        const item = control = openTilt({
+          change({ x, y }) { tiltInput.point = { x, y }; },
+          fail: (why) => ended(item, why),
+          stop: (why) => ended(item, why),
+        });
+        failed = !tiltInput;
+      },
+      centerTilt() { control?.center(); },
+      stopTilt() {
+        control?.destroy();
+        control = undefined;
+        failed = false;
+      },
+    });
+  }
   let motionRun;
   function closeMotion(reason) {
     const item = motionRun;
@@ -1763,7 +1800,7 @@
       const value = { top: safeArea.top / h, bottom: 1 - safeArea.bottom / h, left: safeArea.left / w, right: 1 - safeArea.right / w }[side];
       return Number.isFinite(value) ? value : 0;
     };
-    Object.defineProperty(G, 'toymix', { writable: false, configurable: false, value: Object.freeze({
+    const toymix = {
       ready,
       edge,
       saved: () => String(wx.getStorageSync('godot') || ''),
@@ -1773,7 +1810,9 @@
         else wx.vibrateShort({ type: String(type), complete() {} });
       },
       finish: (score) => { wx.invoke('finish', { score: Number(score) }); },
-    }) });
+    };
+    if (godotTilt) Object.defineProperties(toymix, godotTiltMembers());
+    Object.defineProperty(G, 'toymix', { writable: false, configurable: false, value: Object.freeze(toymix) });
     warming = started = true;
     epoch = sampleAt = performance.now();
     schedule();
@@ -1781,7 +1820,10 @@
       executable: path, mainPack: 'game.pck', canvas: screen, canvasResizePolicy: 2, focusCanvas: true, persistentPaths: [],
       args: ['--', '--language=' + launch.language],
       onPrint() {}, onPrintError: (...text) => G.console.warn(...text),
-      onExit: () => report(new Error('Godot stopped')),
+      onExit: () => {
+        closeTilt();
+        report(new Error('Godot stopped'));
+      },
     });
     engine.startGame().then(() => G.setTimeout(ready, 8000), report);
   }

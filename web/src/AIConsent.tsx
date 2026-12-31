@@ -54,7 +54,7 @@ function useSetAIConsent() {
  * then what is off and why. A new account sees it before onboarding.
  */
 export function AIConsentGate({ settings }: { settings: (close: () => void) => ReactNode }) {
-  const { signOut } = useSession();
+  const { signOut, api } = useSession();
   const setConsent = useSetAIConsent();
   const [reviewing, setReviewing] = useState(true);
   const location = useLocation();
@@ -107,6 +107,7 @@ export function AIConsentGate({ settings }: { settings: (close: () => void) => R
             {t("aIConsent.impoSChatRewindMoments")}
           </p>
         </VStack>
+        {!api.owner && <Button label={t("app.rewind")} variant="secondary" width="100%" onClick={() => navigate("/rewind")} />}
         <Button label={t("aIConsent.review")} variant="primary" width="100%" className="welcome-action" onClick={() => setReviewing(true)} />
         <Button label={t("app.settings")} variant="secondary" width="100%" onClick={() => setShowSettings(true)} />
         <HStack gap={2} hAlign="center">
@@ -157,8 +158,7 @@ export function AIDataSharingSetting() {
           label={t("aIConsent.withdraw")}
           triggerVariant="secondary"
           action={async () => {
-            // Nothing more may go to an AI service, so a Mac Rewind stops first.
-            await window.impoDesktop?.rewindStop().catch(() => undefined);
+            if (!window.impoDesktop?.rewindHistory) await window.impoDesktop?.rewindStop().catch(() => undefined);
             await setConsent(false);
           }}
         />

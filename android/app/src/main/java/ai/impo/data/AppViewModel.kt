@@ -24,6 +24,9 @@ import ai.impo.photoScope
 import ai.impo.photoAccount
 import ai.impo.client.*
 import ai.impo.ui.ComposerSendFiles
+import ai.impo.ui.InviteCandidate
+import ai.impo.ui.InviteMethod
+import ai.impo.ui.InviteOutcome
 import ai.impo.ui.MediaVoiceNoteSound
 import ai.impo.ui.PreferenceHeardVoices
 import ai.impo.ui.RecordedVoice
@@ -43,8 +46,6 @@ import kotlinx.serialization.encodeToString
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
-
-internal data class PersonalRewindAudio(val scope: String? = null, val audio: String? = null, val confirmed: Boolean = false)
 
 internal data class MovedGadget(val scope: String, val gadget: String, val group: OwnerContext)
 
@@ -284,21 +285,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
     val familyHomeOnScreen = MutableStateFlow(false)
     val groupListOnScreen = MutableStateFlow(false)
-    private val personalRewindAudioFlow = MutableStateFlow(PersonalRewindAudio())
-    internal val personalRewindAudio: StateFlow<PersonalRewindAudio> = personalRewindAudioFlow.asStateFlow()
-    fun refreshPersonalRewindAudio() {
-        val account = mutable.value.account ?: return
-        val client = api?.personal() ?: return
-        val scope = account.requestScope
-        accountScope.launch {
-            val kept = if (account.context == null) mutable.value.profile.rewindAudio else app.settings.read(account.id).settings.rewindAudio
-            if (mutable.value.account?.requestScope != scope) return@launch
-            personalRewindAudioFlow.value = PersonalRewindAudio(scope, kept, confirmed = false)
-            val remote = try { client.profile() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return@launch }
-            if (mutable.value.account?.requestScope == scope)
-                personalRewindAudioFlow.value = PersonalRewindAudio(scope, remote.rewindAudio?.takeIf { it in ai.impo.client.RewindAudio.all }, confirmed = true)
-        }
-    }
     /**
      * Debug builds only (MainActivity `impo.test.codeApi`, a local server): where a signed-out invite code is checked,
      * so a hand check never sends a code to production. Signed in, the account's own server is used.
@@ -978,11 +964,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         if (!current()) return@collect
                         refreshContexts(ReadNeed.OncePerLogin, changed = false); refreshFamily(changed = false); refreshFamilyInvites(ReadNeed.OncePerLogin, changed = false)
                     } }
-                    accountScope.launch { profile.state.filter { it.localLoaded }.map { it.settings.recordingLocation }.distinctUntilChanged().collect { location ->
-                        if (generation == accountGeneration && auth.state.value.account?.contextScope == account.contextScope && NativeBridge.rewindBelongsTo(account.id)) {
-                            NativeBridge.setRecordingLocation(app, location)
-                        }
-                    } }
                     accountScope.launch { profile.state.filter { it.localLoaded }.map { Triple(it.settings.calendarEnabled, it.settings.healthEnabled, it.settings.contactsEnabled) }.distinctUntilChanged().collectLatest { settings ->
                         if (generation != accountGeneration || auth.state.value.account?.contextScope != account.contextScope) return@collectLatest
                         try { devices.configure(settings.first, settings.second, settings.third) }
@@ -1196,22 +1177,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return templates
     }
 
-    fun createFamily(request: GroupCreateRequest, done: (Family) -> Unit) {
-        if ("familyCreate" in mutable.value.busy) return
-        familyAction("familyCreate") { client ->
-            val family = try { client.createFamily(request) } catch (refused: ApiException) {
-                if (refused.code == "family_creation_limit") { ensureCurrentAccount(); mutable.update { it.copy(canCreateFamily = false) } }
-                throw refused
-            }
-            ensureCurrentAccount()
-            mutable.value.account?.let { createdGroups += createdGroup(it.id, family.id) }
-            updateKept { it.withFamily(family.id, family.name, count = family.members).withAdmitted(family) }
-            mutable.update { it.copy(familyOffer = family, family = if (it.activeFamily == null) family else it.family, familyLoaded = true,
-                contexts = admittedContexts(it.contexts, family)) }
-            refreshContexts()
-            refreshFamily()
-            done(family)
+    private suspend fun AccountOperation.createFamily(client: ImpoClient, request: GroupCreateRequest): CreatedGroup {
+        val created = try { client.createGroup(request) } catch (refused: ApiException) {
+            if (refused.code == "family_creation_limit") { ensureCurrentAccount(); mutable.update { it.copy(canCreateFamily = false) } }
+            throw refused
         }
+        ensureCurrentAccount()
+        val family = created.family
+        mutable.value.account?.let { createdGroups += createdGroup(it.id, family.id) }
+        updateKept { it.withFamily(family.id, family.name, count = family.members).withAdmitted(family) }
+        mutable.update { it.copy(familyOffer = family, family = if (it.activeFamily == null) family else it.family, familyLoaded = true,
+            contexts = admittedContexts(it.contexts, family)) }
+        refreshContexts()
+        refreshFamily()
+        return created
     }
     fun setGroupPicture(familyId: String, picture: ai.impo.client.GroupPicture?, done: (() -> Unit)? = null) {
         val previous = (mutable.value.groupPicture(familyId) as? SwitchPicture.Sticker)?.picture
@@ -1234,22 +1213,55 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     internal val groupSetupOutcome = MutableStateFlow<ai.impo.ui.GroupSetupOutcome?>(null)
-    internal fun createCircle(draft: ai.impo.ui.GroupCreateDraft, invitees: List<ai.impo.ui.InviteCandidate>) {
+    internal fun createCircle(draft: ai.impo.ui.GroupCreateDraft, invitees: List<InviteCandidate>) {
+        if ("familyCreate" in mutable.value.busy) return
         val name = draft.name ?: return
-        val made = circleCreation.value?.takeIf { it.requestId == draft.requestId }?.group ?: draft.created
-        fun setUp(group: Family, fresh: Boolean) {
+        val account = state.value.account ?: return
+        val previous = circleCreation.value?.takeIf { it.requestId == draft.requestId }
+        val made = previous?.group ?: draft.created
+        fun setUp(group: Family, first: InviteOutcome) {
+            val ready = draft.copy(created = group, invited = first)
             val renamed = name.takeIf { it != group.name }
-            if (fresh && draft.scene == ai.impo.ui.CircleScene.Blank && renamed == null) finishCircle(draft, group, invitees)
-            else useCircleScene(group.id, draft.scene, null, renamed, draft.requestId) { finishCircle(draft, group, invitees) }
+            if (made == null && draft.scene == ai.impo.ui.CircleScene.Blank && renamed == null) finishCircle(ready, group, invitees)
+            else useCircleScene(group.id, draft.scene, null, renamed, draft.requestId) { finishCircle(ready, group, invitees) }
         }
-        if (made != null) setUp(made, fresh = false)
-        else createFamily(GroupCreateRequest(name)) { group ->
-            circleCreation.value = ai.impo.ui.CircleCreation(draft.requestId, group)
-            setUp(group, fresh = true)
+        val sent = previous?.invited?.firstOrNull() ?: draft.invited
+        if (made != null && sent != null) return setUp(made, sent)
+        val first = invitees.firstOrNull() ?: return
+        val target = when (val method = first.method) {
+            null -> {
+                val known = (first as? InviteCandidate.Known)?.known ?: return
+                if (known.person.self || known.id.isBlank() || known.id.equals(account.id, true)) return
+                InitialInvite(userId = known.id)
+            }
+            is InviteMethod.Email -> if (method.value.equals(account.email, true)) return else InitialInvite(email = method.value)
+            is InviteMethod.Phone -> if (method.value == auth.phone.value?.number) return else InitialInvite(phone = method.value, awaitAccount = true)
+        }
+        familyAction("familyCreate") { client ->
+            val result = if (made == null) createFamily(client, GroupCreateRequest(name, initialInvite = target)) else CreatedGroup(made)
+            val group = result.family
+            val member = result.initialInvite ?: run {
+                circleCreation.value = ai.impo.ui.CircleCreation(draft.requestId, group)
+                when (first) {
+                    is InviteCandidate.Known -> inviteKnownPerson(group.id, first.known.id)
+                    else -> inviteFamilyMember(group.id, requireNotNull(first.method).contact, awaitAccount = target.phone != null)
+                }
+            }
+            ensureCurrentAccount()
+            val outcome = InviteOutcome.of(first, member)
+            circleCreation.value = ai.impo.ui.CircleCreation(draft.requestId, group, invited = listOf(outcome))
+            if (target.phone != null && member.isPending) withContext(Dispatchers.IO) {
+                inviteTextNotes.remember(account.id, group.id, member.id, first.name, requireNotNull(target.phone))
+            }
+            ensureCurrentAccount()
+            setUp(group, outcome)
         }
     }
-    internal fun finishCircle(draft: ai.impo.ui.GroupCreateDraft, group: Family, invitees: List<ai.impo.ui.InviteCandidate>) = invitePicked(group, invitees) { invited ->
-        circleCreation.value = ai.impo.ui.CircleCreation(draft.requestId, group, ready = true, invited = invited)
+    internal fun finishCircle(draft: ai.impo.ui.GroupCreateDraft, group: Family, invitees: List<InviteCandidate>) {
+        val first = draft.invited ?: return
+        invitePicked(group, invitees.filterNot { it.id == first.candidate.id }) { invited ->
+            circleCreation.value = ai.impo.ui.CircleCreation(draft.requestId, group, ready = true, invited = listOf(first) + invited)
+        }
     }
     internal fun useCircleScene(familyId: String, scene: ai.impo.ui.CircleScene, previous: ai.impo.ui.CircleScene?, name: String?, requestId: String, done: () -> Unit = {}) {
         if ("familySetup" in mutable.value.busy) return
@@ -3321,8 +3333,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val profile = profileSession ?: return
         val contextScope = state.value.account?.contextScope ?: return
         accountScope.launch {
-            // Withdrawal stops an active Rewind: nothing more may go to an AI service.
-            if (!allow) ai.impo.nativebridge.NativeBridge.stopEcho(app)
+            if (!allow) NativeBridge.withdrawSummaries(app)
             val saved = profile.setAiConsent(allow)
             currentCoroutineContext().ensureActive()
             if (profile !== profileSession || auth.state.value.account?.contextScope != contextScope) return@launch
@@ -3345,16 +3356,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val contextScope = state.value.account?.contextScope ?: return done(SPEECH_INPUT_SAVE_FAILED)
         accountScope.launch {
             val saved = profile.setSpeechInput(value)
-            currentCoroutineContext().ensureActive()
-            if (profile !== profileSession || auth.state.value.account?.contextScope != contextScope) return@launch
-            done(saved)
-        }
-    }
-    fun setRewindAudio(value: String, done: (String?) -> Unit = {}) {
-        val profile = profileSession ?: return done(REWIND_AUDIO_SAVE_FAILED)
-        val contextScope = state.value.account?.contextScope ?: return done(REWIND_AUDIO_SAVE_FAILED)
-        accountScope.launch {
-            val saved = profile.setRewindAudio(value)
             currentCoroutineContext().ensureActive()
             if (profile !== profileSession || auth.state.value.account?.contextScope != contextScope) return@launch
             done(saved)

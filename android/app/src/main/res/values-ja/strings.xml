@@ -84,8 +84,8 @@
     <string name="ai_consent_if_you_turn_on_photo">写真のふりかえりをオンにした場合：写真に写っているものの文字による要約（件数、日付、都市、場所の種類、ラベル）。写真自体は送信されません</string>
     <string name="ai_consent_impo_is_an_ai_agent">ImpoはAIエージェントです。質問に答え、モーメントの投稿、Rewindのノート、記憶を書くために、Impoはデータを下記のAIサービスに送信します。許可するまで、何も送信されません。</string>
     <string name="ai_consent_impo_shares_your_data_with">Impoは、これらの機能を提供するためだけにデータをAIサービスと共有します。「設定」>「プライバシーとAIデータ」からいつでも許可を取り消せます。取り消すと、Impoはデータの送信を停止します。</string>
-    <string name="ai_consent_impo_stops_sending_your_data">ImpoはAIサービスへのデータ送信を停止します。チャット、Rewind、モーメント、記憶はオフになり、進行中のRewindは停止します。アカウントとデータは保持されます。</string>
-    <string name="ai_consent_impos_chat_rewind_moments_and">Impoのチャット、Rewind、モーメント、記憶はAIサービスがないと動作しないため、AIによる処理を許可するまでオフのままです。アカウントとデータは保持されます。ログアウトやアカウントの削除もできます。</string>
+    <string name="ai_consent_impo_stops_sending_your_data">AI サービスへのデータ送信を停止します。チャット、モーメント、記憶、新しいクラウド要約はオフになります。個人スペースで端末録音と文字起こしは引き続き使えます。</string>
+    <string name="ai_consent_impos_chat_rewind_moments_and">チャット、モーメント、記憶、クラウド要約には AI 処理が必要です。アカウントとデータは保持されます。個人スペースで録音と文字起こしを端末上で行えます。</string>
     <string name="ai_consent_in_a_group_your_shared">グループ内：グループのエージェントにグループの誰かが質問したときの、共有した現在地と軌跡、およびそこで共有した写真のコピー</string>
     <string name="ai_consent_makes_images_on_the_free">は、Rebyte経由で、無料プランの画像を作成します。</string>
     <string name="ai_consent_not_allowed_impo_sends_nothing">許可されていません。ImpoはAIサービスに何も送信せず、AI機能はオフです。</string>
@@ -99,7 +99,7 @@
     <string name="ai_consent_provider_seedream">ByteDance（Seedream）</string>
     <string name="ai_consent_read_the_privacy_policy">プライバシーポリシーを読む</string>
     <string name="ai_consent_review">確認</string>
-    <string name="ai_consent_rewind_recordings_their_transcripts_and">Rewindの録音、その文字起こしと場所</string>
+    <string name="ai_consent_rewind_recordings_their_transcripts_and">要約のため送信した Rewind の文字起こしと、以前のクラウド録音、文字起こし、場所</string>
     <string name="ai_consent_runs_impos_agent_and_passes">は、Impoのエージェントを実行し、各リクエストを回答するモデルに渡します。</string>
     <string name="ai_consent_turns_voice_into_text_when">は、音声入力サービスとして選ばれている場合に、音声をテキストに変換します（中国語の既定）。</string>
     <string name="ai_consent_what_is_sent">送信される内容</string>
@@ -1523,7 +1523,7 @@
     <string name="pro_plan_duplicate">Impo Proの料金を二重にお支払い中です。このアカウントには有効なサブスクリプションが複数あります。1つを残し、もう1つは購入した場所で解約してください。</string>
     <string name="pro_plan_duplicate_on">Impo Proの料金を二重にお支払い中です。%1$sにも有効なサブスクリプションがあります。1つを残し、もう1つは購入した場所で解約してください。</string>
     <string name="pro_plan_free">無料</string>
-    <string name="pro_plan_free_includes_images_the_balanced">無料プランには、画像、バランスモデル、1時間のRewindが含まれます。アカウントのプランはすべてのデバイスで有効です。</string>
+    <string name="pro_plan_free_includes_images_the_balanced">無料プランには画像、バランスモデル、時間制限なしの端末録音が含まれます。全端末で同じプランが使えます。</string>
     <string name="pro_plan_impo_pro">Impo Pro</string>
     <string name="pro_plan_keep_a_whole_morning_or">午前中ずっと、または長い会議を、ひとつのRewindに残せます。</string>
     <string name="pro_plan_longer_rewinds_are_part_of">より長いRewindはImpo Proの機能です</string>
@@ -1728,7 +1728,7 @@
     <string name="rewind_session_rewind_stopped_because_microphone_access">マイクへのアクセスがオフになったため、Rewindが停止しました。</string>
     <string name="rewind_session_rewind_stopped_because_of_a">このスマートフォンで録音の問題が発生したため、Rewindが停止しました。</string>
     <string name="rewind_session_rewind_stopped_because_the_microphone">マイクが利用できなくなったため、Rewindが停止しました。</string>
-    <string name="rewind_session_rewind_stopped_because_this_phone">このスマートフォンが音声を保存できなかったため、Rewindが停止しました。</string>
+    <string name="rewind_session_rewind_stopped_because_this_phone">この端末に音声を保存できなかったため Rewind を停止しました。空き容量を確認して再試行してください。</string>
     <string name="rewind_session_rewind_stopped_because_your_sign">ログイン状態が変わったため、Rewindが停止しました。</string>
     <string name="rewind_session_some_audio_didnt_reach_impo">停止する前に一部の音声がImpoに届かず、保存されませんでした。</string>
     <string name="rewind_some_audio_couldnt_be_transcribed">一部の音声を文字起こしできませんでした。この文字起こしは不完全です。</string>
@@ -1739,7 +1739,7 @@
     <string name="rewind_speaker_unknown_speaker">不明な話者</string>
     <string name="rewind_speakers">話者</string>
     <string name="rewind_start_a_rewind_now_return">今すぐRewindを開始します。詳細はあとで確認できます。</string>
-    <string name="rewind_start_a_rewind_when_it">Rewindを開始します。終了すると、要約、要点、文字起こし全文をここで確認できます。</string>
+    <string name="rewind_start_a_rewind_when_it">ここで録音すると、後でこの端末で再生し、文字起こしを読めます。</string>
     <string name="rewind_start_page_agree_and_start_rewind">同意してRewindを開始</string>
     <string name="rewind_start_page_audio_is_saved_on_your">Rewindがオンの間、音声はスマートフォンに保存され、文字起こしのためにImpoへ同期されます。その後、エージェントが要約を作成します。Rewindを開くと、要約と文字起こし全文を読めます。</string>
     <string name="rewind_start_page_before_you_start_a_rewind">会話のRewindを始める前に、全員に知らせて許可を得てください。</string>
@@ -1889,8 +1889,8 @@
     <string name="settings_everyone_in_1_s_2">%1$s%2$sの全員がこれらを見て、変更できます。</string>
     <string name="settings_frames_per_second_slow_frames">1秒あたりのフレーム数、低速フレーム、メモリを画面の左端に表示します。</string>
     <string name="settings_free">無料</string>
-    <string name="settings_free_pro_adds_power_mode">無料 · Proではパワーモード、より高精細な画像、最長8時間のRewindが加わります。アカウントのプランはすべてのデバイスで有効です。</string>
-    <string name="settings_free_pro_adds_power_mode_better">無料 · Proではパワーモード、より高精細な画像、最長8時間のRewindが加わります</string>
+    <string name="settings_free_pro_adds_power_mode">無料 · Pro ではパワーモードと高品質な画像が使えます。全端末に適用されます。</string>
+    <string name="settings_free_pro_adds_power_mode_better">無料 · Pro ではパワーモードと高品質な画像が使えます</string>
     <string name="settings_get_health_connect">ヘルスコネクトを入手</string>
     <string name="settings_get_help_from_the_impo">Impoコミュニティでヘルプを探す</string>
     <plurals name="settings_group_member_count">

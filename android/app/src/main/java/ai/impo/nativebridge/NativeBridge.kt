@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import ai.impo.CrashReporting
-import ai.impo.client.RewindAudio
 import ai.impo.client.ImpoClient
 import ai.impo.client.endEchoSession
 import java.io.File
@@ -79,26 +78,34 @@ object NativeBridge {
     private fun accountKey(name: String, accountId: String) = "${name}_${sha256(accountId.toByteArray())}"
     suspend fun deleteAccountData(context: Context, accountId: String) {
         EchoRecordingService.finishForDeletion(accountId)
+        PhoneRewindWorker.cancel(context, accountId)
+        PhoneCloudWorker.cancel(context, accountId)
+        withContext(Dispatchers.IO) { PhoneRewindStore.erase(context, accountId) }
         EchoUploadWorker.deleteAccountFiles(context, accountId)
         preferences(context).edit().apply {
-            for (name in listOf("wifi", "location", "length", "session_ends", "session_starts", "active_session")) remove(accountKey(name, accountId))
+            for (name in listOf("wifi", "location", "length", "phone_length", "phone_language", "session_ends", "session_starts", "active_session")) remove(accountKey(name, accountId))
         }.commit()
     }
 
-    val sessionLengthSeconds = listOf(3600L, 7200L, 10800L, 28800L)
-    const val freeMaxLengthSeconds = 3600L
+    val sessionLengthSeconds = listOf(0L, 3600L, 7200L, 10800L, 28800L)
     private const val STOP_WAIT_MS = 40_000L
     private const val END_RETRY_MS = 60_000L
-    fun lengthLabel(seconds: Long): String = (seconds / 3600).let { appQuantity(R.plurals.rewind_hours, it.toInt(), it.toInt()) }
+    fun lengthLabel(seconds: Long): String = if (seconds == 0L) appString(R.string.phone_unlimited) else (seconds / 3600).let { appQuantity(R.plurals.rewind_hours, it.toInt(), it.toInt()) }
     fun sessionLengthSeconds(context: Context, accountId: String? = account()?.accountId): Long {
-        val saved = context.getSharedPreferences("native_preferences", Context.MODE_PRIVATE).getLong("length_${accountId?.let { sha256(it.toByteArray()) }}", 3600L)
-        return if (saved in sessionLengthSeconds) saved else 3600L
+        if (accountId == null) return 0L
+        val saved = preferences(context).getLong(accountKey("phone_length", accountId), 0L)
+        return if (saved in sessionLengthSeconds) saved else 0L
     }
-    fun setSessionLengthSeconds(context: Context, seconds: Long) {
-        val accountId = account()?.accountId ?: return
-        if (seconds !in sessionLengthSeconds) return
-        context.getSharedPreferences("native_preferences", Context.MODE_PRIVATE).edit().putLong("length_${sha256(accountId.toByteArray())}", seconds).apply()
+
+    internal fun phoneLanguage(context: Context, accountId: String): String =
+        preferences(context).getString(accountKey("phone_language", accountId), null)?.takeIf { it in PhoneSpeech.languages }
+            ?: PhoneSpeech.defaultLanguage(context.resources.configuration.locales[0])
+
+    internal fun setPhoneLanguage(context: Context, accountId: String, language: String) {
+        if (accountFor(accountId) != null && language in PhoneSpeech.languages)
+            preferences(context).edit().putString(accountKey("phone_language", accountId), language).apply()
     }
+
     internal fun pendingSessionEnds(context: Context, accountId: String): PendingSessionEnds {
         val preferences = context.getSharedPreferences("native_preferences", Context.MODE_PRIVATE)
         val key = "session_ends_${sha256(accountId.toByteArray())}"
@@ -129,7 +136,7 @@ object NativeBridge {
         lastEndRetry = now
         val application = context.applicationContext
         scope.launch {
-            val queued = EchoBatchStore.records(audioRoot(application), current.accountId).any { it.stopped && !it.unavailable }
+            val queued = rewindQueue(application, current).records().any { it.stopped && !it.unavailable }
             if (queued || pendingSessionEnds(application, current.accountId).pending.isNotEmpty())
                 EchoUploadWorker.enqueue(application, current.accountId, keep = true)
             readDeviceRewinds(application)
@@ -143,7 +150,7 @@ object NativeBridge {
 
     private fun readDeviceRewinds(context: Context) {
         val current = account()
-        val rewinds = current?.let { runCatching { EchoBatchStore.records(audioRoot(context), it.accountId) }.getOrNull() }.orEmpty()
+        val rewinds = current?.let { runCatching { rewindQueue(context, it).records() }.getOrNull() }.orEmpty()
             .sortedByDescending { it.startedAt }
         if (account() === current) mutableDeviceRewinds.value = DeviceRewinds(current?.accountId, rewinds)
     }
@@ -178,10 +185,17 @@ object NativeBridge {
         }
         mutableRecording.value = EchoRecordingState(); mutableMeter.value = EchoMeter()
         mutableDeviceRewinds.value = DeviceRewinds()
+        PhoneRewindStore.shelf.value = PhoneShelf(current?.accountId)
         val application = context.applicationContext
         scope.launch {
             runCatching { EchoBatchStore.purge(audioRoot(application)) }
             current ?: return@launch
+            val phone = PhoneRewindStore(application, current)
+            val records = phone.refresh()
+            if (records.any { it.work || it.deleting || it.stage == PhoneStage.CAPTURING || it.stage == PhoneStage.REPAIR })
+                PhoneRewindWorker.enqueue(application, current.accountId)
+            if (phone.audioDeletes().isNotEmpty() || records.any { row -> row.copies.any { it.pending } })
+                PhoneCloudWorker.enqueue(application, current.accountId)
             val queue = rewindQueue(application, current)
             try { queue.recover() } catch (failure: Exception) { report("rewind_recovery_failed", failure, failureDetail(failure)) }
             readDeviceRewinds(application)
@@ -193,15 +207,17 @@ object NativeBridge {
         }
     }
 
-    fun startEcho(context: Context, includeLocation: Boolean = false, lengthSeconds: Long = sessionLengthSeconds(context), audio: String? = null) {
+    fun startEcho(context: Context, accountId: String, lengthSeconds: Long, language: String) {
         if (EchoRecordingService.running() && recording.value.let { it.isStarting || it.isStopping || it.isActive }) return
         if (account() == null) { mutableRecording.value = EchoRecordingState(message = appString(R.string.native_bridge_sign_in_to_use_rewind)); return }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             mutableRecording.value = EchoRecordingState(message = appString(R.string.native_bridge_microphone_access_is_off_enable)); return
         }
         if (lengthSeconds !in sessionLengthSeconds) return
-        setSessionLengthSeconds(context, lengthSeconds)
-        val capturedAccount = account() ?: return
+        val capturedAccount = accountFor(accountId) ?: return
+        if (language !in PhoneSpeech.languages) return
+        preferences(context).edit().putLong(accountKey("phone_length", accountId), lengthSeconds).apply()
+        setPhoneLanguage(context, accountId, language)
         if (VoiceMicrophone.inUse.value) {
             mutableRecording.update { it.copy(message = appString(R.string.native_bridge_finish_voice_input_before_starting)) }
             return
@@ -209,14 +225,26 @@ object NativeBridge {
         runCatching {
             val intent = Intent(context, EchoRecordingService::class.java).setAction(EchoRecordingService.ACTION_START)
                 .putExtra(EchoRecordingService.EXTRA_SESSION, capturedAccount.captureSession.token)
-                .putExtra("includeLocation", includeLocation).putExtra(EchoRecordingService.EXTRA_LENGTH_SECONDS, lengthSeconds)
-                .putExtra(EchoRecordingService.EXTRA_AUDIO, audio?.takeIf { it in RewindAudio.all })
+                .putExtra(EchoRecordingService.EXTRA_LENGTH_SECONDS, lengthSeconds)
+                .putExtra(EchoRecordingService.EXTRA_LANGUAGE, language)
             ContextCompat.startForegroundService(context, intent)
         }.onFailure { failure ->
             report("rewind_service_start_refused", failure)
             if (account() === capturedAccount) mutableRecording.value = EchoRecordingState(message = appString(R.string.native_bridge_couldnt_start_the_microphone_close))
         }
     }
+    internal suspend fun withdrawSummaries(context: Context) = withContext(Dispatchers.IO) {
+        val current = account() ?: return@withContext
+        PhoneCloudWorker.cancel(context, current.accountId)
+        val store = PhoneRewindStore(context, current)
+        val rows = store.refresh()
+        for (row in rows) {
+            if (!row.deleting && row.copies.any { it.summary && !it.removing })
+                runCatching { store.act(context, row.id, PhoneAction.REMOVE_SUMMARY, row.language) }
+        }
+        if (rows.any { row -> row.copies.any { it.pending } }) PhoneCloudWorker.enqueue(context, current.accountId)
+    }
+
     fun resumeEcho(context: Context) {
         if (VoiceMicrophone.inUse.value) {
             mutableRecording.update { it.copy(message = appString(R.string.native_bridge_finish_voice_input_before_starting)) }
@@ -234,13 +262,5 @@ object NativeBridge {
             mutableRecording.update { if (it.isStopping) it else it.copy(status = "stopped", uploadFailing = false) }
             mutableMeter.value = EchoMeter()
         }
-    }
-    fun setRecordingLocation(context: Context, enabled: Boolean) {
-        val id = account()?.accountId ?: return
-        val preferences = context.getSharedPreferences("native_preferences", Context.MODE_PRIVATE)
-        val key = "location_${sha256(id.toByteArray())}"
-        if (preferences.getBoolean(key, false) == enabled) return
-        preferences.edit().putBoolean(key, enabled).apply()
-        if (!enabled) EchoRecordingService.disableLocation()
     }
 }

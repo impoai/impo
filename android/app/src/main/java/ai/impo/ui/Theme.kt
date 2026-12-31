@@ -44,15 +44,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.impo.R
 
-@Immutable data class VoiceInputColors(
-    val blue: Color, val edge: Color, val foreground: Color,
-    val cancel: Color, val cancelEdge: Color, val onCancel: Color,
-)
-
 @Immutable data class ImpoColors(
     val paper: Color, val raisedPaper: Color, val forest: Color, val ink: Color,
     val muted: Color, val border: Color, val sage: Color, val apricot: Color,
-    val onForest: Color, val code: Color, val sidebar: Color, val card: Color, val link: Color, val success: Color, val voice: VoiceInputColors,
+    val onForest: Color, val code: Color, val sidebar: Color, val card: Color, val link: Color, val success: Color,
     val icon: Color, val iconStrong: Color, val accentMuted: Color, val borderStrong: Color,
     val destructive: Color, val onDestructive: Color, val record: Color, val rewindWell: Color,
     // Floating controls (iOS InstantStyle.glass/glassEdge/floatShadow): header circles and the dock.
@@ -72,16 +67,12 @@ val LightImpoColors = ImpoColors(
     paper = Color(0xFFF3F1EC), raisedPaper = Color(0xFFFCFBF8), forest = Color(0xFF264D3D), ink = Color(0xFF21382F),
     muted = Color(0xFF606B63), border = Color(0x1C263E30), sage = Color(0xFFE8ECE5), apricot = Color(0xFF975424),
     onForest = Color(0xFFF9FBF6), code = Color(0xFFE8ECE5), sidebar = Color(0xFFFCFBF8), card = Color(0xA8FCFBF8), link = Color(0xFF2C6A4F), success = Color(0xFF1C7548),
-    voice = VoiceInputColors(Color(0xFF0568CF), Color(0xFF68C9FF), Color(0xFFF1F8FF),
-        Color(0xFFAB263A), Color(0xFFF2989F), Color(0xFFFFF2F4)),
     icon = Color(0xFF637368), iconStrong = Color(0xFF264D3D), accentMuted = Color(0xFFE2EAE0), borderStrong = Color(0x4D526A57),
     destructive = Color(0xFFA13D32), onDestructive = Color(0xFFFFF8F6), record = Color(0xFFB44034), rewindWell = Color(0xFFE8ECE5))
 val DarkImpoColors = ImpoColors(
     paper = Color(0xFF191E1C), raisedPaper = Color(0xFF272E2A), forest = Color(0xFFC3D8C6), ink = Color(0xFFECF0E8),
     muted = Color(0xFFADB9AF), border = Color(0x1FE1EBDD), sage = Color(0xFF303B34), apricot = Color(0xFFF0B689),
     onForest = Color(0xFF20382C), code = Color(0xFF303B34), sidebar = Color(0xFF272E2A), card = Color(0x8C1E342C), link = Color(0xFF9FD3B4), success = Color(0xFF7CD3A4),
-    voice = VoiceInputColors(Color(0xFF123F78), Color(0xFF246DA8), Color(0xFFDDEEFF),
-        Color(0xFF742537), Color(0xFFB95168), Color(0xFFFFDBE2)),
     icon = Color(0xFFB1BEB3), iconStrong = Color(0xFFD1E0D2), accentMuted = Color(0xFF35463A), borderStrong = Color(0x4DD5E3D1),
     destructive = Color(0xFFF4ABA0), onDestructive = Color(0xFF371A16), record = Color(0xFFF19C8E), rewindWell = Color(0xFFD4DED3),
     glass = Color(0x801C322A), glassEdge = Color(0x2EC9DCC0), floatShadow = Color(0x33000000), unreadRed = Color(0xFFFF453A),

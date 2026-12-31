@@ -116,6 +116,10 @@ internal enum class AiRecipient(@StringRes val provider: Int, @StringRes val rol
         vm.switchContext(target)
         page = "family/${target.ownerId}"
     }
+    if (page == "local-rewind" && state.activeFamily == null && !state.familyOnly) {
+        PhoneOnly(vm, state) { page = null }
+        return
+    }
     BackHandler(enabled = page != null, onBack = back)
     if (page != null) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -141,13 +145,15 @@ internal enum class AiRecipient(@StringRes val provider: Int, @StringRes val rol
     var saving by remember { mutableStateOf(false) }
     val error = state.errors["profile"]?.takeIf { !saving }
     if (reviewing) AiDisclosurePrompt(saving, error, allow = { saving = true; vm.setAiConsent(true) { saving = false } }, notNow = { reviewing = false })
-    else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 22.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    else Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.weight(1f))
         ImpoBrandMark(Modifier.size(40.dp))
         Text(stringResource(R.string.ai_consent_ai_is_off), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 29.sp), modifier = Modifier.semantics { heading() })
         Text(stringResource(R.string.ai_consent_impos_chat_rewind_moments_and),
             color = Muted, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
         Spacer(Modifier.weight(1f))
+        if (state.activeFamily == null && !state.familyOnly)
+            SecondaryCapsule(appString(R.string.phone_only), { page = "local-rewind" })
         PrimaryCapsule(stringResource(R.string.ai_consent_review), { reviewing = true }, Modifier.testTag("aiConsent.review"))
         SecondaryCapsule(stringResource(R.string.common_settings), { page = settingsPage }, Modifier.testTag("aiConsent.settings"))
         QuietCapsule(stringResource(R.string.common_sign_out), vm::signOut, Modifier.testTag("aiConsent.signOut"))

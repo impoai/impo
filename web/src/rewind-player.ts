@@ -111,7 +111,7 @@ export class RewindPlayer {
   private failures = 0;
 
   constructor(
-    private readonly api: ImpoClient,
+    private readonly api: Pick<ImpoClient, "rewindAudio" | "media">,
     readonly sessionId: string,
   ) {}
 

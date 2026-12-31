@@ -31,8 +31,8 @@
     <string name="client_notice_too_many_unsent">这里未发送的消息太多。请先重试或删除一条。</string>
     <string name="interface_language">zh-CN</string>
     <string name="ai_consent_pro_openai">处理 Pro 模式的请求，整理语音输入的文字、撰写和整理记忆、查找个人资料、撰写回放笔记，并根据文字摘要撰写照片回顾。</string>
-    <string name="ai_consent_chinese_google">将语音消息和回放转成文字，也可处理语音输入。它还支持通话和小设备实时通话，为应诺 Pro 生成图片、朗读回复、为记忆建立搜索索引，并总结聊天分支。</string>
-    <string name="ai_consent_other_google">将语音和回放转成文字，用于通话和小设备的实时通话，为应诺 Pro 生成图片，朗读回复，并整理记忆以便搜索。</string>
+    <string name="ai_consent_chinese_google">将语音消息和旧版云端回放转成文字，也可处理语音输入。它还支持通话和小设备实时通话，为应诺 Pro 生成图片、朗读回复、为记忆建立搜索索引，并总结聊天分支。</string>
+    <string name="ai_consent_other_google">将语音和旧版云端回放转成文字，用于通话和小设备的实时通话，为应诺 Pro 生成图片，朗读回复，并整理记忆以便搜索。</string>
     <string name="ai_consent_chinese_doubao">在你选择豆包或需要备用服务时，将语音输入转成文字。</string>
     <string name="ai_consent_chinese_openai">整理语音输入的文字、撰写和整理记忆、查找个人资料、撰写回放笔记，并根据文字摘要撰写照片回顾。</string>
     <string name="ai_consent_chinese_anthropic">可能回答由通话或小设备实时通话转交给智能体的文字请求。</string>

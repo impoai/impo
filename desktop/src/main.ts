@@ -2,9 +2,9 @@ import { copyChatImage, shareChatImage } from "./chat-images";
 import { desktopNetworkMeter } from "./network-debug";
 // Window, tray and permission lifecycle adapted from nanoMuse (see NOTICE).
 // The agent runs on Rebyte. This process only executes claimed Impo device functions.
-import { app, BrowserWindow, clipboard, nativeTheme, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, session, shell, ShareMenu, Tray, systemPreferences, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, safeStorage, clipboard, nativeTheme, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, screen, session, shell, ShareMenu, Tray, systemPreferences, type MenuItemConstructorOptions } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve, extname, relative, isAbsolute } from 'node:path';
 import { freemem, totalmem } from 'node:os';
@@ -25,7 +25,9 @@ import * as permissions from './native/mac-permissions';
 import { createClerkBridge } from '@clerk/electron';
 import { authStorage } from './auth-storage';
 import { bundleBuild, checkForUpdates, installUpdate, startUpdates, updateState } from './updater';
-import { DesktopRewind, RewindAccount } from './rewind';
+import { RewindAccount } from './rewind';
+import { DeviceRecorder } from './device-recorder';
+import { DeviceLibrary } from './device-library';
 import { rendererPermissionAllowed } from './media-permissions';
 import { installWindowRecovery } from './window-recovery';
 import { restoreWindowBounds } from './window-state';
@@ -70,7 +72,7 @@ let prefs = defaults();
 let account = '', token = '', heartbeat = 0, generation = 0;
 let controller = new AbortController(), runner: DeviceRunner | undefined;
 let activity: (() => string) = () => t("desktop.main.signConnectThisComputer"), error: string | undefined;
-let helper: MacHelper | undefined, operator: Operator, rewind: DesktopRewind;
+let helper: MacHelper | undefined, operator: Operator, rewind: DeviceRecorder;
 let rewindAccount: RewindAccount | undefined;
 let rewindAccountTransition = 0;
 let rewindStoppedForQuit = false;
@@ -198,9 +200,9 @@ async function execute(name: DesktopToolName, input: Record<string, unknown>, co
       await scopedPath(String(input.path), prefs.roots, true);
       await approve(t("desktop.main.createThisFile"), `${input.path}\n\n${input.content}`, signal);
       await beforeEffect();
-      return writeLocal(String(input.path), String(input.content), prefs.roots);
+      return writeLocal(String(input.path), String(input.content), prefs.roots, app.getPath('userData'));
     }
-    await beforeEffect(); return readLocal(input, prefs.roots);
+    await beforeEffect(); return readLocal(input, prefs.roots, app.getPath('userData'));
   }
   if (name === 'impo_desktop_shell') {
     const cwd = await scopedPath(String(input.cwd), prefs.roots);
@@ -232,6 +234,34 @@ async function execute(name: DesktopToolName, input: Record<string, unknown>, co
   await beforeEffect(); captures.clear();
   return operator.execute(action);
 }
+const rewindBinding = () => join(app.getPath('userData'), 'rewind-login.json');
+function clearRewindBinding() {
+  try { rmSync(rewindBinding(), { force: true }); }
+  catch { console.warn('Could not clear offline Rewind access'); }
+}
+function keepRewindBinding(login: RewindAccount) {
+  clearRewindBinding();
+  if (!mac || !login.binding) return;
+  try {
+    if (safeStorage.isEncryptionAvailable())
+      saveJSON(rewindBinding(), { proof: safeStorage.encryptString(login.binding).toString('base64') });
+  } catch { clearRewindBinding(); }
+}
+function restoreRewind(input: { account: string; sessionId: string }) {
+  if (!mac || !helper || quitting || !input || typeof input.account !== 'string' || typeof input.sessionId !== 'string'
+    || !/^[\w-]{1,128}$/.test(input.account) || !/^[\w-]{1,128}$/.test(input.sessionId)) return false;
+  const local = new RewindAccount(apiOrigin, input.account, '', undefined, input.sessionId);
+  if (rewindAccount) return !rewindAccount.signal.aborted && local.binding === rewindAccount.binding;
+  if (account) return false;
+  try {
+    const saved = readJSON<{ proof: string }>(rewindBinding());
+    if (!saved || !safeStorage.isEncryptionAvailable() ||
+      safeStorage.decryptString(Buffer.from(saved.proof, 'base64')) !== local.binding) return false;
+  } catch { return false; }
+  rewindAccount = local;
+  rewind.resume();
+  return true;
+}
 async function connect(value: { account: string; token: string }) {
   if (!value || typeof value.account !== 'string' || !value.account || value.account.length > 256 || typeof value.token !== 'string' || value.token.length > 16384) throw new Error(t("desktop.main.invalidDesktopSession"));
   const subject = development && value.token === `instant-dev-${value.account}` ? value.account : (() => { try { return JSON.parse(Buffer.from(value.token.split('.')[1], 'base64url').toString()).sub; } catch { return undefined; } })();
@@ -241,12 +271,18 @@ async function connect(value: { account: string; token: string }) {
   // Server verification happens before this credential may create a device registration.
   const profile = await new DesktopApi(apiOrigin, () => value.token).request<{ accountId?: string }>('/profile');
   if (epoch !== generation || transition !== rewindAccountTransition) return;
-  await rewind.stop('manual').catch(() => undefined);
-  if (epoch !== generation || transition !== rewindAccountTransition) return;
-  rewindAccount?.dispose();
-  await rewind.abandon();
-  if (epoch !== generation || transition !== rewindAccountTransition) return;
-  rewindAccount = new RewindAccount(apiOrigin, value.account, value.token);
+  const local = rewindAccount?.offline && rewindAccount.acceptsRefresh(value.token) ? rewindAccount : undefined;
+  if (local) local.refresh(value.token);
+  else {
+    rewind.suspendDelivery();
+    await rewind.stop('manual').catch(() => undefined);
+    if (epoch !== generation || transition !== rewindAccountTransition) return;
+    rewindAccount?.dispose();
+    await rewind.abandon();
+    if (epoch !== generation || transition !== rewindAccountTransition) return;
+    rewindAccount = new RewindAccount(apiOrigin, value.account, value.token);
+  }
+  keepRewindBinding(rewindAccount!);
   setErrorReportingAccount(profile.accountId);
   permissionVisit?.clear();
   computerUse?.cancelPending();
@@ -256,14 +292,17 @@ async function connect(value: { account: string; token: string }) {
   if (!Array.isArray(prefs.roots) || prefs.roots.some(p => typeof p !== 'string')) throw new Error(t("desktop.main.invalidSavedFolderConfiguration"));
   runner = new DeviceRunner(api(), installationId, new Receipts(join(app.getPath('userData'), 'receipts', storageKey(`${apiOrigin}\n${account}`))), allowedTools, execute, message => { activity = message; updateTray(); });
   activity = () => t("desktop.main.computerAccessPaused"); error = undefined; updateTray();
-  void rewind.resume();
+  if (local) rewind.online();
+  else rewind.resume();
 }
 async function disconnect(expected: string) {
-  if (expected !== account) return;
+  if (!expected || (expected !== account && expected !== rewindAccount?.owner.account)) return;
+  clearRewindBinding();
   sessionNotifications.clearAll();
   permissionVisit?.clear();
   computerUse?.cancelPending();
   const oldToken = token, transition = ++rewindAccountTransition;
+  rewind.suspendDelivery();
   await rewind.stop('manual').catch(() => undefined);
   if (transition !== rewindAccountTransition) return;
   rewindAccount?.dispose(); rewindAccount = undefined;
@@ -274,7 +313,7 @@ async function disconnect(expected: string) {
   app.setBadgeCount(0); unreadCount = 0;
   activity = () => t("desktop.main.signConnectThisComputer"); updateTray();
   // Best effort remote revocation. Local execution stops before this request starts.
-  await new DesktopApi(apiOrigin, () => oldToken).request('/devices/register', { installationId, tools: [] }).catch(() => undefined);
+  if (oldToken) await new DesktopApi(apiOrigin, () => oldToken).request('/devices/register', { installationId, tools: [] }).catch(() => undefined);
 }
 function trustedURL(value: string) {
   try { const url = new URL(value); return url.origin === startURL.origin && (url.pathname === '/app' || url.pathname.startsWith('/app/')); } catch { return false; }
@@ -331,7 +370,30 @@ function registerIPC() {
     new ShareMenu({ texts: [text] }).popup({ window });
   });
   handle('share-chat-image', value => shareChatImage(window, value));
-  handle('local-rewind-bytes', () => rewind?.localBytes() ?? 0);
+  handle('rewind-restore', restoreRewind);
+  const erasure = (input: { account: string; challengeId: string; ownerId?: string }) => {
+    if (!input || input.ownerId !== undefined || typeof input.account !== 'string' || typeof input.challengeId !== 'string'
+      || !/^[\w-]{1,256}$/.test(input.account) || !/^[\w-]{1,256}$/.test(input.challengeId))
+      throw new Error(t('desktop.main.invalidDesktopSession'));
+    const key = storageKey(JSON.stringify([apiOrigin, input.account, input.challengeId]));
+    return join(app.getPath('userData'), 'rewind-erasures', key);
+  };
+  handle('erase-deleted-account-rewinds', async input => {
+    const marker = erasure(input);
+    const login = rewindAccount;
+    if (login && login.owner.account !== input.account) throw new Error(t('desktop.rewind.rewindAccountChanged'));
+    try {
+      if (!existsSync(marker)) return;
+      if (login) {
+        login.dispose();
+        await rewind.erase(login);
+      } else {
+        DeviceLibrary.erase(join(app.getPath('userData'), 'rewind'), { origin: new URL(apiOrigin).origin, account: input.account });
+      }
+      clearRewindBinding();
+      rmSync(marker, { force: true });
+    } catch { throw new Error(t('desktop.rewindStore.rewindFilesThisMacAre')); }
+  });
   handle('read-language', desktopLanguage);
   handle('set-language', async (value: unknown) => {
     const choice = languageChoice(value);
@@ -444,14 +506,15 @@ function registerIPC() {
   handle('permission', async (kind: string) => {
     if (!['screen', 'accessibility', 'microphone'].includes(kind)) throw new Error(t("desktop.main.invalidPermission"));
     if (helper && computerUse) {
-      if (!account || quitting) throw new Error(t("desktop.main.signFirst"));
+      const login = rewindAccount;
+      if ((!account && (!login?.offline || kind === 'accessibility')) || quitting) throw new Error(t("desktop.main.signFirst"));
       const owner = account, epoch = generation, selected = helper;
       const finish = permissionVisit?.begin(kind as 'screen' | 'accessibility' | 'microphone');
       try {
         await computerUse.requestPermission(async () => {
-          if (account !== owner || epoch !== generation || quitting) throw new Error(t("desktop.computerUseLifecycle.computerSessionChanged"));
+          if (login !== rewindAccount || account !== owner || epoch !== generation || quitting) throw new Error(t("desktop.computerUseLifecycle.computerSessionChanged"));
           if (!await selected.ready({ retry: true })) throw new Error(selected.failure());
-          if (account !== owner || epoch !== generation || quitting) throw new Error(t("desktop.computerUseLifecycle.computerSessionChanged"));
+          if (login !== rewindAccount || account !== owner || epoch !== generation || quitting) throw new Error(t("desktop.computerUseLifecycle.computerSessionChanged"));
           await selected.request(kind as 'screen' | 'accessibility' | 'microphone', kind !== 'microphone');
         });
       } finally {
@@ -461,22 +524,36 @@ function registerIPC() {
     else if (process.platform === 'darwin') throw new Error(t("desktop.main.impoComputerUseMissingReinstall"));
     else if (kind === 'microphone') throw new Error(t("desktop.main.recordingThisComputerNeedsMacos"));
   });
-  // Rewind on this Mac (rewind.ts): the page starts, stops and reads the recorder; the account must be connected.
-  handle('rewind-start', (input: unknown) => {
-    if (!account) throw new Error(t("desktop.main.signFirst"));
-    if (computerUse?.recovering()) throw new Error(t("desktop.main.waitComputerPermissionCheckFinish"));
-    const hours = input && typeof input === 'object' ? (input as { hours?: unknown }).hours : undefined;
-    if (typeof hours !== 'number' || ![1, 2, 3, 8].includes(hours)) throw new Error(t("desktop.main.choose123Or"));
-    if ((input as { ownerId?: unknown }).ownerId !== undefined) throw new Error(t("desktop.main.rewindRecordsOnlyYourOwn"));
-    const audioChoice = (input as { audioChoice?: unknown }).audioChoice;
-    if (audioChoice !== undefined && audioChoice !== 'keep' && audioChoice !== 'delete') throw new Error(t("desktop.rewind.invalidAudioChoice"));
-    return rewind.start(hours, audioChoice);
+  const recording = (channel: string, action: (input: any) => unknown) => handle('rewind-' + channel, async input => {
+    const login = rewindAccount;
+    if (!login || login.signal.aborted || input?.account !== login.owner.account) throw new Error(t('desktop.rewind.rewindAccountChanged'));
+    try {
+      const result = await action(input);
+      if (login !== rewindAccount || login.signal.aborted) throw new Error(t('desktop.rewind.rewindAccountChanged'));
+      return result;
+    } catch (error) {
+      if (error instanceof Error && !('code' in error) && !error.message.includes('/') && !error.message.includes('\\')) throw error;
+      throw new Error(t('desktop.rewindStore.rewindFilesThisMacAre'));
+    }
   });
-  handle('rewind-stop', () => rewind.stop('manual'));
-  handle('rewind-state', () => rewind.refresh());
-  handle('rewind-local-list', scope => rewind.localRecordings(scope));
-  handle('rewind-local-retry', scope => rewind.retryLocal(scope));
-  handle('rewind-local-delete', scope => rewind.deleteLocal(scope));
+  handle('local-rewind-bytes', input => rewindAccount && rewindAccount.owner.account === input?.account ? rewind.localBytes() : 0);
+  recording('prepare-erasure', input => saveJSON(erasure(input), true));
+  recording('start', input => {
+    if (computerUse?.recovering()) throw new Error(t("desktop.main.waitComputerPermissionCheckFinish"));
+    return rewind.start(input);
+  });
+  recording('stop', () => rewind.stop('manual'));
+  recording('state', () => rewind.refresh());
+  recording('languages', input => rewind.languages(input));
+  recording('history', input => rewind.history(input));
+  recording('read', input => rewind.read(input));
+  recording('removed', input => rewind.removed(input));
+  recording('timeline', input => rewind.timeline(input));
+  recording('play', input => rewind.play(input));
+  recording('change', input => rewind.change(input));
+  recording('local-list', scope => rewind.legacy.localRecordings(scope));
+  recording('local-retry', scope => rewind.legacy.retryLocal(scope));
+  recording('local-delete', scope => rewind.legacy.deleteLocal(scope));
 }
 async function bundledUI() {
   const root = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../../web/dist');
@@ -507,7 +584,7 @@ async function start() {
     permissions.useHelper(helper || null);
   }
   operator = new Operator({ helper, permissions: () => { const p = localPermissions(); return { accessibility: ['authorized', 'available'].includes(p.accessibility), screen: ['authorized', 'granted', 'available'].includes(p.screen) }; } });
-  rewind = new DesktopRewind({ helper, account: () => rewindAccount, directory: join(app.getPath('userData'), 'rewind'), log: line => console.log(line), timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  rewind = new DeviceRecorder({ helper, account: () => rewindAccount, directory: join(app.getPath('userData'), 'rewind'), log: line => console.log(line), timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
     // In front, the Rewind page already says it; otherwise a notification does (contracts/echo-sessions.md, End alert).
     ended: alert => { if (Notification.isSupported() && !BrowserWindow.getAllWindows().some(window => window.isFocused())) new Notification({ title: alert.title, body: alert.body }).show(); } });
   if (helper) {
@@ -724,6 +801,7 @@ else {
   app.on('second-instance', () => { window?.show(); window?.focus(); });
   app.on('activate', () => window?.show());
   app.on('before-quit', event => {
+    rewind?.suspendDelivery();
     if (!rewindStoppedForQuit && rewind && rewind.state().status !== 'idle') {
       rewindStoppedForQuit = true; event.preventDefault();
       void rewind.stop('manual').catch(() => undefined).finally(() => app.quit());

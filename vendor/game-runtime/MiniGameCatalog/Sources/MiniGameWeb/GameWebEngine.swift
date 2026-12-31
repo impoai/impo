@@ -1,4 +1,4 @@
-#if os(iOS)
+#if os(iOS) || os(visionOS)
 import AudioToolbox
 import AVFoundation
 import MiniGameCatalog
@@ -37,6 +37,7 @@ import WebKit
 
     private let surface: Surface
     private let files: [String: Data]
+    #if os(iOS)
     private var face: FaceControl?
     private var faceAction: String? {
         guard MiniGameRuntime.current.supportsFace, let verifiedGame, !verifiedGame.camera,
@@ -48,9 +49,25 @@ import WebKit
     private let tilt = TiltControl()
     private var offersTilt: Bool {
         guard MiniGameRuntime.current.supportsTilt, let verifiedGame else { return false }
+        if verifiedGame.godotTilt { return true }
         return verifiedGame.game.isSystem && verifiedGame.game.phoneTilt && verifiedGame.game.minRuntime == MiniGameRuntime.tilt.rawValue &&
             verifiedGame.game.runtime == .sdk20 && !verifiedGame.camera && !verifiedGame.game.agent && !verifiedGame.game.multiplayer
     }
+    /// The player sees this page now, in the active window of the active app.
+    private var isInFront: Bool {
+        guard web?.isHidden == false, let window = surface.window, window.isKeyWindow, !surface.isHidden, surface.alpha > 0,
+              window.windowScene?.activationState == .foregroundActive, UIApplication.shared.applicationState == .active else { return false }
+        return surface.convert(surface.bounds, to: window).intersects(window.bounds)
+    }
+    /// The tilt of a Godot toy ends as soon as its page is not in front. The page then needs a new tap.
+    private func keepsGodotTilt(_ key: Int) -> Bool {
+        if isInFront, !ended { return true }
+        send(["t": "tiltStop", "key": key])
+        return false
+    }
+    #else
+    private var faceAction: String? { nil }
+    #endif
     private var verifiedGame: PlayableGame?
     private let runtime: Data?
     private let options: [String: Any]
@@ -113,14 +130,20 @@ import WebKit
     public func pause() { pause(background: false) }
     public func resume() { resume(background: false) }
 
+    private func stopMotion() {
+        #if os(iOS)
+        tilt.stop()
+        face?.stop()
+        #endif
+    }
+
     public func stop() {
         guard !isStopped else { return }
         isStopped = true
         speech?.stop()
         speech = nil
         endCamera()
-        tilt.stop()
-        face?.stop()
+        stopMotion()
         capture = nil
         isRunning = false
         watchdog?.invalidate()
@@ -167,9 +190,11 @@ import WebKit
 
     private func surfaceChanged() {
         guard !isStopped else { return }
-        if surface.window == nil { face?.stop() }
         let next = currentInsets()
+        #if os(iOS)
+        if surface.window == nil { face?.stop() }
         face?.layout(next)
+        #endif
         if !loading {
             guard surface.window != nil, surface.bounds.width > 0, surface.bounds.height > 0 else { return }
             insets = next
@@ -215,15 +240,24 @@ import WebKit
                 launch["packOrigin"] = origin
             }
         }
+        #if os(visionOS)
+        launch["device"] = ["platform": "visionos", "brand": "Apple", "model": "Apple Vision Pro", "system": "visionOS"]
+        if let game = verifiedGame, game.camera || game.tracking != nil || game.game.phoneTilt || game.game.faceMotion != nil {
+            return fail("MG-R7", "unsupported input")
+        }
+        #else
         if offersTilt { launch["tilt"] = true }
+        #endif
         let offline = faceAction != nil
         if let action = faceAction, onFaceMotion != nil {
             launch["faceMotion"] = action
             launch["faceMotionHit"] = true
         }
         let camera = verifiedGame?.camera == true
+        #if os(iOS)
         // No hardware or no question from the app: the game reads that from wx.canIUse and never asks.
         if camera, onCamera != nil, AVCaptureDevice.default(for: .video) != nil { launch["camera"] = "page" }
+        #endif
         let tracking = verifiedGame?.tracking
         if let tracking { launch["tracking"] = tracking }
         guard JSONSerialization.isValidJSONObject(launch), let encoded = try? JSONSerialization.data(withJSONObject: launch) else {
@@ -297,7 +331,9 @@ import WebKit
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                #if os(iOS)
                 MainActor.assumeIsolated { self?.face?.deactivate() }
+                #endif
             },
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.pause(background: true) }
@@ -330,8 +366,7 @@ import WebKit
         speech?.stop()
         send(["t": "pause"])
         endCamera()
-        tilt.stop()
-        face?.stop()
+        stopMotion()
     }
 
     private func resume(background: Bool) {
@@ -379,8 +414,7 @@ import WebKit
         failed = true
         speech?.stop()
         endCamera()
-        tilt.stop()
-        face?.stop()
+        stopMotion()
         Task { @MainActor [weak self] in
             guard let self, !self.isStopped else { return }
             self.onFailure?(code, self.faceAction == nil ? detail : "")
@@ -414,6 +448,7 @@ import WebKit
     }
 
     private func openCamera(_ key: Int, _ reply: @escaping Reply) {
+        #if os(iOS)
         guard case .off = camera else { return reply(nil, "busy") }
         guard page?.camera == true, let onCamera, isRunning, !paused, !inBackground, !failed, surface.window != nil,
               UIApplication.shared.applicationState == .active else { return reply(nil, "unavailable") }
@@ -434,6 +469,9 @@ import WebKit
                 self?.answerCamera(key, allowed ? nil : "denied")
             }
         }
+        #else
+        reply(nil, "unavailable")
+        #endif
     }
 
     private func isAsking(_ key: Int) -> Bool {
@@ -520,9 +558,9 @@ import WebKit
             }
             if name == "plugin:finish" {
                 ended = true
-                tilt.stop()
-                face?.stop()
+                stopMotion()
             }
+            #if os(iOS)
             if name == "createFaceMotion" {
                 guard let action = faceAction, let onFaceMotion, isRunning, !ended, !paused, !inBackground, !failed,
                       let request = FaceControl(key: key, action: action, surface: surface, reply: reply,
@@ -531,14 +569,25 @@ import WebKit
                 face = request
                 usedCamera = true
                 request.layout(currentInsets())
-                request.ask(onFaceMotion, label: facePreviewLabel)
+                return request.ask(onFaceMotion, label: facePreviewLabel)
             } else if name == "createTiltControl" {
+                let keep: (@MainActor () -> Bool)?
+                if verifiedGame?.godotTilt == true {
+                    guard isInFront, !ended else { return reply(nil, "unavailable") }
+                    keep = { [weak self] in self?.keepsGodotTilt(key) == true }
+                } else {
+                    keep = nil
+                }
                 guard offersTilt, isRunning, !paused, !inBackground, !failed, surface.window != nil,
-                      tilt.start(key, on: surface, send: { [weak self] value in self?.send(value) }) else {
+                      tilt.start(key, on: surface, keep: keep, send: { [weak self] value in self?.send(value) }) else {
                     return reply(nil, "unavailable")
                 }
-                reply(true, nil)
-            } else if name == "speakText" {
+                return reply(true, nil)
+            }
+            #else
+            if name == "createFaceMotion" || name == "createTiltControl" { return reply(nil, "unavailable") }
+            #endif
+            if name == "speakText" {
                 guard isRunning, !paused, !inBackground, !failed, surface.window != nil,
                       let request = GameSpeechRequest(parameters) else { return reply(nil, "unavailable") }
                 if speech == nil { speech = GameSpeech() }
@@ -546,6 +595,7 @@ import WebKit
             } else if name == "createCamera" {
                 openCamera(key, reply)
             } else if let onService { onService(name, parameters, reply) } else { reply(nil, Self.unavailable) }
+        #if os(iOS)
         case "motionHit":
             if let key = value["key"] as? Int { face?.hit(key) }
         case "motionClose":
@@ -554,17 +604,16 @@ import WebKit
             if let key = value["key"] as? Int { tilt.stop(key) }
         case "tiltCenter":
             if let key = value["key"] as? Int { tilt.center(key) }
+        #endif
         case "stopSpeaking":
             speech?.stop()
         case "camera":
             guard let key = value["key"] as? Int else { return }
             cameraChanged(key, on: value["on"] as? Bool == true)
+        #if os(iOS)
         case "vibrate":
             guard let type = value["type"] as? String, ["light","medium","heavy","long"].contains(type),
-                  isRunning, !ended, !paused, !inBackground, !failed, web?.isHidden == false,
-                  let window = surface.window, window.isKeyWindow, !surface.isHidden, surface.alpha > 0,
-                  window.windowScene?.activationState == .foregroundActive, UIApplication.shared.applicationState == .active,
-                  surface.convert(surface.bounds, to: window).intersects(window.bounds) else { return }
+                  isRunning, !ended, !paused, !inBackground, !failed, isInFront else { return }
             let now = ContinuousClock.now
             guard now >= Self.nextPulse else { return }
             Self.pulses.removeAll { $0.duration(to: now) >= .seconds(2) }
@@ -577,14 +626,14 @@ import WebKit
             case "light": UIImpactFeedbackGenerator(style: .light).impactOccurred()
             default: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             }
+        #endif
         case "store":
             storage.apply(value["op"] as? String ?? "", key: value["key"] as? String, value: value["value"] as? String)
         case "exit":
             ended = true
             speech?.stop()
             endCamera()
-            tilt.stop()
-            face?.stop()
+            stopMotion()
             Task { @MainActor [weak self] in
                 guard let self, !self.isStopped else { return }
                 self.onExit?()

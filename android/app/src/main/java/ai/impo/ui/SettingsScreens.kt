@@ -67,7 +67,6 @@ import ai.impo.client.wireTimestamp
 import ai.impo.data.AppState
 import ai.impo.data.AppViewModel
 import ai.impo.data.UserSettings
-import ai.impo.nativebridge.NativeBridge
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.UUID
@@ -97,7 +96,6 @@ import java.util.UUID
     }
     var signOut by remember { mutableStateOf(false) }
     var deletion by remember { mutableStateOf(false) }
-    var locationConsent by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val notificationAccess = rememberNotificationAccess { error = appString(R.string.settings_no_app_is_available_to) }
     val notifications = notificationAccess.enabled
@@ -115,14 +113,6 @@ import java.util.UUID
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { error = appString(R.string.about_you_your_city_couldnt_be_found) }
         } else if (grants.isNotEmpty()) error = appString(R.string.about_you_location_wasnt_allowed_you_can)
-    }
-    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants.isNotEmpty()) context.noteDevicePermission(Manifest.permission.ACCESS_COARSE_LOCATION)
-        val granted = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true || grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        if (granted) {
-            NativeBridge.setRecordingLocation(context, true)
-            vm.saveProfile(vm.state.value.profile.copy(recordingLocation = true))
-        } else error = appString(R.string.settings_location_wasnt_allowed_rewind_still)
     }
     // Counts returns to the app, so This phone rereads its permission lines.
     var resumes by remember { mutableIntStateOf(0) }
@@ -149,18 +139,6 @@ import java.util.UUID
     }
     val person = personalPlanProfile(state.profile, state.activeFamily != null, state.billing.plan)
     val email = state.account?.email ?: if (state.account?.development == true) appString(R.string.settings_connected_to_your_impo_server) else null
-    // Rewind on this phone: shared by This phone and the Rewind settings opened from Rewind.
-    val rewindDevice: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsLink(appString(R.string.settings_location_permission_settings), null, ImpoIcons.MapPin, external = true) { launch(appSettings(context)) }
-            SettingsToggle(appString(R.string.settings_add_location_to_rewind), appString(R.string.settings_adds_the_city_or_area), state.profile.recordingLocation, "settings.location") { enabled ->
-                if (enabled) locationConsent = true else {
-                    NativeBridge.setRecordingLocation(context, false)
-                    vm.saveProfile(state.profile.copy(recordingLocation = false))
-                }
-            }
-        }
-    }
     Column(Modifier.fillMaxSize()) {
         PageHeader(title, back = if (panel != null) (::closePanel) else back,
             space = if (section == "today") settingsSpaceTitle(state.spaceName) else null)
@@ -232,7 +210,7 @@ import java.util.UUID
             if (section == null && panel == "textSize") item { TextSizeSettings() }
             if (section == null && panel == "ai") {
                 item { AiDataSharingPanel(vm, state) }
-                item { RewindAudioSetting(vm, state) }
+                item { PhoneRewindSettings(state) }
                 item { UsageAnalyticsSetting(analyticsEnabled, analytics::setEnabled) }
             }
             if (section == null && panel == "voice") item { VoiceInputSettings(vm, state) }
@@ -285,8 +263,10 @@ import java.util.UUID
                 }
                 item { SettingsEyebrow(appString(R.string.settings_on_this_android_device)) }
                 item { DeviceDataControls(vm, state) }
-                item { SettingsEyebrow(appString(R.string.common_rewind)) }
-                item { rewindDevice() }
+                if (state.activeFamily == null && !state.familyOnly) {
+                    item { SettingsEyebrow(appString(R.string.common_rewind)) }
+                    item { PhoneRewindSettings(state) }
+                }
                 item { SettingsEyebrow(appString(R.string.settings_android_permissions)) }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -327,17 +307,15 @@ import java.util.UUID
                 } }
                 Text(notices, style = MaterialTheme.typography.bodySmall, color = Ink)
             }
-            // Rewind settings follow the study's order: the system permission row, then the switches, sync status and its action.
             if (section == "rewind") item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rewindDevice()
+                    PhoneRewindSettings(state)
                     HorizontalDivider(color = Border, modifier = Modifier.padding(vertical = 12.dp))
                     SettingsLink(appString(R.string.settings_original_recordings), appString(R.string.settings_review_sources_and_voice_ownership), ImpoIcons.FileText) { go("recordings") }
                     Text(appString(R.string.settings_microphone_access_is_requested_when), color = Muted, style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(top = 8.dp))
                 }
             }
-            if (section == "rewind") item { RewindAudioSetting(vm, state) }
             // iOS NotificationsTodayView: grouped sections; a phone with notifications off says so inside the first one.
             if (section == "notifications") item {
                 val canAsk = notificationAccess.mayRequest
@@ -349,10 +327,6 @@ import java.util.UUID
             if (section == "today") item(key = "today") { TodaySettingsForm(vm, state) }
         }
     }
-    if (locationConsent) AlertDialog(onDismissRequest = { locationConsent = false }, title = { Text(appString(R.string.settings_add_location_to_rewind_question)) },
-        text = { Text(appString(R.string.settings_while_rewind_is_on_impo)) },
-        confirmButton = { TextButton(onClick = { locationConsent = false; locationPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }) { Text(appString(R.string.settings_allow_location)) } },
-        dismissButton = { TextButton(onClick = { locationConsent = false }) { Text(appString(R.string.common_not_now)) } })
     if (signOut) AlertDialog(onDismissRequest = { signOut = false }, title = { Text(appString(R.string.settings_sign_out_of_impo_question)) },
         text = { Text(appString(R.string.settings_your_chats_tasks_and_memories)) },
         confirmButton = { TextButton(onClick = { signOut = false; vm.signOut() }) { Text(appString(R.string.common_sign_out)) } },

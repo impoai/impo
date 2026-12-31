@@ -283,9 +283,14 @@ internal fun nextRewindAudioSpeed(speed: Float) = RewindAudioSpeeds[(RewindAudio
 }
 
 @Composable internal fun rememberRewindAudioPlayer(vm: AppViewModel, id: String, owner: Any?, cue: Long?): RewindAudioPlayer {
+    return rememberRewindPlayer(id, owner, cue, { vm.echoSessionAudio(id) }) { vm.openEchoSession(id) }
+}
+
+@Composable internal fun rememberRewindPlayer(id: String, owner: Any?, cue: Long?,
+    fetch: suspend () -> RewindAudioPlaylist, gone: () -> Unit): RewindAudioPlayer {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val player = remember(id, owner) { RewindAudioPlayer(context, scope, cue, fetch = { vm.echoSessionAudio(id) }, gone = { vm.openEchoSession(id) }) }
+    val player = remember(id, owner) { RewindAudioPlayer(context, scope, cue, fetch, gone) }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(player) { player.start(); player.track() }
     val owning = LocalLifecycleOwner.current

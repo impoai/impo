@@ -4,16 +4,22 @@ import { open, readdir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, dirname, basename, join, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 
-export async function scopedPath(path: string, roots: string[], create = false): Promise<string> {
+export async function scopedPath(path: string, roots: string[], create = false, privateFolder?: string): Promise<string> {
   if (!isAbsolute(path)) throw new Error(t("desktop.files.chooseAbsolutePathWithinAllowed"));
   const resolved = create ? join(await realpath(dirname(path)), basename(path)) : await realpath(path);
+  if (privateFolder) {
+    const folder = await realpath(privateFolder).catch(() => privateFolder);
+    const rel = relative(folder, resolved);
+    if (rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`)))
+      throw new Error(t('desktop.files.thisPathOutsideChosenFolders'));
+  }
   const allowed = await Promise.all(roots.map(root => realpath(root)));
   if (!allowed.some(root => { const child = relative(root, resolved); return child === '' || (!isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`)); })) throw new Error(t("desktop.files.thisPathOutsideChosenFolders"));
   return resolved;
 }
-export async function readLocal(input: Record<string, unknown>, roots: string[]) {
+export async function readLocal(input: Record<string, unknown>, roots: string[], privateFolder?: string) {
   if (input.action === 'roots') return { roots };
-  const path = await scopedPath(String(input.path), roots);
+  const path = await scopedPath(String(input.path), roots, false, privateFolder);
   if (input.action === 'list') {
     const entries = await readdir(path, { withFileTypes: true });
     return { path, entries: entries.slice(0, 200).map(e => ({ name: e.name, kind: e.isDirectory() ? 'directory' : e.isSymbolicLink() ? 'symlink' : 'file' })), truncated: entries.length > 200 };
@@ -28,8 +34,8 @@ export async function readLocal(input: Record<string, unknown>, roots: string[])
     return { path, text, truncated: info.size > bytesRead };
   } finally { await handle.close(); }
 }
-export async function writeLocal(path: string, content: string, roots: string[]) {
-  const resolved = await scopedPath(path, roots, true);
+export async function writeLocal(path: string, content: string, roots: string[], privateFolder?: string) {
+  const resolved = await scopedPath(path, roots, true, privateFolder);
   const file = await open(resolved, 'wx', 0o600);
   try { await file.writeFile(content, 'utf8'); await file.sync(); } finally { await file.close(); }
   return { path: resolved, created: true };

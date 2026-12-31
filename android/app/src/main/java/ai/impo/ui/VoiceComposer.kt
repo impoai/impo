@@ -315,10 +315,9 @@ import kotlinx.coroutines.flow.map
         }
     }
     val colors = LocalImpoColors.current
-    val voiceColors = colors.voice
     val panelColors = VoicePanelColors(
         background = RaisedPaper, content = Ink, muted = Muted, border = Border,
-        accent = voiceColors.blue, danger = voiceColors.cancel, onDanger = voiceColors.onCancel,
+        accent = colors.forest, danger = colors.destructive, onDanger = colors.onDestructive,
     )
     val agentButton: @Composable (ComposerAsk, Modifier) -> Unit = { switch, modifier ->
         SummonControl(switch, enabled = !voicePending, modifier = modifier.testTag("$prefix.agent"))
@@ -379,7 +378,7 @@ import kotlinx.coroutines.flow.map
                     uploading -> stringResource(R.string.common_uploading)
                     else -> prompt
                 }
-                HoldBarText(label, if (agentStyle) colors.onForest else if (holding) voiceColors.blue else if (uploading) ChatTertiary else Ink)
+                HoldBarText(label, if (agentStyle) colors.onForest else if (holding) colors.forest else if (uploading) ChatTertiary else Ink)
             } else BasicTextField(shownField, { next ->
                 if (!draftHolds(next.text, body)) { notice = appString(R.string.composer_text_too_large); return@BasicTextField }
                 fieldValue = next
@@ -391,7 +390,7 @@ import kotlinx.coroutines.flow.map
                 decorationBox = { field ->
                     Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = lineInset), contentAlignment = Alignment.CenterStart) {
                         if (body.isEmpty()) Text(if (holding) stringResource(R.string.voice_composer_listening) else ask?.let { stringResource(it.placeholder) } ?: placeholder, style = fieldText,
-                            color = if (holding) voiceColors.blue else if (agentStyle) colors.forest else ChatTertiary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            color = if (holding || agentStyle) colors.forest else ChatTertiary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         field()
                     }
                 },

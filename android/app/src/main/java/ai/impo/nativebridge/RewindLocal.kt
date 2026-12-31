@@ -33,6 +33,7 @@ import kotlinx.serialization.Serializable
     val reason: String? = null,
     val aliveAt: Long = startedAt,
     val recovered: Boolean = false,
+    val legacyApproved: Boolean = false,
 ) {
     val registered: Boolean get() = delivery == RewindDelivery.REGISTERED
     val unavailable: Boolean get() = delivery == RewindDelivery.UNAVAILABLE
@@ -83,7 +84,12 @@ internal class RewindQueue(
     private val ends: PendingSessionEnds,
     private val report: RewindReport,
 ) {
-    fun records(): List<LocalRewind> = EchoBatchStore.records(root, accountId)
+    fun records(): List<LocalRewind> = EchoBatchStore.records(root, accountId).map { row ->
+        if (row.stopped && !row.legacyApproved && !row.unavailable &&
+            (!row.registered || EchoBatchStore.pendingFiles(root, accountId, row.sessionId)))
+            row.copy(delivery = RewindDelivery.UNAVAILABLE, refusal = RewindRefusal.UNSYNCED)
+        else row
+    }
 
     suspend fun recover(): Int = lock.withLock {
         var interrupted = 0
@@ -121,12 +127,15 @@ internal class RewindQueue(
         settled
     }
 
-    fun holds(sessionId: String): Boolean = records().any { it.sessionId == sessionId && !it.unavailable }
+    fun holds(sessionId: String): Boolean = records().any { it.sessionId == sessionId && (!it.unavailable || !it.legacyApproved) }
 
     suspend fun retry(sessionId: String): Boolean = lock.withLock {
         val record = records().firstOrNull { it.sessionId == sessionId && it.unavailable && it.stopped } ?: return@withLock false
         val store = EchoBatchStore.openIdle(root, accountId, sessionId, encoder) ?: return@withLock false
-        try { store.saveRecord(record.copy(delivery = RewindDelivery.WAITING, refusal = null, recovered = false)) } finally { store.detach() }
+        try {
+            val delivery = if (store.record()?.registered == true) RewindDelivery.REGISTERED else RewindDelivery.WAITING
+            store.saveRecord(record.copy(delivery = delivery, refusal = null, recovered = false, legacyApproved = true))
+        } finally { store.detach() }
         true
     }
 

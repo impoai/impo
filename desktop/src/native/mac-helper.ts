@@ -1,4 +1,5 @@
 // Adapted from nanoMuse (GPL-3.0); see desktop/NOTICE.
+import type { RewindLanguages, RewindLine } from "../../../contracts/desktop";
 import { t } from "../language";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -432,12 +433,13 @@ export class MacHelper {
     let res: Response;
     try {
       res = await doFetch(this.base + path, {
-        method,
+        method, redirect: "error", credentials: "omit",
         headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (exc) {
+      if (path === "/audio/speech") throw new MacHelperError("Speech unavailable", 503, "speech");
       // refused or timed out: the process is gone (or hung); the next ready() starts it again
       this.log(`${method} ${path}: ${String((exc as Error).message ?? exc)} — treating the helper as gone`);
       this.base = null;
@@ -502,6 +504,15 @@ export class MacHelper {
   /** Rewind on this Mac: the helper records into `directory` until `audioStop` (rewind.ts drives it). */
   audioStart(directory: string, partSeconds: number, microphone: boolean): Promise<HelperAudioStatus> {
     return this.call<HelperAudioStatus>("POST", "/audio/start", { directory, part_seconds: partSeconds, microphone }, 30_000);
+  }
+
+  audioRecover(directory: string) {
+    return this.call("POST", "/audio/recover", { directory }, 30_000);
+  }
+
+  speech(operation: "languages" | "install" | "transcribe", locale?: string, part?: string) {
+    return this.call<RewindLanguages & { lines?: RewindLine[] }>("POST", "/audio/speech",
+      { operation, locale, part }, operation === "install" ? 900_000 : 120_000);
   }
 
   audioStatus(): Promise<HelperAudioStatus> {

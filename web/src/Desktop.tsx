@@ -1,3 +1,4 @@
+import { readKeptLogin, readPendingSignOut } from "./clerk-session";
 import { t } from "./i18n/runtime";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -34,7 +35,7 @@ export function useDesktop() {
   const { account } = useSession();
   return useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => currentAccount === account ? current : undefined, () => undefined);
 }
-function useDesktopConnection() {
+export function useDesktopConnection() {
   const { account } = useSession();
   return useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => currentAccount === account ? connection : emptyConnection, () => emptyConnection);
 }
@@ -47,6 +48,7 @@ export function DesktopSession({ onReady }: { onReady: (ready: boolean) => void 
     const epoch = ++sessionEpoch;
     let alive = true, refreshing = false, lastToken = 0, retryAfter = 0;
     let pendingConnect: Promise<void> | undefined;
+    let restoring = true;
     const isCurrent = () => alive && sessionEpoch === epoch;
     const retry = () => void refresh(true);
     async function refresh(force = false) {
@@ -58,6 +60,18 @@ export function DesktopSession({ onReady }: { onReady: (ready: boolean) => void 
         // Finish the previous account's native handshake and disconnect before a new one starts.
         await disconnecting;
         if (!isCurrent()) return;
+        if (restoring && bridge!.rewindRestore) {
+          restoring = false;
+          try {
+            const kept = readKeptLogin(localStorage);
+            if (kept?.account === account && !readPendingSignOut(localStorage, kept)) {
+              pendingConnect = bridge!.rewindRestore(kept).then(ok => { if (ok && isCurrent()) onReady(true); });
+              await pendingConnect;
+              pendingConnect = undefined;
+            }
+          } catch { pendingConnect = undefined; }
+          if (!isCurrent()) return;
+        }
         if (Date.now() - lastToken > 25000) {
           const token = await api.desktopToken();
           if (!isCurrent()) return;

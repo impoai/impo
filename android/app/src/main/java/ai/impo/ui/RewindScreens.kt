@@ -147,7 +147,7 @@ internal fun rewindSpan(startedAt: String, endedAt: String?): String? {
 }
 
 /** A Rewind library row: quiet icon, title, then the time and a muted detail; top-aligned, as on iOS. */
-@Composable private fun RewindRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, caption: String, detail: String,
+@Composable internal fun RewindRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, caption: String, detail: String,
     modifier: Modifier = Modifier, chevron: Boolean = true, onClick: (() -> Unit)? = null, end: @Composable () -> Unit = {}) {
     Row(modifier.fillMaxWidth().impoReadingCard().heightIn(min = 56.dp).clip(RoundedCornerShape(22.dp))
         .then(if (onClick != null) Modifier.swipeCancelsClick().clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 16.dp),
@@ -168,7 +168,11 @@ internal fun deviceRewindCaption(rewind: LocalRewind): String {
     return listOfNotNull(shortDate(started), recordingDuration(started, rewind.endedAt?.let { Instant.ofEpochMilli(it).toString() })).joinToString(" · ")
 }
 
-internal fun deviceRewindDetail(rewind: LocalRewind): String = if (rewind.unavailable) RewindCopy.UNSYNCED else RewindCopy.QUEUED
+internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
+    !rewind.unavailable -> RewindCopy.QUEUED
+    !rewind.legacyApproved -> appString(R.string.phone_legacy)
+    else -> RewindCopy.UNSYNCED
+}
 
 @Composable private fun DeviceRewindRow(rewind: LocalRewind, retry: () -> Unit, delete: () -> Unit) {
     RewindRow(ImpoIcons.AudioLines, if (rewind.stopped) stringResource(R.string.common_rewind) else stringResource(R.string.rewind_rewind_in_progress),
@@ -197,9 +201,11 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = if (rewind.unavai
     val device by NativeBridge.deviceRewinds.collectAsStateWithLifecycle()
     LaunchedEffect(state.account?.contextScope) { NativeBridge.refreshDeviceRewinds(context) }
     val held = device.rewinds.takeIf { device.accountId != null && device.accountId == state.account?.id && state.activeFamily == null }.orEmpty()
+    val local = rememberPhoneHistory(state)
     val heldRows = held.filter { recording.sessionId == null || it.sessionId != recording.sessionId }
     val heldIds = heldRows.mapTo(mutableSetOf()) { it.sessionId }
     var deleting by remember { mutableStateOf<LocalRewind?>(null) }
+    var retrying by remember(state.account?.contextScope) { mutableStateOf<LocalRewind?>(null) }
     val rows = state.echoSessions.filter { rewindVisible(it) && (!active || it.id != recording.sessionId) && it.id !in heldIds }
     var processing by remember(state.account?.contextScope) { mutableStateOf(state.echoSessions.filter { it.isProcessing }.mapTo(mutableSetOf()) { it.id }) }
     var completed by remember(state.account?.contextScope) { mutableStateOf<String?>(null) }
@@ -209,7 +215,7 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = if (rewind.unavai
     }
     ReviewAfter(completed, busy = state.errors["echoSessions"] != null || state.errors["echoSessionsMore"] != null)
     val days = remember(rows) { rows.groupBy { rewindDayLabel(it.startedAt) }.toList() }
-    val empty = state.echoSessionsLoaded && rows.isEmpty() && !active && heldRows.isEmpty() && state.echoSessionCursor == null
+    val empty = local.items.isEmpty() && state.echoSessionsLoaded && rows.isEmpty() && !active && heldRows.isEmpty() && state.echoSessionCursor == null
     Column(Modifier.fillMaxSize()) {
         if (titled) PageHeader(stringResource(R.string.common_rewind), actions = {
             GlassCircleButton(ImpoIcons.SlidersHorizontal, stringResource(R.string.rewind_rewind_settings), { go("rewind-settings") })
@@ -234,15 +240,17 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = if (rewind.unavai
                         }
                     }
                 }
-                if (active || heldRows.isNotEmpty()) item { Eyebrow(stringResource(R.string.rewind_on_this_device), Modifier.padding(top = 8.dp, bottom = 4.dp)) }
+                if (state.activeFamily == null && !state.familyOnly) item { SyncedAudioEntry(state) }
+                if (active || local.items.isNotEmpty() || heldRows.isNotEmpty()) item { Eyebrow(stringResource(R.string.rewind_on_this_device), Modifier.padding(top = 8.dp, bottom = 4.dp)) }
                 if (active) item {
-                    val openable = recording.sessionId?.takeIf { !recording.queued }
-                    RewindRow(ImpoIcons.AudioLines, stringResource(R.string.rewind_rewind_in_progress), recording.startedAt?.let { shortDate(it.toString()) } ?: stringResource(R.string.rewind_now),
-                        recording.syncStatus ?: stringResource(R.string.rewind_notes_are_written_while_rewind), chevron = openable != null,
-                        onClick = openable?.let { id -> { go("echo-note/$id") } })
+                    RewindRow(ImpoIcons.AudioLines, stringResource(R.string.rewind_rewind_in_progress),
+                        recording.startedAt?.let { shortDate(it.toString()) } ?: stringResource(R.string.rewind_now),
+                        recording.message ?: stringResource(if (recording.isPaused) R.string.rewind_microphone_paused else R.string.phone_recording),
+                        chevron = false)
                 }
+                phoneRows(local)
                 items(heldRows, key = { "device:${it.sessionId}" }) { rewind ->
-                    DeviceRewindRow(rewind, retry = { NativeBridge.retryDeviceRewind(context, rewind.sessionId) }) { deleting = rewind }
+                    DeviceRewindRow(rewind, retry = { retrying = rewind }) { deleting = rewind }
                 }
                 if (empty) item {
                     // iOS: an h2 line and a muted explanation, no icon.
@@ -274,6 +282,16 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = if (rewind.unavai
                 }
             }
         }
+    }
+    retrying?.let { rewind ->
+        AlertDialog(onDismissRequest = { retrying = null }, title = { Text(stringResource(R.string.common_retry)) },
+            text = { Text(appString(R.string.phone_legacy)) },
+            confirmButton = { TextButton({
+                retrying = null
+                if (state.account?.id == device.accountId && state.activeFamily == null)
+                    NativeBridge.retryDeviceRewind(context, rewind.sessionId)
+            }) { Text(appString(R.string.common_retry)) } },
+            dismissButton = { TextButton({ retrying = null }) { Text(appString(R.string.common_cancel)) } })
     }
     deleting?.let { rewind ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text(stringResource(R.string.rewind_session_delete_this_rewind_from_device)) },
@@ -444,7 +462,7 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = if (rewind.unavai
                             val day = runCatching { Instant.parse(session.startedAt).atZone(ZoneId.systemDefault()).format(localePattern("MMMMd")) }.getOrNull()
                             Text(rewindHeaderLine(listOfNotNull(day, span).joinToString(" · "), session.author), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp), color = Muted)
                         }
-                        if (!session.audioAvailable && session.audioRetention == RewindAudio.DELETE) Text(REWIND_AUDIO_NOT_KEPT, style = MaterialTheme.typography.labelMedium, color = Muted, modifier = Modifier.testTag("echo.audio.not-kept"))
+                        if (!session.audioAvailable && session.audioRetention == RewindAudio.DELETE) Text(stringResource(R.string.rewind_audio_choice_audio_not_kept_for_this), style = MaterialTheme.typography.labelMedium, color = Muted, modifier = Modifier.testTag("echo.audio.not-kept"))
                     }
                 }
                 item { EchoPeople(vm, state, session) }
@@ -636,13 +654,13 @@ private const val ENERGY_SAMPLES = 32
                 Icon(ImpoIcons.Menu, null, Modifier.size(14.dp), tint = StripInk)
             }
             Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                .clickable(onClickLabel = stringResource(R.string.rewind_open_live_rewind_notes_in), onClick = open),
+                .clickable(onClickLabel = stringResource(R.string.rewind_start_page_see_all_rewinds), onClick = open),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(28.dp).background(Color(0xFFFAF5E9), CircleShape), contentAlignment = Alignment.Center) { RewindMark(24.dp) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(if (recording.isPaused) stringResource(R.string.rewind_rewind_paused) else stringResource(R.string.common_rewind), fontSize = 14.sp, fontWeight = FontWeight.Medium,
                         lineHeight = 18.sp, color = StripInk)
-                    val status = recording.syncStatus
+                    val status = recording.message
                         ?: if (recording.isPaused) recording.message ?: appString(R.string.rewind_microphone_paused)
                         else recording.startedAt?.let { elapsedTime(it.toString(), now.toString()) } ?: "00:00:00"
                     Text(status, fontSize = 11.sp, lineHeight = 14.sp, color = StripInk.copy(alpha = .78f),

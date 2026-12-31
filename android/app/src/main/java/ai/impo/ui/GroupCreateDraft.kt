@@ -61,6 +61,9 @@ import java.util.UUID
     val typedName: String = "",
     val people: Set<String> = emptySet(),
     val initialPerson: FamilyPerson? = null,
+    val contact: String = "",
+    val region: String? = null,
+    val invited: InviteOutcome? = null,
     val created: Family? = null,
     val requestId: String = UUID.randomUUID().toString().lowercase(),
 ) {

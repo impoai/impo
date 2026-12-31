@@ -48,6 +48,7 @@ import {
   type RewindCue,
 } from "./EchoNoteSession";
 import { RewindPlayerDock, useRewindPlayer } from "./RewindPlayer";
+import { primeRewindAudio } from "./rewind-player";
 import { bridgeError } from "./DesktopRewind";
 
 import { rewindCompletion, rewindVisible } from "./rewind-completion";
@@ -297,7 +298,7 @@ export function EchoNoteList({ open }: { open: (id: string) => void }) {
   return (
     <VStack gap={1} className="rewind-library">
       {!!local.data?.length && <VStack gap={3} className="rewind-day">
-        <Eyebrow>{t("rewind.localTitle")}</Eyebrow>
+        <Eyebrow>{t("localRewind.legacy")}</Eyebrow>
         {local.data.map((item) => <HStack key={item.id} gap={3} vAlign="center" wrap="wrap" data-testid={`echo.local.${item.id}`}>
           <AudioLines className="row-icon" size={20} strokeWidth={1.5} aria-hidden="true" />
           <VStack className="grow" gap={1}>
@@ -306,11 +307,11 @@ export function EchoNoteList({ open }: { open: (id: string) => void }) {
               recordingDuration(new Date(item.startedAt).toISOString(), new Date(item.endedAt).toISOString()),
             ].filter(Boolean).join(" · ")}</small>
             <span className="row-title">{t("app.rewind")}</span>
-            <small className="muted">{t(item.syncing ? "rewind.localSyncing" : item.blocked ? "rewind.localBlocked" : "rewind.localWaiting")}</small>
+            <small className="muted">{t(item.syncing ? "rewind.localSyncing" : item.blocked ? "rewind.localBlocked" : "localRewind.legacyWaiting")}</small>
           </VStack>
-          {bridge?.rewindLocalRetry && <Button label={t("app.retry")} variant="secondary"
-            isLoading={retryingLocal === item.id} isDisabled={item.syncing || !!retryingLocal}
-            onClick={() => void retryLocal(item.id)} />}
+          {bridge?.rewindLocalRetry && <Confirm label={t("localRewind.legacySend")} triggerVariant="secondary"
+            title={t("localRewind.legacySend")} description={t("localRewind.legacyConsent")}
+            isDisabled={item.syncing || !!retryingLocal} action={() => retryLocal(item.id)} />}
           {bridge?.rewindLocalDelete && <Confirm label={t("ui.delete")} title={t("rewind.localDeleteTitle")}
             description={t("rewind.localDeleteDescription")}
             triggerVariant="secondary" isDisabled={item.syncing || retryingLocal === item.id}
@@ -353,7 +354,7 @@ export function EchoNoteList({ open }: { open: (id: string) => void }) {
                       recordedBy(session.author),
                     ].filter(Boolean).join(" · ")}
                     <span className="rewind-row-summary">
-                      {rewindCompletion(session).messages[0] ?? session.summary ?? sessionStatusLabel(session.status)}
+                      {rewindCompletion(session).messages[0] ?? session.summary ?? sessionStatusLabel(session.status, session)}
                     </span>
                     {debug && <span className="rewind-row-summary">{rewindUsageText(session.transcriptionUsage)}</span>}
                   </>
@@ -487,6 +488,7 @@ export function EchoNoteReader({
   const session = useEchoSession(id);
   const query = useQuery({
     queryKey: ["echo-note", id],
+    enabled: !session.isPending && session.data?.session.transcriptionRoute !== "device",
     queryFn: ({ signal }) =>
       api.get<{ note: EchoNote }>(`/echo/notes/${id}`, signal),
     // A note is rewritten in place after a change; a `rewind` notice re-reads it (contracts/sync.md).
@@ -502,7 +504,7 @@ export function EchoNoteReader({
     await cache.invalidateQueries({ queryKey: ["echo-notes"] });
   };
   const current = session.data?.session;
-  const waiting = (!current && !note && (session.isPending || query.isPending))
+  const waiting = (!current && !note && (session.isPending || query.isLoading))
     || (view === "transcript" && session.isPending);
   const waitingForNote = view === "note" && !!current?.noteId && !note && query.isPending;
   const [attempt, setAttempt] = useState(0);
@@ -539,6 +541,10 @@ export function EchoNoteReader({
   const incomplete = !!current && rewindCompletion(current).messages.length > 0;
   const preparing = current?.status === "ended" || current?.status === "summarizing";
   const player = useRewindPlayer(current?.id, !!current?.audioAvailable);
+  const [activeDevicePlayer, setActiveDevicePlayer] = useState<typeof player>();
+  useEffect(() => {
+    if (current?.transcriptionRoute === "device") return () => player?.detach();
+  }, [player, current?.transcriptionRoute]);
   const document = note?.document;
   // Before the Note exists, the live chapters cite the speech so far (contracts/echo-notes.md, Reading while live).
   const liveChapters =
@@ -765,6 +771,21 @@ export function EchoNoteReader({
   const changed = async () => {
     await refreshAll();
   };
+  if (current?.transcriptionRoute === "device")
+    return (
+      <>
+        <TopBar title={t("app.rewind")} onBack={back} trailing={<></>} />
+        <VStack className="page rewind-reader" gap={4}>
+          <h2 className="page-title">{current.title || dateTime(current.startedAt)}</h2>
+          <p role="status">{sessionStatusLabel(current.status, current)}</p>
+          {current.summary && <p style={{ whiteSpace: "pre-wrap" }}>{current.summary}</p>}
+          <p className="muted">{t("localRewind.cloudHint")}</p>
+          {player && player !== activeDevicePlayer && <Button label={t("rewindPlayer.play")} variant="secondary"
+            onClick={() => { primeRewindAudio(); player.attach(); player.cue(Date.parse(current.startedAt)); setActiveDevicePlayer(player); }} />}
+        </VStack>
+        {player && player === activeDevicePlayer && <RewindPlayerDock player={player} timeZone={current.timeZone} />}
+      </>
+    );
   if (editing && current?.speakerLabels)
     return (
       <EchoPersonPage
