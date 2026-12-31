@@ -18,18 +18,16 @@ import kotlinx.serialization.encodeToString
     val localId: String, val segmentId: String, val part: DeviceRewindPart, val text: String?,
 )
 
-private fun PhoneRewindStore.authorize(record: PhoneRewind, summary: Boolean) {
-    check(record.canShare && record.copies.none { it.summary == summary })
-    if (summary) check(record.stage == PhoneStage.READY)
+private fun PhoneRewindStore.authorizeAudio(record: PhoneRewind) {
+    check(record.canShare && record.copies.none { !it.summary })
     val clips = clips(record.id)
     check(clips.size == record.count)
     val volumes = mutableListOf<PhoneCopy>()
     val items = mutableListOf<AuthorizedClip>()
-    var characters = 0
     var first = 0
     fun seal() {
         if (items.isEmpty()) return
-        val volume = PhoneCopy(phoneId(), summary, first, items.size, series = record.summaries.size)
+        val volume = PhoneCopy(phoneId(), false, first, items.size)
         val bytes = ProtocolJson.encodeToString(items.toList()).toByteArray()
         synchronized(PhoneRewindStore.lock) {
             check(current() && read(record.id)?.deleting == false)
@@ -38,26 +36,20 @@ private fun PhoneRewindStore.authorize(record: PhoneRewind, summary: Boolean) {
         volumes += volume
         first += items.size
         items.clear()
-        characters = 0
     }
     for (clip in clips) {
-        val text = if (summary) clip.textFile(record.transcript).readText() else null
-        val length = text?.length ?: 0
-        require(length <= 40_000)
-        if (items.size >= 4000 || characters + length > 900_000) seal()
+        if (items.size >= 4000) seal()
         items += AuthorizedClip(clip.id, phoneId(),
-            DeviceRewindPart(phoneId(), items.size + 1, phoneTime(clip.start), phoneTime(clip.end)), text)
-        characters += length
+            DeviceRewindPart(phoneId(), items.size + 1, phoneTime(clip.start), phoneTime(clip.end)), null)
     }
     seal()
     checkNotNull(change(record.id) { current ->
-        check(current.canShare && current.copies.none { it.summary == summary })
-        if (summary) check(current.transcript == record.transcript && current.stage == PhoneStage.READY)
-        current.copy(copies = current.copies + volumes, audioPartial = summary && current.audioPartial)
+        check(current.canShare && current.copies.none { !it.summary })
+        current.copy(copies = current.copies + volumes, audioPartial = false)
     })
 }
 
-internal enum class PhoneAction { SUMMARY, AUDIO, REMOVE_SUMMARY, REMOVE_AUDIO, DELETE, DELETE_LOCAL, RETRY_CLOUD, RETRY_LOCAL, RESTORE }
+internal enum class PhoneAction { AUDIO, REMOVE_SUMMARY, REMOVE_AUDIO, DELETE, DELETE_LOCAL, RETRY_CLOUD, RETRY_LOCAL, RESTORE }
 
 internal class UnconfirmedPhoneAudio : Exception()
 
@@ -90,35 +82,32 @@ internal suspend fun PhoneRewindStore.act(context: Context, id: String, action: 
             return
         }
         PhoneAction.RESTORE -> {
-            val restored = change(id) {
+            change(id) {
                 check(!it.deleting && !it.work && it.copies.none { copy -> copy.summary })
+                check(!it.incremental)
                 val old = checkNotNull(it.previous)
                 it.copy(language = old.language, revision = old.revision, previous = null,
                     processed = it.count, stage = PhoneStage.READY)
             }
-            if (restored != null && record.transcript != restored.transcript)
-                clips(id).forEach { it.textFile(record.transcript).delete() }
             return
         }
         PhoneAction.RETRY_LOCAL -> {
             check(language in PhoneSpeech.languages)
-            val next = change(id) {
+            change(id) {
                 check(!it.deleting && !it.work && it.copies.none { copy -> copy.summary })
-                val restart = it.language != language || it.stage in setOf(PhoneStage.SILENT, PhoneStage.READY)
-                it.copy(language = language, processed = if (restart) 0 else it.processed,
-                    revision = if (restart) phoneId() else it.revision,
-                    previous = if (it.stage == PhoneStage.READY) it.transcript else it.previous,
+                check(it.stage !in setOf(PhoneStage.SILENT, PhoneStage.READY, PhoneStage.EMPTY))
+                if (language != it.language) check(it.processed == 0 && clips(id).none { clip -> clip.textFile(it.transcript).exists() })
+                it.copy(language = language, revision = if (language != it.language) phoneId() else it.revision,
                     stage = if (it.stage == PhoneStage.REPAIR) PhoneStage.REPAIR else PhoneStage.PENDING)
             }
             PhoneRewindWorker.enqueue(context, account.accountId)
-            if (next != null && record.transcript != next.transcript && record.transcript != next.previous)
-                clips(id).forEach { it.textFile(record.transcript).delete() }
             return
         }
-        PhoneAction.AUDIO, PhoneAction.SUMMARY -> authorize(record, action == PhoneAction.SUMMARY)
+        PhoneAction.AUDIO -> authorizeAudio(record)
         PhoneAction.DELETE, PhoneAction.REMOVE_AUDIO, PhoneAction.REMOVE_SUMMARY -> {
             val delete = action == PhoneAction.DELETE
             val summary = action == PhoneAction.REMOVE_SUMMARY
+            if (delete && record.note != null && id !in policy().removed) removeNote(id)
             val marked = change(id) {
                 it.copy(deleting = it.deleting || delete, copies = it.copies.mapNotNull { copy ->
                     when {

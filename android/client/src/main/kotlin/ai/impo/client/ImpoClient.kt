@@ -837,13 +837,6 @@ class ImpoClient(
             addEncodedPathSegments(path.removePrefix("/"))
         }.build().toString()
     }
-    suspend fun echoSpeakerNames(search: String = ""): List<EchoSpeakerName> = get<EchoSpeakerNamesResponse>(listOf("listening", "speaker-names"), query("q" to search)).names
-    /** `reject` answers "no" to the label's suggestion instead of naming it. */
-    suspend fun nameEchoSpeaker(id: String, speaker: String, name: String?, revision: Int, passRevision: Int, reject: Boolean = false): EchoSession =
-        send<EchoSessionResponse>("PATCH", listOf("listening", "sessions", identifier(id), "speaker-names"), buildJsonObject {
-            put("speaker", speaker); if (reject) put("reject", true) else put("name", name?.let(::JsonPrimitive) ?: JsonNull)
-            put("revision", revision); put("passRevision", passRevision)
-        }).session
     suspend fun vault(): VaultOverview = get(listOf("vault"))
     suspend fun vaultLogin(id: String): VaultLoginDetail = get(listOf("vault", "logins", identifier(id)))
     suspend fun createVaultLogin(id: String, draft: VaultLoginDraft): VaultLogin {
@@ -938,8 +931,6 @@ class ImpoClient(
         return send<SegmentResponse>("PATCH", listOf("listening", "segments", identifier(recordId), "location"), buildJsonObject { put("label", label?.let(::JsonPrimitive) ?: JsonNull) }).segment
     }
     suspend fun deleteEchoRecord(recordId: String) { delete(listOf("listening", "segments", identifier(recordId)), "deleted") }
-    suspend fun reviewEchoSpeakers(recordId: String, review: EchoSpeakerReview): EchoRecord =
-        send<SegmentResponse>("PATCH", listOf("listening", "segments", identifier(recordId), "speakers"), ProtocolJson.encodeToJsonElement(review)).segment
     /**
      * Uploads an image with the [preview] the client made of it (contracts/attachments.md, Images): the preview first, as its own
      * `purpose: "preview"` upload, then the image, whose `complete` names it. A durably staged upload supplies a stable preview ID.
@@ -1009,6 +1000,57 @@ class ImpoClient(
         if (!link.url.startsWith("https://")) throw ProtocolException("Video link is not secure")
         return link
     }
+
+    private val notesPath = listOf("listening", "device-notes")
+
+    suspend fun notesConsent(): DeviceNotesConsent = get(notesPath + "consent")
+
+    suspend fun enableNotes(grantId: String): DeviceNotesConsent =
+        send("POST", notesPath + "consent", buildJsonObject { put("grantId", identifier(grantId)) })
+
+    suspend fun disableNotes(grantId: String) = sendNoContent("DELETE", notesPath + "consent" + identifier(grantId))
+
+    suspend fun registerNote(id: String, grantId: String, start: String, zone: String) {
+        val receipt = send<DeviceNoteReceipt>("POST", notesPath, buildJsonObject {
+            put("sessionId", identifier(id))
+            put("grantId", identifier(grantId))
+            put("source", "phone")
+            put("startedAt", start)
+            put("timeZone", zone)
+        })
+        if (receipt.sessionId != id) throw ProtocolException("Invalid note registration")
+    }
+
+    suspend fun sendNoteParts(id: String, grantId: String, parts: List<DeviceNotePart>) {
+        require(parts.size in 1..64)
+        val receipt = send<DeviceNoteReceipt>("POST", notesPath + identifier(id) + "parts", buildJsonObject {
+            put("grantId", identifier(grantId))
+            put("parts", ProtocolJson.encodeToJsonElement(parts))
+        })
+        if (receipt.sessionId != id || receipt.accepted != parts.map { it.partId })
+            throw ProtocolException("Invalid note part acknowledgment")
+    }
+
+    suspend fun endNote(id: String, grantId: String, end: String, count: Int) {
+        val receipt = send<DeviceNoteReceipt>("POST", notesPath + identifier(id) + "end", buildJsonObject {
+            put("grantId", identifier(grantId))
+            put("endedAt", end)
+            put("lastSequence", count)
+        })
+        if (receipt.sessionId != id) throw ProtocolException("Invalid note completion")
+    }
+
+    suspend fun notesPage(cursor: String? = null): DeviceNotesPage = get(notesPath, query("cursor" to cursor))
+
+    suspend fun deviceNote(id: String): DeviceNote =
+        get<DeviceNoteResponse>(notesPath + identifier(id)).session.also {
+            if (it.sessionId != id) throw ProtocolException("Invalid note identity")
+        }
+
+    suspend fun noteParts(id: String, cursor: String? = null): DeviceNotePartsPage =
+        get(notesPath + identifier(id) + "parts", query("cursor" to cursor))
+
+    suspend fun removeNote(id: String) = sendNoContent("DELETE", notesPath + identifier(id))
 
     suspend fun registerPhoneRewind(sessionId: String, start: String, end: String, zone: String, summary: Boolean): EchoSession =
         echoSessionPost(listOf("listening", "sessions"), buildJsonObject {

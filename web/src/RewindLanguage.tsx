@@ -4,8 +4,8 @@ import { interfaceLanguage, t } from "./i18n/runtime";
 import { Button, ErrorNotice, Loading, Select, VStack } from "./ui";
 import { bridgeError } from "./DesktopRewind";
 
-export function RewindLanguage({ account, locale, choose, disabled }: {
-  account: string; locale: string; choose: (locale: string) => void; disabled: boolean;
+export function RewindLanguage({ account, locale, choose, disabled, locked }: {
+  account: string; locale: string; choose: (locale: string) => void; disabled: boolean; locked?: boolean;
 }) {
   const [data, setData] = useState<RewindLanguages>();
   const [busy, setBusy] = useState(false);
@@ -42,7 +42,7 @@ export function RewindLanguage({ account, locale, choose, disabled }: {
         <Select label={t("localRewind.language")} width="100%" hasSearch={languages.length > 8} value={locale}
           options={[...new Set([locale, ...languages.map(item => item.locale)])].sort()
             .map(value => ({ value, label: label(value) }))}
-          onChange={value => { if (value) choose(value); }} isDisabled={busy || disabled} />
+          onChange={value => { if (value) choose(value); }} isDisabled={busy || disabled || !!locked} />
       )}
       {data && <p className="note-hint" role="status">
         {data.state === "unsupported" || !selected ? t("localRewind.unsupported") :

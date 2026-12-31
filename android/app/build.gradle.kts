@@ -3,6 +3,7 @@ import com.google.gms.googleservices.GoogleServicesTask
 import groovy.json.JsonOutput
 import java.util.Properties
 import java.net.URI
+import java.util.zip.ZipFile
 import java.security.KeyStore
 import java.security.MessageDigest
 
@@ -21,8 +22,8 @@ val releaseApiUrl = config("impo.release.apiUrl").ifBlank { config("impo.apiUrl"
 val releaseClerkKey = config("impo.release.clerkKey").ifBlank { config("impo.clerkKey") }
 val signingFile = rootProject.file(config("impo.signingProperties").ifBlank { "../.local/android/release/signing.properties" })
 val signing = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
-val releaseVersionCode = config("impo.versionCode").ifBlank { "314" }.toInt()
-val releaseVersionName = config("impo.versionName").ifBlank { "0.1.312" }
+val releaseVersionCode = config("impo.versionCode").ifBlank { "315" }.toInt()
+val releaseVersionName = config("impo.versionName").ifBlank { "0.1.313" }
 val gameRuntime = rootProject.file("../vendor/game-runtime")
 val gameAssets = tasks.register<Sync>("copyGameRuntime") {
     from(File(gameRuntime, "minigames")) { exclude("gnm/**") }
@@ -30,6 +31,40 @@ val gameAssets = tasks.register<Sync>("copyGameRuntime") {
     from(listOf(File(gameRuntime, "minigames/gnm/basis.bin"), File(gameRuntime, "web/gnm/LICENSE-APACHE.txt"))) { into("gnm") }
     into(layout.buildDirectory.dir("generated/game-runtime/minigames"))
 }
+// Native decoder only. The user installs language packs separately on the device.
+val tinyASR = rootProject.file("../scripts/client/rewind-asr")
+val tinyDigest = "45d97b79e331297ce45ed2db14cf2ee7d0c56a68eb640ab2545ff9d3ec24627a"
+val tinyJni = layout.buildDirectory.dir("generated/tinyasr/jni")
+val prepareTiny = tasks.register("prepareTinyASR") {
+    val archive = rootProject.file("../.local/vendor/tinyasr/$tinyDigest.zip")
+    inputs.property("sha256", tinyDigest)
+    outputs.dir(tinyJni)
+    doLast {
+        fun valid(file: File) = file.isFile && file.length() <= 8_000_000 &&
+            MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) } == tinyDigest
+        if (!valid(archive)) {
+            archive.parentFile.mkdirs()
+            val tmp = File.createTempFile("download", ".tmp", archive.parentFile)
+            try {
+                val url = URI("https://deps.impo.ai/rewind/tinyasr/v1/$tinyDigest/android.zip").toURL()
+                val connection = url.openConnection().apply { connectTimeout = 30_000; readTimeout = 120_000 }
+                connection.getInputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                check(valid(tmp)) { "Invalid TinyASR archive" }
+                check(tmp.renameTo(archive) || valid(archive))
+            } finally { tmp.delete() }
+        }
+        ZipFile(archive).use { zip ->
+            for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")) {
+                val target = File(tinyJni.get().asFile, "$abi/libimpotiny.so")
+                target.parentFile.mkdirs()
+                zip.getInputStream(zip.getEntry("libs/$abi/libimpotiny.so")).use { input ->
+                    target.outputStream().use { input.copyTo(it) }
+                }
+            }
+        }
+    }
+}
+
 // Where a release build goes: "apk" (impo.ai, checks impo.ai for updates) or "play" (asks Google Play for updates).
 val distribution = config("impo.distribution")
 require(distribution in setOf("", "apk", "play")) { "impo.distribution must be apk or play" }
@@ -108,6 +143,9 @@ android {
         java.srcDir("src/$channel/java"); res.srcDir("src/$channel/res")
         java.srcDir(File(gameRuntime, "android/ai/impo/minigames"))
         assets.srcDir(layout.buildDirectory.dir("generated/game-runtime"))
+        assets.srcDir(File(tinyASR, "Notices"))
+        assets.srcDir(File(tinyASR, "Sources/RewindASR/Resources"))
+        jniLibs.srcDir(tinyJni)
     }
     sourceSets.getByName("test").java.srcDir("src/test${channel.replaceFirstChar { it.uppercase() }}/java")
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -115,7 +153,7 @@ android {
     packaging { resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/LICENSE.md", "META-INF/LICENSE-notice.md") }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
-tasks.named("preBuild") { dependsOn(gameAssets) }
+tasks.named("preBuild") { dependsOn(gameAssets, prepareTiny) }
 val firebaseConfigs = listOf("debug", "release").associateWith { variant ->
     val appId = config(if (variant == "debug") "impo.firebase.debug.appId" else "impo.firebase.appId")
     val output = layout.projectDirectory.file("src/$variant/google-services.json")

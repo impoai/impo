@@ -21,7 +21,6 @@ import java.time.Instant
     val audioRetention: String? = null,
     /** True while [ImpoClient.echoSessionAudio] has audio to play; false from an older server. */
     val audioAvailable: Boolean = false,
-    /** True while [retryEchoSession] can transcribe or summarize again; false from an older server. */
     val canRetry: Boolean = false,
     val transcriptionRoute: String? = null,
     val deviceSummary: Boolean = false,
@@ -30,8 +29,6 @@ import java.time.Instant
 @Serializable data class EchoSessionPage(val sessions: List<EchoSession>, val nextCursor: String? = null)
 @Serializable data class EchoSessionLive(val chapters: List<EchoNoteChapter> = emptyList(), val transcription: List<EchoNoteSource> = emptyList(), val coveredUntil: String? = null, val watermark: String? = null)
 @Serializable data class EchoSessionSpeakers(val status: String, val count: Int? = null, val fallbackReason: String? = null)
-@Serializable data class EchoSpeakerName(val id: String, val name: String)
-@Serializable data class EchoSpeakerNamesResponse(val names: List<EchoSpeakerName>)
 /** `suggestion`: a name the model read in the conversation for an unnamed label; only a person's choice names it (contracts/echo-speaker-names.md, Suggestions). */
 @Serializable data class EchoSpeakerLabel(val speaker: String, val nameId: String? = null, val name: String? = null, val displayName: String? = null, val sample: String = "",
     val suggestion: EchoSpeakerSuggestion? = null)
@@ -84,9 +81,6 @@ suspend fun ImpoClient.startEchoSession(id: String, startedAt: Instant, plannedE
 
 suspend fun ImpoClient.endEchoSession(id: String, endedAt: Instant, reason: EchoSessionEndReason): EchoSession =
     echoSessionPost(listOf("listening", "sessions", id, "end"), buildJsonObject { put("endedAt", wireTimestamp(endedAt)); put("reason", reason.wire) })
-
-/** Starts the unfinished transcription and the summary again. Send it only while [EchoSession.canRetry]; 409 `nothing_to_retry` when that changed. */
-suspend fun ImpoClient.retryEchoSession(id: String): EchoSession = echoSessionPost(listOf("listening", "sessions", id, "retry"), buildJsonObject {})
 
 /** Every field has a default, so a server that stops sending one (the speaker pass is gone) still decodes. */
 @Serializable data class RewindTranscriptionUsage(

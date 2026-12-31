@@ -10,6 +10,7 @@ import { useDesktopConnection } from "./Desktop";
 import { useSwitchSpace } from "./FamilyContext";
 import { rewindShortcutAction } from "./rewind-controls";
 import { RewindLanguage } from "./RewindLanguage";
+import { NoteSettings } from "./DeviceNotes";
 import { usePageWork } from "./page-activity";
 import { useSession } from "./session";
 import {
@@ -88,10 +89,11 @@ function RewindStartForm({
   const [locale, setLocale] = useState(memory.locale ?? interfaceLanguage());
   const [submitting, setSubmitting] = useState(false);
   const busy = submitting || state.status !== "idle";
+  const enabling = state.noteAccess?.enabling && state.noteAccess.availability === "ready";
   const [error, setError] = useState<unknown>();
   const needsScreen = state.permissions.screen !== "granted" && state.status === "idle";
   async function start() {
-    if (busy || started.current) return;
+    if (busy || enabling || started.current) return;
     started.current = true;
     const current = pageWork();
     setSubmitting(true);
@@ -150,6 +152,7 @@ function RewindStartForm({
           {rewindLengthCaption()}
         </small>
       </VStack>
+      <NoteSettings start />
       <RewindLanguage account={account} locale={locale} choose={setLocale} disabled={busy} />
       {state.permissions.microphone !== "granted" && <VStack gap={2}>
         <p className="note-hint">{t("localRewind.microphone")}</p>
@@ -194,6 +197,7 @@ function RewindStartForm({
           width="100%"
           icon={<RewindMark />}
           isLoading={busy}
+          isDisabled={enabling}
           data-testid={firstTime ? "listening.agree" : "echo.confirm"}
           onClick={() => void start()}
         />

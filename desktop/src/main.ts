@@ -546,13 +546,13 @@ function registerIPC() {
   recording('state', () => rewind.refresh());
   recording('languages', input => rewind.languages(input));
   recording('history', input => rewind.history(input));
+  recording('notes', input => rewind.notes(input));
   recording('read', input => rewind.read(input));
   recording('removed', input => rewind.removed(input));
   recording('timeline', input => rewind.timeline(input));
   recording('play', input => rewind.play(input));
   recording('change', input => rewind.change(input));
   recording('local-list', scope => rewind.legacy.localRecordings(scope));
-  recording('local-retry', scope => rewind.legacy.retryLocal(scope));
   recording('local-delete', scope => rewind.legacy.deleteLocal(scope));
 }
 async function bundledUI() {

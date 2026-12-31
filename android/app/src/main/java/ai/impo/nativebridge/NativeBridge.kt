@@ -36,6 +36,7 @@ data class EchoRecordingState(
     val queued: Boolean = false,
     val offline: Boolean = false,
     val inputSilenced: Boolean = false,
+    internal val notesGrant: String? = null,
 ) {
     val isRecording get() = status == "recording"; val isPaused get() = status == "paused"
     val isStarting get() = status == "starting"; val isStopping get() = status == "stopping"
@@ -66,6 +67,7 @@ object NativeBridge {
     fun install(context: Context, accountProvider: () -> NativeAccount?) {
         provider = accountProvider
         val application = context.applicationContext
+        TinySpeech.attach(application)
         scope.launch {
             runCatching { EchoUploadWorker.retireMaintenance(application) }
             runCatching { EchoBatchStore.purge(audioRoot(application)) }
@@ -83,6 +85,7 @@ object NativeBridge {
         EchoRecordingService.finishForDeletion(accountId)
         PhoneRewindWorker.cancel(context, accountId)
         PhoneCloudWorker.cancel(context, accountId)
+        PhoneNotesWorker.cancel(context, accountId)
         withContext(Dispatchers.IO) { PhoneRewindStore.erase(context, accountId) }
         EchoUploadWorker.deleteAccountFiles(context, accountId)
         preferences(context).edit().apply {
@@ -195,6 +198,7 @@ object NativeBridge {
             current ?: return@launch
             val phone = PhoneRewindStore(application, current)
             val records = phone.refresh()
+            PhoneNotesWorker.enqueue(phone, append = true)
             if (records.any { it.work || it.deleting || it.stage == PhoneStage.CAPTURING || it.stage == PhoneStage.REPAIR })
                 PhoneRewindWorker.enqueue(application, current.accountId)
             if (phone.audioDeletes().isNotEmpty() || records.any { row -> row.copies.any { it.pending } })
@@ -214,7 +218,7 @@ object NativeBridge {
         mutableRecording.update { if (it.canStart) EchoRecordingState(message = appString(R.string.phone_start_retry)) else it }
     }
 
-    fun startEcho(context: Context, accountId: String, lengthSeconds: Long, language: String) {
+    fun startEcho(context: Context, accountId: String, lengthSeconds: Long, language: String, notesGrant: String?) {
         val before = recording.value
         if (!before.canStart) return
         val capturedAccount = accountFor(accountId)
@@ -233,7 +237,7 @@ object NativeBridge {
             mutableRecording.update { it.copy(message = appString(R.string.native_bridge_finish_voice_input_before_starting)) }
             return
         }
-        val starting = EchoRecordingState(status = "starting", sessionId = phoneId())
+        val starting = EchoRecordingState(status = "starting", sessionId = phoneId(), notesGrant = notesGrant)
         if (!mutableRecording.compareAndSet(before, starting)) return
         runCatching {
             val intent = Intent(context, EchoRecordingService::class.java).setAction(EchoRecordingService.ACTION_START)
@@ -247,10 +251,11 @@ object NativeBridge {
             mutableRecording.compareAndSet(starting, EchoRecordingState(message = appString(R.string.native_bridge_couldnt_start_the_microphone_close)))
         }
     }
-    internal suspend fun withdrawSummaries(context: Context) = withContext(Dispatchers.IO) {
-        val current = account() ?: return@withContext
+    internal suspend fun withdrawSummaries(context: Context, current: NativeAccount) = withContext(Dispatchers.IO) {
+        if (account() !== current) return@withContext
         PhoneCloudWorker.cancel(context, current.accountId)
         val store = PhoneRewindStore(context, current)
+        store.chooseNotes(false)
         val rows = store.refresh()
         for (row in rows) {
             if (!row.deleting && row.copies.any { it.summary && !it.removing })

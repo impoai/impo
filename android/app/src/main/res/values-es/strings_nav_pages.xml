@@ -23,7 +23,6 @@
     <string name="message_trace_not_sent">No se envió a Rebyte · %1$s</string>
     <string name="vault_sign_in_message">Guardé mi inicio de sesión de %1$s. Inicia sesión, por favor.</string>
     <string name="rewind_usage_confirmed">Audio de transcripción: %1$s min confirmados (%2$s%3$d solicitudes, incluidos los reintentos)</string>
-    <string name="rewind_usage_earlier">"%1$s de transcripción + %2$s de la pasada anterior de hablantes; "</string>
     <string name="rewind_usage_partial">Historial parcial</string>
     <string name="rewind_usage_unconfirmed">%1$s min sin confirmar (%2$d solicitudes)</string>
     <string name="rewind_usage_unmeasured">%1$d solicitudes con duración de audio desconocida</string>

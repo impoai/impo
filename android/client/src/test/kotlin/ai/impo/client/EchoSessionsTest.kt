@@ -80,16 +80,9 @@ class EchoSessionsTest {
             assertEquals("Alex", session.transcription!!.single().speakerName)
             assertEquals(listOf("batch"), session.failedBatchIds)
             assertEquals(true, session.transcriptionIncomplete)
-            server.takeRequest()
-            server.enqueue(MockResponse().setBody(body))
-            client.nameEchoSpeaker("session", "S0", null, 4, 2)
-            val request = server.takeRequest()
-            assertEquals("PATCH", request.method)
-            assertEquals("/api/v1/listening/sessions/session/speaker-names", request.path)
-            val mutation = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-            assertEquals(JsonNull, mutation["name"])
-            assertEquals(4, mutation["revision"]!!.jsonPrimitive.int)
-            assertEquals(2, mutation["passRevision"]!!.jsonPrimitive.int)
+            assertEquals("GET", server.takeRequest().method)
+            assertEquals(4, session.speakerLabels?.revision)
+            assertEquals(2, session.speakerLabels?.passRevision)
         }
     }
 

@@ -31,9 +31,8 @@ internal fun vaultSignInMessage(website: String): String = appString(R.string.va
 internal val RewindTranscriptionUsage.displayText: String get() {
     if (coverage == "unavailable") return appString(R.string.rewind_transcription_audio_unavailable_for_this)
     fun minutes(value: Long) = "%.2f".format(Locale.ROOT, value / 60_000.0)
-    val earlier = if (speakerMilliseconds > 0) appString(R.string.rewind_usage_earlier, minutes(realtimeMilliseconds), minutes(speakerMilliseconds)) else ""
     return buildList {
-        add(appString(R.string.rewind_usage_confirmed, minutes(confirmedMilliseconds), earlier, confirmedRequests))
+        add(appString(R.string.rewind_usage_confirmed, minutes(confirmedMilliseconds), "", confirmedRequests))
         if (coverage == "partial") add(appString(R.string.rewind_usage_partial))
         if (unconfirmedRequests > 0) add(appString(R.string.rewind_usage_unconfirmed, minutes(unconfirmedMilliseconds), unconfirmedRequests))
         if (unmeasuredRequests > 0) add(appString(R.string.rewind_usage_unmeasured, unmeasuredRequests))

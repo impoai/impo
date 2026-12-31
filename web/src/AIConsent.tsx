@@ -124,6 +124,7 @@ export function AIConsentGate({ settings }: { settings: (close: () => void) => R
 
 /** Settings > Privacy & AI data: the account's choice, the disclosure, and Allow or Withdraw. */
 export function AIDataSharingSetting() {
+  const { account } = useSession();
   const profile = usePersonalProfile();
   const setConsent = useSetAIConsent();
   const [busy, setBusy] = useState(false);
@@ -159,6 +160,7 @@ export function AIDataSharingSetting() {
           triggerVariant="secondary"
           action={async () => {
             if (!window.impoDesktop?.rewindHistory) await window.impoDesktop?.rewindStop().catch(() => undefined);
+            else await window.impoDesktop.rewindNotes?.({ account, action: "disable" }).catch(() => undefined);
             await setConsent(false);
           }}
         />

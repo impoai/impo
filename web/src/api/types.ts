@@ -58,6 +58,7 @@ export interface Profile {
   linksPrompted?: boolean;
   /** The account agreed to the AI data disclosure (contracts/client-protocol.md, AI data consent); missing on older servers. */
   aiConsent?: boolean;
+  deviceNotes?: boolean;
   speechInput?: SpeechInput;
   rewindAudio?: RewindAudioChoice | null;
   /** The city the user chose or a device reported; used while current. */

@@ -62,21 +62,25 @@ internal data class PhoneRewind(
     val audioPartial: Boolean = false,
     val revision: String? = null,
     val previous: PhoneTranscript? = null,
+    val incremental: Boolean = false,
+    val note: PhoneNote? = null,
+    val liveStage: PhoneStage? = null,
 ) {
     val transcript get() = PhoneTranscript(language, revision)
     val work get() = stage == PhoneStage.PENDING || stage == PhoneStage.RUNNING
     val canShare get() = !deleting && end != null && count > 0 && stage != PhoneStage.REPAIR
-    val canKeepSyncedAudio get() = canShare && !work && !audioPartial &&
+    val canKeepSyncedAudio get() = canShare && !work && !audioPartial && (note == null || note.ended || note.stopped) &&
         copies.all { !it.summary && it.stage == CopyStage.SYNCED } && copies.sumOf { it.count } == count
 }
 
 internal data class PhoneShelf(val owner: String? = null, val items: List<PhoneRewind> = emptyList(), val error: Boolean = false,
-    val pendingAudioDeletes: Set<String> = emptySet())
+    val pendingAudioDeletes: Set<String> = emptySet(), val notes: NotePolicy = NotePolicy())
 internal fun phoneTime(ms: Long) = wireTimestamp(Instant.ofEpochMilli(ms))
 internal fun phoneId() = UUID.randomUUID().toString()
 private fun checkedId(id: String) = id.also { require(UUID.fromString(it).toString() == it) }
 
 internal data class PhoneClip(val id: String, val start: Long, val end: Long, val file: File) {
+    val missing get() = file.extension == "gap"
     val mime get() = if (file.extension == "m4a") "audio/mp4" else "audio/wav"
     fun textFile(transcript: PhoneTranscript): File {
         require(transcript.language in PhoneSpeech.languages)
@@ -87,7 +91,19 @@ internal data class PhoneClip(val id: String, val start: Long, val end: Long, va
 }
 
 internal class PhoneRewindStore(context: Context, val account: NativeAccount) {
+    val application = context.applicationContext
     private val root = File(File(context.noBackupFilesDir, "phone-rewinds"), sha256(account.accountId.toByteArray()))
+    private val preferences = File(root, "notes.json")
+    fun policy(): NotePolicy = if (preferences.exists()) ProtocolJson.decodeFromString<NotePolicy>(preferences.readText()) else NotePolicy()
+
+    fun updatePolicy(transform: (NotePolicy) -> NotePolicy): NotePolicy = synchronized(lock) {
+        check(current())
+        val old = policy()
+        val next = transform(old)
+        if (old != next) atomicWrite(preferences, ProtocolJson.encodeToString(next).toByteArray())
+        if (current() && shelf.value.owner == account.accountId) shelf.value = shelf.value.copy(notes = next)
+        next
+    }
     private fun folder(id: String) = File(root, checkedId(id))
     fun data(id: String) = File(folder(id), "data")
     fun summary(id: String, volume: String) = File(data(id), checkedId(volume) + ".summary")
@@ -135,7 +151,8 @@ internal class PhoneRewindStore(context: Context, val account: NativeAccount) {
                 if (it == null && File(dir, "data").listFiles()?.isNotEmpty() == true) error = true
             }
         }.sortedByDescending { it.start }
-        if (current()) shelf.value = PhoneShelf(account.accountId, items, error || root.exists() && !root.canRead(), audioDeletes())
+        val notes = runCatching { policy() }.onFailure { error = true }.getOrDefault(NotePolicy())
+        if (current()) shelf.value = PhoneShelf(account.accountId, items, error || root.exists() && !root.canRead(), audioDeletes(), notes)
         items
     }
 
@@ -173,16 +190,23 @@ internal class PhoneRewindStore(context: Context, val account: NativeAccount) {
         refresh()
     }
 
-    fun open(id: String, language: String, start: Long): PhoneCapture = synchronized(lock) {
+    fun open(id: String, language: String, start: Long, requestedGrant: String?): PhoneCapture = synchronized(lock) {
         check(current() && language in PhoneSpeech.languages)
         check(root.isDirectory || root.mkdirs())
         check(root.usableSpace > RESERVE)
         val zone = java.util.TimeZone.getDefault().id.takeIf { it in java.time.ZoneId.getAvailableZoneIds() } ?: "UTC"
-        val record = PhoneRewind(id, start, zone, language)
+        val grant = requestedGrant?.takeIf { runCatching { policy().grant }.onFailure { reportStorageFailure() }.getOrNull() == it }
+        val record = PhoneRewind(id, start, zone, language, incremental = true, note = grant?.let { PhoneNote(it) })
         check(data(id).mkdirs())
         save(record)
         active += id
-        PhoneCapture(data(id), record)
+        publish(record)
+        PhoneCapture(data(id), record) {
+            val saved = change(id) { row ->
+                if (row.stage == PhoneStage.CAPTURING) row.copy(count = row.count + 1) else row
+            }
+            if (saved != null) PhoneRewindWorker.live(this, id)
+        }
     }
 
     fun finish(id: String, end: Long, reason: RewindStop, gap: Boolean) = synchronized(lock) {
@@ -192,12 +216,13 @@ internal class PhoneRewindStore(context: Context, val account: NativeAccount) {
             stage = PhoneStage.REPAIR, hadGap = gap)
         save(done)
         publish(done)
+        if (done.note?.upload == true && current()) PhoneNotesWorker.enqueue(this, append = true)
     }
 
     fun interrupted(id: String): Boolean = synchronized(lock) { id !in active }
 
-    fun clips(id: String): List<PhoneClip> = checkNotNull(data(id).listFiles())
-        .filter { it.extension == "m4a" || it.extension == "wav" }.map { file ->
+    fun clips(id: String, includeGaps: Boolean = false): List<PhoneClip> = checkNotNull(data(id).listFiles())
+        .filter { it.extension == "m4a" || it.extension == "wav" || includeGaps && it.extension == "gap" }.map { file ->
             val (time, key, duration) = file.nameWithoutExtension.split('_')
             val start = time.toLong()
             PhoneClip(checkedId(key), start, start + duration.toLong(), file)
@@ -217,16 +242,17 @@ internal class PhoneRewindStore(context: Context, val account: NativeAccount) {
             if (!current()) return null
             try { sealPcm(raw) } catch (_: Exception) { incomplete = true }
         }
-        val parts = clips(id)
-        val end = maxOf(before.end ?: 0, parts.lastOrNull()?.end ?: 0, before.start + 1)
+        val parts = clips(id, includeGaps = true)
+        val audioCount = parts.count { !it.missing }
+        val end = maxOf(before.end ?: 0, parts.maxOfOrNull { it.end } ?: 0, before.start + 1)
         return change(id) { record ->
             if (record.deleting || record.stage != before.stage) record
             else record.copy(end = end, stoppedBy = record.stoppedBy ?: RewindStop.DESTROYED.name,
                 stage = when {
                     incomplete -> PhoneStage.REPAIR
-                    parts.isEmpty() -> PhoneStage.EMPTY
+                    audioCount == 0 -> PhoneStage.EMPTY
                     else -> PhoneStage.PENDING
-                }, count = parts.size)
+                }, count = audioCount, hadGap = record.hadGap || audioCount < parts.size)
         }
     }
 
@@ -254,7 +280,7 @@ internal class PhoneRewindStore(context: Context, val account: NativeAccount) {
     }
 }
 
-internal class PhoneCapture(private val dir: File, val record: PhoneRewind) {
+internal class PhoneCapture(private val dir: File, val record: PhoneRewind, onSealed: () -> Unit) {
     private var raw: File? = null
     private var output: FileOutputStream? = null
     private var samples = 0
@@ -264,14 +290,39 @@ internal class PhoneCapture(private val dir: File, val record: PhoneRewind) {
     private val queue = Channel<File>(Channel.UNLIMITED)
     private val encoder = NativeBridge.scope.launch {
         for (file in queue) {
-            try { sealPcm(file) } catch (_: Exception) { }
+            try {
+                val audio = file.length() >= 2
+                sealPcm(file)
+                if (audio) onSealed()
+            } catch (_: Exception) { }
         }
     }
     @Volatile var failure: RewindStop? = null
     @Volatile var gap = false
+        private set
+    private var mutedSamples = 0L
+
+    fun silenced(size: Int) {
+        gap = true
+        if (mutedSamples == 0L) {
+            cut()
+            nextMs = maxOf(nextMs, System.currentTimeMillis() - size / 16)
+        }
+        mutedSamples += size
+    }
+
+    private fun endGap() {
+        if (mutedSamples == 0L) return
+        val duration = (mutedSamples + 15) / 16
+        val marker = File(dir, "${nextMs}_${phoneId()}_$duration.gap")
+        atomicWrite(marker, byteArrayOf())
+        nextMs += duration
+        mutedSamples = 0L
+    }
 
     fun write(frame: ShortArray, size: Int) {
         if (output == null) {
+            endGap()
             check(dir.usableSpace > PhoneRewindStore.RESERVE)
             val start = maxOf(nextMs, System.currentTimeMillis() - size / 16)
             raw = File(dir, "${start}_${phoneId()}.pcm")
@@ -293,6 +344,7 @@ internal class PhoneCapture(private val dir: File, val record: PhoneRewind) {
     }
 
     fun cut() {
+        endGap()
         val file = output ?: return
         output = null
         try { file.use { it.fd.sync() } }

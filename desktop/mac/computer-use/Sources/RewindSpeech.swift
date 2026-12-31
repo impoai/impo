@@ -3,22 +3,34 @@ import Speech
 
 enum RewindSpeech {
     static func handle(_ body: [String: Any]) async -> HTTPResponse {
-        guard #available(macOS 26.0, *), SpeechTranscriber.isAvailable else {
-            return HTTPResponse(status: 200, body: ["state": "unsupported"])
-        }
         do {
             let operation = body["operation"] as? String
+            var languages = [String]()
+            var installed = Set<String>()
+            if #available(macOS 26.0, *), SpeechTranscriber.isAvailable {
+                languages = await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }
+                installed = Set(await SpeechTranscriber.installedLocales.map { $0.identifier(.bcp47) })
+            }
+            let supported = TinySpeech.addingLanguages(to: languages)
             if operation == "languages" {
-                let locales = await SpeechTranscriber.supportedLocales
-                let installed = await SpeechTranscriber.installedLocales
+                var options = [[String: Any]]()
+                for name in supported {
+                    let ready = installed.contains(name) ? true : await TinySpeech.shared.installed(name)
+                    options.append(["locale": name, "installed": ready])
+                }
                 return HTTPResponse(status: 200, body: [
-                    "state": "ready",
-                    "languages": locales.map { ["locale": $0.identifier(.bcp47), "installed": installed.contains($0)] as [String: Any] }
+                    "state": options.isEmpty ? "unsupported" : "ready", "languages": options
                 ])
             }
-            guard let name = body["locale"] as? String,
-                  let locale = await SpeechTranscriber.supportedLocales.first(where: { $0.identifier(.bcp47) == name })
-            else { return HTTPResponse(status: 200, body: ["state": "unsupported"]) }
+            guard let name = body["locale"] as? String else { throw RewindFiles.Failure.invalid }
+            if !languages.contains(name) {
+                return try await tiny(body, operation: operation, language: name)
+            }
+            if !installed.contains(name), await TinySpeech.shared.installed(name) {
+                return try await tiny(body, operation: operation, language: name)
+            }
+            guard #available(macOS 26.0, *) else { return HTTPResponse(status: 200, body: ["state": "unsupported"]) }
+            let locale = Locale(identifier: name)
             let module = SpeechTranscriber(locale: locale, preset: .transcription)
             if operation == "install", let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
                 try await request.downloadAndInstall()
@@ -44,5 +56,20 @@ enum RewindSpeech {
         } catch {
             return HTTPResponse(status: 200, body: ["state": "failed"])
         }
+    }
+
+    private static func tiny(_ body: [String: Any], operation: String?, language: String) async throws -> HTTPResponse {
+        guard TinySpeech.supports(language) else { return HTTPResponse(status: 200, body: ["state": "unsupported"]) }
+        if operation == "install" {
+            try await TinySpeech.shared.install(language)
+            return HTTPResponse(status: 200, body: ["state": "ready"])
+        }
+        guard operation == "transcribe", let path = body["part"] as? String else { throw RewindFiles.Failure.invalid }
+        guard await TinySpeech.shared.installed(language) else {
+            return HTTPResponse(status: 200, body: ["state": "missing"])
+        }
+        let text = try await TinySpeech.shared.transcribe(RewindFiles.audio(path), language: language)
+        let lines = text.map { ["startMs": $0.startMs, "endMs": $0.endMs, "text": $0.text] as [String: Any] }
+        return HTTPResponse(status: 200, body: ["state": "ready", "lines": lines])
     }
 }

@@ -541,7 +541,7 @@ private data class TimelineRow(val key: String, val date: String? = null, val re
                 val record = state.records[row.recordId]
                 if (record != null) PaperCard(Modifier.fillMaxWidth().clickable { go("echo/${record.id}") }.testTag("echo.${record.id}")) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Text(shortDate(record.startedAt), color = Muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f)); StatusLine(humanStatus(record.status), attention = record.status == "failed") }
-                    Text(record.transcript.ifBlank { when (record.status) { "failed" -> appString(R.string.library_couldnt_transcribe_this_rewind); "transcribed" -> appString(R.string.library_no_speech_was_detected); "pending" -> appString(R.string.library_queued_for_transcription); else -> appString(R.string.library_transcribing) } }, maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp), color = Ink)
+                    Text(record.readableTranscript.ifBlank { when (record.status) { "failed" -> appString(R.string.library_couldnt_transcribe_this_rewind); "transcribed" -> appString(R.string.library_no_speech_was_detected); "pending" -> appString(R.string.library_queued_for_transcription); else -> appString(R.string.library_transcribing) } }, maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp), color = Ink)
                     record.location?.let { location -> val place = location.label ?: location.spans.firstOrNull()?.let { listOfNotNull(it.district, it.city).joinToString(", ") }; if (!place.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Icon(ImpoIcons.MapPin, null, Modifier.size(14.dp), tint = QuietIcon); Text(place, style = MaterialTheme.typography.labelMedium, color = Muted) } }
                 } else if (row.recordId in state.recordErrors) ErrorNotice(appString(R.string.library_couldnt_open_this_part_of)) { vm.hydrate(listOf(row.recordId!!), retry = true) }
                 else PaperCard(Modifier.fillMaxWidth()) { Text(appString(R.string.library_loading_rewind), color = Muted) }
@@ -568,17 +568,14 @@ private data class TimelineRow(val key: String, val date: String? = null, val re
 
 @Composable fun EchoDetailScreen(vm: AppViewModel, state: AppState, id: String, back: () -> Unit) {
     var deleting by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
     val record = state.selectedRecord?.takeIf { it.id == id }
-    var label by rememberSaveable(id) { mutableStateOf("") }
-    val saving = editing && "record" in state.busy
     Column(Modifier.fillMaxSize()) {
         PageHeader(appString(R.string.common_rewind), back = back, actions = {
             GlassCircleButton(ImpoIcons.RefreshCw, appString(R.string.library_refresh_rewind), { vm.openRecord(id) })
             GlassCircleButton(ImpoIcons.Trash2, appString(R.string.library_delete_rewind), { deleting = true }, enabled = record != null)
         })
         BusyLine("record" in state.busy)
-        if (!editing) ErrorNotice(state.errors["record"], { vm.openRecord(id) })
+        ErrorNotice(state.errors["record"], { vm.openRecord(id) })
         if (record != null) Column(Modifier.fillMaxWidth().frostedScrollEdges().verticalScroll(rememberScrollState()).padding(start = RewindInset, end = RewindInset, top = 18.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(RewindGap)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(shortDate(record.startedAt), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
@@ -586,34 +583,17 @@ private data class TimelineRow(val key: String, val date: String? = null, val re
                     style = MaterialTheme.typography.bodyMedium, color = Muted)
             }
             FormDivider()
-            OriginalRewindLocation(record.location, enabled = "record" !in state.busy) {
-                vm.dismissError("record")
-                label = record.location?.label.orEmpty()
-                editing = true
-            }
-            EchoSpeakerTranscript(vm, state, record)
-            if (record.transcript.isBlank() && record.utterances.isEmpty()) Text(when (record.status) { "transcribed" -> appString(R.string.library_no_speech_was_detected); "failed" -> appString(R.string.library_couldnt_transcribe_this_rewind); "pending" -> appString(R.string.library_queued_for_transcription); else -> appString(R.string.library_transcribing) }, color = Muted)
+            if (record.location != null) OriginalRewindLocation(record.location)
+            val text = record.readableTranscript
+            if (text.isNotBlank()) SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)) }
+            if (text.isBlank()) Text(when (record.status) { "transcribed" -> appString(R.string.library_no_speech_was_detected); "failed" -> appString(R.string.library_couldnt_transcribe_this_rewind); "pending" -> appString(R.string.library_queued_for_transcription); else -> appString(R.string.library_transcribing) }, color = Muted)
             record.error?.let { ErrorNotice(it.message) }
         }
-    }
-    if (editing) RewindPageDialog(appString(R.string.library_location_label), { editing = false }, dismissEnabled = !saving) {
-        RewindField(label, { label = it.take(80) }, label = appString(R.string.parity_your_location_label),
-            placeholder = appString(R.string.library_home_office_or_another_place), modifier = Modifier.testTag("echo.label.input"), enabled = !saving)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val home = appString(R.string.common_home)
-            val office = appString(R.string.library_office)
-            RewindChoiceChip(home, label == home, { if (!saving) label = home })
-            RewindChoiceChip(office, label == office, { if (!saving) label = office })
-        }
-        Text(appString(R.string.library_this_is_your_annotation_device), color = Muted, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
-        ErrorNotice(state.errors["record"])
-        PrimaryCapsule(appString(if (saving) R.string.common_saving else R.string.common_save),
-            { vm.labelRecord(id, label.trim().ifEmpty { null }) { editing = false } }, Modifier.testTag("echo.label.save"), enabled = !saving)
     }
     if (deleting) ConfirmRemoval(appString(R.string.library_delete_this_rewind_and_its_question), appString(R.string.library_this_rewind_and_its_transcript), { deleting = false }, confirmLabel = appString(R.string.library_delete_rewind)) { deleting = false; vm.deleteRecord(id, back) }
 }
 
-@Composable private fun OriginalRewindLocation(location: ai.impo.client.EchoLocationContext?, enabled: Boolean, edit: () -> Unit) {
+@Composable private fun OriginalRewindLocation(location: ai.impo.client.EchoLocationContext?) {
     val spans = remember(location) {
         buildList<ai.impo.client.EchoLocationSpan> {
             location?.spans.orEmpty().forEach { span ->
@@ -638,11 +618,6 @@ private data class TimelineRow(val key: String, val date: String? = null, val re
                 Icon(ImpoIcons.MapPin, null, Modifier.size(18.dp), tint = QuietIcon)
                 Text(heading, Modifier.weight(1f).testTag("echo.detail.location"), style = MaterialTheme.typography.titleMedium)
             } else Spacer(Modifier.weight(1f))
-            SecondaryCapsule(appString(when {
-                label != null -> R.string.library_edit_label
-                heading != null -> R.string.library_add_label
-                else -> R.string.library_add_location
-            }), edit, Modifier.testTag("echo.label"), enabled = enabled, fill = false)
         }
         if (label != null) Eyebrow(appString(R.string.parity_your_label))
         if (spans.size > 1 || label != null) spans.forEach { span ->

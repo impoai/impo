@@ -51,12 +51,17 @@ function joiner(left: string, right: string) {
  */
 export function transcriptParagraphs(sources: readonly NoteSource[], speakersDone: boolean): TranscriptParagraph[] {
   const result: TranscriptParagraph[] = [];
-  const key = (source: NoteSource) => `${speakersDone ? "" : source.recordingId + ":"}${source.speaker ?? "unknown"}:${source.isSelf}:${source.speakerName ?? ""}`;
-  const known = sources.filter(s => s.isSelf || s.speakerName || (speakersDone && s.speaker && s.speaker !== "S?"));
+  const key = (source: NoteSource) => speakersDone ? source.speaker ?? "unknown" : source.recordingId;
+  const known = speakersDone ? sources.filter(s => !s.excludedFromMemory && s.speaker && s.speaker !== "S?") : [];
   const showSpeakers = new Set(known.map(key)).size > 1 || (known.length > 0 && known.length < sources.length);
   let previous: NoteSource | undefined;
   let previousKey: string | undefined;
   for (const source of sources) {
+    if (source.excludedFromMemory) {
+      previous = undefined;
+      previousKey = undefined;
+      continue;
+    }
     const identity = key(source);
     const gap = previous ? Date.parse(source.startedAt) - Date.parse(previous.endedAt) : Infinity;
     let canJoin = previousKey === identity && Number.isFinite(gap) && gap <= 20_000;
@@ -83,6 +88,6 @@ export function transcriptParagraphs(sources: readonly NoteSource[], speakersDon
 }
 
 /** Copy the same paragraphs the reader shows; time metadata is not inserted into the speech. */
-export function transcriptPlainText(paragraphs: readonly TranscriptParagraph[], speaker: (source: NoteSource) => string): string {
-  return paragraphs.map(p => `${p.showSpeaker ? speaker(p.source) + ":\n" : ""}${p.text}`).join("\n\n");
+export function transcriptPlainText(paragraphs: readonly TranscriptParagraph[]): string {
+  return paragraphs.map(p => p.text).join("\n\n");
 }

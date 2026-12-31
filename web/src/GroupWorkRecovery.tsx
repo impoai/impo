@@ -88,9 +88,6 @@ export function GroupWorkRecovery({ allowRetry = true }: { allowRetry?: boolean 
         return;
       }
       await retryGroupChat(api, group);
-      for (const item of row.rewinds) {
-        await bridge?.rewindLocalRetry?.({ ...row.scope, id: item.id }).catch((failure) => { throw bridgeError(failure); });
-      }
       api.controller.signal.throwIfAborted();
       if (row.files) await store?.resumeOwner(ownerId);
       else store?.releaseOwner(ownerId);

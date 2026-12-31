@@ -144,7 +144,8 @@ class EchoRecordingService : Service() {
         val store = PhoneRewindStore(this, account)
         val candidate = try {
             withContext(Dispatchers.IO) {
-                store.open(sessionId, language, startedAt.toEpochMilli())
+                val request = NativeBridge.recording.value.takeIf { it.sessionId == sessionId }
+                store.open(sessionId, language, startedAt.toEpochMilli(), request?.notesGrant)
             }
         } catch (_: Exception) {
             refuse(checkNotNull(RewindStop.STORAGE.message))
@@ -242,8 +243,7 @@ class EchoRecordingService : Service() {
                 try {
                     if (silenced) {
                         stats.silencedFrames++
-                        session.gap = true
-                        session.cut()
+                        session.silenced(read)
                     } else session.write(frame, read)
                 } catch (failure: Exception) { throw CaptureFailure(RewindStop.STORAGE, failure) }
                 currentCoroutineContext().ensureActive()

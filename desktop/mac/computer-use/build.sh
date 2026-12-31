@@ -41,11 +41,26 @@ sdk="$(xcrun --show-sdk-path --sdk macosx)"
 rm -rf "$app" "$out/obj"
 mkdir -p "$out/obj" "$app/Contents/MacOS" "$app/Contents/Resources"
 
+# Mac uses the same pinned C library, model manifest and Swift decoder as iOS.
+asr="$desktop/../scripts/client/rewind-asr"
+digest=$(awk -F'"' '/checksum: "/ {print $2; exit}' "$asr/Package.swift")
+[[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+archive="$out/$digest.zip"
+if ! [ -f "$archive" ] || ! echo "$digest  $archive" | shasum -a 256 -c - >/dev/null 2>&1; then
+  curl --proto '=https' -fsS --retry 3 "https://deps.impo.ai/rewind/tinyasr/v1/$digest/CTinyASR.zip" -o "$archive.part"
+  echo "$digest  $archive.part" | shasum -a 256 -c -
+  mv "$archive.part" "$archive"
+fi
+unzip -q "$archive" 'CTinyASR.xcframework/macos-arm64_x86_64/*' -d "$out/obj"
+asrlib="$out/obj/CTinyASR.xcframework/macos-arm64_x86_64"
+cp "$asr"/Notices/* "$asr/Sources/RewindASR/Resources/TinyModels.json" "$app/Contents/Resources/"
+
 echo "== swiftc ($archs, macOS $min+)"
 binaries=()
 for arch in $archs; do
   log="$out/obj/swiftc-$arch.log"
   if ! swiftc -O -swift-version 5 -target "$arch-apple-macos$min" -sdk "$sdk" \
+      -I "$asrlib/Headers" -L "$asrlib" -lCTinyASR "$asr"/Sources/RewindASR/*.swift \
       -module-name ImpoComputerUse "$here"/Sources/*.swift -o "$out/obj/$arch" 2> "$log"; then
     cat "$log" >&2
     echo "swiftc failed for $arch" >&2

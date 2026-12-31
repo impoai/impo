@@ -210,7 +210,7 @@ import java.util.UUID
             if (section == null && panel == "textSize") item { TextSizeSettings() }
             if (section == null && panel == "ai") {
                 item { AiDataSharingPanel(vm, state) }
-                item { PhoneRewindSettings(state) }
+                item { PhoneRewindSettings(vm, state) }
                 item { UsageAnalyticsSetting(analyticsEnabled, analytics::setEnabled) }
             }
             if (section == null && panel == "voice") item { VoiceInputSettings(vm, state) }
@@ -265,7 +265,7 @@ import java.util.UUID
                 item { DeviceDataControls(vm, state) }
                 if (state.activeFamily == null && !state.familyOnly) {
                     item { SettingsEyebrow(appString(R.string.common_rewind)) }
-                    item { PhoneRewindSettings(state) }
+                    item { PhoneRewindSettings(vm, state) }
                 }
                 item { SettingsEyebrow(appString(R.string.settings_android_permissions)) }
                 item {
@@ -302,16 +302,16 @@ import java.util.UUID
                 item { FormSection { SettingsLink(appString(R.string.settings_debug), settingsDebugValue(debugMode), ImpoIcons.Wrench, "settings.debug") { panel = "debug" } } }
             }
             if (section == null && panel == "notices") item {
-                val notices = remember { listOf("ImpoLicense.txt", "IconLicenses.txt", "AGenUILicenses.txt", "PlaceDataLicenses.txt", "StickerLicenses.txt", "ModelMakerNotices.txt").joinToString("\n\n") { file ->
+                val notices = remember { listOf("ImpoLicense.txt", "IconLicenses.txt", "AGenUILicenses.txt", "PlaceDataLicenses.txt", "StickerLicenses.txt", "TinyASRNotices.txt", "ModelMakerNotices.txt").joinToString("\n\n") { file ->
                     context.assets.open(file).bufferedReader().use { it.readText() }
                 } }
                 Text(notices, style = MaterialTheme.typography.bodySmall, color = Ink)
             }
             if (section == "rewind") item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PhoneRewindSettings(state)
+                    PhoneRewindSettings(vm, state)
                     HorizontalDivider(color = Border, modifier = Modifier.padding(vertical = 12.dp))
-                    SettingsLink(appString(R.string.settings_original_recordings), appString(R.string.settings_review_sources_and_voice_ownership), ImpoIcons.FileText) { go("recordings") }
+                    SettingsLink(appString(R.string.settings_original_recordings), appString(R.string.phone_previous), ImpoIcons.FileText) { go("recordings") }
                     Text(appString(R.string.settings_microphone_access_is_requested_when), color = Muted, style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(top = 8.dp))
                 }

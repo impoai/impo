@@ -12,16 +12,18 @@ import kotlinx.coroutines.*
 internal enum class SpeechModel { CHECKING, READY, DOWNLOAD, INSTALLING, UNSUPPORTED, ERROR }
 
 internal object PhoneSpeech {
-    val languages = listOf("en-US", "cmn-Hans-CN", "cmn-Hant-TW", "ja-JP", "ko-KR", "es-ES",
+    private val googleLanguages = listOf("en-US", "cmn-Hans-CN", "cmn-Hant-TW", "ja-JP", "ko-KR", "es-ES",
         "de-DE", "fr-FR", "hi-IN", "it-IT", "pl-PL", "pt-BR", "ru-RU", "tr-TR", "vi-VN")
+
+    val languages get() = TinySpeech.addingLanguages(googleLanguages)
 
     fun defaultLanguage(locale: Locale): String = when (locale.language) {
         "zh", "cmn" -> if (locale.script == "Hant" || locale.country in setOf("TW", "HK", "MO")) languages[2] else languages[1]
-        else -> languages.firstOrNull { it.substringBefore('-') == locale.language } ?: languages.first()
+        else -> TinySpeech.preferred(locale, languages) ?: languages.first()
     }
 
     private fun client(language: String): SpeechRecognizer {
-        require(language in languages)
+        require(language in googleLanguages)
         return SpeechRecognition.getClient(speechRecognizerOptions {
             locale = Locale.forLanguageTag(language)
             preferredMode = SpeechRecognizerOptions.Mode.MODE_BASIC
@@ -41,7 +43,15 @@ internal object PhoneSpeech {
     suspend fun model(language: String): SpeechModel = model(language, install = false)
 
     private suspend fun model(language: String, install: Boolean): SpeechModel = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT < 31) return@withContext SpeechModel.UNSUPPORTED
+        if (language !in googleLanguages || Build.VERSION.SDK_INT < 31 || TinySpeech.installed(language))
+            return@withContext TinySpeech.model(language, install)
+        val primary = googleModel(language, install)
+        if (primary !in setOf(SpeechModel.ERROR, SpeechModel.UNSUPPORTED)) return@withContext primary
+        val alternate = TinySpeech.model(language, install)
+        if (alternate == SpeechModel.UNSUPPORTED) primary else alternate
+    }
+
+    private suspend fun googleModel(language: String, install: Boolean): SpeechModel = withContext(Dispatchers.IO) {
         try {
             val engine = client(language)
             try {
@@ -63,7 +73,9 @@ internal object PhoneSpeech {
     }
 
     suspend fun recognize(language: String, file: File): String = withTimeout(150_000) {
-        check(file.isFile && file.length() > 0 && Build.VERSION.SDK_INT >= 31)
+        check(file.isFile && file.length() > 0)
+        if (TinySpeech.installed(language)) return@withTimeout TinySpeech.recognize(language, file)
+        check(Build.VERSION.SDK_INT >= 31 && language in googleLanguages)
         val engine = client(language)
         try {
             check(status(engine) == SpeechModel.READY)

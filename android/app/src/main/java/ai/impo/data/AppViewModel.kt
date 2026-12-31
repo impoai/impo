@@ -76,7 +76,6 @@ data class AppState(
     val selectedEchoNote: EchoNote? = null,
     val echoSessions: List<EchoSession> = emptyList(), val echoSessionCursor: String? = null, val echoSessionsLoaded: Boolean = false,
     val selectedEchoSession: EchoSession? = null, val echoQuestions: List<TaskSummary> = emptyList(),
-    val pendingEchoQuestion: MessageCommand? = null, val echoSpeakerNames: List<EchoSpeakerName> = emptyList(),
     val gadgets: List<Gadget> = emptyList(), val gadgetsLoaded: Boolean = false, val gadgetsIncomplete: Boolean = false,
     /** Invites to use someone else's gadget (contracts/gadget-sharing.md); read when Gadgets opens. */
     val gadgetInvites: List<GadgetInvite> = emptyList(),
@@ -88,7 +87,6 @@ data class AppState(
     val source: BriefSource? = null, val busy: Set<String> = emptySet(), val errors: Map<String, String> = emptyMap(),
     val pendingTask: String? = null,
     val taskOutgoing: List<OutboxEntry> = emptyList(),
-    val echoOutgoing: List<OutboxEntry> = emptyList(),
     val pendingBriefDraft: BriefDraft? = null,
     val pendingTaskDraft: NewTaskDraft? = null,
     /** What Impo found from the profile links; null until read (or on a server without research). */
@@ -709,12 +707,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
     val deviceAdapter = DeviceDataAdapter(app)
     private var taskCreator: DurableTaskCreator? = null
-    private var echoPresentation = 0L
     private var activeEchoSessionId: String? = null
     private val echoSessionViewers = mutableMapOf<String, Int>()
     private var echoTimelineLeases = 0
     private val echoTimelineOpen get() = echoTimelineLeases > 0
-    private val questionCreators = mutableMapOf<String, DurableTaskCreator>()
     private var profileSession: AccountProfileSession? = null
     private var playStore: GooglePlayStore? = null
     private var proSession: ProBillingSession? = null
@@ -805,7 +801,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 driveUploadsFlow.update { jobs -> jobs.filter { it.account == accountState.account?.requestScope }.map { it.copy(busy = false) } }
                 recoverySession = null; syncJob = null; spaceSync = null
                 answered.clear(); leases.clear(); staleResources.clear(); loadedResources.clear()
-                bodyCache.clear(); hydrating.clear(); questionCreators.clear(); activeEchoSessionId = null; taskCreator = null; profileSession = null; memoryRequest++
+                bodyCache.clear(); hydrating.clear(); activeEchoSessionId = null; taskCreator = null; profileSession = null; memoryRequest++
                 readOrder = AnswerOrder(); readOne = OneReadAtATime(); serverToday = null
                 readsInFlight.clear()
                 if (accountState.account?.requestScope != accountStreamLogin) prepareAccountStream(accountState.account)
@@ -2707,7 +2703,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             "open_rewind" -> go("echo-note/${action.target}")
             "open_feature" -> when (action.target) {
                 "scheduled-tasks" -> go("scheduled-tasks")
-                "echo-speakers" -> go("memories")
                 else -> error(appString(R.string.moments_update_suggestion))
             }
             else -> error(appString(R.string.moments_update_suggestion))
@@ -2849,32 +2844,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun openEchoSession(id: String) {
-        if ("echoSpeakerSave" in mutable.value.busy && activeEchoSessionId == id) return
         if (activeEchoSessionId != id) {
             activeEchoSessionId = id
-            echoPresentation++
-            mutable.update { it.copy(selectedEchoSession = null, selectedEchoNote = null, echoQuestions = emptyList(), pendingEchoQuestion = null, echoOutgoing = emptyList(), echoSpeakerNames = emptyList(), errors = it.errors - "echoQuestion" - "echoSpeakerSave") }
+            mutable.update { it.copy(selectedEchoSession = null, selectedEchoNote = null, echoQuestions = emptyList()) }
             refreshEchoQuestions(id)
         }
         launch("echoNote", replacePrevious = true) { client ->
             val session = client.echoSession(id)
             ensureCurrentAccount()
             if (activeEchoSessionId != id) return@launch
-            mutable.update { it.copy(selectedEchoSession = session, selectedEchoNote = it.selectedEchoNote.takeIf { _ -> it.selectedEchoSession?.speakerLabels == session.speakerLabels && it.selectedEchoSession?.noteId == session.noteId }) }
+            mutable.update { it.copy(selectedEchoSession = session, selectedEchoNote = it.selectedEchoNote.takeIf { _ -> it.selectedEchoSession?.noteId == session.noteId }) }
             val note = session.noteId?.let { client.echoNote(it) }
             ensureCurrentAccount()
             if (activeEchoSessionId == id) mutable.update { it.copy(selectedEchoNote = note?.takeIf { it.status == "ready" }) }
-        }
-    }
-    fun retryEchoSession(id: String) {
-        if ("echoRetry" in mutable.value.busy) return
-        launch("echoRetry") { client ->
-            val session = try { client.retryEchoSession(id) }
-                catch (refused: ApiException) { if (refused.statusCode == 409) client.echoSession(id) else throw refused }
-            ensureCurrentAccount()
-            mutable.update { state -> state.copy(
-                echoSessions = state.echoSessions.map { if (it.id == id) session else it },
-                selectedEchoSession = if (state.selectedEchoSession?.id == id) session else state.selectedEchoSession) }
         }
     }
     suspend fun echoSessionAudio(id: String): RewindAudioPlaylist {
@@ -2888,107 +2870,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun retainEchoSession(id: String) { echoSessionViewers[id] = (echoSessionViewers[id] ?: 0) + 1 }
     fun closeEchoSession(id: String) {
         val left = (echoSessionViewers[id] ?: 1) - 1
-        if (left > 0) { echoSessionViewers[id] = left; echoPresentation++; return }
+        if (left > 0) { echoSessionViewers[id] = left; return }
         echoSessionViewers.remove(id)
         if (activeEchoSessionId != id) return
-        activeEchoSessionId = null; echoPresentation++
+        activeEchoSessionId = null
         // The session carries the full transcript; do not keep it after its last reader closes.
         refreshJobs.remove("echoNote")?.cancel()
-        mutable.update { it.copy(selectedEchoSession = null, selectedEchoNote = null, echoQuestions = emptyList(), pendingEchoQuestion = null, echoOutgoing = emptyList(), echoSpeakerNames = emptyList()) }
-    }
-    fun searchEchoSpeakerNames(query: String) {
-        launch("echoSpeakerNames", replacePrevious = true) { client ->
-            delay(250)
-            val names = client.echoSpeakerNames(query)
-            ensureCurrentAccount(); mutable.update { it.copy(echoSpeakerNames = names) }
-        }
-    }
-    fun nameEchoSpeaker(session: EchoSession, speaker: String, name: String?, reject: Boolean = false, done: () -> Unit) {
-        val labels = session.speakerLabels ?: return
-        refreshJobs.remove("echoNote")?.cancel()
-        launch("echoSpeakerSave") { client ->
-            var committed = false
-            try {
-                val updated = client.nameEchoSpeaker(session.id, speaker, name?.trim(), labels.revision, labels.passRevision, reject)
-                committed = true
-                ensureCurrentAccount()
-                if (activeEchoSessionId != session.id) return@launch
-                // The old note contains old names. Do not show it after a committed rename.
-                mutable.update { it.copy(selectedEchoSession = updated, selectedEchoNote = null) }
-                val note = updated.noteId?.let { client.echoNote(it) }
-                ensureCurrentAccount()
-                if (activeEchoSessionId == session.id) { mutable.update { it.copy(selectedEchoNote = note) }; done() }
-            } catch (failure: Exception) {
-                ensureCurrentAccount()
-                if (committed) {
-                    done()
-                    mutable.update { it.copy(errors = it.errors + ("echoNote" to appString(R.string.app_state_name_saved_refresh_the_rewind))) }
-                    return@launch
-                }
-                if (failure is ApiException && failure.statusCode == 409) {
-                    val fresh = client.echoSession(session.id)
-                    ensureCurrentAccount()
-                    if (activeEchoSessionId == session.id) mutable.update { it.copy(selectedEchoSession = fresh) }
-                }
-                throw failure
-            }
-        }
-    }
-    private fun questionCreator(id: String): DurableTaskCreator? {
-        val account = mutable.value.account ?: return null
-        val client = api ?: return null
-        return questionCreators.getOrPut(id) {
-            DurableTaskCreator(client, account.dataKey, outbox, echoNoteId = id).also { creator ->
-                accountScope.launch { creator.rows.collect { rows ->
-                    if (state.value.account?.contextScope == account.contextScope && activeEchoSessionId == id) mutable.update { it.copy(echoOutgoing = rows) }
-                } }
-            }
-        }
+        mutable.update { it.copy(selectedEchoSession = null, selectedEchoNote = null, echoQuestions = emptyList()) }
     }
     fun refreshEchoQuestions(id: String) {
-        val creator = questionCreator(id) ?: return
         launch("echoQuestions", replacePrevious = true) { client ->
-            val pending = creator.pendingCommand()
             val tasks = client.tasks(echoNoteId = id)
             ensureCurrentAccount()
-            if (activeEchoSessionId == id) mutable.update { it.copy(echoQuestions = tasks, pendingEchoQuestion = pending, echoOutgoing = creator.rows.value) }
-        }
-    }
-    fun dismissEchoQuestionFailure(id: String, clientId: String) {
-        val creator = questionCreators[id] ?: return
-        launch("echoQuestion") {
-            creator.dismissFailed(clientId)
-            val pending = creator.pendingCommand()
-            ensureCurrentAccount()
-            if (activeEchoSessionId == id) mutable.update { it.copy(pendingEchoQuestion = pending, echoOutgoing = creator.rows.value) }
-        }
-    }
-    fun askEchoQuestion(id: String, text: String, attachments: List<String>, files: List<DeliveredFile> = emptyList(), captured: () -> Unit = {}, captureFailed: () -> Unit = {},
-        retrying: String? = null, accepted: (String) -> Unit) {
-        val creator = questionCreator(id) ?: return
-        val presentation = echoPresentation
-        launch("echoQuestion") { _ ->
-            var saved = false
-            try {
-                val receipt = (if (retrying != null) creator.retry(retrying) else creator.create(text, attachments, files = files, captured = {
-                    saved = true
-                    app.appReview.sent()
-                    captured()
-                })) ?: return@launch
-                ensureCurrentAccount()
-                // Accepted work survives leaving the reader. Only the current reader may navigate.
-                if (activeEchoSessionId == id && presentation == echoPresentation) {
-                    mutable.update { it.copy(pendingEchoQuestion = null) }
-                    accepted(receipt.taskId)
-                }
-                creator.acknowledge(receipt.taskId)
-                refreshTasks()
-            } catch (error: Exception) { if (!saved) captureFailed(); throw error }
-            finally {
-                val pending = creator.pendingCommand()
-                ensureCurrentAccount()
-                if (activeEchoSessionId == id) mutable.update { it.copy(pendingEchoQuestion = pending) }
-            }
+            if (activeEchoSessionId == id) mutable.update { it.copy(echoQuestions = tasks) }
         }
     }
     internal fun gadgetSetupAccount(scope: String): GadgetSetupAccount? {
@@ -3169,30 +3063,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             mutable.update { it.copy(selectedRecord = row) }
         }
     }
-    fun labelRecord(id: String, label: String?, done: () -> Unit = {}) {
-        launch("record") { client ->
-            val row = client.updateEchoLabel(id, label)
-            ensureCurrentAccount()
-            bodyCache[id] = row
-            mutable.update { it.copy(selectedRecord = if (it.selectedRecord?.id == id) row else it.selectedRecord, records = bodyCache.toMap()) }
-            done()
-        }
-    }
-    fun reviewSpeakers(record: EchoRecord, review: EchoSpeakerReview, done: () -> Unit = {}) {
-        launch("speakers") { client ->
-            try {
-                val row = client.reviewEchoSpeakers(record.id, review)
-                ensureCurrentAccount()
-                bodyCache[row.id] = row
-                mutable.update { it.copy(selectedRecord = if (it.selectedRecord?.id == row.id) row else it.selectedRecord, records = bodyCache.toMap()) }
-                refreshMemories(); refreshBriefs(); done()
-            } catch (failure: Exception) {
-                ensureCurrentAccount()
-                openRecord(record.id)
-                throw failure
-            }
-        }
-    }
     fun deleteRecord(id: String, done: () -> Unit) { launch("record") { it.deleteEchoRecord(id); ensureCurrentAccount(); bodyCache.remove(id); mutable.update { it.copy(selectedRecord = it.selectedRecord?.takeUnless { record -> record.id == id }) }; refreshEcho(); refreshBriefs(); done() } }
     /** [reconcilePending] asks the server to check each pending connection (a write); a notice-driven read must not. */
     fun refreshConnectors(reconcilePending: Boolean = true) = loadConnectorShelf(reconcilePending)
@@ -3332,8 +3202,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setAiConsent(allow: Boolean, done: (Boolean) -> Unit = {}) {
         val profile = profileSession ?: return
         val contextScope = state.value.account?.contextScope ?: return
+        val login = state.value.account?.id?.let(NativeBridge::accountFor)
         accountScope.launch {
-            if (!allow) NativeBridge.withdrawSummaries(app)
+            if (!allow && login != null) NativeBridge.withdrawSummaries(app, login)
             val saved = profile.setAiConsent(allow)
             currentCoroutineContext().ensureActive()
             if (profile !== profileSession || auth.state.value.account?.contextScope != contextScope) return@launch
@@ -3594,7 +3465,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** A public link to a reply (`contracts/shares.md`). */
     suspend fun shareReply(messageId: String): ai.impo.client.ShareLink = withShareClient { it.shareReply(messageId) }
     /** A public link to a Rewind Note; the Note id is its session id. */
-    suspend fun shareRewind(noteId: String): ai.impo.client.ShareLink = withShareClient { it.shareRewind(noteId) }
     /** A public link to a Today post. */
     suspend fun sharePost(briefId: String): ai.impo.client.ShareLink = withShareClient { it.sharePost(briefId) }
     internal suspend fun captureDay(date: String): List<Brief> = withShareClient { client ->

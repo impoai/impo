@@ -13,19 +13,16 @@ import {
   Empty,
   Loading,
   ErrorNotice,
-  TextInput,
   Dialog,
   DialogHeader,
   DialogBody,
   Confirm,
-  Select,
-  CheckboxInput,
   RewindMark,
   dateTime,
   humanStatus,
 } from "./ui";
 import { useSession, useApiQuery, useProfile } from "./session";
-import type { Memory, Recording, SpeakerReview } from "./api/types";
+import type { Memory, Recording } from "./api/types";
 import { personalAgentName } from "./personal-agent";
 import { Markdown, CopyText } from "./content";
 import { macDesktop, useNativeConfirm } from "./desktop-chrome";
@@ -269,14 +266,7 @@ function placeTime(span: PlaceSpan) {
   return !first || !last ? t("library.rewindTime") : first === last ? first : `${first} – ${last}`;
 }
 
-function RecordingPlace({ record: r, saved, failed }: {
-  record: Recording;
-  saved: () => Promise<void>;
-  failed: (error: unknown) => void;
-}) {
-  const { api } = useSession();
-  const [editing, setEditing] = useState(false);
-  const [label, setLabel] = useState(r.location?.label || "");
+function RecordingPlace({ record: r }: { record: Recording }) {
   const heading = placeHeading(r.location);
   const spans = placeSpans(r.location?.spans ?? []);
   return (
@@ -285,13 +275,6 @@ function RecordingPlace({ record: r, saved, failed }: {
         {heading && <HStack gap={2} vAlign="center" className="grow" data-testid="echo.detail.location">
           <MapPin size={18} aria-hidden="true" /><b>{heading}</b>
         </HStack>}
-        <Button
-          label={r.location?.label ? t("library.editLabel") : heading ? t("library.addLabel") : t("library.addLocation")}
-          variant="secondary"
-          size="sm"
-          onClick={() => setEditing(!editing)}
-          data-testid="echo.location.edit"
-        />
       </HStack>
       {r.location?.label && <span className="eyebrow">{t("library.yourLabel")}</span>}
       {(spans.length > 1 || (!!r.location?.label && spans.length > 0)) && spans.map((span, index) => (
@@ -300,28 +283,6 @@ function RecordingPlace({ record: r, saved, failed }: {
           <small className="muted">{placeTime(span)}</small>
         </VStack>
       ))}
-      {editing && <VStack gap={2}>
-        <TextInput
-          label={t("library.placeLabel")}
-          value={label}
-          onChange={setLabel}
-          description={t("library.addNameSuchAsHome")}
-          width="100%"
-        />
-        <Button
-          label={t("library.savePlace")}
-          variant="primary"
-          clickAction={async () => {
-            try {
-              await api.mutate(`/listening/segments/${r.id}/location`, { label }, "PATCH");
-              setEditing(false);
-              await saved();
-            } catch (e) {
-              failed(e);
-            }
-          }}
-        />
-      </VStack>}
     </VStack>
   );
 }
@@ -336,27 +297,15 @@ export function RecordingDetail({
   saved: () => Promise<void>;
 }) {
   const { api } = useSession();
-  const [review, setReview] = useState<SpeakerReview>(
-    r.speakerReview || {
-      revision: 0,
-      status: "unconfirmed",
-      selfSpeakerIds: [],
-      excludedUtteranceIds: [],
-    },
-  );
   const [error, setError] = useState<unknown>();
-  const speakers = [
-    ...new Set(
-      r.utterances?.flatMap((u) => (u.speaker ? [u.speaker] : [])) || [],
-    ),
-  ];
+  const excluded = new Set(r.speakerReview?.excludedUtteranceIds ?? []);
+  const lines = r.utterances?.filter(u => !excluded.has(u.id) && u.text.trim()) ?? [];
+  const text = lines.length ? lines.map(u => u.text).join("\n") : excluded.size ? "" : r.transcript || "";
   const [deleting, setDeleting] = useState(false);
   useNativeConfirm(deleting && macDesktop, { title: t("library.deleteThisRewindItsTranscript"), confirm: t("library.deleteRewind") }, async () => {
     await api.mutate(`/listening/segments/${r.id}`, {}, "DELETE");
     await saved();
   }, () => setDeleting(false));
-  const sample = (speaker: string) =>
-    r.utterances?.find((u) => u.speaker === speaker);
   const clock = (ms: number) =>
     `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
   return (
@@ -375,7 +324,7 @@ export function RecordingDetail({
       <DialogBody gap={5}>
         {!!error && <ErrorNotice error={error} />}
         <HStack gap={2}>
-          <CopyText text={r.transcript || ""} />
+          {text && <CopyText text={text} />}
           <Button
             label={t("library.deleteRewind")}
             variant="ghost"
@@ -408,136 +357,18 @@ export function RecordingDetail({
             />
           </VStack>
         )}
-        <RecordingPlace record={r} saved={saved} failed={setError} />
-        {speakers.length > 0 && (
-          <VStack gap={3}>
-            <h3>
-              {review.status === "confirmed"
-                ? t("library.yourVoiceSelected")
-                : review.status === "not_present"
-                  ? t("library.youAreNotThisRewind")
-                  : t("library.whichVoiceYours")}
-            </h3>
-            <p className="muted">
-              {review.status === "confirmed"
-                ? t("library.onlyYourSelectedSpeechCan")
-                : t("library.thisRewindNotUsedMemories")}
-            </p>
-            <VStack gap={3}>
-              {speakers.map((s) => (
-                <VStack key={s} gap={2} className="surface rewind-voice">
-                  <CheckboxInput
-                    label={t("echoNoteSession.speakerValue", { value: speakers.indexOf(s) + 1 })}
-                    value={review.selfSpeakerIds.includes(s)}
-                    onChange={(checked) =>
-                      setReview((v) => {
-                        const ids = checked
-                          ? [...v.selfSpeakerIds, s]
-                          : v.selfSpeakerIds.filter((x) => x !== s);
-                        return {
-                          ...v,
-                          selfSpeakerIds: ids,
-                          status: ids.length ? "confirmed" : "unconfirmed",
-                          excludedUtteranceIds: ids.length
-                            ? v.excludedUtteranceIds
-                            : [],
-                        };
-                      })
-                    }
-                  />
-                  {sample(s) && <p>“{sample(s)!.text}”</p>}
-                  {sample(s) && (
-                    <small className="timestamp">
-                      {clock(sample(s)!.startMs)}
-                    </small>
-                  )}
-                </VStack>
-              ))}
-            </VStack>
-            <Select
-              label={t("library.yourVoice")}
-              value={review.status}
-              onChange={(v) =>
-                setReview((x) => ({
-                  ...x,
-                  status: v as SpeakerReview["status"],
-                  ...(v !== "confirmed"
-                    ? { selfSpeakerIds: [], excludedUtteranceIds: [] }
-                    : {}),
-                }))
-              }
-              options={[
-                { value: "unconfirmed", label: t("library.notSure") },
-                { value: "confirmed", label: t("library.thisMe") },
-                { value: "not_present", label: t("library.noneTheseMe") },
-              ]}
-            />
-          </VStack>
-        )}
-        {r.utterances?.length ? (
+        <RecordingPlace record={r} />
+        {lines.length ? (
           <VStack gap={4}>
             <hr className="rule" />
-            {r.utterances.map((u) => (
+            {lines.map((u) => (
               <VStack className="transcript-passage" gap={2} key={u.id}>
-                <HStack gap={3} vAlign="center" wrap="wrap">
-                  <mark className="speaker-badge">
-                    {u.speaker
-                      ? t("echoNoteSession.speakerValue", { value: speakers.indexOf(u.speaker) + 1 })
-                      : t("echoNoteSession.unknownSpeaker")}
-                  </mark>
-                  <small className="timestamp">{clock(u.startMs)}</small>
-                </HStack>
+                <small className="timestamp">{clock(u.startMs)}</small>
                 <p>{u.text}</p>
-                {u.speaker && review.selfSpeakerIds.includes(u.speaker) && (
-                  <CheckboxInput
-                    label={t("library.includeMemoriesMoments")}
-                    value={!review.excludedUtteranceIds.includes(u.id)}
-                    onChange={(checked) =>
-                      setReview((v) => ({
-                        ...v,
-                        excludedUtteranceIds: checked
-                          ? v.excludedUtteranceIds.filter((x) => x !== u.id)
-                          : [...v.excludedUtteranceIds, u.id],
-                      }))
-                    }
-                  />
-                )}
               </VStack>
             ))}
           </VStack>
-        ) : (
-          <Markdown
-            text={
-              r.transcript ||
-              (r.status === "transcribed"
-                ? t("echoNoteSession.noSpeechWasDetected")
-                : r.status === "failed"
-                  ? t("library.couldnTTranscribeThisRewind")
-                  : r.status === "pending"
-                    ? t("library.queuedTranscription")
-                    : t("chat.transcribing"))
-            }
-          />
-        )}
-        {speakers.length > 0 && (
-          <Button
-            label={t("settings.save")}
-            variant="primary"
-            width="100%"
-            clickAction={async () => {
-              try {
-                await api.mutate(
-                  `/listening/segments/${r.id}/speakers`,
-                  review,
-                  "PATCH",
-                );
-                await saved();
-              } catch (e) {
-                setError(e);
-              }
-            }}
-          />
-        )}
+        ) : <p style={{ whiteSpace: "pre-wrap" }}>{text || t("rewindCompletion.noTranscriptionAvailableYet")}</p>}
       </DialogBody>
     </Dialog>
   );

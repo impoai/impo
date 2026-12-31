@@ -82,6 +82,7 @@ export interface HelperAudioStatus {
   recording: boolean;
   parts: HelperAudioPart[];
   sequence: number;
+  sealed_count?: number;
   /** 0–1, the loudness of the last mixed buffer. */
   level: number;
   /** "on", "off" or "error: …" for each source. */

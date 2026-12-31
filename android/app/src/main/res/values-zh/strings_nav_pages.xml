@@ -23,7 +23,6 @@
     <string name="message_trace_not_sent">未发送到 Rebyte · %1$s</string>
     <string name="vault_sign_in_message">我已经保存了 %1$s 的登录信息，请登录。</string>
     <string name="rewind_usage_confirmed">已确认转成文字的录音共 %1$s 分钟（%2$s%3$d 次请求，含重试）</string>
-    <string name="rewind_usage_earlier">转成文字 %1$s 分钟，另有 %2$s 分钟早期说话人识别；</string>
     <string name="rewind_usage_partial">部分记录</string>
     <string name="rewind_usage_unconfirmed">%1$s 分钟未确认（%2$d 次请求）</string>
     <string name="rewind_usage_unmeasured">%1$d 次请求的录音时长未知</string>

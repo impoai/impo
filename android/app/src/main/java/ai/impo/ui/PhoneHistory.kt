@@ -2,6 +2,7 @@ package ai.impo.ui
 
 import ai.impo.R
 import ai.impo.appString
+import ai.impo.client.DeviceNote
 import ai.impo.data.AppState
 import ai.impo.data.AppViewModel
 import ai.impo.nativebridge.*
@@ -9,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,10 +24,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
 
-internal class PhoneHistory(val items: List<PhoneRewind>, val error: Boolean, val retry: () -> Unit, val open: (String) -> Unit)
+internal class PhoneEntry(val id: String, val start: Long, val record: PhoneRewind?, val note: DeviceNote?)
+
+internal class PhoneHistory(val items: List<PhoneEntry>, val index: NoteIndex, val error: Boolean, val deleting: Boolean,
+    val retry: () -> Unit, val open: (String) -> Unit)
 
 @Composable internal fun rememberPhoneHistory(vm: AppViewModel, state: AppState): PhoneHistory {
     val shelf by PhoneRewindStore.shelf.collectAsStateWithLifecycle()
@@ -37,33 +41,72 @@ internal class PhoneHistory(val items: List<PhoneRewind>, val error: Boolean, va
     val account = if (allowed) NativeBridge.accountFor(checkNotNull(owner)) else null
     val store = remember(account?.captureSession) { account?.let { PhoneRewindStore(context, it) } }
     var selected by rememberSaveable(state.account?.contextScope) { mutableStateOf<String?>(null) }
-    val items = shelf.items.filter { store != null && it.stage != PhoneStage.CAPTURING }
-    val record = items.firstOrNull { it.id == selected }
-    if (record != null && store != null && LocalTabVisible.current) key(record.id) {
-        PhoneDetail(store, record, vm, state) { selected = null }
+    val index = rememberNoteIndex(store, shelf.notes, selected)
+    val rows = remember(store, shelf.items, index.rows, shelf.notes.removed) {
+        val notes = index.rows.filterNot { it.sessionId in shelf.notes.removed }.associateBy { it.sessionId }.toMutableMap()
+        val entries = shelf.items.filter { store != null }.map { record ->
+            PhoneEntry(record.id, record.start, record, notes.remove(record.id))
+        }
+        (entries + notes.values.map { PhoneEntry(it.sessionId, Instant.parse(it.startedAt).toEpochMilli(), null, it) })
+            .sortedByDescending { it.start }
     }
-    return PhoneHistory(items, allowed && shelf.error, {
-        if (store?.current() == true) PhoneRewindWorker.enqueue(context, store.account.accountId)
-    }) { selected = it }
+    val entry = rows.firstOrNull { it.id == selected }
+    if (entry != null && store != null && LocalTabVisible.current) key(store, entry.id) {
+        if (entry.record != null) PhoneDetail(store, entry.record, entry.note, shelf.notes, vm) { selected = null }
+        else CloudNoteDetail(store, checkNotNull(entry.note), shelf.notes) { selected = null }
+    }
+    LaunchedEffect(entry, selected) { if (selected != null && entry == null) selected = null }
+    return PhoneHistory(rows.filter { it.record?.stage != PhoneStage.CAPTURING }, index, allowed && shelf.error,
+        allowed && shelf.notes.deletes.isNotEmpty(), {
+            if (store?.current() == true) {
+                PhoneRewindWorker.enqueue(context, store.account.accountId)
+                PhoneNotesWorker.enqueue(store, replace = true)
+            }
+        }) { selected = it }
 }
 
 internal fun LazyListScope.phoneRows(history: PhoneHistory) {
     if (history.error) item { ErrorNotice(appString(R.string.phone_files_error), history.retry) }
-    items(history.items, key = { "phone-" + it.id }) { record ->
+    if (history.deleting) item { ErrorNotice(appString(R.string.phone_cloud_removing), history.retry) }
+    items(history.items, key = { "phone-" + it.id }) { entry ->
+        val record = entry.record
+        val note = entry.note
+        if (record == null && note != null) {
+            val source = appString(when (note.source) {
+                "watch" -> R.string.phone_source_watch
+                "desktop" -> R.string.phone_source_desktop
+                else -> R.string.phone_source_phone
+            })
+            val caption = listOfNotNull(shortDate(note.startedAt), recordingDuration(note.startedAt, note.endedAt), source).joinToString(" · ")
+            RewindRow(ImpoIcons.BookOpen, note.title ?: appString(R.string.common_rewind), caption,
+                note.summary?.takeIf(String::isNotBlank) ?: note.statusText(), Modifier.padding(bottom = 8.dp),
+                onClick = { history.open(note.sessionId) })
+            return@items
+        }
+        if (record == null) return@items
         val start = phoneTime(record.start)
         val span = recordingDuration(start, record.end?.let(::phoneTime))
         val caption = listOfNotNull(shortDate(start), span).joinToString(" · ")
         val language = phoneLanguageTitle(record.language, LocalContext.current.resources.configuration.locales[0])
         val summary = when {
             record.deleting -> null
+            note != null -> note.statusText()
+            record.note?.stopped == true -> appString(R.string.phone_notes_stopped)
+            record.note?.upload == true -> appString(R.string.phone_queued)
             record.copies.any { it.summary && it.stage == CopyStage.FAILED } -> appString(R.string.rewind_summary_couldnt_be_completed_open)
             record.copies.any { it.summary && it.pending && !it.removing } -> appString(R.string.rewind_preparing_the_summary)
             record.summaries.isNotEmpty() -> appString(R.string.rewind_summary_ready)
             else -> null
         }
-        RewindRow(ImpoIcons.AudioLines, if (record.deleting) appString(R.string.phone_removing) else language, caption,
+        RewindRow(ImpoIcons.AudioLines, if (record.deleting) appString(R.string.phone_removing) else note?.title ?: language, caption,
             listOfNotNull(phoneStatus(record), summary).joinToString(" · "), Modifier.padding(bottom = 8.dp).testTag("phone.record." + record.id),
             onClick = { history.open(record.id) })
+    }
+    val index = history.index
+    if (index.loading && history.items.isEmpty()) item { ImpoLoadingIndicator() }
+    if (index.error) item { ErrorNotice(appString(R.string.phone_notes_error)) { index.load(index.more) } }
+    if (index.cursor != null) item {
+        TextButton({ index.load(true) }, enabled = !index.loading) { Text(appString(R.string.rewind_earlier_rewinds)) }
     }
 }
 
@@ -71,8 +114,8 @@ private fun phoneStatus(item: PhoneRewind): String = when {
     item.deleting -> appString(R.string.phone_pending_delete)
     item.stage == PhoneStage.REPAIR -> appString(R.string.phone_repair)
     item.stage == PhoneStage.EMPTY -> appString(R.string.phone_empty)
-    item.stage == PhoneStage.MODEL -> appString(R.string.phone_model)
-    item.stage == PhoneStage.UNSUPPORTED -> appString(R.string.phone_unsupported)
+    item.stage == PhoneStage.MODEL || item.stage == PhoneStage.CAPTURING && item.liveStage == PhoneStage.MODEL -> appString(R.string.phone_model)
+    item.stage == PhoneStage.UNSUPPORTED || item.stage == PhoneStage.CAPTURING && item.liveStage == PhoneStage.UNSUPPORTED -> appString(R.string.phone_unsupported)
     item.stage == PhoneStage.FAILED -> appString(R.string.phone_failed, item.processed, item.count)
     item.stage == PhoneStage.SILENT -> appString(R.string.rewind_no_speech_was_detected)
     item.stage == PhoneStage.READY -> appString(R.string.phone_transcribed)
@@ -129,7 +172,7 @@ private class PhoneTextReader {
     }
 }
 
-@Composable private fun PhoneDetail(store: PhoneRewindStore, record: PhoneRewind, vm: AppViewModel, state: AppState, close: () -> Unit) {
+@Composable private fun PhoneDetail(store: PhoneRewindStore, record: PhoneRewind, initial: DeviceNote?, policy: NotePolicy, vm: AppViewModel, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<PhoneAction?>(null) }
@@ -137,10 +180,9 @@ private class PhoneTextReader {
     var error by remember { mutableStateOf(false) }
     var unconfirmed by remember { mutableStateOf(false) }
     var language by remember(record.language) { mutableStateOf(record.language) }
-    var section by rememberSaveable { mutableStateOf("transcript") }
+    var section by rememberSaveable { mutableStateOf("summary") }
     val summary = section == "summary"
-    val consent = state.profile.aiConsent == true
-    var review by remember { mutableStateOf(false) }
+    val online by vm.networkAvailable.collectAsStateWithLifecycle()
     var reload by remember { mutableIntStateOf(0) }
     val audioAttention = record.copies.any { !it.summary && it.stage != CopyStage.SYNCED }
     var audio by rememberSaveable(audioAttention) { mutableStateOf(audioAttention) }
@@ -187,18 +229,13 @@ private class PhoneTextReader {
     }
     PhoneDialog(close) {
         PageHeader(appString(R.string.common_rewind), back = close, actions = {
-            if (!record.deleting) GlassCircleButton(ImpoIcons.Trash2, appString(R.string.common_delete),
+            if (!record.deleting && record.end != null) GlassCircleButton(ImpoIcons.Trash2, appString(R.string.common_delete),
                 { confirm = PhoneAction.DELETE }, enabled = !busy)
         })
-        val player = if (record.count > 0 && !record.deleting)
+        val player = if (record.end != null && record.count > 0 && !record.deleting)
             rememberRewindPlayer(record.id, store.account.captureSession, null,
                 { withContext(Dispatchers.IO) { store.playlist(record) } }, { error = true }) else null
-        if (!record.deleting) {
-            SegmentedControl(
-                listOf("transcript" to stringResource(R.string.rewind_transcript), "summary" to stringResource(R.string.phone_summary_tab)),
-                section, Modifier.padding(horizontal = RewindInset).heightIn(min = 52.dp).selectableGroup(),
-                tag = { "phone.section.$it" }, choose = { section = it })
-        }
+        if (!record.deleting) NoteTabs(section) { section = it }
         val content = reading
         val lines = content?.lines.orEmpty()
         if (error || content?.error == true) ErrorNotice(appString(R.string.phone_files_error)) { error = false; reload++ }
@@ -227,19 +264,27 @@ private class PhoneTextReader {
             if (record.deleting) item {
                 SecondaryCapsule(appString(R.string.common_retry), { act(PhoneAction.DELETE) }, enabled = !busy)
             } else {
-                if (summary) item {
+                if (summary && (record.summaries.isEmpty() || record.copies.any { it.summary })) item {
                     PaperCard {
-                        PhonePermission(record, summary = true, enabled = !busy, consent = consent,
-                            confirm = { confirm = it }, retry = { act(PhoneAction.RETRY_CLOUD) })
-                        if (!consent) TextButton(onClick = { review = true }) { Text(appString(R.string.ai_consent_review)) }
-                        if (record.stage != PhoneStage.READY)
+                        if (record.note != null) {
+                            if (record.note.upload && online == false) Text(appString(R.string.phone_notes_offline), color = Muted)
+                            NoteContent(store, record.id, initial, record, policy, false, close)
+                        } else if (record.copies.any { it.summary }) {
+                            PhonePermission(record, summary = true, enabled = !busy, confirm = { confirm = it },
+                                retry = { act(PhoneAction.RETRY_CLOUD) })
+                        } else if (record.summaries.isEmpty()) {
+                            Text(appString(R.string.phone_notes_local), color = Muted)
+                        }
+                        if (record.stage != PhoneStage.READY) {
+                            Text(phoneStatus(record), color = Muted)
                             TextButton(onClick = { section = "transcript" }) { Text(appString(R.string.rewind_transcript)) }
+                        }
                         if (busy) ImpoLoadingIndicator()
                     }
                 }
                 if (record.canShare && audio) item {
                     PaperCard {
-                        PhonePermission(record, summary = false, enabled = !busy, consent = true,
+                        PhonePermission(record, summary = false, enabled = !busy,
                             confirm = { confirm = it }, retry = { act(PhoneAction.RETRY_CLOUD) })
                         if (record.canKeepSyncedAudio) {
                             TextButton(onClick = { confirm = PhoneAction.DELETE_LOCAL }, enabled = !busy) {
@@ -249,14 +294,14 @@ private class PhoneTextReader {
                         }
                     }
                 }
-                if (!summary && !record.work && record.stage != PhoneStage.EMPTY && record.copies.none { it.summary }) item {
-                    var show by remember(record.stage) { mutableStateOf(record.stage != PhoneStage.READY) }
-                    if (show) {
-                        PhoneLanguagePicker(language) { language = it }
+                if (!summary && record.end != null && !record.work && record.copies.none { it.summary } &&
+                    record.stage !in setOf(PhoneStage.READY, PhoneStage.EMPTY)) item {
+                    if (record.stage != PhoneStage.SILENT) {
+                        PhoneLanguagePicker(language, locked = record.processed > 0) { language = it }
                         SecondaryCapsule(appString(R.string.phone_retry), { act(PhoneAction.RETRY_LOCAL) }, enabled = !busy)
-                        if (record.previous != null)
-                            TextButton(onClick = { act(PhoneAction.RESTORE) }, enabled = !busy) { Text(appString(R.string.phone_restore)) }
-                    } else TextButton(onClick = { show = true }) { Text(appString(R.string.phone_language)) }
+                    }
+                    if (record.previous != null)
+                        TextButton(onClick = { act(PhoneAction.RESTORE) }, enabled = !busy) { Text(appString(R.string.phone_restore)) }
                 }
                 if (content == null) item { ImpoLoadingIndicator() }
                 if (summary && record.summaries.isNotEmpty() && content != null && !content.error && lines.isEmpty())
@@ -280,21 +325,9 @@ private class PhoneTextReader {
         }
         if (player != null) RewindAudioBar(player, rewindAudioZone(record.zone), following = true, follow = {})
     }
-    if (review && !consent) {
-        var saving by remember { mutableStateOf(false) }
-        PhoneDialog({ if (!saving) review = false }) {
-            AiDisclosurePrompt(saving, state.errors["profile"], allow = {
-                if (!saving && store.current()) {
-                    saving = true
-                    vm.setAiConsent(true) { saved -> saving = false; if (saved) review = false }
-                }
-            }, notNow = { review = false })
-        }
-    }
     confirm?.let { action ->
         val prompt = when (action) {
             PhoneAction.AUDIO -> R.string.phone_allow_audio
-            PhoneAction.SUMMARY -> R.string.phone_allow_summary
             PhoneAction.REMOVE_AUDIO -> R.string.phone_remove_audio_detail
             PhoneAction.REMOVE_SUMMARY -> R.string.phone_remove_summary_detail
             PhoneAction.DELETE_LOCAL -> R.string.phone_delete_local_detail
@@ -308,7 +341,6 @@ private class PhoneTextReader {
 }
 
 private fun phoneLabel(action: PhoneAction): String = appString(when (action) {
-    PhoneAction.SUMMARY -> R.string.phone_request
     PhoneAction.AUDIO -> R.string.phone_sync
     PhoneAction.REMOVE_AUDIO -> R.string.phone_remove_audio
     PhoneAction.REMOVE_SUMMARY -> R.string.phone_remove_summary
@@ -316,23 +348,13 @@ private fun phoneLabel(action: PhoneAction): String = appString(when (action) {
     else -> R.string.common_delete
 })
 
-@Composable private fun PhonePermission(record: PhoneRewind, summary: Boolean, enabled: Boolean, consent: Boolean,
+@Composable private fun PhonePermission(record: PhoneRewind, summary: Boolean, enabled: Boolean,
     confirm: (PhoneAction) -> Unit, retry: () -> Unit) {
     val copies = record.copies.filter { it.summary == summary }
-    val grant = if (summary) PhoneAction.SUMMARY else PhoneAction.AUDIO
     val revoke = if (summary) PhoneAction.REMOVE_SUMMARY else PhoneAction.REMOVE_AUDIO
     Text(appString(if (summary) R.string.phone_cloud_summary else R.string.phone_audio), color = Ink, style = MaterialTheme.typography.labelLarge)
     if (copies.isEmpty()) {
-        when {
-            !consent -> Text(appString(R.string.phone_consent), color = Muted)
-            summary && record.stage != PhoneStage.READY -> Text(appString(R.string.phone_needs_text), color = Muted)
-            summary -> {
-                if (record.summaries.isEmpty()) Text(appString(R.string.phone_summary_info), color = Muted)
-                PrimaryCapsule(if (record.summaries.isEmpty()) phoneLabel(grant) else appString(R.string.phone_summary_again),
-                    { confirm(grant) }, enabled = enabled)
-            }
-            else -> TextButton(onClick = { confirm(grant) }, enabled = enabled) { Text(phoneLabel(grant)) }
-        }
+        if (!summary) TextButton(onClick = { confirm(PhoneAction.AUDIO) }, enabled = enabled) { Text(phoneLabel(PhoneAction.AUDIO)) }
         return
     }
     val status = when {
@@ -368,7 +390,7 @@ private fun phoneLabel(action: PhoneAction): String = appString(when (action) {
                 else PrimaryCapsule(appString(if (recording.canStart) R.string.rewind_start_rewind else GroupListRewind.title(recording)),
                     { denied = false; show = true }, enabled = recording.canStart)
             }
-            if (recording.isActive) item { CurrentPhoneRewind(recording) }
+            if (recording.isActive) item { CurrentPhoneRewind(recording, local.open) }
             if (local.items.isEmpty() && recording.canStart) item { Text(appString(R.string.rewind_start_a_rewind_when_it), color = Muted) }
             phoneRows(local)
             item { SyncedAudioEntry(state) }

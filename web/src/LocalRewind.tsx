@@ -4,6 +4,7 @@ import { useSession } from "./session";
 import { t } from "./i18n/runtime";
 import { bridgeError, useDesktopRewind } from "./DesktopRewind";
 import { Button, Confirm, ErrorNotice, Eyebrow, HStack, Loading, SegmentedControl, SegmentedControlItem, TopBar, VStack, dateTime } from "./ui";
+import { accessStatus, CloudHistory, DeleteNote, noteStatus, NoteSummary, useCloudNotes } from "./DeviceNotes";
 import { RewindLanguage } from "./RewindLanguage";
 import { RewindPlayer } from "./rewind-player";
 import { RewindPlayerDock } from "./RewindPlayer";
@@ -11,6 +12,7 @@ import { recordingDuration } from "./rewind-reading";
 import { playbackOffset } from "./rewind-audio";
 
 function speech(r: DeviceRecording, blank = false) {
+  if (r.speech === "failed" && r.missingSpeech) return t("notes.incomplete");
   switch (blank ? "silent" : r.speech) {
     case "working": return t("localRewind.working", { done: r.completed, count: r.count });
     case "unsupported": return t("localRewind.unsupported");
@@ -29,8 +31,8 @@ function title(r: DeviceRecording) {
 function status(state: DeviceTransfer, audio: boolean) {
   switch (state) {
     case "complete": return t(audio ? "localRewind.synced" : "echoNoteSession.summaryReady");
-    case "consent": return t("localRewind.consent");
-    case "failed": return t("localRewind.syncFailed");
+    case "consent": return t("notes.stopped");
+    case "failed": return t(audio ? "localRewind.syncFailed" : "notes.stopped");
     case "removing": return t("localRewind.removing");
     case "waiting": return t("localRewind.waiting");
     default: return t(audio ? "rewind.localSyncing" : "echoNoteSession.preparingSummary");
@@ -57,7 +59,8 @@ function passages(page: DevicePage) {
 
 type Reading = DevicePage & { offset: number; passages: ReturnType<typeof passages>; next?: number };
 
-export function LocalHistory({ open }: { open: (id: string) => void }) {
+export function LocalHistory({ open, openCloud }: { open: (id: string) => void; openCloud: (id: string) => void }) {
+  const query = useCloudNotes();
   const { account, api } = useSession();
   const { state } = useDesktopRewind();
   const bridge = window.impoDesktop;
@@ -80,23 +83,33 @@ export function LocalHistory({ open }: { open: (id: string) => void }) {
     void load();
     return () => { current = false; clearTimeout(timer); };
   }, [account, available, bridge, state?.sessionId, revision]);
-  if (!available) return null;
+  const cloud = new Map(query.data?.pages.flatMap(p => p.sessions.map(n => [n.sessionId, n] as const)));
+  const history = <CloudHistory query={query} local={new Set(list?.map(r => r.id))} open={openCloud} />;
+  if (!available) return history;
   return (
     <VStack gap={3}>
       <Eyebrow>{t("localRewind.library")}</Eyebrow>
       {!!error && <ErrorNotice error={error} retry={() => refresh(n => n + 1)} />}
       {!list && !error && <Loading />}
       {list?.length === 0 && <p className="muted">{t("localRewind.none")}</p>}
-      {list?.slice(0, limit).map(item => (
-        <VStack key={item.id} gap={1}>
-          <Button label={title(item)} variant="ghost" isDisabled={item.deleting} onClick={() => open(item.id)} />
-          <small className="muted">{[issues(item), item.summary === "complete" && t("echoNoteSession.summaryReady")].filter(Boolean).join(" · ")}</small>
-          {item.deleting && <Button label={t("app.retry")} variant="secondary" onClick={() => {
-            void bridge?.rewindChange?.({ account, id: item.id, action: "resume" }).catch(e => setError(bridgeError(e)));
-          }} />}
-        </VStack>
-      ))}
+      {list?.slice(0, limit).map(item => {
+        const note = item.noteStatus === "deleted" ? undefined : cloud.get(item.id);
+        const activity = item.id === state.sessionId ? state.activity : issues(item);
+        const summary = item.noteStatus === "stopped" ? t("notes.stopped")
+          : item.noteStatus === "failed" ? t("notes.failed") : note ? noteStatus(note)
+          : item.summary === "complete" && t("echoNoteSession.summaryReady");
+        return (
+          <VStack key={item.id} gap={1}>
+            <Button label={note?.title || title(item)} variant="ghost" isDisabled={item.deleting} onClick={() => open(item.id)} />
+            <small className="muted">{[note?.title && title(item), activity, summary].filter(Boolean).join(" · ")}</small>
+            {item.deleting && <Button label={t("app.retry")} variant="secondary" onClick={() => {
+              void bridge?.rewindChange?.({ account, id: item.id, action: "resume" }).catch(e => setError(bridgeError(e)));
+            }} />}
+          </VStack>
+        );
+      })}
       {list && list.length > limit && <Button label={t("localRewind.more")} variant="secondary" onClick={() => setLimit(n => n + 20)} />}
+      {(list || !!error) && history}
     </VStack>
   );
 }
@@ -133,7 +146,7 @@ function useLocalPlayer(account: string, id: string, available: boolean) {
 export function LocalReader({ id, back }: { id: string; back: () => void }) {
   const { account, api } = useSession();
   const { state } = useDesktopRewind();
-  const [section, setSection] = useState("transcript");
+  const [section, setSection] = useState("summary");
   const [offsets, setOffsets] = useState([0]);
   const offset = offsets.at(-1)!;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -146,7 +159,7 @@ export function LocalReader({ id, back }: { id: string; back: () => void }) {
   const read = window.impoDesktop?.rewindRead;
   const enabled = !!state?.device && !!read && !api.owner;
   const item = enabled ? page?.item : undefined;
-  const player = useLocalPlayer(account, id, !!item?.count);
+  const player = useLocalPlayer(account, id, !!item?.count && !!item.endedAt);
   const reload = useCallback(() => refresh(n => n + 1), []);
   useEffect(() => { heading.current?.scrollIntoView({ block: "start" }); }, [offset]);
   useEffect(() => {
@@ -189,8 +202,9 @@ export function LocalReader({ id, back }: { id: string; back: () => void }) {
         }
         last = value;
         setPage({ ...value });
-        if (speech === "working" || [audio, summary].some(s => s && ["pending", "waiting", "removing"].includes(s)))
+        if (!value.item.endedAt || speech === "working" || [audio, summary].some(s => s && ["pending", "waiting", "removing"].includes(s)))
           timer = setTimeout(load, 1800);
+        else if (value.item.noteStatus && value.item.noteStatus !== "deleted") timer = setTimeout(load, 7000);
       } catch (e) {
         if (current) {
           setPage(undefined);
@@ -214,19 +228,32 @@ export function LocalReader({ id, back }: { id: string; back: () => void }) {
     finally { setBusy(false); }
   };
   const blank = item?.speech === "complete" && !page?.passages.length && !page?.unreadableText;
-  const canSummarize = item?.speech === "complete" && !!item.count && item.issue !== "recovery" && !page?.unreadableText && !blank;
-  const needsRetry = !canSummarize || item?.retryFailed;
+  const sync = item?.noteStatus;
+  const access = state?.noteAccess;
+  const stopped = sync === "stopped" || ((sync === "queued" || sync === "waiting") && access?.enabled === false);
+  const warning = access?.deleting.includes(id) ? t("localRewind.removing")
+    : sync === "deleted" ? t("notes.deleted") : stopped ? t("notes.stopped")
+    : sync === "failed" ? t("notes.failed") : sync === "waiting" ? t("localRewind.waiting")
+    : access && access.availability !== "ready" && sync !== "synced" ? accessStatus(access) : undefined;
+  const retrySync = async () => {
+    setBusy(true);
+    try {
+      await window.impoDesktop!.rewindNotes!({ account, id, action: "retry" });
+      reload();
+    } catch (failure) { setError(bridgeError(failure)); }
+    finally { setBusy(false); }
+  };
   const control = (audio: boolean) => {
     if (!item || !item.count || item.issue === "recovery") return null;
     const job = audio ? item.audio : item.summary;
-    if (!audio && !job && !canSummarize) return null;
-    const label = t(audio ? "localRewind.sync" : "localRewind.summarize");
+    if (!audio && !job) return null;
+    const label = t("localRewind.sync");
     const cancel = t(audio ? "localRewind.revoke" : "localRewind.withdraw");
     return (
       <VStack gap={2}>
         {!job ? <Confirm triggerVariant="secondary" label={label} title={label} isDisabled={busy}
-          description={t(audio ? "localRewind.audioConsent" : "localRewind.textConsent")}
-          action={() => change(audio ? "audio" : "summary")} /> : (
+          description={t("localRewind.audioConsent")}
+          action={() => change("audio")} /> : (
           <>
             <p role="status">{status(job, audio)}</p>
             {(job === "waiting" || job === "removing") && <Button label={t("app.retry")} variant="secondary"
@@ -239,9 +266,10 @@ export function LocalReader({ id, back }: { id: string; back: () => void }) {
       </VStack>
     );
   };
-  const retry = item && item.speech !== "working" && !item.summary && (!!item.count || item.issue === "recovery") && (
+  const retry = !!item?.endedAt && item.speech !== "working" && !item.summary && (item.completed < item.count || item.missingSpeech || item.issue === "recovery") && (
     <VStack gap={2}>
-      <RewindLanguage account={account} locale={locale ?? item.locale} choose={setLocale} disabled={busy} />
+      {item.missingSpeech && sync && <p className="muted">{t("notes.repair")}</p>}
+      <RewindLanguage account={account} locale={locale ?? item.locale} choose={setLocale} disabled={busy} locked={item.completed > 0} />
       <Button label={t("localRewind.retry")} isDisabled={busy} variant="secondary"
         onClick={() => void change("retry").catch(setError)} />
     </VStack>
@@ -255,18 +283,19 @@ export function LocalReader({ id, back }: { id: string; back: () => void }) {
           description={t("localRewind.delete")} isDisabled={busy} action={() => change("delete")} />}
         {!item && !error && <Loading />}
         {page && item && <>
-          <h2 className="page-title" ref={heading}>{title(item)}</h2>
+          <h2 className="page-title" ref={heading}>{page.cloud?.title || title(item)}</h2>
+          {page.cloud?.title && <p className="muted">{title(item)}</p>}
           <SegmentedControl label={t("app.rewind")} value={section} onChange={setSection} layout="fill">
+            <SegmentedControlItem value="summary" label={t("localRewind.summary")} />
             <SegmentedControlItem value="transcript" label={t("echoNoteSession.transcript")} />
-            <SegmentedControlItem value="summary" label={t(item.summary === "complete" ? "echoNoteSession.summaryReady" : "localRewind.summary")} />
           </SegmentedControl>
           {item.issue && <p role="alert" className="status attention">{t(`localRewind.${item.issue}` as const)}</p>}
           {item.retryFailed && <p role="alert" className="status attention">{t("localRewind.kept")}</p>}
           {section === "transcript" ? (
             <VStack as="section" aria-label={t("echoNoteSession.transcript")} gap={4}>
-              {item.count > 0 && <p role="status" className="muted">{page.unreadableText
-                ? t("localRewind.unreadable") : speech(item, blank)}</p>}
-              {needsRetry && retry}
+              <p role="status" className="muted">{page.unreadableText
+                ? t("localRewind.unreadable") : speech(item, blank)}</p>
+              {retry}
               {page.passages.map(({ index, time, text }) => (
                 <VStack key={index} gap={1}>
                   {time !== undefined && <HStack>
@@ -282,24 +311,29 @@ export function LocalReader({ id, back }: { id: string; back: () => void }) {
                 <Button label={t("drive.nextPage")} variant="secondary" isDisabled={paging || page.next === undefined}
                   onClick={() => { if (page.next !== undefined) setOffsets([...offsets, page.next]); }} />
               </HStack>}
-              {!needsRetry && retry}
             </VStack>
           ) : (
             <VStack as="section" aria-label={t("localRewind.summary")} gap={3}>
               {page.summaries.map((summary, index) => <p key={index} style={{ whiteSpace: "pre-wrap" }}>{summary}</p>)}
-              {!item.summary && item.count > 0 && <p className="muted">{canSummarize
-                ? t("localRewind.summaryHelp") : t(item.speech === "working" ? "localRewind.waitForText" : "localRewind.needsText")}</p>}
-              {!item.summary && !canSummarize && (!!item.count || item.issue === "recovery") &&
+              {page.cloud && <NoteSummary note={page.cloud} stopped={stopped || sync === "failed"} />}
+              {!sync && !item.summary && <p className="muted">{t("notes.localHistory")}</p>}
+              {sync && warning && <p role="status">{warning}</p>}
+              {sync && !page.cloud && !warning && !retry && <p role="status" className="muted">{t("notes.queued")}</p>}
+              {!stopped && (sync === "waiting" || (sync === "queued" && access?.availability === "offline")) &&
+                <Button label={t("app.retry")} variant="secondary" isDisabled={busy} onClick={() => void retrySync()} />}
+              {retry && <p className="status attention">{speech(item)}</p>}
+              {(!page.cloud?.summary && !page.summaries.length || retry) &&
                 <Button label={t("echoNoteSession.transcript")} variant="secondary" onClick={() => setSection("transcript")} />}
+              {sync && sync !== "deleted" && <DeleteNote id={id} done={reload} />}
               {control(false)}
             </VStack>
           )}
-          {item.count > 0 && item.issue !== "recovery" && <VStack gap={2}>
+          {!!item.endedAt && item.count > 0 && item.issue !== "recovery" && <VStack gap={2}>
             <Eyebrow>{t("rewindStart.audio")}</Eyebrow>
             {control(true)}
           </VStack>}
-          <Confirm label={t("ui.delete")} title={t("rewind.localDeleteTitle")} description={t("localRewind.delete")}
-            isDisabled={busy} action={() => change("delete")} />
+          {!!item.endedAt && <Confirm label={t("ui.delete")} title={t("rewind.localDeleteTitle")} description={t("localRewind.delete")}
+            isDisabled={busy} action={() => change("delete")} />}
         </>}
       </VStack>
       {player && <RewindPlayerDock player={player} />}

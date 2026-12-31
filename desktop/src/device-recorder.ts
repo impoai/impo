@@ -3,10 +3,12 @@ import { desktopRewindHours, type DesktopRewindScope, type DesktopRewindState, t
 import { t, desktopLanguage } from './language';
 import { DeviceLibrary, ensure, snapshot, validLocale, type Recording } from './device-library';
 import { DeviceSync } from './device-sync';
+import { NoteSync } from './note-sync';
+import type { NoteAction } from '../../web/src/device-notes';
 import { MacHelperError, type HelperAudioStatus, type MacHelper } from './native/mac-helper';
 import { DesktopRewind, rewindCopy, type RewindContext, type RewindOptions } from './rewind';
 
-interface Login { context: RewindContext; library: DeviceLibrary; sync: DeviceSync }
+interface Login { context: RewindContext; library: DeviceLibrary; sync: DeviceSync; notes: NoteSync }
 type Options = Omit<RewindOptions, 'helper'> & { helper?: MacHelper };
 const idle = (): DesktopRewindState => ({ device: true, status: 'idle', available: false, uploaded: 0, pending: 0, level: 0,
   activity: '', permissions: { microphone: 'unknown', screen: 'unknown' } });
@@ -34,10 +36,11 @@ export class DeviceRecorder {
     if (!context || !this.options.helper) return;
     try {
       const library = new DeviceLibrary(this.options.directory, context.owner);
-      const login = { context, library, sync: new DeviceSync(library, context) };
+      const login = { context, library, sync: new DeviceSync(library, context), notes: new NoteSync(library, context) };
       this.login = login;
       if (library.damaged) this.ui.error = t('desktop.rewindStore.rewindFilesThisMacAre');
       login.sync.wake();
+      login.notes.wake();
       void this.recover(login);
     } catch { this.ui.error = t('desktop.rewindStore.rewindFilesThisMacAre'); }
   }
@@ -45,6 +48,7 @@ export class DeviceRecorder {
   online() {
     void this.legacy.resume();
     this.login?.sync.wake();
+    this.login?.notes.wake();
   }
 
   private async recover(login: Login) {
@@ -82,16 +86,19 @@ export class DeviceRecorder {
 
   history(input: DesktopRewindScope) {
     const login = this.scope(input);
-    return Array.from(login.library.items.values()).filter(r => r !== this.active && (r.endedAt || r.issue))
+    return Array.from(login.library.items.values()).filter(r => r === this.active || r.endedAt || r.issue)
       .sort((a, b) => b.startedAt - a.startedAt).map(snapshot);
   }
 
   read(input: DeviceKey & { offset: number }) {
-    const { library } = this.scope(input);
+    const { library, notes } = this.scope(input);
     const r = library.get(input.id);
-    ensure(r !== this.active && !!r.endedAt);
+    ensure(r === this.active || !!r.endedAt);
+    notes.view(r);
     return library.page(r, input.offset);
   }
+
+  notes(input: NoteAction) { return this.scope(input).notes.action(input); }
 
   removed(input: DeviceKey) {
     const { sync } = this.scope(input);
@@ -142,6 +149,7 @@ export class DeviceRecorder {
         }
         this.check(login);
         ensure(r.count > 0 && library.items.get(r.id) === r && !r.deleting);
+        if (r.completed === r.count && !r.failed?.length) { login.notes.wake(); return; }
         library.restart(r, input.locale);
         this.process(login);
         return;
@@ -150,10 +158,12 @@ export class DeviceRecorder {
         for (const job of [r.audio, r.summary]) if (job) job.next = undefined;
         sync.wake();
         return;
-      case 'summary': case 'audio': return sync.authorize(r, input.action);
+      case 'audio': return sync.authorize(r, input.action);
       case 'cancelSummary': return sync.remove(r, 'summary');
       case 'cancelAudio': return sync.remove(r, 'audio');
-      case 'delete': return sync.remove(r, 'delete');
+      case 'delete':
+        if (r.note && r.note.status !== 'deleted') login.notes.action({ ...input, action: 'delete' });
+        return sync.remove(r, 'delete');
       default: throw new Error(t('rewind.localMissing'));
     }
   }
@@ -163,17 +173,26 @@ export class DeviceRecorder {
     this.transcribing = login;
     const run = async () => {
       while (this.current(login)) {
-        const r = Array.from(login.library.items.values()).find(item => item.endedAt && !item.deleting && item.speech === 'working');
+        const ready = (item: Recording) => (item === this.active || item.endedAt) && !item.deleting &&
+          item.speech === 'working' && (item.completed < item.count || !!item.repairing?.length) && item.issue !== 'recovery';
+        const r = this.active && ready(this.active) ? this.active : Array.from(login.library.items.values()).find(ready);
         if (!r) return;
         const valid = () => this.current(login) && !r.deleting && login.library.items.get(r.id) === r;
         try {
           const helper = this.options.helper!;
+          if (login.library.recoverLines(r)) { login.notes.wake(); continue; }
           if (!await helper.ready()) throw new Error();
           if (!valid()) continue;
-          const result = await helper.speech('transcribe', r.locale, login.library.file(r, r.completed));
+          const index = r.repairing?.[0] ?? r.completed;
+          const transcribe = () => helper.speech('transcribe', r.locale, login.library.file(r, index));
+          let result = await transcribe();
+          if (!valid()) continue;
+          if (r.incremental && result.state === 'failed' && !r.repairing?.length) result = await transcribe();
           if (!valid()) continue;
           if (result.state === 'ready' && result.lines) login.library.storeLines(r, result.lines);
+          else if (r.incremental && result.state === 'failed' && !r.repairing?.length) login.library.skipFailedPart(r);
           else login.library.speechFailure(r, result.state === 'ready' ? 'failed' : result.state);
+          login.notes.wake();
         } catch {
           if (!valid()) continue;
           try { login.library.speechFailure(r, 'failed'); } catch { this.ui.error = t('localRewind.storage'); }
@@ -183,7 +202,7 @@ export class DeviceRecorder {
     void run().finally(() => { if (this.transcribing === login) this.transcribing = undefined; });
   }
 
-  state() { return { ...this.ui, available: !!this.options.helper }; }
+  state() { return { ...this.ui, available: !!this.options.helper, noteAccess: this.login?.notes.state() }; }
 
   async refresh() {
     const helper = this.options.helper;
@@ -202,6 +221,7 @@ export class DeviceRecorder {
     const login = this.scope(input);
     const helper = this.options.helper!;
     const { hours, locale } = input;
+    const grant = login.notes.grant;
     ensure(validLocale(locale) && desktopRewindHours.some(value => value === hours));
     if (this.ui.status !== 'idle' || this.closing) throw new Error(t('desktop.rewind.rewindAlreadyRunningThisMac'));
     if (!login.library.space()) throw new Error(t('localRewind.storage'));
@@ -228,7 +248,7 @@ export class DeviceRecorder {
         this.ui.permissions = { screen: permissions.screen, microphone: permissions.microphone };
         if (permissions.screen !== 'granted' && permissions.microphone !== 'granted')
           throw new Error(t('desktop.rewind.screenRecordingOffImpoComputer'));
-        const r = login.library.create(locale);
+        const r = login.library.create(locale, grant === login.notes.grant ? grant : undefined);
         this.active = r;
         const started = await helper.audioStart(login.library.path(r.id), 30, permissions.microphone === 'granted');
         check();
@@ -291,6 +311,10 @@ export class DeviceRecorder {
         if (!live()) return;
         if (!audio.recording) return void await this.stop('manual', audio.error === 'low_space' ? 'storage' : 'interrupted');
         this.observe(audio);
+        if ((audio.sealed_count ?? audio.sequence - 1) > r.count) {
+          login.library.publish(r);
+          this.process(login);
+        }
         this.tick(login, r);
       } catch { if (live()) await this.stop('manual', 'interrupted'); }
     }, 1500);
@@ -311,6 +335,7 @@ export class DeviceRecorder {
       r.speech = 'failed';
       library.seal(r, 'recovery');
     }
+    login.notes.wake();
   }
 
   async stop(reason: 'manual' | 'duration' = 'manual', issue?: Recording['issue']) {
@@ -353,7 +378,10 @@ export class DeviceRecorder {
     DeviceLibrary.erase(this.options.directory, context.owner);
   }
 
-  suspendDelivery() { this.login?.sync.stop(); }
+  suspendDelivery() {
+    this.login?.sync.stop();
+    this.login?.notes.stop();
+  }
 
   async abandon() {
     this.suspendDelivery();

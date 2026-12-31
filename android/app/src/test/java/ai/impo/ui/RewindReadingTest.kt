@@ -40,11 +40,10 @@ class RewindReadingTest {
         assertNull(recordingDuration("invalid", "invalid")); assertNull(recordingDuration("2026-11-10T00:00:00Z", null))
         assertNull(recordingDuration("2026-11-10T01:00:00Z", "2026-11-10T00:00:00Z"))
     }
-    @Test fun paragraphsKeepWordsExplicitBreaksAndSpeakerChanges() {
+    @Test fun paragraphsKeepWordsAndExplicitBreaksWithoutLabels() {
         val value = session(source("a", "Hello."), source("b", "More words.\n\nAnother paragraph."), source("c", "Reply.", "S1"))
         assertEquals(listOf("Hello. More words.", "Another paragraph.", "Reply."), transcriptParagraphs(value).map { it.text })
-        assertEquals(listOf(true, false, true), transcriptParagraphs(value).map { it.showSpeaker })
-        assertEquals("Speaker 1:\nHello. More words.\n\nAnother paragraph.\n\nSpeaker 2:\nReply.", transcriptPlainText(value))
+        assertEquals("Hello. More words.\n\nAnother paragraph.\n\nReply.", transcriptPlainText(value))
     }
     @Test fun batchLabelsStayLocalAndLongUnicodeTextIsPreserved() {
         val local = session(source("a", "Hello.", "A", "r1"), source("b", "Next.", "A", "r2")).copy(speakers = EchoSessionSpeakers("pending"))

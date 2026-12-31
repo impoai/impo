@@ -9,6 +9,7 @@ import { EchoNoteList, EchoNoteReader } from "./EchoNotes";
 import { DesktopRewindControl, useDesktopRewind } from "./DesktopRewind";
 import { BrowserRewindNotice } from "./BrowserRewindNotice";
 import { LocalHistory, LocalReader } from "./LocalRewind";
+import { CloudReader } from "./DeviceNotes";
 import { SyncedRewinds } from "./SyncedRewinds";
 import { useSession } from "./session";
 import { rewindCueTime } from "./rewind-link";
@@ -24,11 +25,13 @@ export default function Rewind({ localOnly = false }: { localOnly?: boolean }) {
   const { state } = useDesktopRewind();
   const [synced, setSynced] = useState(false);
   const [localId, setLocalId] = useState<string>();
+  const [cloudId, setCloudId] = useState<string>();
   const [params, setParams] = useSearchParams();
   const note = params.get("note");
   const [settings, setSettings] = useState(false);
   if (synced && !api.owner) return <SyncedRewinds key={account} back={() => setSynced(false)} />;
   if (localId && !api.owner) return <LocalReader key={account + localId} id={localId} back={() => setLocalId(undefined)} />;
+  if (cloudId && !api.owner) return <CloudReader key={account + cloudId} id={cloudId} back={() => setCloudId(undefined)} />;
   if (note && !localOnly)
     return (
       <EchoNoteReader
@@ -52,8 +55,8 @@ export default function Rewind({ localOnly = false }: { localOnly?: boolean }) {
               : t("rewind.yourRewindsNotesTranscriptsOne")}
           </p>
         </HStack>}
-        {!api.owner && <DesktopRewindControl openSession={(note) => setParams({ note })} />}
-        <LocalHistory key={account} open={setLocalId} />
+        {!api.owner && <DesktopRewindControl openLocal={setLocalId} openSession={(note) => setParams({ note })} />}
+        {!api.owner && <LocalHistory key={account} open={setLocalId} openCloud={setCloudId} />}
         {!api.owner && <List>
           <ListItem label={t("localRewind.cloud")} startContent={<History />} endContent={<ChevronRight />}
             onClick={() => setSynced(true)} />

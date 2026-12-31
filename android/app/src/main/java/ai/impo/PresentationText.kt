@@ -69,12 +69,6 @@ internal val Gadget.originLabel: String get() {
     }
 }
 
-internal fun EchoRecord.speakerLabel(id: String?): String {
-    val index = speakerIds.indexOf(id)
-    if (index < 0) return appString(R.string.rewind_speaker_unknown_speaker)
-    return appString(R.string.echo_notes_speaker_1_s, if (index < 26) ('A' + index).toString() else interfaceInteger(index + 1))
-}
-
 internal fun CallRecord.Companion.endedLabel(reason: String?): String =
     endedLabel(reason, isCall = true)
 

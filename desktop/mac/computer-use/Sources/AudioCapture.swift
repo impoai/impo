@@ -157,6 +157,7 @@ final class AudioRecorder: NSObject {
                 "recording": running,
                 "parts": [] as [String],
                 "sequence": sequence,
+                "sealed_count": file == nil ? sequence : max(0, sequence - 1),
                 "level": heard ? Double(level) : 0,
                 "system_audio": systemState,
                 "microphone": microphoneState,

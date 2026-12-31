@@ -23,7 +23,6 @@
     <string name="message_trace_not_sent">Rebyteに未送信 · %1$s</string>
     <string name="vault_sign_in_message">%1$sのログイン情報を保存しました。ログインしてください。</string>
     <string name="rewind_usage_confirmed">文字起こし用の音声：%1$s分を確認済み（%2$s%3$d件のリクエスト、再試行を含む）</string>
-    <string name="rewind_usage_earlier">文字起こし%1$s + 以前の話者処理%2$s；</string>
     <string name="rewind_usage_partial">一部の履歴</string>
     <string name="rewind_usage_unconfirmed">%1$s分は未確認（%2$d件のリクエスト）</string>
     <string name="rewind_usage_unmeasured">音声の長さが不明のリクエスト：%1$d件</string>

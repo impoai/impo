@@ -9,7 +9,6 @@ type Session = { id: string; transcriptionRoute: string; status: string; deviceS
   summary?: string; title?: string; audioAvailable?: boolean; transcriptionIncomplete?: boolean };
 type Receipt = { status: string; sequence: number; streamId: string; batchId: string };
 type Ticket = { status: string; receipt?: Receipt; url?: string; headers?: Record<string, string> };
-type Part = { partId: string; sequence: number; startedAt: string; endedAt: string };
 
 function identity(id: string, sequence: number, kind: string) {
   const hex = digest([id, sequence, kind].join('/'));
@@ -31,19 +30,11 @@ export class DeviceSync {
     for (const controller of this.running.values()) controller.abort();
   }
 
-  authorize(r: Recording, channel: Channel) {
-    ensure(!r[channel] && !r.deleting && r.endedAt && r.count && r.issue !== 'recovery');
-    ensure(channel === 'audio' || r.speech === 'complete');
+  authorize(r: Recording, channel: 'audio') {
+    ensure(channel === 'audio' && !r.audio && !r.deleting && r.endedAt && r.count && r.issue !== 'recovery');
     const volumes: Volume[] = [];
-    let characters = 0;
-    for (let index = 0; index < r.count; index++) {
-      const n = channel === 'summary' ? this.library.lines(r, index).reduce((sum, line) => sum + line.text.length, 0) : 0;
-      if (!volumes.length || volumes.at(-1)!.size === 4000 || characters + n > 990_000) {
-        volumes.push({ id: randomUUID(), offset: index, size: 0, sent: 0 });
-        characters = 0;
-      }
-      characters += n;
-      volumes.at(-1)!.size++;
+    for (let offset = 0; offset < r.count; offset += 4000) {
+      volumes.push({ id: randomUUID(), offset, size: Math.min(r.count - offset, 4000), sent: 0 });
     }
     const job: Transfer = { state: this.account.offline ? 'waiting' : 'pending', volumes };
     this.library.save({ ...r, [channel]: job });
@@ -177,6 +168,7 @@ export class DeviceSync {
         }
         continue;
       }
+      if (summary && (!v.registered || v.sent !== v.size)) { job.state = 'failed'; return; }
       if (!summary && v.sent === v.size) continue;
       const parts = this.library.parts(r).slice(v.offset, v.offset + v.size)
         .map(({ startedAt, endedAt }, i) => ({ sequence: i + 1, partId: identity(v.id, i + 1, 'part'), startedAt, endedAt }));
@@ -187,43 +179,36 @@ export class DeviceSync {
           throw new ApiError(409, 'Unexpected authorization');
         return session;
       };
-      if (!v.registered) {
+      if (!summary && !v.registered) {
         v.attempted = true;
         this.library.save(r);
         const endedAt = parts.at(-1)!.endedAt;
         await session('/listening/sessions', { sessionId: v.id, startedAt: parts[0].startedAt, plannedEndAt: endedAt,
-          timeZone: r.timeZone, source: 'desktop', transcriptionRoute: 'device', deviceAudio: !summary, deviceSummary: summary });
+          timeZone: r.timeZone, source: 'desktop', transcriptionRoute: 'device', deviceAudio: true, deviceSummary: false });
         await session(path + '/end', { endedAt, reason: r.reason ?? 'manual', parts });
         signal.throwIfAborted();
         v.registered = true;
         this.library.save(r);
       }
-      while (v.sent < v.size) {
+      while (!summary && v.sent < v.size) {
         signal.throwIfAborted();
         const part = parts[v.sent];
         const segment = { segmentId: identity(v.id, part.sequence, 'segment'), startedAt: part.startedAt, endedAt: part.endedAt };
         const index = v.offset + v.sent;
-        if (summary) {
-          const body = { ...part, status: 'transcribed', locale: r.locale, segments: [segment], utterances: this.library.lines(r, index) };
-          this.pin(r, v, digest(JSON.stringify(body)));
-          const received = await request<Part & { status: string }>(path + '/transcripts', body);
-          ensure(received.partId === part.partId && received.sequence === part.sequence && received.status === 'transcribed');
-        } else {
-          const audio = this.library.bytes(r, index);
-          const batch = { batchId: part.partId, streamId: v.id, sessionId: v.id, sequence: part.sequence };
-          const item = { ...segment, mimeType: 'audio/mp4' };
-          const bytes = Buffer.from(JSON.stringify({ ...batch, items: [{ ...item, audio: audio.toString('base64') }] }));
-          const sha256 = digest(bytes);
-          this.pin(r, v, sha256);
-          const ticket = await request<Ticket>('/listening/device-audio', {
-            batch: { ...batch, items: [{ ...item, audioBytes: audio.length }] }, byteLength: bytes.length, sha256,
-          });
-          ensure(['accepted', 'uploaded', 'upload'].includes(ticket.status));
-          if (ticket.status === 'upload') await api.putDeviceAudio(ticket, bytes, signal);
-          const receipt = ticket.status === 'accepted' ? ticket.receipt :
-            await request<Receipt>('/listening/device-audio/' + part.partId + '/complete', {});
-          ensure(receipt?.status === 'accepted' && receipt.batchId === part.partId && receipt.streamId === v.id && receipt.sequence === part.sequence);
-        }
+        const audio = this.library.bytes(r, index);
+        const batch = { batchId: part.partId, streamId: v.id, sessionId: v.id, sequence: part.sequence };
+        const item = { ...segment, mimeType: 'audio/mp4' };
+        const bytes = Buffer.from(JSON.stringify({ ...batch, items: [{ ...item, audio: audio.toString('base64') }] }));
+        const sha256 = digest(bytes);
+        this.pin(r, v, sha256);
+        const ticket = await request<Ticket>('/listening/device-audio', {
+          batch: { ...batch, items: [{ ...item, audioBytes: audio.length }] }, byteLength: bytes.length, sha256,
+        });
+        ensure(['accepted', 'uploaded', 'upload'].includes(ticket.status));
+        if (ticket.status === 'upload') await api.putDeviceAudio(ticket, bytes, signal);
+        const receipt = ticket.status === 'accepted' ? ticket.receipt :
+          await request<Receipt>('/listening/device-audio/' + part.partId + '/complete', {});
+        ensure(receipt?.status === 'accepted' && receipt.batchId === part.partId && receipt.streamId === v.id && receipt.sequence === part.sequence);
         signal.throwIfAborted();
         v.sent++;
         v.fingerprint = undefined;

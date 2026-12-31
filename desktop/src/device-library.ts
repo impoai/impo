@@ -4,6 +4,24 @@ import { join } from 'node:path';
 import type { DevicePage, DeviceRecording, DeviceTransfer, RewindLine } from '../../contracts/desktop';
 import { digest, parsePartName, writeRewindSession, type RewindOwner, type RewindPartFile } from './rewind-store';
 import { t } from './language';
+import type { DeviceNote, NoteStatus } from '../../web/src/device-notes';
+
+export interface NoteTransfer {
+  grant: string;
+  status: NoteStatus;
+  sent: number;
+  sequence?: number;
+  failed?: number[];
+  characters: number;
+  queuedAt?: number;
+  tailAt?: number;
+  registered?: boolean;
+  attempted?: boolean;
+  batch?: { through: number; hash: string };
+  cloud?: DeviceNote;
+  next?: number;
+  delay?: number;
+}
 
 export type Channel = 'audio' | 'summary';
 export interface Volume {
@@ -31,6 +49,10 @@ export interface Recording extends Omit<DeviceRecording, Channel> {
   reason?: 'duration' | 'manual';
   characters: number;
   alternate?: boolean;
+  incremental?: boolean;
+  failed?: number[];
+  repairing?: number[];
+  note?: NoteTransfer;
   previous?: { locale: string; completed: number; characters: number; speech: DeviceRecording['speech'] };
   audio?: Transfer;
   summary?: Transfer;
@@ -61,7 +83,13 @@ function safeDirectory(path: string, create = false) {
 export function snapshot(r: Recording): DeviceRecording {
   const { id, locale, startedAt, endedAt, speech, completed, count, issue, deleting } = r;
   return { id, locale, startedAt, endedAt, speech, completed, count, issue, deleting, retryFailed: r.retryFailed,
-    audio: r.audio?.state, summary: r.summary?.state };
+    audio: r.audio?.state, summary: r.summary?.state, noteStatus: r.note?.status, missingSpeech: !!r.failed?.length };
+}
+
+function enqueue(note: NoteTransfer | undefined) {
+  if (!note || !['queued', 'waiting'].includes(note.status)) return;
+  if (note.batch) note.tailAt ??= Date.now();
+  else note.queuedAt ??= Date.now();
 }
 
 export class DeviceLibrary {
@@ -79,6 +107,21 @@ export class DeviceLibrary {
         ensure(r.version === 2 && r.id === id && r.ownerId === this.ownerId && validLocale(r.locale) &&
           Number.isSafeInteger(r.startedAt) && Number.isSafeInteger(r.count) && Number.isSafeInteger(r.completed) &&
           r.count >= r.completed && r.completed >= 0);
+        for (const list of [r.failed, r.repairing, r.note?.failed]) {
+          if (list) ensure(Array.isArray(list) && list.every(i => Number.isSafeInteger(i) && i >= 0 && i < r.completed));
+        }
+        if (r.repairing) ensure(r.repairing.every(i => r.failed?.includes(i)));
+        if (r.note) {
+          const n = r.note;
+          if (!r.incremental || !validId(n.grant) || !Number.isSafeInteger(n.sent) || n.sent < 0 || n.sent > r.completed ||
+              (n.sequence !== undefined && (!Number.isSafeInteger(n.sequence) || n.sequence < n.sent)) ||
+              !['queued', 'waiting', 'failed', 'stopped', 'synced', 'deleted'].includes(n.status) ||
+              !Number.isSafeInteger(n.characters) || n.characters < 0 || n.characters > r.characters ||
+              (n.cloud && n.cloud.sessionId !== r.id)) {
+            delete r.note;
+            this.damaged = true;
+          }
+        }
         if (r.previous) ensure(validLocale(r.previous.locale) && Number.isSafeInteger(r.previous.completed) &&
           r.previous.completed > 0 && r.previous.completed <= r.count && Number.isSafeInteger(r.previous.characters) &&
           r.previous.characters > 0 && ['complete', 'failed', 'missing', 'unsupported'].includes(r.previous.speech));
@@ -107,6 +150,16 @@ export class DeviceLibrary {
     ensure(validId(id));
     return safeDirectory(join(this.folder, id));
   }
+  readAccess() {
+    const path = join(safeDirectory(this.folder), 'note-access.json');
+    if (!existsSync(path)) return;
+    const saved = JSON.parse(read(path, 4_000_000).toString());
+    ensure(saved.owner === this.ownerId);
+    return saved.access;
+  }
+  writeAccess(access: unknown) {
+    writeRewindSession(join(safeDirectory(this.folder), 'note-access.json'), { owner: this.ownerId, access });
+  }
   space() {
     const stat = statfsSync(this.folder);
     return stat.bavail * stat.bsize > 128 * 1024 * 1024;
@@ -116,9 +169,10 @@ export class DeviceLibrary {
     if (!r) throw new Error(t('rewind.localMissing'));
     return r;
   }
-  create(locale: string) {
+  create(locale: string, grant?: string) {
     ensure(validLocale(locale));
     const r: Recording = { version: 2, id: randomUUID(), ownerId: this.ownerId, startedAt: Date.now(), locale,
+      incremental: true, note: grant ? { grant, status: 'queued', sent: 0, characters: 0 } : undefined,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', speech: 'working', count: 0, completed: 0, characters: 0 };
     mkdirSync(join(this.folder, r.id), { mode: 0o700 });
     this.save(r);
@@ -138,17 +192,27 @@ export class DeviceLibrary {
     }).sort((a, b) => a.sequence - b.sequence);
     ensure(parts.every((p, i) => p.sequence === i + 1));
     if (r.endedAt && r.count && r.issue !== 'recovery') ensure(parts.length === r.count);
-    if (r.endedAt && r.issue !== 'recovery') this.partsCache.set(r.id, parts);
+    if (r.issue !== 'recovery') this.partsCache.set(r.id, parts);
     return parts;
+  }
+  publish(r: Recording) {
+    this.partsCache.delete(r.id);
+    const parts = this.parts(r);
+    ensure(parts.length >= r.count);
+    if (r.count === parts.length) return;
+    r.count = parts.length;
+    this.save(r);
   }
   seal(r: Recording, issue?: Recording['issue']) {
     this.partsCache.delete(r.id);
     const parts = this.parts(r);
+    ensure(parts.length >= r.completed);
     r.count = parts.length;
     r.endedAt = Math.max(r.startedAt + 1, Date.parse(parts.at(-1)?.endedAt ?? '') || Date.now());
     r.issue = issue ?? (r.count ? undefined : 'empty');
     if (!r.count || issue === 'recovery') r.speech = 'failed';
-    else if (r.completed < r.count) r.speech = 'working';
+    else if (r.completed === r.count) r.speech = r.failed?.length ? 'failed' : r.characters ? 'complete' : 'silent';
+    else if (!r.incremental) r.speech = 'working';
     this.save(r);
   }
   file(r: Recording, index: number) {
@@ -157,14 +221,8 @@ export class DeviceLibrary {
   }
   bytes(r: Recording, index: number) { return read(this.file(r, index), 1_048_576); }
   restart(r: Recording, locale: string) {
-    const next: Recording = { ...r, locale, speech: 'working', retryFailed: undefined };
-    if (locale !== r.locale || r.completed === r.count) {
-      if (r.characters) {
-        next.previous = { locale: r.locale, completed: r.completed, characters: r.characters, speech: r.speech };
-        next.alternate = !r.alternate;
-      }
-      next.completed = next.characters = 0;
-    }
+    ensure((r.completed < r.count || r.failed?.length) && (!r.completed || r.locale === locale));
+    const next: Recording = { ...r, locale, speech: 'working', retryFailed: undefined, repairing: r.failed?.slice() };
     this.save(next);
     Object.assign(r, next);
   }
@@ -176,33 +234,64 @@ export class DeviceLibrary {
     }
     this.save(r);
   }
+  skipFailedPart(r: Recording) {
+    ensure(r.incremental && r.completed < r.count && !r.repairing?.length);
+    const index = r.completed;
+    const next: Recording = { ...r, completed: index + 1, failed: [...(r.failed ?? []), index] };
+    if (next.note) {
+      next.note.failed = [...(next.note.failed ?? []), index];
+      enqueue(next.note);
+    }
+    if (r.endedAt && next.completed === next.count) next.speech = 'failed';
+    this.save(next);
+    Object.assign(r, next);
+  }
   private textFile(r: Recording, index: number) {
     return this.file(r, index) + (r.alternate ? '.alt.json' : '.json');
   }
-  lines(r: Recording, index: number): RewindLine[] {
-    ensure(index >= 0 && index < r.completed && !r.deleting);
+  private savedLines(r: Recording, index: number): RewindLine[] {
     const lines: RewindLine[] = JSON.parse(read(this.textFile(r, index), 384 * 1024).toString());
     ensure(Array.isArray(lines) && lines.length <= 1000);
     return lines.map(({ startMs, endMs, text }) => {
-      ensure(Number.isSafeInteger(startMs) && Number.isSafeInteger(endMs) && typeof text === 'string' && text.length <= 4000);
+      ensure(Number.isSafeInteger(startMs) && Number.isSafeInteger(endMs) && typeof text === 'string');
       return { startMs, endMs, text };
     });
   }
-  storeLines(r: Recording, lines: RewindLine[]) {
-    const part = this.parts(r)[r.completed];
+  lines(r: Recording, index: number) {
+    ensure(index >= 0 && index < r.completed && !r.deleting);
+    return r.failed?.includes(index) ? [] : this.savedLines(r, index);
+  }
+  recoverLines(r: Recording) {
+    const index = r.repairing?.[0] ?? r.completed;
+    if (!r.incremental || !existsSync(this.textFile(r, index))) return false;
+    this.storeLines(r, this.savedLines(r, index), true);
+    return true;
+  }
+  storeLines(r: Recording, lines: RewindLine[], recovered = false) {
+    const index = r.repairing?.[0] ?? r.completed;
+    const part = this.parts(r)[index];
     const length = Date.parse(part.endedAt) - Date.parse(part.startedAt);
     const clean = lines.map(({ startMs, endMs, text }) => {
-      ensure(Number.isSafeInteger(startMs) && Number.isSafeInteger(endMs) && typeof text === 'string' && text.length <= 4000);
+      ensure(Number.isSafeInteger(startMs) && Number.isSafeInteger(endMs) && typeof text === 'string');
       const start = Math.min(length, Math.max(0, startMs));
       return { startMs: start, endMs: Math.min(length, Math.max(start, endMs)), text };
     }).sort((a, b) => a.startMs - b.startMs);
     const characters = clean.reduce((sum, line) => sum + line.text.length, 0);
-    ensure(characters <= 40_000 && clean.length <= 1000 && Buffer.byteLength(JSON.stringify(clean)) < 380 * 1024);
-    writeRewindSession(this.textFile(r, r.completed), clean);
-    const next = { ...r, characters: r.characters + characters, completed: r.completed + 1 };
-    if (next.completed === next.count) {
+    ensure(clean.length <= 1000 && Buffer.byteLength(JSON.stringify(clean)) < 380 * 1024);
+    if (!recovered) writeRewindSession(this.textFile(r, index), clean);
+    const next = { ...r, characters: r.characters + characters };
+    if (r.repairing?.length) {
+      next.failed = r.failed?.filter(i => i !== index);
+      next.repairing = r.repairing.slice(1);
+      if (next.note && index >= (next.note.batch?.through ?? next.note.sent))
+        next.note.failed = next.note.failed?.filter(i => i !== index);
+    } else {
+      next.completed++;
+      enqueue(next.note);
+    }
+    if (next.endedAt && next.completed === next.count && !next.repairing?.length) {
       if (!next.characters && next.previous) return this.speechFailure(r, 'failed');
-      next.speech = next.characters ? 'complete' : 'silent';
+      next.speech = next.failed?.length ? 'failed' : next.characters ? 'complete' : 'silent';
       next.previous = undefined;
     }
     this.save(next);
@@ -219,7 +308,7 @@ export class DeviceLibrary {
       }
       return { index, startedAt, endedAt, lines };
     });
-    return { item: snapshot(r), summaries: r.summary?.volumes.flatMap(v => v.result ? [v.result] : []) ?? [], parts, unreadableText };
+    return { item: snapshot(r), cloud: r.note?.cloud, summaries: r.summary?.volumes.flatMap(v => v.result ? [v.result] : []) ?? [], parts, unreadableText };
   }
   purge(r: Recording) {
     const path = this.path(r.id);

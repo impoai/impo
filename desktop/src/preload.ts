@@ -104,13 +104,13 @@ const bridge: DesktopBridge & Partial<DesktopChatImages> & DesktopLocalStorage =
   },
   rewindLanguages: input => ipcRenderer.invoke('impo:rewind-languages', input),
   rewindHistory: input => ipcRenderer.invoke('impo:rewind-history', input),
+  rewindNotes: input => ipcRenderer.invoke('impo:rewind-notes', input),
   rewindRead: input => ipcRenderer.invoke('impo:rewind-read', input),
   rewindRemoved: input => ipcRenderer.invoke('impo:rewind-removed', input),
   rewindTimeline: input => ipcRenderer.invoke('impo:rewind-timeline', input),
   rewindPlay: input => ipcRenderer.invoke('impo:rewind-play', input),
   rewindChange: input => ipcRenderer.invoke('impo:rewind-change', input),
   rewindLocalList: scope => ipcRenderer.invoke('impo:rewind-local-list', scope),
-  rewindLocalRetry: scope => ipcRenderer.invoke('impo:rewind-local-retry', scope),
   rewindLocalDelete: scope => ipcRenderer.invoke('impo:rewind-local-delete', scope),
 };
 if (process.isMainFrame) {

@@ -685,15 +685,10 @@ small,.eyebrow,.legal,.notice{font-size:var(--impo-caption-size)}
 .note-table tbody tr:nth-child(even){background:var(--color-background-muted)}
 .muted{color:var(--color-text-secondary)}
 .section-label{font-weight:var(--font-weight-medium);color:var(--color-text-secondary)}
-/* Rewind reading: speaker chips and inline badges, numbered timestamps and the Transcript reader. */
-.speaker-chip{min-height:44px;padding:6px 10px;border:0;border-radius:6px;background:var(--color-background-muted);color:var(--color-text-primary);font:inherit;font-size:13px;line-height:1.35;text-align:left;cursor:pointer;transition:background-color var(--duration-fast) var(--ease-standard)}.speaker-chip:hover{background:var(--color-overlay-hover)}
-.speaker-badge{display:inline;padding:3px 7px;border-radius:6px;background:var(--color-background-muted);color:var(--color-text-primary);font-size:.85em;font-weight:400;white-space:nowrap;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .timestamp{min-width:36px;font-size:11px;font-variant-numeric:tabular-nums;color:var(--color-text-secondary)}
-.transcript-passage{padding:0 0 15px;user-select:text}.transcript-passage .speaker-badge{font-size:13px}.transcript-passage .timestamp{font-size:12px}.transcript-passage>p{font-size:16px;line-height:1.65;white-space:pre-wrap}
+.transcript-passage{padding:0 0 15px;user-select:text}.transcript-passage .timestamp{font-size:12px}.transcript-passage>p{font-size:16px;line-height:1.65;white-space:pre-wrap}
 .note-hint{font-size:var(--impo-meta-size);line-height:1.5;color:var(--color-text-secondary)}
 .note-document{max-width:680px;width:100%}.note-paragraph{font-size:16px;line-height:1.7;white-space:pre-wrap}.note-document .note-list>li{line-height:1.7}.note-section-heading{font-size:19px;line-height:1.3;letter-spacing:-.015em}
-.speaker-sample{flex:1;margin:0;line-height:1.55}
-.speaker-question-text{flex:1;min-width:12rem;margin:0;color:var(--color-text-secondary)}
 .note-composer-dock{position:sticky;bottom:0;z-index:2;flex-shrink:0;margin-top:auto;width:100%;max-width:750px;align-self:center;padding:10px 32px 24px;background:var(--color-background-body)}
 .note-composer{padding:10px;background:var(--color-background-surface);border:var(--impo-line) solid var(--color-border-emphasized);border-radius:var(--impo-composer-radius)}.note-composer>:first-child{flex:1;min-width:0}
 /* Rewind library: day eyebrows above book rows; the summary stays a muted second line. */
@@ -726,7 +721,7 @@ body:has(.impo-shell[data-full-page]:not([data-wide-columns])) .rewind-overlay[d
 .country-rows{list-style:none;margin:0;padding:6px;overflow-y:auto}.country-row{display:grid;grid-template-columns:24px 1fr auto 16px;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:var(--radius-element);background:transparent;color:var(--color-text-primary);font:inherit;text-align:left;cursor:pointer}.country-row:hover,.country-row:focus-visible{outline:none;background:var(--color-overlay-hover)}.country-row[aria-current=true]{font-weight:600}
 .country-row-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.country-row-dial{color:var(--color-text-secondary);font-variant-numeric:tabular-nums}.country-row-check{display:flex;color:var(--color-accent)}.country-divider{height:1px;margin:6px 10px;background:var(--color-border)}.country-empty{padding:16px;text-align:center;color:var(--color-text-secondary)}
 
-.echo-transcript{max-width:680px}.transcript-passage>.speaker-badge{align-self:flex-start;width:fit-content}.transcript-passage{content-visibility:auto;contain-intrinsic-size:auto 120px}.rewind-usage{font-size:12px;line-height:1.6;color:var(--color-text-secondary)}
+.echo-transcript{max-width:680px}.transcript-passage{content-visibility:auto;contain-intrinsic-size:auto 120px}.rewind-usage{font-size:12px;line-height:1.6;color:var(--color-text-secondary)}
 .echo-transcript>.transcript-passage{margin:-8px -12px 7px;padding:8px 12px;border-radius:var(--radius-element);transition:background-color var(--duration-fast) var(--ease-standard)}
 .echo-transcript>.transcript-passage[data-playable]{cursor:pointer}
 @media(hover:hover){.echo-transcript>.transcript-passage[data-playable]:hover{background:var(--color-overlay-hover)}}

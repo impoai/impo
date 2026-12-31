@@ -23,7 +23,6 @@
     <string name="message_trace_not_sent">Rebyte로 전송되지 않음 · %1$s</string>
     <string name="vault_sign_in_message">%1$s의 로그인 정보를 저장했어요. 로그인해 주세요.</string>
     <string name="rewind_usage_confirmed">녹취록용 오디오: %1$s분 확인됨(%2$s%3$d건 요청, 재시도 포함)</string>
-    <string name="rewind_usage_earlier">"녹취록 %1$s + 이전 화자 분석 %2$s; "</string>
     <string name="rewind_usage_partial">일부 기록</string>
     <string name="rewind_usage_unconfirmed">%1$s분 미확인(요청 %2$d건)</string>
     <string name="rewind_usage_unmeasured">오디오 길이를 알 수 없는 요청 %1$d건</string>

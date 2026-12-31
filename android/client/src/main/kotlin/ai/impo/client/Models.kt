@@ -87,6 +87,7 @@ fun wireTimestamp(instant: Instant): String = timestampFormatter.format(instant)
     /** What happens to a new Rewind's audio once its transcript and Note are done ([RewindAudio]); null until the person chose, or from an older server. */
     val rewindAudio: String? = null,
     val deviceTranscription: Boolean = false,
+    val deviceNotes: Boolean = false,
 )
 
 fun displayNameRequired(profile: AccountProfile?): Boolean? = profile?.let { it.displayName.isNullOrBlank() }
@@ -603,8 +604,11 @@ object CardMediaListSerializer : KSerializer<List<CardMedia>> {
     val audioMilliseconds: Int? = null, val cursor: String? = null, val location: EchoLocationContext? = null,
     val utterances: List<EchoUtterance> = emptyList(), val speakerReview: EchoSpeakerReview? = null,
 ) {
-    val speakerIds: List<String> get() = utterances.mapNotNull { it.speaker }.distinct()
-
+    val readableTranscript: String get() {
+        val hidden = speakerReview?.excludedUtteranceIds.orEmpty().toSet()
+        if (utterances.isEmpty()) return if (hidden.isEmpty()) transcript else ""
+        return utterances.filterNot { it.id in hidden }.map { it.text }.filter(String::isNotBlank).joinToString("\n\n")
+    }
 }
 @Serializable data class EchoUtterance(val id: String, val speaker: String? = null, val startMs: Int, val endMs: Int, val text: String)
 @Serializable data class EchoSpeakerReview(

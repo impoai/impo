@@ -166,11 +166,11 @@ internal fun rewindSpan(startedAt: String, endedAt: String?): String? {
     }
 }
 
-@Composable internal fun CurrentPhoneRewind(recording: EchoRecordingState) {
+@Composable internal fun CurrentPhoneRewind(recording: EchoRecordingState, open: (String) -> Unit) {
     RewindRow(ImpoIcons.AudioLines, stringResource(GroupListRewind.title(recording)),
         recording.startedAt?.let { shortDate(it.toString()) } ?: stringResource(R.string.rewind_now),
         recording.message ?: stringResource(if (recording.isPaused) R.string.rewind_microphone_paused else R.string.phone_recording),
-        chevron = false, recording = recording)
+        onClick = { recording.sessionId?.let(open) }, recording = recording)
 }
 
 internal fun deviceRewindCaption(rewind: LocalRewind): String {
@@ -233,7 +233,7 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
             GlassCircleButton(ImpoIcons.SlidersHorizontal, stringResource(R.string.rewind_rewind_settings), { go("rewind-settings") }, Modifier.testTag("rewind.settings"))
         }
         ErrorNotice(state.errors["echoSessions"], { vm.refreshEchoSessions() })
-        PullToRefreshBox(isRefreshing = "echoSessions" in state.busy, onRefresh = { vm.refreshEchoSessions() }, modifier = Modifier.weight(1f)) {
+        PullToRefreshBox(isRefreshing = "echoSessions" in state.busy, onRefresh = { local.index.load(); vm.refreshEchoSessions() }, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.frostedScrollEdges().fillMaxSize().testTag("echo.notes"), contentPadding = PaddingValues(start = RewindInset, end = RewindInset, top = 12.dp, bottom = 24.dp)) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -250,8 +250,8 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
                         }
                     }
                 }
-                if (active || local.items.isNotEmpty() || heldRows.isNotEmpty()) item { Eyebrow(stringResource(R.string.rewind_on_this_device), Modifier.padding(top = 8.dp, bottom = 4.dp)) }
-                if (active) item { CurrentPhoneRewind(recording) }
+                if (active || local.items.isNotEmpty() || heldRows.isNotEmpty()) item { Eyebrow(stringResource(R.string.phone_notes_history), Modifier.padding(top = 8.dp, bottom = 4.dp)) }
+                if (active) item { CurrentPhoneRewind(recording, local.open) }
                 phoneRows(local)
                 items(heldRows, key = { "device:${it.sessionId}" }) { rewind ->
                     DeviceRewindRow(rewind, retry = { retrying = rewind }) { deleting = rewind }
@@ -308,91 +308,6 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
     }
 }
 
-/** Speaker badge: muted tint, 6dp corners, the same treatment inline in notes and over transcript passages. */
-@Composable internal fun SpeakerBadge(label: String, modifier: Modifier = Modifier) {
-    Text(label, modifier.background(Sage, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
-        style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), color = Ink)
-}
-
-@Composable fun EchoPeople(vm: AppViewModel, state: AppState, session: EchoSession) {
-    var editing by remember(session.id) { mutableStateOf<String?>(null) }
-    val labels = session.speakerLabels?.items.orEmpty()
-    if (labels.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Eyebrow(stringResource(R.string.rewind_speakers))
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            labels.forEach { label ->
-                // iOS: a compact 6dp-corner chip; the touch target stays 48dp.
-                Surface(onClick = { vm.dismissError("echoSpeakerSave"); editing = label.speaker }, color = Sage, shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("echo.speaker.${label.speaker}")) {
-                    Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                        // An unconfirmed suggestion reads as a question next to the placeholder, as on iOS.
-                        val placeholder = label.displayName ?: appString(R.string.rewind_speaker_1_s, labels.indexOf(label) + 1)
-                        Text(label.name ?: label.suggestion?.let { stringResource(R.string.rewind_1_s_2_s_question, placeholder, it.name) } ?: placeholder, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), color = Ink)
-                    }
-                }
-            }
-        }
-    }
-    val person = labels.firstOrNull { it.speaker == editing }
-    if (person != null) {
-        var name by rememberSaveable(session.id, person.speaker) { mutableStateOf(person.name.orEmpty()) }
-        val busy = "echoSpeakerSave" in state.busy
-        VisibleLaunchedEffect(name) { vm.searchEchoSpeakerNames(name) }
-        RewindPageDialog(stringResource(R.string.rewind_name_speaker), dismiss = { editing = null }, dismissEnabled = !busy) {
-            Text(stringResource(R.string.rewind_who_is_1_s_question, person.displayName ?: appString(R.string.rewind_speaker_1_s, interfaceInteger(labels.indexOf(person) + 1))), style = MaterialTheme.typography.headlineLarge, color = Ink)
-            if (person.sample.isNotBlank()) PaperCard { Text("“${person.sample}”", color = Ink, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)) }
-            val suggestion = person.suggestion.takeIf { person.name == null }
-            if (suggestion != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Eyebrow(stringResource(R.string.rewind_suggested), Modifier.padding(bottom = 4.dp))
-                Text("“${suggestion.evidence}”", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("echo.speaker-suggestion-evidence"))
-                StudyRow(stringResource(R.string.rewind_this_is_1_s, suggestion.name), icon = ImpoIcons.User, modifier = Modifier.testTag("echo.speaker-suggestion"),
-                    onClick = { if (!busy) vm.nameEchoSpeaker(session, person.speaker, suggestion.name) { editing = null } })
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RewindField(name, { name = it.take(80) }, label = stringResource(R.string.rewind_name), enabled = !busy, modifier = Modifier.testTag("echo.speaker-name"))
-                Text(stringResource(R.string.rewind_updates_the_note_and_transcription), style = MaterialTheme.typography.labelMedium, color = Muted)
-            }
-            ErrorNotice(state.errors["echoSpeakerSave"])
-            PrimaryCapsule(if (busy) stringResource(R.string.common_saving) else stringResource(R.string.common_save), { vm.nameEchoSpeaker(session, person.speaker, name) { editing = null } }, enabled = !busy && name.isNotBlank())
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Eyebrow(stringResource(R.string.rewind_saved_names), Modifier.padding(bottom = 4.dp))
-                if (state.echoSpeakerNames.isEmpty() && "echoSpeakerNames" in state.busy) Text(stringResource(R.string.rewind_loading_names), color = Muted, style = MaterialTheme.typography.bodySmall)
-                else if (state.echoSpeakerNames.isEmpty()) Text(if (name.isBlank()) stringResource(R.string.rewind_names_you_add_will_appear) else stringResource(R.string.rewind_no_saved_names_match), color = Muted, style = MaterialTheme.typography.bodySmall)
-                else state.echoSpeakerNames.take(5).forEach { saved -> StudyRow(saved.name, icon = ImpoIcons.User, onClick = { if (!busy) name = saved.name }) }
-            }
-            if (person.name != null) TextButton(onClick = { vm.nameEchoSpeaker(session, person.speaker, null) { editing = null } }, enabled = !busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.rewind_remove_name_from_this_rewind), color = Ink, style = MaterialTheme.typography.labelLarge) }
-        }
-    }
-}
-
-/** At most two yes/no checks at the top of the Note: "Yes" names the speaker, "No" and ✕ (not sure) drop the guess (contracts/echo-speaker-names.md, Questions). */
-@Composable fun EchoSpeakerQuestions(vm: AppViewModel, state: AppState, session: EchoSession) {
-    val questions = session.speakerLabels?.questions.orEmpty()
-    if (questions.isEmpty()) return
-    val busy = "echoSpeakerSave" in state.busy
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("echo.questions")) {
-        Eyebrow(stringResource(R.string.rewind_who_said_this_question))
-        questions.forEach { question ->
-            PaperCard(Modifier.testTag("echo.question.${question.speaker}"), tinted = true) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Text("“${question.sample}”", Modifier.weight(1f), color = Ink, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp))
-                    IconButton({ vm.nameEchoSpeaker(session, question.speaker, null, reject = true) {} }, Modifier.size(44.dp).offset(x = 12.dp, y = (-10).dp).testTag("echo.question.skip.${question.speaker}"), enabled = !busy) {
-                        Icon(ImpoIcons.X, stringResource(R.string.rewind_not_sure_skip), Modifier.size(18.dp), tint = QuietIcon)
-                    }
-                }
-                Text(if (question.owner) stringResource(R.string.rewind_did_you_say_this_question) else stringResource(R.string.rewind_did_1_s_say_this_question, question.name), color = Muted, style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryCapsule(stringResource(R.string.rewind_no), { vm.nameEchoSpeaker(session, question.speaker, null, reject = true) {} }, Modifier.weight(1f).testTag("echo.question.no.${question.speaker}"), enabled = !busy)
-                    PrimaryCapsule(stringResource(R.string.rewind_yes), { vm.nameEchoSpeaker(session, question.speaker, question.name) {} }, Modifier.weight(1f).testTag("echo.question.yes.${question.speaker}"), enabled = !busy)
-                }
-            }
-        }
-        ErrorNotice(state.errors["echoSpeakerSave"])
-    }
-}
-
 @Composable fun EchoTranscriptScreen(vm: AppViewModel, state: AppState, id: String, back: () -> Unit, at: Long? = null) {
     val debug by vm.debug.enabled.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
@@ -409,7 +324,7 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) following = false } }
     Column(Modifier.fillMaxSize()) {
         PageHeader(stringResource(R.string.rewind_transcript), back = back, actions = {
-            TextButton(onClick = { session?.let { clipboard.setText(AnnotatedString(transcriptPlainText(it))); copied = true } }, enabled = (session?.transcription ?: session?.live?.transcription).orEmpty().isNotEmpty()) {
+            TextButton(onClick = { session?.let { clipboard.setText(AnnotatedString(transcriptPlainText(it))); copied = true } }, enabled = session?.readableSources()?.isNotEmpty() == true) {
                 Icon(if (copied) ImpoIcons.Check else ImpoIcons.Copy, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp)); Text(if (copied) stringResource(R.string.rewind_copied) else stringResource(R.string.common_copy))
             }
@@ -417,13 +332,12 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
         if (session == null && "echoNote" in state.busy) RewindLoading(id) { vm.openEchoSession(id) }
         ErrorNotice(state.errors["echoNote"], { vm.openEchoSession(id) })
         session?.let {
-            val lines = session.transcription ?: session.live?.transcription.orEmpty()
-            val paragraphs = remember(lines, session.speakers?.status) { transcriptParagraphs(session) }
+            val lines = session.readableSources()
+            val paragraphs = remember(lines) { transcriptParagraphs(session) }
             val spans = remember(paragraphs) { rewindParagraphSpans(paragraphs, lines) }
             val order = remember(paragraphs) { paragraphs.withIndex().associate { it.value.id to it.index } }
             val status = (session.transcription == null && session.live != null) || rewindCompletionMessages(session).isNotEmpty()
-            val retry = rewindOffersRetry(session)
-            val lead = 2 + (if (debug) 1 else 0) + (if (status) 1 else 0) + (if (retry) 1 else 0) + (if (lines.isEmpty()) 1 else 0)
+            val lead = 1 + (if (debug) 1 else 0) + (if (status) 1 else 0) + (if (lines.isEmpty()) 1 else 0)
             val top = with(LocalDensity.current) { 12.dp.roundToPx() }
             LaunchedEffect(at, spans) {
                 if (at == null || linkUsed || spans.isEmpty()) return@LaunchedEffect
@@ -470,13 +384,11 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
                         if (!session.audioAvailable && session.audioRetention == RewindAudio.DELETE) Text(stringResource(R.string.rewind_audio_choice_audio_not_kept_for_this), style = MaterialTheme.typography.labelMedium, color = Muted, modifier = Modifier.testTag("echo.audio.not-kept"))
                     }
                 }
-                item { EchoPeople(vm, state, session) }
                 if (debug) item { Text(session.transcriptionUsage?.displayText ?: stringResource(R.string.rewind_transcription_audio_unavailable_for_this), color = Muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.testTag("echo.transcription-usage")) }
                 if (status) item { EchoTranscriptionStatus(session, notices = true) }
-                if (retry) item { RewindRetry(vm, state, session) }
                 if (lines.isEmpty()) item { Text(when { rewindSourceIncomplete(session) || !session.isProcessing -> rewindEmptyText(session); session.transcription == null && session.live == null -> stringResource(R.string.rewind_the_full_transcription_will_appear); else -> stringResource(R.string.rewind_nothing_transcribed_yet) }, color = Muted) }
                 items(paragraphs, key = { it.id }) { paragraph ->
-                    TranscriptParagraph(paragraph, if (paragraph.showSpeaker) speakerName(paragraph.source, session) else null, focus, tap)
+                    TranscriptParagraph(paragraph, focus, tap)
                 }
             }
             if (player != null) RewindAudioBar(player, remember(session.timeZone) { rewindAudioZone(session.timeZone) }, following, follow = { following = true })
@@ -484,7 +396,7 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
     }
 }
 
-@Composable private fun TranscriptParagraph(paragraph: RewindParagraph, speaker: String?, focus: State<String?>, tap: ((RewindParagraph) -> Unit)?) {
+@Composable private fun TranscriptParagraph(paragraph: RewindParagraph, focus: State<String?>, tap: ((RewindParagraph) -> Unit)?) {
     val tint = AccentMuted
     val touch = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth()
@@ -498,18 +410,7 @@ internal fun deviceRewindDetail(rewind: LocalRewind): String = when {
             .clickable(touch, indication = null, onClickLabel = stringResource(R.string.rewind_play_from_here)) { tap(paragraph) }
             .semantics { selected = focus.value == paragraph.id }),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (speaker != null) SpeakerBadge(speaker)
         SelectionContainer { Text(paragraph.text, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp), color = Ink) }
-    }
-}
-
-internal fun rewindOffersRetry(session: EchoSession) = session.canRetry && (session.status == "failed" || session.transcriptionIncomplete == true)
-
-@Composable internal fun RewindRetry(vm: AppViewModel, state: AppState, session: EchoSession) {
-    val busy = "echoRetry" in state.busy
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SecondaryCapsule(stringResource(R.string.common_try_again), { vm.retryEchoSession(session.id) }, Modifier.testTag("echo.retry"), enabled = !busy, fill = false)
-        if (state.errors["echoRetry"] != null) StatusLine(stringResource(R.string.rewind_retry_failed), attention = true)
     }
 }
 
@@ -522,63 +423,12 @@ internal fun rewindOffersRetry(session: EchoSession) = session.canRetry && (sess
     }
 }
 
-@Composable internal fun EchoQuestionComposer(vm: AppViewModel, state: AppState, id: String, go: (String) -> Unit) {
-    var text by rememberSaveable(id, state.account?.contextScope) { mutableStateOf("") }
-    var editRevision by rememberSaveable(id, state.account?.contextScope) { mutableStateOf(0) }
-    val owner = state.account?.contextScope
-    val attachments = rememberComposerAttachments(vm, "echo.question", "$owner:$id")
-    val current = rememberUpdatedState(id to owner)
-    VisibleLaunchedEffect(attachments.consumedDraftRevision) {
-        if (current.value == (id to owner) && attachments.consumedDraftRevision == editRevision) { text = ""; editRevision++ }
-    }
-    val visible by rememberUpdatedState(LocalTabVisible.current)
-    val sending = "echoQuestion" in state.busy
-    val lastFailed = state.echoOutgoing.lastOrNull { it.delivery?.phase == "failed" }?.clientMessageId
-    Column(Modifier.frostedBackground(24.dp).imePadding()) {
-        if (state.echoOutgoing.isNotEmpty()) Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) { state.echoOutgoing.forEach { entry ->
-            LocalOutgoingRow(entry.outgoing(entry.delivery?.scope ?: "$owner:$id"), vm::downloadFile,
-                dismiss = { vm.dismissEchoQuestionFailure(id, entry.clientMessageId) }, failureReason = state.errors["echoQuestion"].takeIf { entry.clientMessageId == lastFailed }) {
-                vm.askEchoQuestion(id, "", emptyList(), retrying = entry.clientMessageId) { if (visible && current.value == (id to owner)) go("task/$it") }
-            }
-            entry.taskReceipt?.let { receipt -> TextButton(onClick = { if (visible && current.value == (id to owner)) go("task/${receipt.taskId}") }) { Text(stringResource(R.string.rewind_open_task)) } }
-        } }
-        ErrorNotice(state.errors["echoQuestion"])
-        ServerVoiceComposer(vm, text, { text = it; editRevision++ }, sending, true,
-            send = { question ->
-                val revision = editRevision
-                val files = attachments.files
-                val notice = attachments.notice
-                vm.askEchoQuestion(id, question.trim(), files.map { it.id }, files = files.map { it.deliveredFile }, captured = {
-                    if (current.value == (id to owner)) {
-                        attachments.sent(files, notice, revision)
-                        if (editRevision == revision) { text = ""; editRevision++ }
-                    }
-                }, captureFailed = {
-                    if (current.value == (id to owner) && editRevision == revision && text.isEmpty()) { text = question; editRevision++ }
-                }) { if (visible && current.value == (id to owner)) go("task/$it") }
-            },
-            cancel = {}, prefix = "echo.question", sessionKey = "$owner:$id", voiceKey = id, isCurrent = { current.value == (id to owner) },
-            ask = NoteComposerLook, clearOnSend = false, attachments = attachments)
-    }
-}
-
 /** Selectable capsule from the study's choice group: forest when selected, muted otherwise. */
 @Composable internal fun RewindChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Surface(onClick = onClick, shape = CircleShape, color = if (selected) Forest else Sage,
         contentColor = if (selected) LocalImpoColors.current.onForest else if (enabled) Ink else Muted,
         modifier = modifier.heightIn(min = 48.dp).semantics { this.selected = selected; role = Role.RadioButton }) {
         Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)) }
-    }
-}
-
-/** Study text field: label above, opaque surface, 12dp corners. */
-@Composable internal fun RewindField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, placeholder: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = Muted)
-        OutlinedTextField(value, onValueChange, modifier.fillMaxWidth().semantics { contentDescription = label }, enabled = enabled, singleLine = true,
-            placeholder = placeholder?.let { { Text(it, color = Muted) } }, shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = RaisedPaper, unfocusedContainerColor = RaisedPaper, disabledContainerColor = RaisedPaper,
-                unfocusedBorderColor = LocalImpoColors.current.borderStrong, focusedBorderColor = Forest, focusedTextColor = Ink, unfocusedTextColor = Ink))
     }
 }
 

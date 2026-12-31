@@ -98,8 +98,10 @@ export async function desktopRewindBusy(): Promise<boolean> {
 
 export function DesktopRewindControl({
   openSession,
+  openLocal,
 }: {
   openSession: (id: string) => void;
+  openLocal: (id: string) => void;
 }) {
   const bridge = window.impoDesktop;
   const { state, update: setState, stateError } = useContext(RewindContext);
@@ -147,12 +149,12 @@ export function DesktopRewindControl({
             </small>
           )}
           <HStack gap={2} wrap="wrap">
-            {state.sessionId && !state.device && !state.registrationPending && (
+            {state.sessionId && !state.registrationPending && (
               <Button
                 label={t("desktopRewind.openLiveNotes")}
                 variant="secondary"
                 icon={<BookOpen />}
-                onClick={() => openSession(state.sessionId!)}
+                onClick={() => (state.device ? openLocal : openSession)(state.sessionId!)}
               />
             )}
             <Button

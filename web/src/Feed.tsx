@@ -151,7 +151,10 @@ export default function Feed() {
     enabled: !!post && !inHistory,
     retry: false,
   });
-  const briefs = !filterDate && !inHistory && notified.data ? [...notified.data, ...history] : history;
+  const briefs = (!filterDate && !inHistory && notified.data ? [...notified.data, ...history] : history)
+    .map(brief => !brief.content ? brief : { ...brief, content: { ...brief.content,
+      cards: brief.content.cards.filter(card => card.action?.target !== "echo-speakers"),
+    } });
   const connectors = useConnectors(briefs.some((brief) => brief.content?.cards.some((card) => card.action?.kind === "connect"))).data?.connectors;
   const targetPost = briefs.find((brief) => brief.id === post)?.id;
   useEffect(() => {
@@ -190,8 +193,6 @@ export default function Feed() {
         navigate(`/rewind?note=${encodeURIComponent(a.target)}`);
       else if (a.kind === "open_feature" && a.target === "scheduled-tasks")
         navigate("/tasks");
-      else if (a.kind === "open_feature" && a.target === "echo-speakers")
-        navigate("/rewind");
       else if (a.kind === "open_game" && !api.owner && card.id && momentGame({ action: a }))
         setPlaying({ post: brief.id, card: card.id, game: a.target, scope: api.scope });
       else throw new Error(t("feed.updateImpoOpenThisSuggestion"));
