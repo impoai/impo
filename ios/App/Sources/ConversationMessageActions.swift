@@ -17,7 +17,7 @@ struct ConversationAssistantMessage<Attachments: View>: View {
     var trace: MessageTrace? = nil
     var identifier: String
     var spacing: CGFloat = 0
-    var onReplyLink: ((String) -> Bool)? = nil
+    var onReplyLink: ((String) -> Void)? = nil
     var widgetsEnabled = false
     var delete: (() -> Void)? = nil
     var onWidgetAction: (String) -> Void = { _ in }
@@ -25,8 +25,6 @@ struct ConversationAssistantMessage<Attachments: View>: View {
     @ViewBuilder var attachments: () -> Attachments
     @State private var handle = MarkdownMessageHandle()
     @Environment(\.messageReport) private var report
-    /// The first tap disables every reply link of this reply.
-    @State private var replied = false
     @Environment(\.messageForward) private var forward
 
     var body: some View {
@@ -34,7 +32,6 @@ struct ConversationAssistantMessage<Attachments: View>: View {
         let allowsWork = model.groupWorkAccess.allowsWork
         let layout = ReplyLayout(text: text)
         let firstText = layout.segments.first { if case .text = $0 { true } else { false } }?.id
-        let replyLink = replied ? nil : onReplyLink.map { send in { (label: String) in replied = send(label) } }
         let quote: (() -> Void)? = allowsWork ? { if model.listeningScope == scope, model.groupWorkAccess.allowsWork { reply() } } : nil
         let actions = MarkdownMessageActions(reply: quote, background: UIColor(InstantStyle.paperElevated), foreground: UIColor(InstantStyle.ink),
                                              selectTitle: MessageMenu.selectTitle, extraActions: MessageMenu.forwardActions(forward) + MessageMenu.reportAction(report) + MessageMenu.deleteAction(delete))
@@ -48,7 +45,7 @@ struct ConversationAssistantMessage<Attachments: View>: View {
                 case .text(let markdown, _):
                     // Whole-reply Copy, Share and the action row run on the first text block.
                     AssistantMarkdown(text: markdown, actions: actions, handle: index == firstText ? handle : nil,
-                                      onReplyLink: replyLink, readableSuffix: index == firstText ? layout.readableAfterFirstText : nil,
+                                      onReplyLink: onReplyLink, readableSuffix: index == firstText ? layout.readableAfterFirstText : nil,
                                       linksPhoneNumbers: showsActions)
                         .accessibilityIdentifier(index == firstText ? identifier : "\(identifier).continued")
                 case .widget(let widget, _):

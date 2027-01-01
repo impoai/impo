@@ -1389,9 +1389,8 @@ private struct ChatView: View {
         let opening = visit.opening(in: displayed, hasOlder: model.hasOlderMessages, gaps: model.chatHistoryGaps, othersCount: decoratesGroupChat)
         let unreadID = opening.messageID
         let canOpen = pageActive && visit.canInterruptOpening && !model.isLoadingHistory && !model.isLoadingOlder
-        let replyLinksID = ReplyParts.activeMessageID(in: model.messages,
+        let signInID = ReplyParts.oneShotMessageID(in: model.messages,
             running: model.isThinking || model.activeSubmission != nil || model.hasSendingChatInput)
-        let usedReplyLinks = model.usedReplyLinks
         var rows: [ConversationListRow] = []
         let state = model.chatState(hasMessages: !displayed.isEmpty)
         if model.groupWorkAccess.invitesFirstMember {
@@ -1476,9 +1475,8 @@ private struct ChatView: View {
         for (index, message) in displayed.enumerated() {
             rows.append(contentsOf: gapRows(gaps[index] ?? []))
             let timeLabel = timeLabels[message.id]
-            let signInActive = message.id == replyLinksID
-            let linksActive = decoratesGroupChat ? ReplyParts.offersLinks(message) && !usedReplyLinks.contains(message.id) : signInActive
-            let linksRevision = (linksActive ? 1 : 0) + (signInActive ? 2 : 0)
+            let signInActive = !message.browserViews.isEmpty && message.id == signInID
+            let linksActive = ReplyParts.offersMainChatLinks(message)
             let question = questions[message.id]
             let canDelete = model.canDeleteChatMessage(message)
             let forwardMark = forwarding?.mark(for: message, model: model)
@@ -1488,7 +1486,7 @@ private struct ChatView: View {
                 rows.append(ConversationListRow(id: ChatUnreadVisit.separatorID) { NewMessagesSeparator() })
             }
             rows.append(ConversationListRow(id: rowIDs[index], revision: [message.text.utf8.count, message.files.count,
-                message.showsReplyActions ? 1 : 0, timeLabel == nil ? 0 : 1, linksRevision, message.call == nil ? 0 : 1,
+                message.showsReplyActions ? 1 : 0, timeLabel == nil ? 0 : 1, linksActive ? 1 : 0, signInActive ? 1 : 0, message.call == nil ? 0 : 1,
                 message.othersAuthor?.hashValue ?? 0, decoratesGroupChat ? 1 : 0, message.delivery?.hashValueForRow ?? 0, message.traceRevision,
                 message.localFileRevision, message.sticker == nil ? 0 : 1, message.driveFile == nil ? 0 : 1, message.voiceNote?.hashValue ?? 0, message.miniGameMessage?.hashValue ?? 0, message.bodyUnavailable ? 1 : 0,
                 message.taskResult?.hashValue ?? 0,
@@ -1948,7 +1946,8 @@ struct ChatMessageRow: View, Equatable {
                                                          footer: message.replyFooter, taskResult: message.taskResult,
                                                          branchable: true, usage: message.usage, trace: message.trace, identifier: "chat.message.assistant", spacing: 8,
                                                          onReplyLink: linksActive ? { [scope = model.listeningScope] label in
-                                model.sendReplyLink(label, of: message, in: scope)
+                                guard let scope, scope == model.listeningScope else { return }
+                                model.send(familyChat ? ReplyParts.groupMessage(label, answering: message.text) : label, toAgent: true)
                             } : nil, widgetsEnabled: message.taskResult == nil, delete: delete,
                                                          onWidgetAction: { [scope = model.listeningScope] text in
                                 if scope == model.listeningScope { _ = model.send(text, toAgent: true) }

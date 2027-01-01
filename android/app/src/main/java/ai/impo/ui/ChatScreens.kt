@@ -157,7 +157,7 @@ import kotlinx.serialization.encodeToString
     val download = remember(vm) { vm::downloadFile }
     val registeredDeviceId by vm.devices.deviceId.collectAsStateWithLifecycle()
     val showMentions = state.profile.familyChat == true
-    val usedReplyLinks by vm.usedReplyLinks.collectAsStateWithLifecycle()
+    val groupChat = state.groupChat
     if (showMentions) ShowsResource(vm, owner, "gadgets")
     val context = LocalContext.current
     val groupId = state.activeFamily?.ownerId
@@ -313,10 +313,7 @@ import kotlinx.serialization.encodeToString
                 ForwardNotice(vm, state, vm.forwarding)
                 if (groupId != null && !choosing && chatShown) StoryDoor(vm, state)
             },
-            groupChat = state.groupChat, agentMentionName = state.agentMentionName.takeIf { state.groupChat },
-            groupReplyLinks = if (!state.groupChat) null else GroupReplyLinks(usedReplyLinks[state.account?.dataKey].orEmpty()) { message, label ->
-                if (vm.state.value.account?.contextScope == owner && vm.state.value.chat === session) { ReplySpeech.cancelRetries(); vm.sendReplyLink(message, label) }
-            },
+            mainChat = true, groupChat = groupChat, agentMentionName = state.agentMentionName.takeIf { groupChat },
             hidden = state.hiddenMessages, deletable = state::canDeleteMessage, onDelete = vm::deleteMessage, chatImages = true, forward = forward,
             onTapClose = { closeInputs++ }, retryPending = { vm.retryChat() }, retryOutgoing = { id -> if (id.startsWith("photos-ask:")) vm.photoLife?.retryAsk() else vm.retryChat(clientId = id) },
             dismissOutgoing = { id -> if (id.startsWith("photos-ask:")) vm.photoLife?.dismissFailedQuestion(id) else vm.dismissChatFailure(id) },
@@ -393,7 +390,12 @@ import kotlinx.serialization.encodeToString
                     go(if (usageNote.second.spent.action == "upgrade") "plan" else GroupRoutes.BOOST)
             }
         }) {
-            if (vm.state.value.account?.contextScope == owner && vm.state.value.chat === session) { ReplySpeech.cancelRetries(); vm.send(it, toAgent = true) } }
+            val current = vm.state.value
+            if (current.account?.contextScope == owner && current.chat === session && current.groupChat == groupChat) {
+                ReplySpeech.cancelRetries()
+                vm.send(it, toAgent = true)
+            }
+        }
         }
         }
         val shownLiveNotice = liveNotice ?: if (state.errors["liveChoice"] != null) appString(R.string.chat_couldnt_load_your_gadgets_try) else null
@@ -522,23 +524,21 @@ internal fun taskNeedsOpening(openedFor: String?, owner: String?, openTaskId: St
             ask = TaskComposerLook)
     }
 }
-/**
- * The one reply whose reply links can be tapped (`contracts/reply-parts.md`): the latest message,
- * when it is a completed assistant reply and nothing is being sent or run. [tapped] replies stay inactive.
- */
-internal fun activeReplyLinksMessageId(conversation: ConversationState, tapped: Set<String>): String? {
+
+internal fun oneShotMessageId(conversation: ConversationState, submitted: Set<String>): String? {
     val last = conversation.messages.lastOrNull() ?: return null
-    if (!offersReplyLinks(last) || last.id in tapped) return null
+    if (last.role != "assistant" || last.status != "completed" || last.taskResult != null || last.id in submitted) return null
     if (conversation.busy || conversation.sending || conversation.outgoing.any { it.delivery.sending } || conversation.pendingVoice != null) return null
     return last.id
 }
-internal fun offersReplyLinks(message: ai.impo.client.ConversationMessage): Boolean =
-    message.role == "assistant" && message.status == "completed" && message.taskResult == null
+
+internal fun offersMainChatLinks(message: ai.impo.client.ConversationMessage): Boolean =
+    message.role == "assistant" && message.status == "completed" && !message.bodyUnavailable && message.text.isNotEmpty() &&
+        message.taskResult == null && message.author == null && message.gadget == null
 
 internal fun groupReplyLinkText(reply: String, label: String): String =
     plainResponseText(reply).takeIf { it.isNotBlank() }?.let { ai.impo.client.messageReplyDraft(it, label) } ?: label
 
-internal class GroupReplyLinks(val used: Set<String>, val send: (ai.impo.client.ConversationMessage, String) -> Unit)
 internal class SessionReading(val unreadFrom: Int?, val opened: (List<ai.impo.client.ConversationMessage>, Boolean) -> Unit)
 
 @Composable internal fun rememberSessionVisit(reads: SessionReads, loaded: Boolean, round: Int, sessionId: String?, identity: Any?): SessionVisit? {
@@ -574,14 +574,14 @@ internal data class MessageReply(val quote: String, val toAgent: Boolean = false
     loadOlder: (() -> Unit)? = null, loadGap: ((Int) -> Unit)? = null, opening: (@Composable () -> Unit)? = null, below: @Composable (String) -> Unit = {},
     reading: SessionReading? = null, onReplyEnded: ((Boolean) -> Unit)? = null, gadgetName: String? = null,
     newEntry: Boolean = false, seekUnread: ((Int, ai.impo.client.SyncGap?) -> Unit)? = null,
-    header: (@Composable () -> Unit)? = null, groupChat: Boolean = false, agentMentionName: String? = null,
+    header: (@Composable () -> Unit)? = null, mainChat: Boolean = false, groupChat: Boolean = false, agentMentionName: String? = null,
     canSend: Boolean = true, retryPending: () -> Unit = {}, retryOutgoing: ((String) -> Unit)? = { retryPending() },
     resolveDriveFile: ((String, Boolean) -> Unit)? = null,
     onTapClose: () -> Unit = {}, photo: ai.impo.client.OutgoingMessage? = null, reload: () -> Unit = {}, notices: @Composable () -> Unit = {},
     hidden: Set<String> = emptySet(), deletable: ((ai.impo.client.ConversationMessage) -> Boolean)? = null,
     onDelete: (ai.impo.client.ConversationMessage) -> Unit = {}, chatImages: Boolean = false, statusInHeader: Boolean = false,
     dismissOutgoing: ((String) -> Unit)? = null, photoReplyFailed: Boolean = false, emptyTask: Boolean = false,
-    devices: DeviceCoordinator? = null, accountOffline: Boolean = false, forward: ChatForward? = null, groupReplyLinks: GroupReplyLinks? = null, send: (String) -> Unit) {
+    devices: DeviceCoordinator? = null, accountOffline: Boolean = false, forward: ChatForward? = null, send: (String) -> Unit) {
     val list = rememberLazyListState()
     val viewport = LocalTabViewport.current
     val preserveViewport = viewport?.preserving == true
@@ -595,9 +595,8 @@ internal data class MessageReply(val quote: String, val toAgent: Boolean = false
     val follow = atBottom && !preserveViewport
     var selecting by remember { mutableStateOf(emptySet<String>()) }
     var menuClosed by remember { mutableStateOf(emptyMap<String, Int>()) }
-    // The first tap on a reply link disables them all.
-    var replyLinksTapped by remember(conversation.conversationId) { mutableStateOf(emptySet<String>()) }
-    val replyLinksActive = if (canSend) activeReplyLinksMessageId(conversation, replyLinksTapped) else null
+    var submittedActions by remember(conversation.conversationId) { mutableStateOf(emptySet<String>()) }
+    val oneShotId = if (canSend) oneShotMessageId(conversation, submittedActions) else null
     val unread = remember(conversation.conversationId) { UnreadMessages() }
     var unreadCount by remember(conversation.conversationId) { mutableIntStateOf(0) }
     val dragging by list.interactionSource.collectIsDraggedAsState()
@@ -707,17 +706,7 @@ internal data class MessageReply(val quote: String, val toAgent: Boolean = false
     val onMenuClosed = remember { { id: String -> menuClosed = menuClosed + (id to (menuClosed[id] ?: 0) + 1) } }
     val openLive = remember(conversation.conversationId) { { origin: ai.impo.client.GadgetOrigin.LiveSession -> liveTranscript = origin } }
     val openCall = remember(conversation.conversationId) { { call: ai.impo.client.CallRecord -> callTranscript = call } }
-    val revealNewest: () -> Unit = { unreadOpened = true; viewport?.reveal(); list.requestScrollToItem(0) }
-    val sendAndReveal: (String) -> Unit = { revealNewest(); send(it) }
-    val latestSend by rememberUpdatedState(sendAndReveal)
-    val latestReveal by rememberUpdatedState(revealNewest)
-    val latestGroupLinks by rememberUpdatedState(groupReplyLinks)
-    val onSignIn = remember(conversation.conversationId) { { id: String, label: String -> replyLinksTapped = replyLinksTapped + id; latestSend(label) } }
-    val onReplyLink: (ai.impo.client.ConversationMessage, String) -> Unit = remember(conversation.conversationId) { { reply, label ->
-        val group = latestGroupLinks
-        if (group == null) onSignIn(reply.id, label)
-        else if (reply.id !in group.used) { latestReveal(); group.send(reply, label) }
-    } }
+    val sendAndReveal: (String) -> Unit = { unreadOpened = true; viewport?.reveal(); list.requestScrollToItem(0); send(it) }
     val currentRowKeys by rememberUpdatedState(rowKeys)
     val visibleIds by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.map(currentRowKeys::messageId).toSet() } }
     VisibleLaunchedEffect(messages.map { it.id to it.sequence }, follow, visibleIds, groupChat) {
@@ -825,6 +814,16 @@ internal data class MessageReply(val quote: String, val toAgent: Boolean = false
             val messageItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(ai.impo.client.ConversationRow) -> Unit = { row ->
                 val message = row.message
                 val outgoing = row.outgoing
+                val submitOnce: ((String) -> Unit)? = if (message.id == oneShotId) ({ text ->
+                    submittedActions = submittedActions + message.id
+                    sendAndReveal(text)
+                }) else null
+                val onReplyLink: ((String) -> Unit)? = when {
+                    !mainChat -> submitOnce
+                    !canSend || row.open || !offersMainChatLinks(message) -> null
+                    groupChat -> { label -> sendAndReveal(groupReplyLinkText(message.readableText, label)) }
+                    else -> sendAndReveal
+                }
                 val canDelete = deletable != null && !row.placeholder && (outgoing == null || message.id != outgoing.delivery.clientId) && deletable(message)
                 val deleteRow = if (canDelete) remember(message.id, message.sequence) { { deleting = message } } else null
                 val visible = remember(list, row.key) { derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == row.key } } }
@@ -844,12 +843,11 @@ internal data class MessageReply(val quote: String, val toAgent: Boolean = false
                         ConversationMessageRow(message, rowKey = row.key, newMessages = row.key == separatorKey, timeLabel = timeLabels[row.key],
                             groupAgent = if (groupChat) assistant else null, agentMentionName = agentMentionName,
                             question = questions[message.id],
-                            gadgetName = gadgetName, access = conversation.access, debugMode = debugMode, signInActive = message.id == replyLinksActive,
-                            linksActive = if (groupReplyLinks == null) message.id == replyLinksActive else offersReplyLinks(message) && message.id !in groupReplyLinks.used,
+                            gadgetName = gadgetName, access = conversation.access, debugMode = debugMode,
                             cardsEnabled = cardsEnabled && message.taskResult == null, openTaskResult = openTaskResult,
                             menuClosed = menuClosed[message.id] ?: 0, download = download, browser = browser, feedbackActions = feedbackActions, onReply = onReply,
                             onLive = openLive, onCall = openCall, onSelecting = onSelecting, onMenuClosed = onMenuClosed,
-                            onReplyLink = onReplyLink, onSignIn = onSignIn, send = sendAndReveal, below = below, outgoing = outgoing,
+                            onReplyLink = onReplyLink, onSignIn = submitOnce, send = sendAndReveal, below = below, outgoing = outgoing,
                             retryOutgoing = retryOutgoing?.let { retry -> { if (outgoing != null) retry(outgoing.delivery.clientId) } },
                             dismissOutgoing = outgoing?.delivery?.clientId?.let { id ->
                                 dismissOutgoing?.let { dismiss -> { dismiss(id) } }
@@ -933,10 +931,10 @@ internal data class MessageReply(val quote: String, val toAgent: Boolean = false
 @Composable private fun ConversationMessageRow(message: ai.impo.client.ConversationMessage, rowKey: String, newMessages: Boolean, timeLabel: String?, gadgetName: String?,
     openTaskResult: ((String) -> Unit)?,
     groupAgent: String?, agentMentionName: String?, question: String?,
-    access: ai.impo.client.ConversationAccess?, debugMode: Boolean, linksActive: Boolean, signInActive: Boolean, cardsEnabled: Boolean, menuClosed: Int, download: suspend (DeliveredFile) -> File, browser: BrowserCardHost?,
+    access: ai.impo.client.ConversationAccess?, debugMode: Boolean, cardsEnabled: Boolean, menuClosed: Int, download: suspend (DeliveredFile) -> File, browser: BrowserCardHost?,
     feedbackActions: ((String) -> ResponseMessageActions)?, onReply: ((MessageReply) -> Unit)?,
     onLive: (ai.impo.client.GadgetOrigin.LiveSession) -> Unit, onCall: (ai.impo.client.CallRecord) -> Unit, onSelecting: (String, Boolean) -> Unit,
-    onMenuClosed: (String) -> Unit, onReplyLink: (ai.impo.client.ConversationMessage, String) -> Unit, onSignIn: (String, String) -> Unit, send: (String) -> Unit, below: @Composable (String) -> Unit, outgoing: ai.impo.client.OutgoingMessage? = null, retryOutgoing: (() -> Unit)? = null,
+    onMenuClosed: (String) -> Unit, onReplyLink: ((String) -> Unit)?, onSignIn: ((String) -> Unit)?, send: (String) -> Unit, below: @Composable (String) -> Unit, outgoing: ai.impo.client.OutgoingMessage? = null, retryOutgoing: (() -> Unit)? = null,
     activity: String? = null, placeholder: Boolean = false, onDelete: (() -> Unit)? = null, openImage: ((String, String) -> Unit)? = null,
     dismissOutgoing: (() -> Unit)? = null, deliveryError: String? = null, photoReplyFailed: Boolean = false,
     resolveDriveFile: ((String, Boolean) -> Unit)? = null, trace: ai.impo.client.TraceLine? = null) {
@@ -1140,7 +1138,7 @@ internal data class MessageReply(val quote: String, val toAgent: Boolean = false
                     RichResponse(text, Modifier.fillMaxWidth(), message.status !in ai.impo.client.TERMINAL_MESSAGE_STATUSES, chat = true,
                         onSelectionChanged = { active -> onSelecting(if (index == 0) message.id else "${message.id}:$index", active) },
                         messageActions = actions, onMenuClosed = { onMenuClosed(message.id) }, replyParts = true,
-                        onReplyLink = if (linksActive) ({ label -> onReplyLink(message, label) }) else null, menuText = message.readableText,
+                        onReplyLink = onReplyLink, menuText = message.readableText,
                         selection = selection, part = index, phoneLinks = message.status == "completed")
                 } }
                 // Each widget view has its own surface manager, so the same widget in two messages stays separate.
@@ -1162,8 +1160,7 @@ internal data class MessageReply(val quote: String, val toAgent: Boolean = false
                 imageMenu.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Muted) }
             }
             if (message.actions.isNotEmpty()) ClientActions(message.actions)
-            if (browser != null && message.browserCards.isNotEmpty()) BrowserCards(message.browserCards, browser,
-                if (signInActive) ({ text -> onSignIn(message.id, text) }) else null)
+            if (browser != null && message.browserCards.isNotEmpty()) BrowserCards(message.browserCards, browser, onSignIn)
             if (message.gadget == ai.impo.client.GadgetOrigin.Spoken) GadgetCaption(ImpoIcons.Volume2, SpokenCaption, end = false)
             val unavailable = message.bodyUnavailable && message.text.isBlank()
             val replyNotice = when {

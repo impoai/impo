@@ -141,7 +141,6 @@ final class PersonalBrowserModel {
 
 struct BrowserCards: View {
     let cards: [BrowserCard]
-    /// Set only on the live reply, as for reply links; older sign-in requests show a plain card.
     var onSignIn: ((String) -> Void)? = nil
     var body: some View { ForEach(cards) { BrowserCardView(card: $0, onSignIn: onSignIn) } }
 }

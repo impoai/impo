@@ -199,15 +199,15 @@ struct ReplyParts: Equatable {
         return links
     }
 
-    /// The one reply whose reply links can be tapped: the newest assistant message,
-    /// once it is completed, while no submission is running.
-    static func activeMessageID(in messages: [ChatMessage], running: Bool) -> String? {
-        guard !running, let last = messages.last(where: { $0.role == "assistant" }), offersLinks(last) else { return nil }
+    static func oneShotMessageID(in messages: [ChatMessage], running: Bool) -> String? {
+        guard !running, let last = messages.last(where: { $0.role == "assistant" }),
+              last.status == "completed", last.taskResult == nil else { return nil }
         return last.id
     }
 
-    static func offersLinks(_ message: ChatMessage) -> Bool {
-        message.role == "assistant" && message.status == "completed" && message.taskResult == nil
+    static func offersMainChatLinks(_ message: ChatMessage) -> Bool {
+        message.showsReplyActions && !message.bodyUnavailable && !message.replyOpen
+            && message.taskResult == nil && message.author == nil && message.gadget == nil
     }
 
     static func groupMessage(_ label: String, answering reply: String) -> String {

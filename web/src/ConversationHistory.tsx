@@ -62,8 +62,7 @@ import type { GameLaunch } from "./mini-game";
 import { DriveChatFile } from "./DriveChatFile";
 import { messageDriveFile } from "./drive-chat";
 import { replyActivity } from "./reply-activity";
-import { offersReplyLinks, replyLinksMessage } from "./reply-parts";
-import { markReplyLinksUsed, usedReplyLinks, useUsedReplyLinks } from "./used-reply-links";
+import { offersMainChatLinks, oneShotMessageId } from "./reply-parts";
 import type { WidgetHost } from "./Widget";
 import { BrowserCards } from "./PersonalBrowser";
 import { browserCards } from "./api/browser";
@@ -154,7 +153,6 @@ export function ConversationLayout({
 }
 
 type QuoteReply = (text: string, toAgent?: boolean) => void;
-type GroupReplyLinks = { used: ReadonlySet<string>; disabled: boolean; send: (messageId: string, reply: string, label: string) => void };
 type GroupMainChat = { name: string; canAsk: boolean; mention?: (person: MemberMention) => void };
 const chatImageKey = (row: string, file: string) => JSON.stringify([row, file]);
 
@@ -187,10 +185,9 @@ type MessageContext = {
   highlighted?: string;
   /** Main Chat: finished replies offer Branch (contracts/branches.md). */
   branchable: boolean;
-  /** The one reply whose reply links send, and how they send. */
-  replyLinks?: string;
-  onReplyLink: (label: string) => void;
-  groupReplyLinks?: GroupReplyLinks;
+  mainChat: boolean;
+  oneShotId?: string;
+  submitOnce: (text: string) => void;
   /** The first unread agent message, under a "New messages" separator (contracts/read-state.md). */
   unreadFrom?: string;
   familyIM?: GroupMainChat;
@@ -285,7 +282,7 @@ export function ConversationHistory({
   name: string;
   gadgetName?: string;
   uiDisabled: boolean;
-  onUIAction: (text: string) => boolean;
+  onUIAction: (text: string) => void;
   onReply?: QuoteReply;
   readPosition?: number | null;
   branchable?: boolean;
@@ -550,29 +547,14 @@ export function ConversationHistory({
     };
   }, [scrollerElement, selection, visit.active]);
   const [unread, setUnread] = useState(0);
-  // The first tap on a reply link disables every reply link in that reply.
-  const [repliedTo, setRepliedTo] = useState<string>();
-  const live = replyLinksMessage(
-    state.messages,
-    state.active.length > 0 || uiDisabled,
-  );
-  const replyLinks = live === repliedTo ? undefined : live;
-  const onReplyLink = useCallback(
-    (label: string) => {
-      if (!replyLinks) return;
-      setRepliedTo(replyLinks);
-      onUIAction(label);
-    },
-    [replyLinks, onUIAction],
-  );
-  const usedLinks = useUsedReplyLinks(api.scope);
-  const sendGroupReplyLink = useCallback((messageId: string, reply: string, label: string) => {
-    if (!usedReplyLinks(api.scope).has(messageId) && onUIAction(groupReplyLinkText(reply, label))) markReplyLinksUsed(api.scope, messageId);
-  }, [api, onUIAction]);
-  const groupReplyLinks = useMemo(
-    () => inGroup ? { used: usedLinks, disabled: uiDisabled, send: sendGroupReplyLink } : undefined,
-    [inGroup, usedLinks, uiDisabled, sendGroupReplyLink],
-  );
+  const [submittedId, setSubmittedId] = useState<string>();
+  const live = oneShotMessageId(state.messages, state.active.length > 0 || uiDisabled);
+  const oneShotId = live === submittedId ? undefined : live;
+  const submitOnce = useCallback((text: string) => {
+    if (!oneShotId) return;
+    setSubmittedId(oneShotId);
+    onUIAction(text);
+  }, [oneShotId, onUIAction]);
   // Without the gadget's record, its history parts still mark the conversation as a gadget's.
   const gadget =
     gadgetName !== undefined || state.messages.some((m) => !!gadgetOrigin(m));
@@ -592,9 +574,9 @@ export function ConversationHistory({
       requestDelete, canDelete, requestReport, canReport, toymix, openGame, openImage: mainChat ? openImage : undefined, openPhoto: setOpenedPhoto, voiceNote, highlighted,
       openTaskResult: mainChat && spaceReady && visit.active ? (id: string) => navigate(`/tasks/${id}`) : undefined,
       branchable,
-      replyLinks,
-      onReplyLink,
-      groupReplyLinks,
+      mainChat,
+      oneShotId,
+      submitOnce,
       unreadFrom,
       familyIM,
       own,
@@ -621,9 +603,8 @@ export function ConversationHistory({
       requestDelete, canDelete, requestReport, canReport, mainChat, toymix, openGame, openImage, voiceNote, highlighted,
       spaceReady, visit.active, navigate,
       branchable,
-      replyLinks,
-      onReplyLink,
-      groupReplyLinks,
+      oneShotId,
+      submitOnce,
     ],
   );
   const latestOutgoing = useMemo(() => {
@@ -997,7 +978,7 @@ const MessageContent = memo(function MessageContent({
   context,
   newMessages,
 }: ItemContentProps<HistoryMessage, MessageContext> & { newMessages?: boolean }) {
-  const { name, onReply } = context;
+  const { name, onReply, onUIAction } = context;
   const navigate = useNavigate();
   const debug = useDebugMode();
   const timeLabel = message.timeLabel;
@@ -1014,19 +995,18 @@ const MessageContent = memo(function MessageContent({
     () =>
       isUser
         ? undefined
-        : { disabled: widgetsDisabled, onAction: context.onUIAction },
-    [isUser, widgetsDisabled, context.onUIAction],
+        : { disabled: widgetsDisabled, onAction: onUIAction },
+    [isUser, widgetsDisabled, onUIAction],
   );
-  const { groupReplyLinks } = context;
-  const sendGroupReplyLink = groupReplyLinks?.send;
-  const onGroupReplyLink = useCallback(
-    (label: string) => sendGroupReplyLink?.(message.id, message.text, label),
-    [sendGroupReplyLink, message.id, message.text],
-  );
-  const onReplyLink = groupReplyLinks
-    ? offersReplyLinks(message) && !groupReplyLinks.used.has(message.id) ? onGroupReplyLink : undefined
-    : context.replyLinks === message.id ? context.onReplyLink : undefined;
+  const origin = gadgetOrigin(message);
   const inProgress = !isUser && !!message.replyOpen;
+  const submitOnce = context.oneShotId === message.id ? context.submitOnce : undefined;
+  const onReplyLink = useMemo(() => {
+    if (!context.mainChat) return submitOnce;
+    if (origin || inProgress || !offersMainChatLinks(message)) return undefined;
+    if (!context.familyIM) return onUIAction;
+    return (label: string) => onUIAction(groupReplyLinkText(message.text, label));
+  }, [context.mainChat, context.familyIM, submitOnce, origin, inProgress, message, onUIAction]);
   const status =
     message.status === "failed"
       ? (replyErrorNotice(message.replyError) ?? tr("conversationHistory.replyFailed"))
@@ -1048,7 +1028,6 @@ const MessageContent = memo(function MessageContent({
       })}
     </time>
   );
-  const origin = gadgetOrigin(message);
   const group = origin || message.author?.kind === "gadget" ? undefined : context.familyIM;
   const replyToAgent = !!group && message.role === "assistant";
   const question = replyToAgent ? context.groupQuestions?.get(message.rowKey) : undefined;
@@ -1186,7 +1165,7 @@ const MessageContent = memo(function MessageContent({
                       mapMessageID={message.status === "completed" ? message.id : undefined}
                       linkPhones={message.status === "completed"}
                       onReplyLink={onReplyLink}
-                      replyLinksDisabled={groupReplyLinks?.disabled}
+                      replyLinksDisabled={context.uiDisabled}
                       widgets={widgetHost}
                     />
                   ))}
@@ -1200,16 +1179,7 @@ const MessageContent = memo(function MessageContent({
                     onOpenImage={context.openImage && ((file) => context.openImage?.(message.rowKey, file.fileId))} />
                 </OutgoingAnchor>
                 {message.role === "assistant" && (
-                  <>
-                    <BrowserCards
-                      cards={browserCards(message.parts)}
-                      onSignIn={
-                        context.replyLinks === message.id
-                          ? context.onReplyLink
-                          : undefined
-                      }
-                    />
-                  </>
+                  <BrowserCards cards={browserCards(message.parts)} onSignIn={submitOnce} />
                 )}
               </VStack>
             </MessageActionSurface>

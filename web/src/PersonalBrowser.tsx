@@ -816,7 +816,6 @@ export function BrowserCards({
   onSignIn,
 }: {
   cards: BrowserCard[];
-  /** Present only on the live reply, as for reply links; older sign-in requests show a plain card. */
   onSignIn?: (text: string) => void;
 }) {
   return cards.map((card) => (

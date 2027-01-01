@@ -881,7 +881,7 @@ private fun day(iso: String): String? = runCatching {
 
 /** A Family keeps its active space while this route reads the person's own Main Chat. */
 @Composable internal fun PhotoMainChatScreen(vm: AppViewModel, state: AppState, back: () -> Unit) {
-    val session by vm.photoChat.collectAsState()
+    val session = vm.photoChat.collectAsState().value
     val base = session?.state?.collectAsState()?.value ?: ConversationState()
     val photo = vm.photoLife?.outgoing
     val conversation = if (photo == null) base else base.copy(outgoing = base.outgoing + photo)
@@ -899,10 +899,12 @@ private fun day(iso: String): String? = runCatching {
     Column(Modifier.fillMaxSize().frostedBackground()) {
         PageHeader(stringResource(R.string.common_main_chat), back = back)
         CompositionLocalProvider(LocalPhotoLinks provides links, LocalDriveLinks provides drive) {
-            ConversationBody(conversation, Modifier.weight(1f), state.profile.agentName, vm::downloadPhotoChatFile, reading = reading, devices = vm.devices,
+            ConversationBody(conversation, Modifier.weight(1f), state.profile.agentName, vm::downloadPhotoChatFile, mainChat = true, reading = reading, devices = vm.devices,
                 photo = photo, photoReplyFailed = photo?.delivery?.phase == "accepted" && vm.photoLife?.asked?.failed != null, reload = vm::reloadPhotoChat,
                 notices = { ComposerNotices(conversation, state.errors["photoChat"], { vm.retryPhotoChat() }, vm::reloadPhotoChat) },
-                loadOlder = vm::olderPhotoChat, retryPending = { vm.retryPhotoChat() }, dismissOutgoing = { id -> if (id.startsWith("photos-ask:")) vm.photoLife?.dismissFailedQuestion(id) else vm.dismissPhotoChatFailure(id) }, retryOutgoing = { id -> if (id.startsWith("photos-ask:")) vm.photoLife?.retryAsk() else vm.retryPhotoChat(id) }, send = vm::sendPhotoChat)
+                loadOlder = vm::olderPhotoChat, retryPending = { vm.retryPhotoChat() }, dismissOutgoing = { id -> if (id.startsWith("photos-ask:")) vm.photoLife?.dismissFailedQuestion(id) else vm.dismissPhotoChatFailure(id) }, retryOutgoing = { id -> if (id.startsWith("photos-ask:")) vm.photoLife?.retryAsk() else vm.retryPhotoChat(id) }) {
+                if (vm.photoChat.value === session && vm.state.value.account?.id == account) vm.sendPhotoChat(it)
+            }
         }
         ServerVoiceComposer(vm, question, { question = it; editRevision++ }, conversation.sending, session != null && !conversation.loading && conversation.deliveryRecovery == null,
             { text -> val revision = editRevision; vm.sendPhotoChatCaptured(text) { if (vm.photoChat.value === session && revision == editRevision) { question = ""; editRevision++ } } }, vm::cancelPhotoChat, "photoChat", session, ComposerVoice.MAIN_CHAT, { vm.photoChat.value === session && vm.state.value.account?.id == account },

@@ -14,7 +14,7 @@ const { ChatTimeline } = await import("../src/api/timeline.ts");
 const { countsAsUnread } = await import("../src/conversation-view.ts");
 const { sessionUnread, unreadAnchor } = await import("../src/read-state-logic.ts");
 const { taskResultLink } = await import("../src/api/task-result.ts");
-const { replyLinksMessage } = await import("../src/reply-parts.ts");
+const { offersMainChatLinks, oneShotMessageId } = await import("../src/reply-parts.ts");
 language.mock.restore();
 
 const earlier = "2026-12-08T06:00:00Z";
@@ -106,7 +106,8 @@ test("Task results open their own Task, keep a row without text and never answer
       { taskId, title: "Report", scheduled: false },
       { taskId: runId, title: "Report", scheduled: true },
     ]);
-    assert.equal(replyLinksMessage(rows, false), undefined);
+    assert.equal(rows.some(row => offersMainChatLinks({ ...row, text: "Report" })), false);
+    assert.equal(oneShotMessageId(rows, false), undefined);
     const followUp = { ...result(runId, 3, scheduleId, true), id: crypto.randomUUID() };
     const deliveries = [...rows, followUp];
     assert.deepEqual(deliveries.map(countsAsUnread), [false, true, false]);

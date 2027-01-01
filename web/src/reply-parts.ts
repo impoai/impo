@@ -198,18 +198,20 @@ export function remarkReplyParts() {
 
 type ReplyLinkSource = Pick<Message, "id" | "role" | "status" | "parts" | "body">;
 
-export const offersReplyLinks = (message: ReplyLinkSource) =>
+const completedReply = (message: ReplyLinkSource) =>
   message.role === "assistant" && message.status === "completed" && !taskResultLink(message);
 
-/** The reply whose reply links are live: the newest assistant message, completed, with nothing running. */
-export function replyLinksMessage(
+export const offersMainChatLinks = (message: ReplyLinkSource & Pick<Message, "author" | "text">) =>
+  completedReply(message) && message.body !== "unavailable" && !!message.text && !message.author;
+
+export function oneShotMessageId(
   messages: ReplyLinkSource[],
   running: boolean,
 ): string | undefined {
   if (running) return undefined;
   for (let i = messages.length - 1; i >= 0; i--)
     if (messages[i].role === "assistant")
-      return offersReplyLinks(messages[i]) ? messages[i].id : undefined;
+      return completedReply(messages[i]) ? messages[i].id : undefined;
   return undefined;
 }
 

@@ -105,7 +105,6 @@ internal object BrowserViewerPolicy {
     }
 }
 
-/** [onSignIn] is present only on the live reply, as for reply links; older sign-in requests show a plain card. */
 @Composable fun BrowserCards(cards: List<BrowserCard>, host: BrowserCardHost, onSignIn: ((String) -> Unit)? = null) {
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     // Read once, then again on each `browser` notice (contracts/sync.md).

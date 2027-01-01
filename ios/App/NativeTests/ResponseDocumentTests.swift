@@ -209,17 +209,20 @@ final class ResponseDocumentTests: XCTestCase {
         XCTAssertEqual(ReplyParts("No quotes here.").quotes, [])
     }
 
-    func testReplyLinksAreActiveOnlyOnTheNewestCompletedReply() {
+    func testMainChatKeepsReplyLinksWhileOneShotActionsRequireTheNewestReply() {
         let older = ChatMessage(id: "a1", role: "assistant", text: "Old", status: "completed")
         let user = ChatMessage(id: "u1", role: "user", text: "Hi", status: "completed")
         let newest = ChatMessage(id: "a2", role: "assistant", text: "New", status: "completed")
-        XCTAssertEqual(ReplyParts.activeMessageID(in: [older, user, newest], running: false), "a2")
-        XCTAssertNil(ReplyParts.activeMessageID(in: [older, user, newest], running: true))
+        XCTAssertEqual([older, user, newest].filter(ReplyParts.offersMainChatLinks).map(\.id), ["a1", "a2"])
+        XCTAssertEqual(ReplyParts.oneShotMessageID(in: [older, user, newest], running: false), "a2")
+        XCTAssertNil(ReplyParts.oneShotMessageID(in: [older, user, newest], running: true))
         var streaming = newest; streaming.status = "streaming"
-        XCTAssertNil(ReplyParts.activeMessageID(in: [older, user, streaming], running: false))
+        XCTAssertFalse(ReplyParts.offersMainChatLinks(streaming))
+        XCTAssertNil(ReplyParts.oneShotMessageID(in: [older, user, streaming], running: false))
         var failed = newest; failed.status = "failed"
-        XCTAssertNil(ReplyParts.activeMessageID(in: [older, user, failed], running: false), "An older reply never takes over")
-        XCTAssertNil(ReplyParts.activeMessageID(in: [user], running: false))
+        XCTAssertFalse(ReplyParts.offersMainChatLinks(failed))
+        XCTAssertNil(ReplyParts.oneShotMessageID(in: [older, user, failed], running: false), "An older reply never takes over")
+        XCTAssertNil(ReplyParts.oneShotMessageID(in: [user], running: false))
     }
 
     func testReplyLinkRendersAsLinkOnlyWhenActive() {

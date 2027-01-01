@@ -10,7 +10,6 @@ struct ResponseRenderingFixture: View {
     @State private var mode = ProcessInfo.processInfo.arguments.contains("--reply-actions-fixture") ? 5 :
         ProcessInfo.processInfo.arguments.contains("--reply-parts-fixture") ? 4 : 0
     @State private var replySent = ""
-    @State private var replyRound = 0
     @State private var streaming = ""
     @State private var streamTask: Task<Void, Never>?
     private let richExample = #"""
@@ -117,8 +116,7 @@ struct ResponseRenderingFixture: View {
                             }
                             if mode == 4 {
                                 AssistantMarkdown(text: replyPartsExample)
-                                AssistantMarkdown(text: replyPartsExample, onReplyLink: { replySent = $0; replyRound += 1 })
-                                    .id(replyRound)
+                                AssistantMarkdown(text: replyPartsExample, onReplyLink: { replySent = $0 })
                                 Text("Sent: \(replySent)").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                                     .accessibilityIdentifier("response.fixture.replySent")
                             }
@@ -133,7 +131,7 @@ struct ResponseRenderingFixture: View {
                                     usage: MessageUsage(model: "claude-sonnet-4-5", inputTokens: 12_400, cachedInputTokens: 10_100, outputTokens: 850, reasoningTokens: 120, credits: 3, costUsd: 0.03),
                                     trace: MessageTrace(turnId: "turn_01JEXAMPLE7Q4M2V9K3D8R6T5Y", submissionId: "sub_fixture"),
                                     identifier: "reply-layout-preview",
-                                    onReplyLink: { replySent = $0; return true }, reply: {}) { EmptyView() }
+                                    onReplyLink: { replySent = $0 }, reply: {}) { EmptyView() }
                                 ConversationAssistantMessage(id: "reply-trace-unsent", text: "This reply never reached Rebyte.", showsActions: true,
                                     trace: MessageTrace(turnId: nil, submissionId: "sub_fixture_unsent"), identifier: "reply-trace-unsent", reply: {}) { EmptyView() }
                                 Text("Sent: \(replySent)").font(AppFont.meta)

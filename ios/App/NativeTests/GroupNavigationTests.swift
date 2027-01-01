@@ -330,7 +330,8 @@ final class GroupNavigationTests: XCTestCase {
         """.utf8)))
         XCTAssertNotNil(result.taskResult)
         XCTAssertTrue(GroupAskAgentState.replyQuestions(in: [question, outgoing, result]).isEmpty)
-        XCTAssertNil(ReplyParts.activeMessageID(in: [reply, result], running: false))
+        XCTAssertFalse(ReplyParts.offersMainChatLinks(result))
+        XCTAssertNil(ReplyParts.oneShotMessageID(in: [reply, result], running: false))
         XCTAssertEqual(ConversationUnreadMessages([reply, result], othersCount: true).agentReplies, ["reply"])
 
         question.sequence = 3

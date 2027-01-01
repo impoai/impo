@@ -328,7 +328,7 @@ struct ConversationView: View {
 
     private func rows(_ messages: [ChatMessage], timeLabels: [String: String]) -> [ConversationListRow] {
         let gadgetName = resolvedGadgetName
-        let activeID = ReplyParts.activeMessageID(in: thread.messages,
+        let activeID = ReplyParts.oneShotMessageID(in: thread.messages,
             running: thread.isRunning || thread.hasSendingInput)
         var rows: [ConversationListRow] = []
         if thread.olderHistoryFailed {
@@ -429,6 +429,7 @@ private struct SessionReading: ViewModifier {
 /// the streaming row (docs/ios-rendering.md rule 6).
 struct TaskMessageRow: View, Equatable {
     @Environment(AppModel.self) private var app
+    @State private var sentReplyLink = false
     let thread: ConversationThreadModel
     let message: ChatMessage
     let timeLabel: String?
@@ -476,7 +477,10 @@ struct TaskMessageRow: View, Equatable {
                         ConversationAssistantMessage(id: message.id, text: message.text, showsActions: message.showsReplyActions,
                                                      footer: message.replyFooter, usage: message.usage, trace: message.trace,
                                                      identifier: "task.message.assistant", spacing: AppSpace.s3,
-                                                     onReplyLink: linksActive && app.groupWorkAccess.allowsWork ? { _ = thread.send($0); return true } : nil,
+                                                     onReplyLink: linksActive && !sentReplyLink && app.groupWorkAccess.allowsWork ? { label in
+                                                         sentReplyLink = true
+                                                         _ = thread.send(label)
+                                                     } : nil,
                                                      widgetsEnabled: true, onWidgetAction: { _ = thread.send($0) }) {
                             onQuote(message.text)
                         } attachments: { replyExtras }

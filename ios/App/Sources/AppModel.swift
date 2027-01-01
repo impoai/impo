@@ -1290,8 +1290,6 @@ final class AppModel {
     /// The first words of a Main Chat reply arrived; a new value per reply, so the root view never reads `messages`.
     private(set) var replyStarted: UUID?
     @ObservationIgnored private var startedReplies: Set<String> = []
-    private var usedReplyLinksByScope: [String: Set<String>] = [:]
-    var usedReplyLinks: Set<String> { listeningScope.flatMap { usedReplyLinksByScope[$0] } ?? [] }
     private(set) var isLoadingHistory = false
     private(set) var chatHistoryGaps: [MessageSyncGap] = []
     var chatHistoryGapBefore: Int? { chatHistoryGaps.last?.beforeSequence }
@@ -2917,15 +2915,6 @@ final class AppModel {
         if useLiveBackend, route != .members { appReview.sent() }
         // A new message ends Auto read's wait for the previous reply (contracts/message-actions.md, Timing).
         ReadAloudPlayer.shared.cancelPendingRetries()
-        return true
-    }
-
-    func sendReplyLink(_ label: String, of reply: ChatMessage, in scope: String?) -> Bool {
-        guard scope == listeningScope else { return true }
-        guard isFamilyContext else { _ = send(label, toAgent: true); return true }
-        guard let scope, !usedReplyLinks.contains(reply.id),
-              send(ReplyParts.groupMessage(label, answering: reply.text), toAgent: true) else { return false }
-        usedReplyLinksByScope[scope, default: []].insert(reply.id)
         return true
     }
 

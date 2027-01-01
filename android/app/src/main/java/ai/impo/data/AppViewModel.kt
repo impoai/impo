@@ -326,8 +326,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var accountStream = AccountStream { null }
     private var memberPresence = MemberPresenceUpdates()
     internal val forwarding = ai.impo.ui.MessageForwarding()
-    private val usedReplies = MutableStateFlow(emptyMap<String, Set<String>>())
-    internal val usedReplyLinks: StateFlow<Map<String, Set<String>>> = usedReplies
     private val voiceRecordings = VoiceRecordingFiles(attachmentStorage) { pcm ->
         withContext(Dispatchers.IO) { AacSpeechEncoder.encode(pcm, File(app.cacheDir, "voice-${java.util.UUID.randomUUID()}.m4a")) }
     }
@@ -1935,14 +1933,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             catch (error: Exception) { if (!saved) captureFailed(); throw error }
         }
         if (batch != null) job?.invokeOnCompletion { attachmentWake.tryEmit(Unit) }
-    }
-    internal fun sendReplyLink(reply: ai.impo.client.ConversationMessage, label: String) {
-        val state = mutable.value
-        val scope = state.account?.dataKey ?: return
-        if (!state.groupChat || !state.canSendMainChat || reply.id in usedReplies.value[scope].orEmpty()) return
-        usedReplies.update { it + (scope to it[scope].orEmpty() + reply.id) }
-        send(ai.impo.ui.groupReplyLinkText(reply.readableText, label), toAgent = true,
-            captureFailed = { usedReplies.update { it + (scope to it[scope].orEmpty() - reply.id) } })
     }
     fun sendSticker(sticker: ai.impo.client.StickerCatalog.Sticker): Boolean {
         val state = mutable.value

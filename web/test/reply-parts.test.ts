@@ -8,9 +8,10 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import {
   markdownURL,
+  offersMainChatLinks,
+  oneShotMessageId,
   remarkReplyParts,
   replyLinksAsLabels,
-  replyLinksMessage,
 } from "../src/reply-parts.ts";
 
 // Without custom components the marks render as data attributes.
@@ -97,29 +98,32 @@ test("blockquote text keeps list structure and math source", () => {
   ]);
 });
 
-test("reply links are live only on the newest completed assistant reply", () => {
+test("Main Chat keeps reply links while one-shot actions require the newest reply", () => {
   const messages = [
-    { id: "a", role: "assistant", status: "completed" },
-    { id: "u", role: "user", status: "completed" },
-    { id: "b", role: "assistant", status: "completed" },
+    { id: "a", role: "assistant", status: "completed", text: "Old" },
+    { id: "u", role: "user", status: "completed", text: "Hi" },
+    { id: "b", role: "assistant", status: "completed", text: "New" },
   ];
-  assert.equal(replyLinksMessage(messages, false), "b");
-  assert.equal(replyLinksMessage(messages, true), undefined);
+  assert.deepEqual(messages.filter(offersMainChatLinks).map(m => m.id), ["a", "b"]);
+  assert.equal(offersMainChatLinks({ ...messages[0], body: "unavailable" }), false);
+  assert.equal(offersMainChatLinks({ ...messages[0], status: "streaming" }), false);
+  assert.equal(oneShotMessageId(messages, false), "b");
+  assert.equal(oneShotMessageId(messages, true), undefined);
   assert.equal(
-    replyLinksMessage(
+    oneShotMessageId(
       [...messages, { id: "c", role: "assistant", status: "streaming" }],
       false,
     ),
     undefined,
   );
   assert.equal(
-    replyLinksMessage(
+    oneShotMessageId(
       [...messages, { id: "u2", role: "user", status: "completed" }],
       false,
     ),
     "b",
   );
-  assert.equal(replyLinksMessage([], false), undefined);
+  assert.equal(oneShotMessageId([], false), undefined);
 });
 
 test("copy and share text keeps reply link labels and drops the URL", () => {
