@@ -16,11 +16,11 @@ final class ListeningSegmentWriter {
     func handle(_ event: ListeningSpeechSegmenter.Event) throws {
         switch event {
         case let .begin(sample, audio, overlap):
-            let files = try store.recordings()
-            // The queue is bounded by bytes as well as count; never discard speech
-            // to make room. Stop visibly and let the user sync existing recordings.
-            let bytes = try store.storageBytes()
-            guard files.count < 2_880, bytes < 256 * 1_024 * 1_024 else { throw ListeningCaptureError.storageFull }
+            if store.onLocalPart != nil {
+                try RewindArchive.checkCapacity(store.directory)
+            } else {
+                guard try store.recordings().count < 2_880, try store.storageBytes() < 256 * 1_024 * 1_024 else { throw ListeningCaptureError.storageFull }
+            }
             let date = origin.addingTimeInterval(Double(sample) / 16_000)
             let next = PendingRecording(id: UUID().uuidString.lowercased(), startedAt: date, endedAt: date,
                 ready: false, overlapSeconds: Double(overlap) / 16_000, listeningSessionId: store.sessionId)
@@ -46,6 +46,7 @@ final class ListeningSegmentWriter {
             }
             try store.save(next)
             try Self.finalize(&next, store: store)
+            if next.ready { store.onLocalPart?(next) }
             item = nil; completed += 1
         }
     }

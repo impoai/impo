@@ -798,6 +798,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 mutable.value.chat?.close(); mutable.value.taskSession?.close(); api?.cancelInFlight()
                 accountJob.cancel(); accountJob = SupervisorJob(viewModelScope.coroutineContext[Job])
                 accountScope = CoroutineScope(viewModelScope.coroutineContext + accountJob)
+                driveUploadsFlow.value.filter { it.account != accountState.account?.requestScope }.forEach { it.file.source?.delete() }
                 driveUploadsFlow.update { jobs -> jobs.filter { it.account == accountState.account?.requestScope }.map { it.copy(busy = false) } }
                 recoverySession = null; syncJob = null; spaceSync = null
                 answered.clear(); leases.clear(); staleResources.clear(); loadedResources.clear()
@@ -1971,28 +1972,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-    suspend fun uploadAttachment(id: String, name: String, mediaType: String, bytes: ByteArray, owner: String): UploadedAttachment {
+    internal suspend fun uploadAttachment(draft: FileDraft, owner: String): UploadedAttachment {
         requireVoiceOwner(owner)
         val account = auth.state.value.account ?: throw AccountChangedException()
         val client = api ?: throw AccountChangedException()
-        return uploadAttachment(client, account, account.context?.ownerId, id, name, mediaType, bytes) {
+        return uploadAttachment(client, account, account.context?.ownerId, draft.id, draft.name, draft.type, draft.bytes, draft.prepared?.file) {
             requireVoiceOwner(owner)
             if (client !== api) throw AccountChangedException()
         }
     }
-    private suspend fun uploadAttachment(client: ImpoClient, account: Account, ownerId: String?, id: String, name: String, mediaType: String, bytes: ByteArray,
-        assertCurrent: () -> Unit): UploadedAttachment {
-        val preview = if (!ai.impo.ui.isComposerImage(name, mediaType)) null
-            else withContext(Dispatchers.Default) { ImageEncoder.preview(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) }
+
+    private suspend fun uploadAttachment(client: ImpoClient, account: Account, ownerId: String?, id: String, name: String, mediaType: String,
+        bytes: ByteArray, source: File?, purpose: String? = null, assertCurrent: () -> Unit): UploadedAttachment {
+        val image = if (purpose == DRIVE_UPLOAD_PURPOSE) DriveRules.isImage(mediaType, name) else ai.impo.ui.isComposerImage(name, mediaType)
+        val preview = if (!image) null else withContext(Dispatchers.IO) {
+            ImageEncoder.preview(if (source != null) android.graphics.ImageDecoder.createSource(source)
+                else android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)))
+        }
         assertCurrent()
         val file = withContext(Dispatchers.IO) {
-            if (preview != null) client.uploadImageAttachment(id, name, mediaType, bytes, preview, previewId = composerPreviewId(id))
-            else client.uploadAttachment(id, name, mediaType, bytes)
+            when {
+                source != null -> client.uploadFileAttachment(id, name, mediaType, source, preview, composerPreviewId(id), purpose)
+                preview != null -> client.uploadImageAttachment(id, name, mediaType, bytes, preview, purpose, composerPreviewId(id))
+                else -> client.uploadAttachment(id, name, mediaType, bytes, purpose)
+            }
         }
         currentCoroutineContext().ensureActive(); assertCurrent()
         withContext(Dispatchers.IO) {
             val directory = downloads.folder(account, ownerId)
-            runCatching { storeDeliveredFile(directory, file.deliveredFile, bytes) }
+            runCatching {
+                if (source != null) storeDeliveredCopy(directory, file.deliveredFile, source)
+                else storeDeliveredFile(directory, file.deliveredFile, bytes)
+            }
             if (preview != null) file.deliveredFile.previewFile?.let { runCatching { storeDeliveredFile(directory, it, preview.bytes) } }
         }
         return file
@@ -2002,7 +2013,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val prepared = draft.prepared ?: throw IllegalArgumentException("The video is not prepared")
         val account = auth.state.value.account ?: throw AccountChangedException()
         val client = api ?: throw AccountChangedException()
-        return uploadVideo(client, account, account.context?.ownerId, draft.id, draft.name, draft.type, prepared.file, prepared.video, prepared.poster, progress) {
+        return uploadVideo(client, account, account.context?.ownerId, draft.id, draft.name, draft.type, prepared.file, requireNotNull(prepared.video), prepared.poster, progress) {
             requireVoiceOwner(owner)
             if (client !== api) throw AccountChangedException()
         }
@@ -2087,13 +2098,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         batch.files.map { file ->
             checkAccess()
             val video = file.video
+            val staged = attachmentStorage.staged(batch, file)
             if (video != null) {
-                val staged = attachmentStorage.staged(batch, file)
                 val poster = withContext(Dispatchers.Default) { VideoPreparer.poster(staged) }
                 return@map uploadVideo(client, account, batch.ownerId, file.id, file.name, file.mediaType, staged, video, poster, {}) { checkAccess() }.deliveredFile
             }
-            val bytes = attachmentStorage.read(batch, file)
-            uploadAttachment(client, account, batch.ownerId, file.id, file.name, file.mediaType, bytes) { checkAccess() }.deliveredFile
+            uploadAttachment(client, account, batch.ownerId, file.id, file.name, file.mediaType, ByteArray(0), staged) { checkAccess() }.deliveredFile
         }.also { checkAccess() }
     }
     fun driveSource(): DriveSource? {
@@ -2180,8 +2190,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun uploadToDrive(files: List<DriveUploadFile>, parentId: String?, skill: Boolean) {
-        val source = driveSource() ?: return
-        val account = auth.state.value.account?.takeIf { it.contextScope == source.scope } ?: return
+        val source = driveSource()
+        val account = auth.state.value.account
+        if (source == null || account == null || account.contextScope != source.scope) {
+            files.forEach { it.source?.delete() }
+            return
+        }
         val jobs = files.map { DriveUploadJob(java.util.UUID.randomUUID().toString(), account.requestScope, source.scope, parentId, skill, it) }
         driveUploadsFlow.update { it + jobs }
         accountScope.launch { jobs.forEach { runDriveUpload(source, account, it) } }
@@ -2197,6 +2211,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissDriveUpload(id: String) {
         val scope = mutable.value.account?.contextScope ?: return
+        driveUploadsFlow.value.firstOrNull { it.id == id && it.owner == scope && !it.busy }?.file?.source?.delete()
         driveUploadsFlow.update { jobs -> jobs.filterNot { it.id == id && it.owner == scope && !it.busy } }
     }
 
@@ -2208,6 +2223,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (!source.current()) throw AccountChangedException()
             val uploadedId = job.uploadedId ?: uploadDriveFile(source, account, job.id, job.file).also { id ->
                 driveUploadsFlow.update { jobs -> jobs.map { if (it.id == job.id) it.copy(uploadedId = id) else it } }
+                job.file.source?.delete()
             }
             source.client.createDriveFile(job.id, uploadedId, parent)
             driveUploadsFlow.update { jobs -> jobs.filterNot { it.id == job.id } }
@@ -2219,21 +2235,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun uploadDriveFile(source: DriveSource, account: Account, id: String, file: DriveUploadFile): String {
-        require(file.bytes.isNotEmpty() && file.bytes.size <= DriveRules.MAXIMUM_BYTES)
-        val client = source.client
-        val preview = if (!DriveRules.isImage(file.mediaType, file.name)) null
-            else withContext(Dispatchers.Default) { ImageEncoder.preview(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(file.bytes))) }
-        val uploaded = withContext(Dispatchers.IO) {
-            if (preview != null) client.uploadImageAttachment(id, file.name, file.mediaType, file.bytes, preview, purpose = DRIVE_UPLOAD_PURPOSE)
-            else client.uploadAttachment(id, file.name, file.mediaType, file.bytes, purpose = DRIVE_UPLOAD_PURPOSE)
-        }
-        if (!source.current()) throw AccountChangedException()
-        withContext(Dispatchers.IO) {
-            val directory = downloads.folder(account)
-            runCatching { storeDeliveredFile(directory, uploaded.deliveredFile, file.bytes) }
-            if (preview != null) uploaded.deliveredFile.previewFile?.let { runCatching { storeDeliveredFile(directory, it, preview.bytes) } }
-        }
-        return uploaded.id
+        val size = file.source?.length() ?: file.bytes.size.toLong()
+        require(size in 1L..DriveRules.MAXIMUM_BYTES.toLong())
+        return uploadAttachment(source.client, account, account.context?.ownerId, id, file.name, file.mediaType, file.bytes, file.source, DRIVE_UPLOAD_PURPOSE) {
+            if (!source.current()) throw AccountChangedException()
+        }.id
     }
     internal fun cancelReceivingShare() { shareReader?.cancel() }
     internal fun receiveSharedInput(intent: android.content.Intent) {

@@ -233,8 +233,8 @@ struct GroupListView: View {
 
     private func status(_ space: ShareSpaceRules.Space) -> String? {
         if space.ownerId == nil, model.familyOnly { return OwnerSwitchText.setUp }
-        if space.ownerId == nil, listening.isListening {
-            return listening.pausedAt == nil ? String(localized: "Rewind recording") : String(localized: "Paused")
+        if space.ownerId == nil, listening.microphone != .idle {
+            return listening.microphone.label
         }
         if space.active, tasks.tasks.contains(where: { $0.isRunning && !gadgets.conversationIDs.contains($0.id) }) {
             return String(localized: "\(model.assistantName) is working on a task")
@@ -522,52 +522,33 @@ struct GroupListRewindButton: View {
     var body: some View {
         Button(action: action) {
             if inStrip {
-                StripCell(dims: !listening.isListening) {
+                VStack(spacing: 3) {
+                    face(size: 56)
                     Group {
-                        if listening.isStarting && !listening.isListening { ProgressView() }
-                        else { RewindMark(size: 38) }
+                        if listening.microphone == .recording, let countdown = listening.activeRewind?.countdown {
+                            Text(timerInterval: countdown, countsDown: true).monospacedDigit()
+                        } else { Text("Rewind") }
                     }
-                    .frame(width: 50, height: 50).instantGlass(cornerRadius: 25)
-                    .overlay(alignment: .topTrailing) {
-                        if listening.isListening {
-                            Circle().fill(listening.pausedAt == nil ? InstantStyle.record : InstantStyle.muted)
-                                .frame(width: 14, height: 14)
-                                .overlay(Circle().strokeBorder(InstantStyle.paperElevated, lineWidth: 2))
-                                .accessibilityHidden(true)
-                        }
-                    }
-                } label: {
-                    if let countdown = listening.activeRewind?.countdown {
-                        Text(timerInterval: countdown, countsDown: true).fontWeight(.semibold).monospacedDigit()
-                            .multilineTextAlignment(.center).minimumScaleFactor(0.8)
-                    } else { Text("Rewind") }
+                    .font(AppFont.meta.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 }
-            } else if let recording = listening.activeRewind {
-                HStack(spacing: AppSpace.s1) {
-                    Circle().fill(InstantStyle.record).frame(width: 8, height: 8).accessibilityHidden(true)
-                    if let countdown = recording.countdown {
-                        Text(timerInterval: countdown, countsDown: true).monospacedDigit()
-                    } else { RewindMark(size: 22) }
-                }
-                .font(AppFont.meta.weight(.semibold)).fixedSize()
-                .padding(.horizontal, AppSpace.s2).frame(minWidth: 44, minHeight: 44)
-                .instantGlass(cornerRadius: 22)
+                .padding(.top, 3)
+                .frame(maxWidth: .infinity, minHeight: StarredGroupsStrip.height, alignment: .top)
+                .contentShape(Rectangle())
             } else {
-                Group {
-                    if listening.isStarting { ProgressView().controlSize(.small) }
-                    else { RewindMark(size: 28) }
-                }.frame(width: 44, height: 44).instantGlass(cornerRadius: 22)
+                face(size: 44).contentShape(Rectangle())
             }
         }.buttonStyle(PressStyle()).foregroundStyle(InstantStyle.ink)
             .disabled(listening.isStarting && !listening.isListening)
-            .accessibilityLabel(title).accessibilityValue(timer)
+            .accessibilityLabel(listening.microphone.label).accessibilityValue(timer)
             .accessibilityIdentifier("groups.rewind")
     }
 
-    private var title: String {
-        if listening.pausedAt != nil { return String(localized: "Rewind paused") }
-        if listening.isListening { return String(localized: "Rewind in progress") }
-        return listening.isStarting ? String(localized: "Starting…") : String(localized: "Rewind")
+    private func face(size: CGFloat) -> some View {
+        RewindMark(size: size - 4).frame(width: size, height: size)
+            .instantGlass(cornerRadius: size / 2)
+            .overlay(alignment: .topTrailing) {
+                RewindIndicator(state: listening.microphone, size: inStrip ? 21 : 17)
+            }
     }
 
     private var timer: Text {
@@ -965,16 +946,18 @@ struct GroupDetailPanel<Content: View>: View {
 
     private func tabButton(_ item: GroupTab) -> some View {
         let active = tab == item
-        let recording = item == .rewind && listening.isRecording
+        let showsMic = item == .rewind && listening.microphone != .idle
         let attention = item == .agent ? model.connectors.attentionNotice : nil
         return Button {
             if !active { Haptics.tap(); select(item) }
         } label: {
-            item.icon(size: 21)
+            item.icon(size: item == .rewind ? 25 : 21)
                 .frame(width: 28, height: 28)
                 .overlay(alignment: .topTrailing) {
-                    if recording || attention != nil {
-                        Circle().fill(recording ? InstantStyle.record : InstantStyle.attention).frame(width: 8, height: 8)
+                    if showsMic {
+                        RewindIndicator(state: listening.microphone, size: 15).offset(x: 6, y: -5)
+                    } else if attention != nil {
+                        Circle().fill(InstantStyle.attention).frame(width: 8, height: 8)
                             .offset(x: 4, y: -2).accessibilityHidden(true)
                     }
                 }
@@ -985,7 +968,7 @@ struct GroupDetailPanel<Content: View>: View {
         }
         .buttonStyle(PressStyle()).help(item.title)
         .accessibilityLabel(item.title)
-        .accessibilityValue(recording ? String(localized: "Rewind recording") : attention ?? "")
+        .accessibilityValue(showsMic ? listening.microphone.label : attention ?? "")
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("group.tab.\(item)")
         .accessibilityShowsLargeContentViewer {

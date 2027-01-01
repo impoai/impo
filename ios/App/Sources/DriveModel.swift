@@ -145,14 +145,14 @@ enum DriveDocumentKind: Equatable, Sendable {
             return mediaType.hasPrefix("text/") ? .text : .other
         }
         if type.conforms(to: .pdf) { return .pdf }
-        if type.conforms(to: .html) { return .html }
+        if type.conforms(to: .html) { return file.sizeBytes <= 10 * 1024 * 1024 ? .html : .other }
         if type.conforms(to: .plainText) || type.conforms(to: .json) || type.conforms(to: .sourceCode) || mediaType == "text/plain" { return .text }
         return .other
     }
 }
 
 enum DriveRules {
-    static let maximumBytes = 10 * 1024 * 1024
+    static let maximumBytes = VideoSendRules.maxFileBytes
 
     static func isChatUpload(_ fileID: String) -> Bool {
         fileID.lowercased().hasPrefix("upload_") && UUID(uuidString: String(fileID.dropFirst(7))) != nil

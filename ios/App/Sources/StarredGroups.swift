@@ -198,7 +198,7 @@ struct StarredGroupsStrip: View {
         let groups = model.shareSpaces.filter { $0.ownerId != nil }
         HStack(alignment: .top, spacing: 0) {
             addMenu.frame(width: 55)
-            if showsRewind { GroupListRewindButton(inStrip: true, action: openRewind).frame(width: 55) }
+            if showsRewind { GroupListRewindButton(inStrip: true, action: openRewind).frame(width: 76) }
             if groups.isEmpty {
                 Spacer(minLength: 0)
             } else {

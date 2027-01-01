@@ -3,6 +3,7 @@ import Foundation
 /// `impo://rewind/start?hours=N` starts a Rewind of N hours (1, 2, 3 or 8) as soon as the watch app opens.
 /// Shared by the complication (which only builds the link) and the watch app (which parses it).
 enum EchoDeepLink {
+    static let continuous = URL(string: "impo://rewind/record")!
     static let question = URL(string: "impo://ask/record")!
     static func isQuestion(_ url: URL) -> Bool { url.scheme == "impo" && url.host == "ask" && url.path == "/record" }
     static let allowedHours = [1, 2, 3, 8]

@@ -354,8 +354,7 @@ struct TodayView: View {
                     }
                     game = MomentGameLaunch(post: brief.id, card: cardID, game: action.target, account: account)
                 case "open_feature":
-                    if action.target == "echo-speakers" { app.openGroupPage(tab: .rewind) }
-                    else if action.target == "scheduled-tasks" { destination = BriefDestination(kind: action.target, target: action.target) }
+                    if action.target == "scheduled-tasks" { destination = BriefDestination(kind: action.target, target: action.target) }
                 default: today.error = String(localized: "Update Impo to open this suggestion.")
                 }
             } catch is CancellationError { }
@@ -521,7 +520,8 @@ struct TodayBriefBody: View {
             if let content = brief.content, brief.status == "completed" {
                 // A post is its cards and nothing else: one card, one thing (contracts/brief.md).
                 // A card keeps its identity when a card above it is hidden; a card without an id falls back to its place.
-                ForEach(Array(content.cards.enumerated()).map { (key: $0.element.id ?? "#\($0.offset)", card: $0.element) }, id: \.key) { item in
+                let cards = content.cards.enumerated().filter { $0.element.action?.target != "echo-speakers" }
+                ForEach(cards.map { (key: $0.element.id ?? "#\($0.offset)", card: $0.element) }, id: \.key) { item in
                     let card = item.card
                     VStack(alignment: .leading, spacing: AppSpace.s3) {
                         if !card.eyebrow.isEmpty {

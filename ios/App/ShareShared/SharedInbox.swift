@@ -6,11 +6,14 @@ import UniformTypeIdentifiers
 enum SharedInbox {
     static let group = "group.ai.impo.watch"
     static let maxFiles = 8
-    static let maxBytes = 10 * 1024 * 1024
-    static let maxImageBytes = 100 * 1024 * 1024
+    static let maxBytes = 200 * 1024 * 1024
     /// Any file type is accepted (contracts/attachments.md): the type's MIME type, or application/octet-stream.
     static func mediaType(_ type: UTType?) -> String { type?.preferredMIMEType ?? "application/octet-stream" }
     static func mediaType(_ type: UTType, fileName: String) -> String {
+        if type.conforms(to: .audio), type.preferredMIMEType == nil {
+            let named = mediaType(fileName: fileName)
+            return named.hasPrefix("audio/") ? named : "application/octet-stream"
+        }
         guard type.conforms(to: .movie), !isVideo(mediaType(type)) else { return mediaType(type) }
         let named = mediaType(fileName: fileName)
         return isVideo(named) ? named : "video/quicktime"

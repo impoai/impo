@@ -335,37 +335,37 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When you hold or tap Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. When you tap Rewind, Impo captures audio, including while your iPhone is locked, and sends it to Impo and Google Gemini to create transcripts in Rewind. Tap Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; tap End to stop. When you record a video with the camera in the message composer, its sound is recorded with it and sent only when you send the message."
+            "value": "When you hold or tap Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. Rewind records even when your iPhone is locked and transcribes on this device. Audio sync and cloud summaries are optional. Tap Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; tap End to stop. When you record a video with the camera in the message composer, its sound is recorded with it and sent only when you send the message."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当你按住或轻点「按住说话」时，应诺会传送你的语音，并请你选择的 Google Gemini 或字节跳动豆包实时转成文字。开启回放时，即使 iPhone 锁屏，应诺也会录音，并把音频发给应诺和 Google Gemini，在回放中生成文字。轻点「停止」结束回放。与小设备实时通话或呼叫智能体时，应诺会把你的语音发给应诺和 Google Gemini，让你收到实时回答。轻点「结束」即可停止。用消息编辑区的相机录制视频时，声音会一起录下，并且只在你发送消息时发送。"
+            "value": "当你按住或轻点「按住说话」时，应诺会传送你的语音，并请你选择的 Google Gemini 或字节跳动豆包实时转成文字。回放在 iPhone 锁屏时也会录音，并在本机转写。你可以单独选择原音同步和云端总结。轻点「停止」结束回放。与小设备实时通话或呼叫智能体时，应诺会把你的语音发给应诺和 Google Gemini，让你收到实时回答。轻点「结束」即可停止。用消息编辑区的相机录制视频时，声音会一起录下，并且只在你发送消息时发送。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "當你按住或點一下「按住說話」時，應諾會傳送你的語音，並請你選擇的 Google Gemini 或字節跳動豆包即時轉成文字。開啟回放時，即使 iPhone 鎖定，應諾也會錄音，並把音訊傳給應諾和 Google Gemini，在回放中產生文字。點一下「停止」即可結束回放。與小裝置即時通話或呼叫智慧體時，應諾會把你的語音傳給應諾和 Google Gemini，讓你收到即時回答。點一下「結束」即可停止。用訊息編輯區的相機錄製影片時，聲音會一起錄下，並且只在你傳送訊息時傳送。"
+            "value": "當你按住或點一下「按住說話」時，應諾會傳送你的語音，並請你選擇的 Google Gemini 或字節跳動豆包即時轉成文字。回放在 iPhone 鎖定時也會錄音，並在本機轉寫。你可以單獨選擇原音同步和雲端摘要。點一下「停止」即可結束回放。與小裝置即時通話或呼叫智慧體時，應諾會把你的語音傳給應諾和 Google Gemini，讓你收到即時回答。點一下「結束」即可停止。用訊息編輯區的相機錄製影片時，聲音會一起錄下，並且只在你傳送訊息時傳送。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「長押しして話す」を長押しまたはタップすると、Impoは音声をImpoに送り続け、話している間に、選択したGoogle GeminiまたはByteDance Doubaoがテキストに変換します。Rewindをタップすると、iPhoneがロックされている間も含め、Impoは音声を取得し、Rewindで文字起こしを作成するためにImpoとGoogle Geminiに送信します。「停止」をタップするとRewindが終了します。ガジェットとLiveを開始したりエージェントに通話したりすると、リアルタイムで応答できるように、音声をImpoとGoogle Geminiに送り続けます。「終了」をタップすると停止します。メッセージ入力欄のカメラで動画を撮影すると、音声も一緒に録音され、メッセージを送信したときにだけ送信されます。"
+            "value": "「長押しして話す」を長押しまたはタップすると、Impoは音声をImpoに送り続け、話している間に、選択したGoogle GeminiまたはByteDance Doubaoがテキストに変換します。RewindはiPhoneのロック中も録音し、このデバイスで文字起こしします。音声同期とクラウド要約は任意です。「停止」をタップするとRewindが終了します。ガジェットとLiveを開始したりエージェントに通話したりすると、リアルタイムで応答できるように、音声をImpoとGoogle Geminiに送り続けます。「終了」をタップすると停止します。メッセージ入力欄のカメラで動画を撮影すると、音声も一緒に録音され、メッセージを送信したときにだけ送信されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘길게 눌러 말하기’를 길게 누르거나 누르면 Impo가 음성을 Impo로 스트리밍하고, 내가 선택한 Google Gemini 또는 ByteDance Doubao가 말하는 즉시 텍스트로 변환해요. Rewind를 누르면 iPhone이 잠겨 있을 때도 Impo가 오디오를 캡처해 Impo와 Google Gemini로 보내 Rewind에서 녹취록을 만들어요. Rewind를 끝내려면 ‘중지’를 누르세요. 가젯과 Live를 시작하거나 에이전트와 통화하면 Impo가 음성을 Impo와 Google Gemini로 스트리밍해 실시간으로 답해요. 중지하려면 ‘종료’를 누르세요. 메시지 입력창의 카메라로 동영상을 찍으면 소리도 함께 녹음되고, 메시지를 보낼 때만 전송돼요."
+            "value": "‘길게 눌러 말하기’를 길게 누르거나 누르면 Impo가 음성을 Impo로 스트리밍하고, 내가 선택한 Google Gemini 또는 ByteDance Doubao가 말하는 즉시 텍스트로 변환해요. Rewind는 iPhone 잠금 중에도 녹음하고 기기에서 텍스트로 변환합니다. 오디오 동기화와 클라우드 요약은 선택 사항입니다. Rewind를 끝내려면 ‘중지’를 누르세요. 가젯과 Live를 시작하거나 에이전트와 통화하면 Impo가 음성을 Impo와 Google Gemini로 스트리밍해 실시간으로 답해요. 중지하려면 ‘종료’를 누르세요. 메시지 입력창의 카메라로 동영상을 찍으면 소리도 함께 녹음되고, 메시지를 보낼 때만 전송돼요."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cuando mantienes presionado o tocas Mantén presionado para hablar, Impo transmite tu voz a Impo, que usa Google Gemini o ByteDance Doubao, el que elijas, para convertirla en texto mientras hablas. Cuando tocas Rewind, Impo captura audio, incluso mientras tu iPhone está bloqueado, y lo envía a Impo y a Google Gemini para crear transcripciones en Rewind. Toca Detener para terminar un Rewind. Cuando inicias Live con un gadget o llamas a tu agente, Impo transmite tu voz a Impo y a Google Gemini para poder responderte en tiempo real; toca Finalizar para detenerlo. Cuando grabas un video con la cámara del campo de mensaje, su sonido se graba con él y solo se envía cuando envías el mensaje."
+            "value": "Cuando mantienes presionado o tocas Mantén presionado para hablar, Impo transmite tu voz a Impo, que usa Google Gemini o ByteDance Doubao, el que elijas, para convertirla en texto mientras hablas. Rewind graba incluso con el iPhone bloqueado y transcribe en el dispositivo. La sincronización del audio y los resúmenes en la nube son opcionales. Toca Detener para terminar un Rewind. Cuando inicias Live con un gadget o llamas a tu agente, Impo transmite tu voz a Impo y a Google Gemini para poder responderte en tiempo real; toca Finalizar para detenerlo. Cuando grabas un video con la cámara del campo de mensaje, su sonido se graba con él y solo se envía cuando envías el mensaje."
           }
         }
       }
@@ -376,37 +376,37 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When you hold or tap Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. When you tap Rewind, Impo captures audio, including while your iPad is locked, and sends it to Impo and Google Gemini to create transcripts in Rewind. Tap Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; tap End to stop. When you record a video with the camera in the message composer, its sound is recorded with it and sent only when you send the message."
+            "value": "When you hold or tap Hold to talk, Impo streams your voice to Impo, which has Google Gemini, or ByteDance Doubao, whichever you choose, turn it into text as you speak. Rewind records even when your iPad is locked and transcribes on this device. Audio sync and cloud summaries are optional. Tap Stop to end a Rewind. When you go Live with a gadget or call your agent, Impo streams your voice to Impo and Google Gemini so it can answer you in real time; tap End to stop. When you record a video with the camera in the message composer, its sound is recorded with it and sent only when you send the message."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当你按住或轻点「按住说话」时，应诺会传送你的语音，并请你选择的 Google Gemini 或字节跳动豆包实时转成文字。开启回放时，即使 iPad 锁屏，应诺也会录音，并把音频发给应诺和 Google Gemini，在回放中生成文字。轻点「停止」结束回放。与小设备实时通话或呼叫智能体时，应诺会把你的语音发给应诺和 Google Gemini，让你收到实时回答。轻点「结束」即可停止。用消息编辑区的相机录制视频时，声音会一起录下，并且只在你发送消息时发送。"
+            "value": "当你按住或轻点「按住说话」时，应诺会传送你的语音，并请你选择的 Google Gemini 或字节跳动豆包实时转成文字。回放在 iPad 锁屏时也会录音，并在本机转写。你可以单独选择原音同步和云端总结。轻点「停止」结束回放。与小设备实时通话或呼叫智能体时，应诺会把你的语音发给应诺和 Google Gemini，让你收到实时回答。轻点「结束」即可停止。用消息编辑区的相机录制视频时，声音会一起录下，并且只在你发送消息时发送。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "當你按住或點一下「按住說話」時，應諾會傳送你的語音，並請你選擇的 Google Gemini 或字節跳動豆包即時轉成文字。開啟回放時，即使 iPad 鎖定，應諾也會錄音，並把音訊傳給應諾和 Google Gemini，在回放中產生文字。點一下「停止」即可結束回放。與小裝置即時通話或呼叫智慧體時，應諾會把你的語音傳給應諾和 Google Gemini，讓你收到即時回答。點一下「結束」即可停止。用訊息編輯區的相機錄製影片時，聲音會一起錄下，並且只在你傳送訊息時傳送。"
+            "value": "當你按住或點一下「按住說話」時，應諾會傳送你的語音，並請你選擇的 Google Gemini 或字節跳動豆包即時轉成文字。回放在 iPad 鎖定時也會錄音，並在本機轉寫。你可以單獨選擇原音同步和雲端摘要。點一下「停止」即可結束回放。與小裝置即時通話或呼叫智慧體時，應諾會把你的語音傳給應諾和 Google Gemini，讓你收到即時回答。點一下「結束」即可停止。用訊息編輯區的相機錄製影片時，聲音會一起錄下，並且只在你傳送訊息時傳送。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「長押しして話す」を長押しまたはタップすると、Impoは音声をImpoに送り続け、話している間に、選択したGoogle GeminiまたはByteDance Doubaoがテキストに変換します。Rewindをタップすると、iPadがロックされている間も含め、Impoは音声を取得し、Rewindで文字起こしを作成するためにImpoとGoogle Geminiに送信します。「停止」をタップするとRewindが終了します。ガジェットとLiveを開始したりエージェントに通話したりすると、リアルタイムで応答できるように、音声をImpoとGoogle Geminiに送り続けます。「終了」をタップすると停止します。メッセージ入力欄のカメラで動画を撮影すると、音声も一緒に録音され、メッセージを送信したときにだけ送信されます。"
+            "value": "「長押しして話す」を長押しまたはタップすると、Impoは音声をImpoに送り続け、話している間に、選択したGoogle GeminiまたはByteDance Doubaoがテキストに変換します。RewindはiPadのロック中も録音し、このデバイスで文字起こしします。音声同期とクラウド要約は任意です。「停止」をタップするとRewindが終了します。ガジェットとLiveを開始したりエージェントに通話したりすると、リアルタイムで応答できるように、音声をImpoとGoogle Geminiに送り続けます。「終了」をタップすると停止します。メッセージ入力欄のカメラで動画を撮影すると、音声も一緒に録音され、メッセージを送信したときにだけ送信されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘길게 눌러 말하기’를 길게 누르거나 누르면 Impo가 음성을 Impo로 스트리밍하고, 내가 선택한 Google Gemini 또는 ByteDance Doubao가 말하는 즉시 텍스트로 변환해요. Rewind를 누르면 iPad가 잠겨 있을 때도 Impo가 오디오를 캡처해 Impo와 Google Gemini로 보내 Rewind에서 녹취록을 만들어요. Rewind를 끝내려면 ‘중지’를 누르세요. 가젯과 Live를 시작하거나 에이전트와 통화하면 Impo가 음성을 Impo와 Google Gemini로 스트리밍해 실시간으로 답해요. 중지하려면 ‘종료’를 누르세요. 메시지 입력창의 카메라로 동영상을 찍으면 소리도 함께 녹음되고, 메시지를 보낼 때만 전송돼요."
+            "value": "‘길게 눌러 말하기’를 길게 누르거나 누르면 Impo가 음성을 Impo로 스트리밍하고, 내가 선택한 Google Gemini 또는 ByteDance Doubao가 말하는 즉시 텍스트로 변환해요. Rewind는 iPad 잠금 중에도 녹음하고 기기에서 텍스트로 변환합니다. 오디오 동기화와 클라우드 요약은 선택 사항입니다. Rewind를 끝내려면 ‘중지’를 누르세요. 가젯과 Live를 시작하거나 에이전트와 통화하면 Impo가 음성을 Impo와 Google Gemini로 스트리밍해 실시간으로 답해요. 중지하려면 ‘종료’를 누르세요. 메시지 입력창의 카메라로 동영상을 찍으면 소리도 함께 녹음되고, 메시지를 보낼 때만 전송돼요."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cuando mantienes presionado o tocas Mantén presionado para hablar, Impo transmite tu voz a Impo, que usa Google Gemini o ByteDance Doubao, el que elijas, para convertirla en texto mientras hablas. Cuando tocas Rewind, Impo captura audio, incluso mientras tu iPad está bloqueado, y lo envía a Impo y a Google Gemini para crear transcripciones en Rewind. Toca Detener para terminar un Rewind. Cuando inicias Live con un gadget o llamas a tu agente, Impo transmite tu voz a Impo y a Google Gemini para poder responderte en tiempo real; toca Finalizar para detenerlo. Cuando grabas un video con la cámara del campo de mensaje, su sonido se graba con él y solo se envía cuando envías el mensaje."
+            "value": "Cuando mantienes presionado o tocas Mantén presionado para hablar, Impo transmite tu voz a Impo, que usa Google Gemini o ByteDance Doubao, el que elijas, para convertirla en texto mientras hablas. Rewind graba incluso con el iPad bloqueado y transcribe en el dispositivo. La sincronización del audio y los resúmenes en la nube son opcionales. Toca Detener para terminar un Rewind. Cuando inicias Live con un gadget o llamas a tu agente, Impo transmite tu voz a Impo y a Google Gemini para poder responderte en tiempo real; toca Finalizar para detenerlo. Cuando grabas un video con la cámara del campo de mensaje, su sonido se graba con él y solo se envía cuando envías el mensaje."
           }
         }
       }
@@ -612,6 +612,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cuando lo pides, Impo lee tus recordatorios y agrega los que le solicitas. Los recordatorios relevantes se envían al servidor de Impo y a sus servicios de IA para responderte."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewind uses speech recognition on this device to transcribe your recordings offline."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回放使用本机语音识别离线转写你的录音。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回放使用本機語音辨識離線轉寫你的錄音。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewind はこのデバイスの音声認識を使って、録音をオフラインで文字にします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewind는 이 기기의 음성 인식으로 녹음을 오프라인에서 전사합니다."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewind usa el reconocimiento de voz de este dispositivo para transcribir tus grabaciones sin conexión."
           }
         }
       }

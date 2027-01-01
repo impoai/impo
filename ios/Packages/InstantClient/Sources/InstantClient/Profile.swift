@@ -90,13 +90,17 @@ public struct AccountProfile: Decodable, Equatable, Sendable {
     /// The server knows the Rewind audio choice. False from a server before the choice existed, which keeps every
     /// Rewind's audio as before and refuses the field in `PATCH /profile`; an app then asks nothing.
     public let rewindAudioSupported: Bool
+    public let deviceTranscription: Bool
+    public let deviceNotes: Bool
 
     public init(onboarded: Bool, displayName: String? = nil, assistantName: String? = nil, avatarIndex: Int? = nil, mode: String? = nil, model: String? = nil, plan: AccountPlan? = nil, accountId: String? = nil,
-                languages: [String] = [], locale: String? = nil, localeAuto: Bool = true, timeZone: String? = nil, timeZoneAuto: Bool = true, links: ProfileLinks? = nil, linksPrompted: Bool? = nil, customInstructions: String? = nil, location: TodayLocation? = nil, aiConsent: Bool? = nil, photoConsent: Bool? = nil, family: Bool = false, photoModels: Bool = false, familyChat: Bool = false, speechInput: String? = nil, rewindAudio: RewindAudioChoice? = nil, rewindAudioSupported: Bool = true) {
+                languages: [String] = [], locale: String? = nil, localeAuto: Bool = true, timeZone: String? = nil, timeZoneAuto: Bool = true, links: ProfileLinks? = nil, linksPrompted: Bool? = nil, customInstructions: String? = nil, location: TodayLocation? = nil, aiConsent: Bool? = nil, photoConsent: Bool? = nil, family: Bool = false, photoModels: Bool = false, familyChat: Bool = false, speechInput: String? = nil, rewindAudio: RewindAudioChoice? = nil, rewindAudioSupported: Bool = true, deviceTranscription: Bool = false, deviceNotes: Bool = false) {
         self.familyChat = familyChat
         self.speechInput = speechInput
         self.rewindAudio = rewindAudio
         self.rewindAudioSupported = rewindAudioSupported
+        self.deviceTranscription = deviceTranscription
+        self.deviceNotes = deviceNotes
         self.family = family
         self.photoModels = photoModels
         self.aiConsent = aiConsent
@@ -120,7 +124,7 @@ public struct AccountProfile: Decodable, Equatable, Sendable {
         self.linksPrompted = linksPrompted
     }
 
-    private enum CodingKeys: String, CodingKey { case accountId, mode, model, plan, onboarded, displayName, assistantName, avatarIndex, languages, locale, localeAuto, timeZone, timeZoneAuto, links, linksPrompted, customInstructions, location, aiConsent, photoConsent, family, photoModels, familyChat, speechInput, rewindAudio }
+    private enum CodingKeys: String, CodingKey { case accountId, mode, model, plan, onboarded, displayName, assistantName, avatarIndex, languages, locale, localeAuto, timeZone, timeZoneAuto, links, linksPrompted, customInstructions, location, aiConsent, photoConsent, family, photoModels, familyChat, speechInput, rewindAudio, deviceTranscription, deviceNotes }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         accountId = try c.decodeIfPresent(String.self, forKey: .accountId)
@@ -148,6 +152,8 @@ public struct AccountProfile: Decodable, Equatable, Sendable {
         speechInput = try? c.decodeIfPresent(String.self, forKey: .speechInput)
         rewindAudio = ((try? c.decodeIfPresent(String.self, forKey: .rewindAudio)) ?? nil).flatMap(RewindAudioChoice.init(rawValue:))
         rewindAudioSupported = c.contains(.rewindAudio)
+        deviceNotes = (try? c.decodeIfPresent(Bool.self, forKey: .deviceNotes)) == true
+        deviceTranscription = (try? c.decodeIfPresent(Bool.self, forKey: .deviceTranscription)) == true
     }
 }
 

@@ -17,7 +17,7 @@ internal data class FileDraft(val id: String, val name: String, val type: String
     val attachment get() = OutgoingAttachment(id, name, type, prepared?.sizeBytes ?: bytes.size, prepared?.video)
 }
 
-internal data class PreparedSource(val file: File, val sizeBytes: Int, val video: AttachmentVideo, val poster: EncodedImage?)
+internal data class PreparedSource(val file: File, val sizeBytes: Int, val video: AttachmentVideo? = null, val poster: EncodedImage? = null)
 
 internal fun Account.attachmentOrigin() = SpaceListKey.accountTag(baseUrl, id)
 
@@ -31,7 +31,10 @@ internal class ChatAttachmentStorage(private val root: File) {
     suspend fun stage(batch: OutgoingAttachments, drafts: List<FileDraft>) = withContext(Dispatchers.IO) {
         require(batch.files == drafts.map { it.attachment })
         try {
-            for (draft in drafts) draft.prepared?.let { copy(it.file, file(batch, draft.id)) } ?: atomicWrite(file(batch, draft.id), draft.bytes)
+            for (draft in drafts) {
+                val target = file(batch, draft.id)
+                draft.prepared?.let { copy(it.file, target, it.sizeBytes) } ?: atomicWrite(target, draft.bytes)
+            }
         } catch (error: Exception) {
             for (staged in batch.files.map { file(batch, it.id) }) {
                 staged.delete()
@@ -53,12 +56,13 @@ internal class ChatAttachmentStorage(private val root: File) {
         source
     }
 
-    private fun copy(source: File, target: File) {
+    private fun copy(source: File, target: File, sizeBytes: Int) {
         val folder = target.parentFile ?: throw java.io.IOException("Cannot prepare the staging directory")
         if (!folder.isDirectory && !folder.mkdirs()) throw java.io.IOException("Cannot prepare the staging directory")
         val part = File(folder, "${target.name}.part")
         try {
             source.copyTo(part, overwrite = true)
+            if (part.length() != sizeBytes.toLong()) throw MissingOutgoingAttachment()
             if (!part.renameTo(target)) throw java.io.IOException("Cannot stage the file")
         } finally { part.delete() }
     }

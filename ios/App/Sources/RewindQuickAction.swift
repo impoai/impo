@@ -15,7 +15,7 @@ enum RewindQuickAction: String {
                                           icon: UIApplicationShortcutIcon(templateImageName: action.icon), userInfo: nil)]
     }
 
-    var title: String { self == .start ? String(localized: "Rewind for 1 hour") : String(localized: "Stop Rewind") }
+    var title: String { self == .start ? String(localized: "Start Rewind") : String(localized: "Stop Rewind") }
     var icon: String { self == .start ? "ImpoIcon-history" : "ImpoIcon-square" }
 }
 

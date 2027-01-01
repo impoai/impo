@@ -1,0 +1,12 @@
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden}
+body,button{font-synthesis:none}
+button,input,textarea,select{font:inherit;border:0;background:none;outline:0;padding:0;margin:0;color:inherit}
+button{cursor:pointer;text-align:inherit;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+svg{display:block;vertical-align:middle}
+b,strong{font-weight:670}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+input,textarea,.prose,.bubble,.clueBody{-webkit-user-select:text;user-select:text}
+button,input,textarea{-webkit-appearance:none;appearance:none}

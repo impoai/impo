@@ -31,7 +31,8 @@ struct AssistantMarkdown: View {
     var body: some View {
         let _ = ChatOpenMonitor.mark(.markdown, String(text.utf8.count))
         let parts = ReplyParts(text)
-        let phones = linksPhoneNumbers ? ReplyPhoneLinks(parts.body).markdown(parts.body) : (text: parts.body, contacts: [:])
+        let body = ReplyTextLinks.markdown(parts.body)
+        let phones = linksPhoneNumbers ? ReplyPhoneLinks(body).markdown(body) : (text: body, contacts: [:])
         // A photo link is a link only on the iPhone the server named as the source of its photos; everywhere else,
         // and for a link without photos, it reads as its label.
         let photoLinks = ReplyParts.photoLinks(in: parts.body, device: app?.sync.deviceID)

@@ -4,8 +4,8 @@ import { t } from "./i18n/runtime";
 import { ApiError, type ImpoClient } from "./api/client";
 import type { PendingUpload } from "./api/outbox";
 import type { Part } from "./api/types";
-import { isComposerImage, makePreview, makeSendCopy, needsSendCopy, type PreparedPreview } from "./composer-thumbnails";
-import { videoRules, type AttachmentVideo } from "./video-rules";
+import { isComposerImage, makePreview, type PreparedPreview } from "./composer-thumbnails";
+import { maxFileBytes, type AttachmentVideo } from "./video-rules";
 import { videoPoster } from "./video-send";
 import { keepSentFile } from "./sent-files";
 import { downloadRevision, outgoingUpload, rememberDownload } from "./api/download-cache";
@@ -30,17 +30,9 @@ export interface AttachmentPreview {
 const mediaType = (file: File) =>
   /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/.test(file.type) ? file.type : "application/octet-stream";
 
-const sizeLimit = (video: AttachmentVideo | undefined) => video ? videoRules.maxVideoBytes : videoRules.maxOtherBytes;
-
 export function pendingUpload({ id, file, previewId, video }: Attachment): PendingUpload {
-  if (!file.size || file.size > sizeLimit(video)) throw new Error(t("attachments.eachFileMustBeBetween"));
+  if (!file.size || file.size > maxFileBytes) throw new Error(t("attachments.eachFileMustBeBetween"));
   return { id, previewId, name: file.name, mediaType: mediaType(file), size: file.size, ...(video ? { video } : {}) };
-}
-
-export async function prepareComposerImage(attachment: Attachment): Promise<Attachment> {
-  const file = needsSendCopy(attachment.file) ? await makeSendCopy(attachment.file).catch(() => undefined) : undefined;
-  if (!file || file.size > videoRules.maxOtherBytes) throw new Error(t("attachments.eachFileMustBeBetween"));
-  return { id: attachment.id, previewId: attachment.previewId, file, status: "uploading" };
 }
 
 type ChatFlight = { controller: AbortController; ready: Promise<AttachmentPreview | undefined> };
@@ -106,19 +98,18 @@ export async function uploadAttachment(
 ): Promise<AttachmentPreview | undefined> {
   const { file, id, previewId, video } = attachment;
   const storageRevision = downloadRevision();
-  if (!file.size || file.size > sizeLimit(video))
+  if (!file.size || file.size > maxFileBytes)
     throw new Error(t("attachments.eachFileMustBeBetween"));
   const preview = video ? attachment.poster ?? await videoPoster(file).catch(() => undefined)
     : isComposerImage(file) ? await makePreview(file) : undefined;
   if (preview)
-    await uploadFile(api, { id: previewId, name: "preview.jpg", mediaType: "image/jpeg", bytes: await preview.blob.arrayBuffer(), purpose: "preview", signal });
+    await uploadFile(api, { id: previewId, name: "preview.jpg", mediaType: "image/jpeg", bytes: preview.blob, purpose: "preview", signal });
   await uploadFile(api, {
-    id, name: file.name, mediaType: mediaType(file), bytes: video ? file : await file.arrayBuffer(), purpose, signal,
+    id, name: file.name, mediaType: mediaType(file), bytes: file, purpose, signal,
     complete: {
       ...(preview ? { preview: { id: previewId, width: preview.width, height: preview.height } } : {}),
       ...(video ? { video } : {}),
     },
-    ...(video ? { maxBytes: videoRules.maxVideoBytes } : {}),
   });
   api.controller.signal.throwIfAborted();
   keepSentFile(account, `upload_${id}`, file);
@@ -153,20 +144,24 @@ export async function uploadFile(
   api: ImpoClient,
   upload: {
     id: string; name: string; mediaType: string; bytes: ArrayBuffer | Blob; purpose?: "familyPhoto" | "preview" | "drive"; complete?: object;
-    maxBytes?: number; signal?: AbortSignal;
+    signal?: AbortSignal;
   },
 ) {
   const { id, name, bytes } = upload;
   const sizeBytes = bytes instanceof Blob ? bytes.size : bytes.byteLength;
-  if (!sizeBytes || sizeBytes > (upload.maxBytes ?? videoRules.maxOtherBytes))
-    throw new Error(t("attachments.eachFileMustBeBetween"));
+  const limit = upload.purpose === "preview" ? 1024 * 1024 :
+    upload.purpose === "familyPhoto" && !/^image\//i.test(upload.mediaType) ? 10 * 1024 * 1024 : maxFileBytes;
+  if (!sizeBytes || sizeBytes > limit)
+    throw new Error(t(limit === maxFileBytes ? "attachments.eachFileMustBeBetween" : "attachments.uploadFailedRetryThisFile"));
   const signal = upload.signal ?? api.controller.signal;
   const digest = await fileDigest(bytes, signal);
   signal.throwIfAborted();
+  type Receipt = { id: string; status: string; sizeBytes: number };
   const ticket = await api.mutate<{
     status: string;
     url?: string;
     headers?: Record<string, string>;
+    file?: Receipt;
   }>(`/attachments/prepare`, {
     id,
     name,
@@ -174,7 +169,7 @@ export async function uploadFile(
     sizeBytes,
     sha256: digest,
     ...(upload.purpose ? { purpose: upload.purpose } : {}),
-  });
+  }, "POST", signal);
   signal.throwIfAborted();
   if (ticket.status === "upload") {
     if (!ticket.url) throw new Error(t("attachments.uploadUrlMissing"));
@@ -209,6 +204,9 @@ export async function uploadFile(
     throw new Error(t("attachments.uploadUrlMissing"));
   }
   signal.throwIfAborted();
-  if (ticket.status !== "ready")
-    await api.mutate(`/attachments/${id}/complete`, upload.complete ?? {});
+  const receipt = ticket.status === "ready" ? ticket.file :
+    await api.mutate<Receipt>(`/attachments/${id}/complete`, upload.complete ?? {}, "POST", signal);
+  signal.throwIfAborted();
+  if (receipt?.id !== id || receipt.status !== "ready" || receipt.sizeBytes !== sizeBytes)
+    throw new Error(t("attachments.uploadFailedRetryThisFile"));
 }

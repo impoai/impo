@@ -642,54 +642,64 @@ struct DriveView: View {
     }
 
     private func uploadFiles(_ urls: [URL], toSkills: Bool) {
+        guard let context = model.driveLinkContext else { return }
+        let parentId = toSkills ? nil : folders.last?.id
         notice = nil
-        var files: [DriveUploadFile] = []
-        for url in urls {
-            if toSkills && url.pathExtension.lowercased() != "md" {
-                notice = String(localized: "Choose Markdown files ending in .md.")
-                continue
+        uploads += urls.count
+        Task {
+            defer { uploads -= urls.count }
+            var attempts: [DriveUploadAttempt] = []
+            for url in urls {
+                guard model.driveLinkContext == context else { return }
+                if toSkills && url.pathExtension.lowercased() != "md" {
+                    notice = String(localized: "Choose Markdown files ending in .md.")
+                    continue
+                }
+                do {
+                    let source = try await Task.detached(priority: .userInitiated) { try LocalAttachment(copying: url) }.value
+                    let file = DriveUploadFile(name: url.lastPathComponent, mediaType: SharedInbox.mediaType(fileName: url.lastPathComponent),
+                                               bytes: source.bytes, original: source)
+                    attempts.append(DriveUploadAttempt(file: file, parentId: parentId, toSkills: toSkills))
+                } catch {
+                    guard model.driveLinkContext == context else { return }
+                    notice = error is LocalAttachment.Failure ? String(localized: "Choose a file up to 200 MB.")
+                        : String(localized: "Couldn't open that file. Download it to your device and try again.")
+                }
             }
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            guard size > 0, size <= DriveRules.maximumBytes else { notice = String(localized: "Choose a file up to 10 MB."); continue }
-            guard let bytes = try? Data(contentsOf: url) else {
-                notice = String(localized: "Couldn't open that file. Download it to your device and try again.")
-                continue
-            }
-            files.append(DriveUploadFile(name: url.lastPathComponent, mediaType: SharedInbox.mediaType(fileName: url.lastPathComponent), bytes: bytes))
+            if model.driveLinkContext == context { upload(attempts) }
         }
-        upload(files, toSkills: toSkills)
     }
 
     private func uploadPhotos(_ picked: [PhotosPickerItem]) {
-        guard let scope = model.listeningScope else { return }
+        guard let context = model.driveLinkContext else { return }
+        let parentId = folders.last?.id
         uploads += picked.count
         Task {
-            var files: [DriveUploadFile] = []
+            defer { uploads -= picked.count }
+            var attempts: [DriveUploadAttempt] = []
             for item in picked {
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                      let photo = await Task.detached(priority: .userInitiated, operation: { ImageEncoder.photoUpload(data) }).value else {
-                    if model.listeningScope == scope { notice = String(localized: "Couldn't load that photo. Try choosing it again.") }
-                    continue
-                }
-                let base = "Photo-" + UUID().uuidString.prefix(8)
-                switch photo {
-                case .sendCopy(let copy): files.append(DriveUploadFile(name: base + ".jpg", mediaType: "image/jpeg", bytes: copy.data))
-                case .original(let mediaType, let fileExtension): files.append(DriveUploadFile(name: base + "." + fileExtension, mediaType: mediaType, bytes: data))
+                guard model.driveLinkContext == context else { return }
+                do {
+                    guard let source = try await item.loadTransferable(type: LocalAttachment.self),
+                          let photo = await Task.detached(priority: .userInitiated, operation: { ImageEncoder.photoUpload(source.bytes) }).value else {
+                        throw InstantClientError.invalidResponse
+                    }
+                    let base = "Photo-" + UUID().uuidString.prefix(8)
+                    let file: DriveUploadFile
+                    switch photo {
+                    case .sendCopy(let copy): file = DriveUploadFile(name: base + ".jpg", mediaType: "image/jpeg", bytes: copy.data)
+                    case .original(let mediaType, let fileExtension):
+                        file = DriveUploadFile(name: base + "." + fileExtension, mediaType: mediaType, bytes: source.bytes, original: source)
+                    }
+                    attempts.append(DriveUploadAttempt(file: file, parentId: parentId, toSkills: false))
+                } catch {
+                    guard model.driveLinkContext == context else { return }
+                    notice = error is LocalAttachment.Failure ? String(localized: "Choose a file up to 200 MB.")
+                        : String(localized: "Couldn't load that photo. Try choosing it again.")
                 }
             }
-            guard model.listeningScope == scope else { return }
-            uploads -= picked.count
-            upload(files)
+            if model.driveLinkContext == context { upload(attempts) }
         }
-    }
-
-    private func upload(_ files: [DriveUploadFile], toSkills: Bool = false) {
-        let parentId = toSkills ? nil : folders.last?.id
-        let accepted = files.filter { $0.bytes.count > 0 && $0.bytes.count <= DriveRules.maximumBytes }
-        if accepted.count != files.count { notice = String(localized: "Choose a file up to 10 MB.") }
-        upload(accepted.map { DriveUploadAttempt(file: $0, parentId: parentId, toSkills: toSkills) })
     }
 
     private func upload(_ attempts: [DriveUploadAttempt]) {
@@ -713,7 +723,8 @@ struct DriveView: View {
                         attempt.parentId = skillsFolder
                     }
                     if attempt.attachmentId == nil {
-                        let attachment = try await attempt.upload.upload(attempt.file.bytes, using: client, check: check, keep: keep, purpose: "drive")
+                        let attachment = try await attempt.upload.upload(attempt.file.bytes, using: client, check: check, keep: keep,
+                                                                          purpose: "drive", source: attempt.file.original?.url)
                         attempt.attachmentId = attachment.id
                     }
                     try check()
@@ -751,6 +762,7 @@ struct DriveUploadFile: Sendable {
     let name: String
     let mediaType: String
     let bytes: Data
+    var original: LocalAttachment? = nil
 }
 
 private struct DriveItemIcon: View {

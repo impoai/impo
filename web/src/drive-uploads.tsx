@@ -6,6 +6,7 @@ import type { DriveUploadKind } from "./DriveDialogs";
 import { driveTitle } from "./drive-text";
 import { useActiveOwner } from "./FamilyContext";
 import { t } from "./i18n/runtime";
+import { maxFileBytes } from "./video-rules";
 import { useSession } from "./session";
 
 export type UploadJob = { itemId: string; parentId: string | null; attachment: Attachment; completed: boolean };
@@ -77,7 +78,7 @@ export function DriveUploadsProvider({ children }: { children: ReactNode }) {
   const uploads: DriveUploads = {
     count, failed,
     upload(files, parentId, fileKind) {
-      const valid = files.filter((file) => file.size > 0 && file.size <= 10 * 1024 * 1024 &&
+      const valid = files.filter((file) => file.size > 0 && file.size <= maxFileBytes &&
         (fileKind !== "markdown" || /\.md$/i.test(file.name)));
       if (valid.length) void add(valid.map((file) => ({
         itemId: crypto.randomUUID(), parentId, completed: false,

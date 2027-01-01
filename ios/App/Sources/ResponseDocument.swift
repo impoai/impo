@@ -183,15 +183,46 @@ private extension String {
     var trimmingTrailingNewline: String { hasSuffix("\n") ? String(dropLast()) : self }
 }
 
-struct ReplyPhoneLinks {
+enum ReplyTextLinks {
     struct Match {
         let range: NSRange
         let link: MessageLink
     }
-    let matches: [Match]
 
-    init(_ source: String) {
-        guard source.range(of: "[0-9](?:[ ()-]*[0-9]){6,}", options: .regularExpression) != nil else { matches = []; return }
+    static func markdown(_ source: String) -> String {
+        guard source.contains("://") else { return source }
+        let text = NSMutableString(string: source)
+        for match in matches(in: source, find: addresses).reversed() where keepsEmphasis(around: match.range, in: source as NSString) {
+            text.replaceCharacters(in: match.range, with: "<\(shown(match.link))>")
+        }
+        return text as String
+    }
+
+    private static func shown(_ link: MessageLink) -> String { link.text.replacingOccurrences(of: "&amp;", with: "&") }
+
+    private static func addresses(_ raw: String, _ node: Markdown.Text) -> [MessageLink] {
+        guard raw.contains("://") else { return [] }
+        let next = node.parent?.child(at: node.indexInParent + 1)
+        let joined = next != nil && !(next is SoftBreak) && !(next is LineBreak)
+        let found = MessageLinks.replyAddresses(raw, joined: joined)
+        guard found.map(shown) == MessageLinks.replyAddresses(node.string, joined: joined).map(\.text) else { return [] }
+        return found.filter { !$0.text.contains("$") }
+    }
+
+    private static let emphasisMarks = CharacterSet(charactersIn: "*_~")
+    private static let emphasisEdges = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters).union(CharacterSet(charactersIn: "$+<=>^`|"))
+
+    private static func keepsEmphasis(around range: NSRange, in text: NSString) -> Bool {
+        func closes(_ edge: Int, step: Int) -> Bool {
+            var index = edge
+            while index >= 0, index < text.length, let mark = Unicode.Scalar(text.character(at: index)), emphasisMarks.contains(mark) { index += step }
+            guard index != edge, index >= 0, index < text.length else { return true }
+            return Unicode.Scalar(text.character(at: index)).map(emphasisEdges.contains) ?? false
+        }
+        return closes(range.location - 1, step: -1) && closes(NSMaxRange(range), step: 1)
+    }
+
+    static func matches(in source: String, find: @escaping (_ raw: String, _ node: Markdown.Text) -> [MessageLink]) -> [Match] {
         let math = ResponseMath(source)
         let bytes = Array(math.protected.utf8)
         let lineStarts = [0] + bytes.indices.filter { bytes[$0] == 10 }.map { $0 + 1 }
@@ -202,14 +233,14 @@ struct ReplyPhoneLinks {
         var found: [(Range<Int>, MessageLink)] = []
         func scan(_ node: any Markup) {
             if node is Markdown.Link || node is Markdown.Image || node is InlineCode || node is CodeBlock || node is InlineHTML { return }
-            guard node is Markdown.Text else { node.children.forEach(scan); return }
-            guard let range = node.range, let start = offset(range.lowerBound), let end = offset(range.upperBound),
+            guard let leaf = node as? Markdown.Text else { node.children.forEach(scan); return }
+            guard let range = leaf.range, let start = offset(range.lowerBound), let end = offset(range.upperBound),
                   start < end, end <= bytes.count else { return }
             let text = String(decoding: bytes[start..<end], as: UTF8.self)
-            for phone in MessageLinks.find(text) where phone.kind == .phone {
-                let prefix = String.Index(utf16Offset: phone.start, in: text)
+            for link in find(text, leaf) where math.restore(link.text) == link.text {
+                let prefix = String.Index(utf16Offset: link.start, in: text)
                 let first = start + text[..<prefix].utf8.count
-                found.append((first..<first + phone.text.utf8.count, phone))
+                found.append((first..<first + link.text.utf8.count, link))
             }
         }
         scan(Document(parsing: math.protected, options: [.disableSmartOpts]))
@@ -222,7 +253,16 @@ struct ReplyPhoneLinks {
             cursor = range.upperBound
             location += length
         }
-        matches = result
+        return result
+    }
+}
+
+struct ReplyPhoneLinks {
+    let matches: [ReplyTextLinks.Match]
+
+    init(_ source: String) {
+        guard source.range(of: "[0-9](?:[ ()-]*[0-9]){6,}", options: .regularExpression) != nil else { matches = []; return }
+        matches = ReplyTextLinks.matches(in: source) { text, _ in MessageLinks.find(text).filter { $0.kind == .phone } }
     }
 
     func markdown(_ source: String) -> (text: String, contacts: [String: MessageLink]) {

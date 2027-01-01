@@ -158,7 +158,7 @@ enum class DriveDocumentKind { Image, Pdf, Markdown, Text, Html, Other }
 /** The drive page's rules (iOS DriveRules, contracts/group-drive.md). */
 object DriveRules {
     /** The per-file limit in batch 1. */
-    const val MAXIMUM_BYTES = 10 * 1024 * 1024
+    const val MAXIMUM_BYTES = VideoSendRules.MAX_FILE_BYTES.toInt()
 
     /** How many first pages one space keeps on this device; the oldest goes first. */
     const val KEPT_PAGES = 24
@@ -302,7 +302,7 @@ data class DriveLink(val itemId: String, val versionId: String? = null) {
 const val DRIVE_UPLOAD_PURPOSE = "drive"
 
 /** A file read from the device for the drive page, at most [DriveRules.MAXIMUM_BYTES]. */
-class DriveUploadFile(val name: String, val mediaType: String, val bytes: ByteArray)
+class DriveUploadFile(val name: String, val mediaType: String, val bytes: ByteArray, val source: java.io.File? = null)
 
 /**
  * The open space's drive as one page holds it (iOS AppModel.driveSource): its client, whether it is still the open

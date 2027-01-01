@@ -83,10 +83,10 @@ import { marksFailure } from "./outgoing-presentation";
 import { clientContext } from "./api/client";
 import type { GroupMessageReceipt, Receipt } from "./api/types";
 import { ConversationFeed } from "./conversation-view";
-import { attachmentPart, cancelChatUpload, pendingUpload, prepareComposerImage, uploadChatAttachment, uploadSavedChatFiles, type Attachment } from "./attachments";
+import { attachmentPart, cancelChatUpload, pendingUpload, uploadChatAttachment, uploadSavedChatFiles, type Attachment } from "./attachments";
 import { composerFiles } from "./composer-files";
-import { needsSendCopy } from "./composer-thumbnails";
 import { cancelComposerVideo, isComposerVideo, needsVideoPreparation, prepareComposerVideo, videoRefusal } from "./composer-video";
+import { maxFileBytes } from "./video-rules";
 import { FloatingChatHeader } from "./WideNavigation";
 
 const subscribeOnline = (changed: () => void) => {
@@ -850,7 +850,7 @@ export default function Chat({
   }
   async function prepare(file: Attachment) {
     if (!pageWork()() || api.controller.signal.aborted) return;
-    await settleChatWork(api.controller.signal, () => !isComposerVideo(file.file) ? prepareComposerImage(file) : prepareComposerVideo(file, (progress) => setFiles((v) =>
+    await settleChatWork(api.controller.signal, () => prepareComposerVideo(file, (progress) => setFiles((v) =>
       v.map((f) => (f.id === file.id && f.status === "preparing" ? { ...f, progress } : f)))), (ready) => {
       let kept = false;
       setFiles((v) => v.map((f) => {
@@ -877,11 +877,14 @@ export default function Chat({
     const left = incoming.length - room;
     if (left > 0) setError(new Error(room ? t("chat.filesNotAdded", { count: left }) : t("chat.attachEightFilesPerMessage")));
     if (!room) return;
-    const additions: Attachment[] = incoming.slice(0, room).map((file) => ({
+    const selected = incoming.slice(0, room);
+    const valid = selected.filter((file) => file.size > 0 && (file.size <= maxFileBytes || isComposerVideo(file)));
+    if (valid.length !== selected.length) setError(new Error(t("attachments.eachFileMustBeBetween")));
+    const additions: Attachment[] = valid.map((file) => ({
       id: crypto.randomUUID(),
       file,
       previewId: crypto.randomUUID(),
-      status: isComposerVideo(file) || needsSendCopy(file) ? "preparing" : "uploading",
+      status: isComposerVideo(file) ? "preparing" : "uploading",
     }));
     setFiles((v) => [...v, ...additions]);
     additions.forEach((f) => void (f.status === "preparing" ? prepare(f) : upload(f)));
@@ -1463,7 +1466,7 @@ export default function Chat({
                         attachment={f}
                         removeDisabled={keepingFiles}
                         onRetry={() => {
-                          const again = needsVideoPreparation(f) || needsSendCopy(f.file);
+                          const again = needsVideoPreparation(f);
                           setFiles((v) =>
                             v.map((x) =>
                               x.id === f.id

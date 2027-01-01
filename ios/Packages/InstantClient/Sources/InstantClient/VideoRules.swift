@@ -25,10 +25,8 @@ public enum VideoSendRules {
     public static let audioChannels = 2
     public static let audioSampleRate = 44_100
     public static let mediaType = "video/mp4"
-    /// The upload limit of a `video/*` file after compression, that size included; every other file stays at 10 MiB.
-    /// No length limits a video.
     public static let maxFileBytes = 200 * 1024 * 1024
-    public static let maxOtherFileBytes = 10 * 1024 * 1024
+    public static let maxOtherFileBytes = maxFileBytes
 
     public struct Size: Equatable, Sendable {
         public let width: Int

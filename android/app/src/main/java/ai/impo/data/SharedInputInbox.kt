@@ -35,7 +35,7 @@ internal class SharedInputInbox(private val root: File) {
                 item.files.mapIndexed { index, info ->
                     val source = bytes(item.id, index)
                     if (source.length() != info.size) throw IOException("A shared file is missing")
-                    if (VideoSendRules.isVideo(info.type)) SharedFile(info.name, info.type, ByteArray(0), source = source)
+                    if (VideoSendRules.isVideo(info.type) || info.size > 1024 * 1024) SharedFile(info.name, info.type, ByteArray(0), source = source)
                     else SharedFile(info.name, info.type, source.readBytes())
                 }
             }.getOrNull() ?: continue

@@ -132,7 +132,7 @@
     <string name="app_update_ready">Update ready</string>
     <string name="app_when_you_enable_health_in">When you enable Health in Connections, Impo can read the health categories you permit to answer your requests. Requested summaries are sent to your Impo account for your agent to use. Impo does not write health records. You can turn this connection off or revoke access in Health Connect at any time. Missing samples are treated as unknown.</string>
     <string name="app_your_health_data_in_impo">Your health data in Impo</string>
-    <string name="attachment_picker_choose_a_file_up_to">Choose a file up to 10 MB.</string>
+    <string name="attachment_picker_choose_a_file_up_to">Choose a file up to 200 MB.</string>
     <string name="attachment_picker_couldnt_open_that_file_download">Couldn\'t open that file. Download it to your device and try again.</string>
     <string name="attachment_picker_couldnt_open_that_file_try">Couldn\'t open that file. Try choosing it again.</string>
     <string name="attachment_picker_image_1_s">Image, %1$s</string>
@@ -1968,7 +1968,8 @@
     <string name="settings_your_space">Your space</string>
     <string name="settings_yours_in_every_space_and">Yours in every space and on all your devices.</string>
     <string name="shared_input_couldnt_open_a_shared_file">Couldn\'t open a shared file. Download it to your device and share it again.</string>
-    <string name="shared_input_impo_accepts_files_up_to">Impo accepts files up to 10 MB.</string>
+    <string name="shared_input_reading_files">Reading shared files…</string>
+    <string name="shared_input_impo_accepts_files_up_to">Impo accepts files up to 200 MB.</string>
     <string name="shared_input_impo_sends_up_to_eight">Impo sends up to eight files at a time. The first eight were sent.</string>
     <string name="shared_input_shared_file">Shared file</string>
     <string name="shared_input_there_was_nothing_impo_could">There was nothing Impo could send in that share.</string>

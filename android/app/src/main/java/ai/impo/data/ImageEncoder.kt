@@ -2,36 +2,34 @@ package ai.impo.data
 
 import ai.impo.client.EncodedImage
 import ai.impo.client.ImageUploadRules
-import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
-import android.net.Uri
 import java.io.ByteArrayOutputStream
-import java.io.InputStream
-import java.nio.ByteBuffer
+import java.io.DataInputStream
+import java.io.File
 
 object ImageEncoder {
-    fun photoCopy(resolver: ContentResolver, uri: Uri): EncodedImage? {
-        val head = runCatching { resolver.openInputStream(uri)?.use { read(it, ImageUploadRules.HEAD_BYTES) } }.getOrNull() ?: return null
-        if (!ImageUploadRules.mayBeAnimated(head)) return sendCopy(ImageDecoder.createSource(resolver, uri))
-        val bytes = runCatching { resolver.openInputStream(uri)?.use { read(it, ImageUploadRules.SEND_BYTES + 1) } }.getOrNull() ?: return null
-        if (bytes.size > ImageUploadRules.SEND_BYTES)
-            return if (ImageUploadRules.mayBeAnimatedWhenLarge(bytes)) null else sendCopy(ImageDecoder.createSource(resolver, uri))
-        if (ImageUploadRules.isAnimated(bytes)) return null
-        return sendCopy(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+    fun takePhotoCopy(original: File): EncodedImage? {
+        var keepOriginal = false
+        try {
+            val copy = if (animated(original)) null else sendCopy(ImageDecoder.createSource(original))
+            keepOriginal = copy == null
+            return copy
+        } finally {
+            if (!keepOriginal) original.delete()
+        }
     }
 
-    private fun read(stream: InputStream, limit: Int): ByteArray {
-        val output = ByteArrayOutputStream()
-        val chunk = ByteArray(8192)
-        while (output.size() < limit) {
-            val count = stream.read(chunk, 0, minOf(chunk.size, limit - output.size()))
-            if (count < 0) break
-            output.write(chunk, 0, count)
-        }
-        return output.toByteArray()
+    private fun animated(file: File): Boolean = DataInputStream(file.inputStream()).use { input ->
+        val size = file.length()
+        val head = ByteArray(minOf(size, ImageUploadRules.HEAD_BYTES.toLong()).toInt())
+        input.readFully(head)
+        if (!ImageUploadRules.mayBeAnimated(head)) return@use false
+        val prefix = head.copyOf(minOf(size, ImageUploadRules.SEND_BYTES.toLong()).toInt())
+        input.readFully(prefix, head.size, prefix.size - head.size)
+        if (size > prefix.size) ImageUploadRules.mayBeAnimatedWhenLarge(prefix) else ImageUploadRules.isAnimated(prefix)
     }
 
     fun sendCopy(source: ImageDecoder.Source): EncodedImage? =

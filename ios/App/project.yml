@@ -7,6 +7,8 @@ options:
   developmentLanguage: en
   postGenCommand: node project-regions.mjs Instant.xcodeproj en zh-Hans zh-Hant ja ko es
 packages:
+  RewindASR:
+    path: ../../scripts/client/rewind-asr
   DGCharts:
     url: https://github.com/ChartsOrg/Charts.git
     exactVersion: 5.1.0
@@ -79,6 +81,7 @@ targets:
           - '**/*.md'
           - README.md
           - AppIcon.icon
+          - GoogleService-Info.plist
       - path: Resources/AppIcon.icon
         type: file
         buildPhase: resources
@@ -100,12 +103,16 @@ targets:
         buildPhase: resources
       - path: ../../vendor/game-runtime/web/gnm/LICENSE-APACHE.txt
         buildPhase: resources
+      # Keep repository-level resources after ../Brand so XcodeGen creates one ios group.
+      - path: ../../scripts/client/rewind-asr/Notices
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.impo
         PRODUCT_NAME: Instant
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Info.plist
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(IMPO_STORY_BUILD_FLAGS)
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Instant.entitlements
         # The post-build fix changes/re-signs only the copied ONNX framework.
@@ -113,6 +120,22 @@ targets:
         # xcodegen's iOS target defaults would otherwise override the project-level iPhone + iPad family.
         TARGETED_DEVICE_FAMILY: '1,2'
     postBuildScripts:
+      # Stage the ignored configuration even when XcodeGen ran in a clean checkout.
+      - name: Copy Firebase configuration
+        script: /bin/sh "$SRCROOT/../../scripts/client/copy-firebase-config.sh"
+        outputFiles:
+          - ${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist
+        basedOnDependencyAnalysis: false
+      - name: Package the internal Circle story stage
+        script: |
+          set -eu
+          target="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StoryStage"
+          if [ "${IMPO_STORY_BUILD_FLAGS:-}" = "IMPO_STORY_PREVIEW" ]; then
+            /usr/bin/ditto "${SRCROOT}/StoryStage" "$target"
+          elif [ -d "$target" ]; then
+            /bin/rm -rf "$target"
+          fi
+        basedOnDependencyAnalysis: false
       - name: Verify ONNX minimum iOS version
         script: /usr/bin/python3 "$SRCROOT/../../scripts/client/fix-onnx-framework.py"
         basedOnDependencyAnalysis: false
@@ -126,6 +149,8 @@ targets:
           - ${TARGET_BUILD_DIR}/${EXECUTABLE_PATH}
         basedOnDependencyAnalysis: false
     dependencies:
+      - package: RewindASR
+        product: RewindASR
       - package: DGCharts
         product: DGCharts
       - framework: ../Vendor/AGenUI/AGenUI.xcframework

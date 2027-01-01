@@ -2,10 +2,6 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// One tap on the watch face starts a one-hour Rewind: the complication deep-links into the watch app,
-/// which starts recording as soon as it opens. While a Rewind records, the same complication shows its
-/// remaining time; the app reloads the timeline when a recording starts, pauses, resumes or stops.
-/// A paused Rewind shows "Paused" and opens the app; it never offers to start another Rewind.
 struct EchoComplicationEntry: TimelineEntry { let date: Date; let display: WatchComplicationState.Display }
 
 struct EchoComplicationProvider: TimelineProvider {
@@ -18,7 +14,7 @@ struct EchoComplicationProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<EchoComplicationEntry>) -> Void) {
         let current = entry()
         var entries = [current]
-        if let countdown = current.display.countdown {
+        if let countdown = current.display.countdown, countdown.plannedEndAt != .distantFuture {
             // Return to the start button at the deadline even if the app cannot reload us then.
             entries.append(EchoComplicationEntry(date: countdown.plannedEndAt, display: .idle))
         }
@@ -38,7 +34,7 @@ struct EchoComplicationView: View {
             case .paused: paused
             }
         }
-        .widgetURL(entry.display == .idle ? EchoDeepLink.start(hours: 1) : EchoDeepLink.open)
+        .widgetURL(entry.display == .idle ? EchoDeepLink.continuous : EchoDeepLink.open)
         .containerBackground(for: .widget) { Color.clear }
     }
 
@@ -50,17 +46,17 @@ struct EchoComplicationView: View {
                 mark(size: 42)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Start a one-hour Rewind")
+            .accessibilityLabel("Start Rewind")
         case .accessoryCorner:
             mark(size: 28).widgetLabel { Text("Rewind 1h").minimumScaleFactor(0.7) }
         case .accessoryInline:
-            Label { Text("Rewind 1 hour").minimumScaleFactor(0.7) } icon: { InlineFeatureMark(feature: .rewind) }
+            Label { Text("Rewind").minimumScaleFactor(0.7) } icon: { InlineFeatureMark(feature: .rewind) }
         default:
             HStack(spacing: 8) {
                 mark(size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rewind").font(.headline)
-                    Text("Rewind 1 hour").font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
+                    Text("Rewind").font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
                 }
             }
         }
@@ -120,10 +116,9 @@ struct EchoComplicationView: View {
         }
     }
 
-    private func remaining(_ countdown: WatchRewindCountdown) -> some View {
-        Text(timerInterval: countdown.interval, countsDown: true)
-            // Widget timers keep their archived width when the hour component disappears.
-            .multilineTextAlignment(.center)
+    @ViewBuilder private func remaining(_ countdown: WatchRewindCountdown) -> some View {
+        if countdown.plannedEndAt == .distantFuture { Text(countdown.startedAt, style: .timer) }
+        else { Text(timerInterval: countdown.interval, countsDown: true).multilineTextAlignment(.center) }
     }
 
     private func mark(size: CGFloat) -> some View {
@@ -149,8 +144,8 @@ private struct InlineFeatureMark: View {
 struct EchoComplication: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WatchComplicationState.kind, provider: EchoComplicationProvider()) { entry in EchoComplicationView(entry: entry) }
-            .configurationDisplayName("Rewind 1 hour")
-            .description("Start a one-hour Rewind from your watch face and see the time remaining.")
+            .configurationDisplayName("Rewind")
+            .description("Start a Rewind and see elapsed time.")
             .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline, .accessoryCorner])
     }
 }
@@ -224,7 +219,7 @@ struct StartRewindControl: ControlWidget {
             .tint(.red)
         }
         .displayName("Record with Rewind")
-        .description("Start a one-hour Rewind on this watch.")
+        .description("Start a Rewind and save the audio for transcription.")
     }
 }
 

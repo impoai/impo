@@ -1,4 +1,5 @@
 #if !targetEnvironment(macCatalyst)
+import AVFoundation
 import Foundation
 import InstantClient
 import Observation
@@ -6,8 +7,6 @@ import UIKit
 import UserNotifications
 import WatchConnectivity
 
-/// Hands the Watch its own credential for the API and receives its short voice recordings for Main Chat. The Watch
-/// records and uploads Rewinds on its own (contracts/echo-sessions.md, Recording on Apple Watch); nothing is imported here.
 @MainActor @Observable
 final class WatchBridge: NSObject {
     @ObservationIgnored private var listening: ListeningModel?
@@ -70,8 +69,9 @@ final class WatchBridge: NSObject {
         let revision = previous["echoOwner"] as? String == owner
             ? (previous["watchOwnerRevision"] as? Double ?? Date().timeIntervalSince1970)
             : max(Date().timeIntervalSince1970, (previous["watchOwnerRevision"] as? Double ?? 0) + 0.001)
-        var context: [String: Any] = ["echoOwner": owner, "watchOwnerRevision": revision, "watchAuthReady": true, "planPro": model?.personalRewindIsPro ?? false, "watchDebugMode": debugMode,
+        var context: [String: Any] = ["localRewindVersion": RewindHandoff.version, "echoOwner": owner, "watchOwnerRevision": revision, "watchAuthReady": true, "planPro": model?.personalRewindIsPro ?? false, "watchDebugMode": debugMode,
                                       "aiConsent": model?.aiConsent != false]
+        if let grant = listening?.local.automatic.captureGrant { context["deviceNoteGrant"] = grant }
         if let registration = PushNotifications.shared.watchRegistration(for: owner) {
             context["watchPushRegistration"] = registration
         }
@@ -178,6 +178,14 @@ extension WatchBridge: WCSessionDelegate {
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) { Task { @MainActor in self.refreshWatchState() } }
     nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
         guard let metadata = file.metadata else { return }
+        if let item = RewindHandoff.read(metadata, key: RewindHandoff.fileKey), item.sequence > 0 {
+            guard let size = try? file.fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize, size == item.bytes,
+                  let data = try? Data(contentsOf: file.fileURL), data.count == item.bytes, RewindHandoff.hash(data) == item.checksum,
+                  let audio = try? AVAudioFile(forReading: file.fileURL), audio.length > 0, audio.processingFormat.sampleRate > 0,
+                  abs(Double(audio.length) / audio.processingFormat.sampleRate - item.to.timeIntervalSince(item.from)) < 0.1 else { return }
+            Task { @MainActor in await self.receive(item, data: data) }
+            return
+        }
         if metadata["rewindEnergyLog"] as? Bool == true {
             // WCSession removes its temporary file when this callback returns.
             do {
@@ -200,6 +208,75 @@ extension WatchBridge: WCSessionDelegate {
             return
         }
     }
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let item = RewindHandoff.read(userInfo, key: RewindHandoff.finalKey), item.sequence == 0 else { return }
+        Task { @MainActor in await self.receive(item, data: nil) }
+    }
+
+    private func receive(_ item: RewindHandoff, data: Data?) async {
+        guard let library = listening?.local else { return }
+        await library.waitForRestore()
+        guard authReady, let scope = model?.accountScope, RewindHandoff.hash(Data(scope.utf8)) == item.owner,
+              library.current(), library.loaded, let archive = library.archive, archive.owner == item.owner,
+              WCSession.default.activationState == .activated else { return }
+        do {
+            if archive.removed(item.id) {
+                WCSession.default.transferUserInfo(try item.metadata(RewindHandoff.deletedKey))
+                return
+            }
+            let record: LocalRewind
+            if let existing = library.entry(item.id) {
+                guard existing.header.watch, existing.header.start == item.start, existing.header.timeZone == item.zone else { return }
+                record = existing
+            } else {
+                var header = RewindHeader(id: item.id, start: item.start, timeZone: item.zone, watch: true, language: library.language)
+                if item.noteGrant == library.automatic.watchGrant { header.noteGrant = item.noteGrant }
+                try archive.create(header)
+                record = library.add(header, archive: archive)
+            }
+            if let segment = item.segment, let data {
+                guard item.sequence <= (record.header.expected ?? Int.max) else { return }
+                let file = record.audio.audioURL(segment)
+                if let saved = record.clips.first(where: { $0.id == segment || $0.audio.watchSequence == item.sequence }) {
+                    guard saved.id == segment, saved.audio.watchSequence == item.sequence,
+                          saved.audio.checksum == item.checksum, saved.audio.startedAt == item.from, saved.audio.endedAt == item.to,
+                          try RewindHandoff.hash(Data(contentsOf: file)) == item.checksum else { return }
+                } else {
+                    guard !record.header.received else { return }
+                    try RewindArchive.checkCapacity(archive.root)
+                    try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    let handle = try FileHandle(forWritingTo: file)
+                    try handle.synchronize()
+                    try handle.close()
+                    guard try RewindHandoff.hash(Data(contentsOf: file)) == item.checksum else { return }
+                    let part = PendingRecording(id: segment, startedAt: item.from, endedAt: item.to, ready: true,
+                        listeningSessionId: item.id, watchSequence: item.sequence, checksum: item.checksum)
+                    try record.audio.save(part)
+                    record.insert(part)
+                }
+            } else if let count = item.count {
+                guard record.clips.allSatisfy({ ($0.audio.watchSequence ?? 0) <= count }) else { return }
+                if let previous = record.header.manifest {
+                    guard previous == item.checksum, count == record.header.expected, item.to == record.header.end else { return }
+                } else {
+                    try record.change { $0.manifest = item.checksum; $0.expected = count; $0.end = item.to }
+                }
+            } else { return }
+            if let count = record.header.expected, count == record.clips.count && !record.header.received {
+                let parts = record.clips.map { ($0.audio.watchSequence ?? 0, $0.id, $0.audio.checksum ?? "") }
+                guard parts.enumerated().allSatisfy({ $0.offset + 1 == $0.element.0 }),
+                      RewindHandoff.digest(parts) == record.header.manifest else { record.damaged = true; return }
+                try record.change { $0.received = true }
+                record.damaged = false
+            }
+            if item.sequence > 0 || (record.header.received && !record.damaged && record.clips.count == item.count) {
+                WCSession.default.transferUserInfo(try item.metadata(RewindHandoff.ackKey))
+            }
+            library.transcribe()
+            if record.header.noteGrant != nil { library.automatic.wake(flushing: record.header.end != nil) }
+        } catch { library.storageIssue() }
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         guard let question = WatchQuestion(metadata: applicationContext) else { return }
         _ = try? questionStore?.announce(question)

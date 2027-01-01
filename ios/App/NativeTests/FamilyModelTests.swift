@@ -721,12 +721,13 @@ import XCTest
             await app.family.refresh(using: app)
             XCTAssertNil(app.family.family)
             XCTAssertTrue(app.family.canCreate)
-            let refused = await app.family.create(name: "   ", using: app)
+            let refused = await app.family.create(name: "   ", inviting: .email("bob@example.com"), using: app)
             XCTAssertFalse(refused)
             XCTAssertEqual(app.family.actionError, FamilyText.invalidName)
             FamilyServerProtocol.seen = []
             var presented: [String] = []
-            let created = await app.family.create(name: " The Smiths ", using: app) { group in
+            let created = await app.family.create(name: " The Smiths ", inviting: .email("bob@example.com"), using: app) { result in
+                let group = result.family
                 presented.append(group.id)
                 XCTAssertFalse(FamilyServerProtocol.seen.contains("GET /api/v1/contexts"))
                 XCTAssertTrue(app.family.canInvite(to: group, using: app))
@@ -734,7 +735,7 @@ import XCTest
             }
             XCTAssertTrue(created)
             XCTAssertEqual(presented, [familyID])
-            XCTAssertTrue(FamilyServerProtocol.seen.contains(#"POST /api/v1/family {"name":"The Smiths"}"#))
+            XCTAssertTrue(FamilyServerProtocol.seen.contains(#"POST /api/v1/family {"initialInvite":{"email":"bob@example.com"},"name":"The Smiths"}"#))
             XCTAssertNil(app.activeOwnerID)
             XCTAssertEqual(app.family.offeredSwitch?.ownerId, familyID)
             app.family.switchToOffered(using: app)
@@ -747,12 +748,12 @@ import XCTest
             XCTAssertFalse(app.family.loaded)
             XCTAssertTrue(app.family.canCreate)
             FamilyServerProtocol.refuseCreate = true
-            let created = await app.family.create(name: "The next group", using: app) { _ in
+            let created = await app.family.create(name: "The next group", inviting: .email("bob@example.com"), using: app) { _ in
                 XCTFail("A refused group must not open")
             }
             XCTAssertFalse(created)
             XCTAssertEqual(FamilyServerProtocol.seen.filter { $0.contains("/api/v1/family") },
-                           [#"POST /api/v1/family {"name":"The next group"}"#])
+                           [#"POST /api/v1/family {"initialInvite":{"email":"bob@example.com"},"name":"The next group"}"#])
             XCTAssertFalse(app.family.canCreate)
             XCTAssertEqual(app.family.actionError, "You can own up to 30 groups.")
             XCTAssertNil(app.family.busy)
@@ -1180,7 +1181,7 @@ import XCTest
 
             FamilyServerProtocol.routed = []
             app.family.createRequested = true
-            let created = await app.family.create(name: "The Lins", using: app)
+            let created = await app.family.create(name: "The Lins", inviting: .email("bob@example.com"), using: app)
             XCTAssertTrue(created)
             XCTAssertTrue(FamilyServerProtocol.routed.contains("POST /api/v1/family -"), "Creating acts on the person")
             XCTAssertFalse(app.family.createRequested)

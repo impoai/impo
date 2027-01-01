@@ -107,11 +107,7 @@ struct AttachmentPanel: View {
                     Haptics.action()
                     let chosen = photos.chosen, photos = photos
                     close()
-                    actions.addPhotos(chosen.count) {
-                        var picked: [Data] = []
-                        for asset in chosen { if let data = await photos.data(for: asset) { picked.append(data) } }
-                        return picked
-                    }
+                    actions.addPhotos(chosen.count) { index in await photos.data(for: chosen[index]) }
                 } label: {
                     Text(photos.selected.isEmpty ? String(localized: "Tap photos to choose") : String(localized: "Add \(photos.selected.count) photos")).frame(maxWidth: .infinity)
                 }

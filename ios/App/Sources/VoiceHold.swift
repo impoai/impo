@@ -495,22 +495,19 @@ private struct VoiceWave: View {
     let cancelling: Bool
 
     var body: some View {
-        let colors = cancelling ? [InstantStyle.voiceCancel] : [InstantStyle.voiceBlue, InstantStyle.voiceIndigo]
         let heights = VoiceWaveform.heights(levels, bars: cancelling ? VoiceWaveform.cancelBars : VoiceWaveform.bars)
-        LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
-            .frame(maxWidth: CGFloat(heights.count * 7 - 3))
-            .frame(height: VoiceWaveform.rest + VoiceWaveform.swing)
-            .mask {
-                GeometryReader { geometry in
-                    let spacing = geometry.size.width * 3 / CGFloat(heights.count * 7 - 3)
-                    HStack(spacing: spacing) {
-                        ForEach(heights.indices, id: \.self) { Capsule().frame(height: heights[$0]) }
-                    }
-                    .frame(maxHeight: .infinity)
-                }
+        let width = CGFloat(heights.count * 7 - 3)
+        GeometryReader { geometry in
+            HStack(spacing: geometry.size.width * 3 / width) {
+                ForEach(heights.indices, id: \.self) { Capsule().frame(height: heights[$0]) }
             }
-            .animation(.linear(duration: 0.06), value: levels)
-            .accessibilityHidden(true)
+            .foregroundStyle(cancelling ? InstantStyle.destructive : InstantStyle.forest)
+            .frame(maxHeight: .infinity)
+        }
+        .frame(maxWidth: width)
+        .frame(height: VoiceWaveform.rest + VoiceWaveform.swing)
+        .animation(.linear(duration: 0.06), value: levels)
+        .accessibilityHidden(true)
     }
 }
 
@@ -554,6 +551,7 @@ private struct VoiceHoldOverlay: View {
     @FocusState private var typing: Bool
     @State private var spread = false
     @AppStorage("impo.appearance") private var appearance = ImpoAppearance.system
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -586,28 +584,24 @@ private struct VoiceHoldOverlay: View {
         .accessibilityIdentifier("voice.hold")
     }
 
-    private var veil: some View {
-        LinearGradient(colors: [InstantStyle.voiceVeilTop, InstantStyle.voiceVeilMiddle, InstantStyle.voiceVeilBottom], startPoint: .top, endPoint: .bottom)
-            .background(.ultraThinMaterial).ignoresSafeArea()
-    }
-
-    private func card(_ radius: CGFloat, cancelling: Bool = false) -> some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(cancelling ? InstantStyle.voiceCancelCard : InstantStyle.voiceCard)
-            .strokeBorder(cancelling ? InstantStyle.voiceCancel.opacity(0.35) : InstantStyle.voiceCardEdge, lineWidth: 1)
-            .shadow(color: (cancelling ? InstantStyle.voiceCancel : InstantStyle.voiceIndigo).opacity(0.2), radius: 24, y: 10)
-    }
-
-    private func fill(_ colors: [Color]) -> LinearGradient {
-        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    @ViewBuilder private var veil: some View {
+        if reduceTransparency {
+            InstantStyle.paper.ignoresSafeArea()
+        } else {
+            InstantBackground()
+                .overlay(InstantStyle.paper.opacity(0.55))
+                .opacity(0.9)
+                .background(.ultraThinMaterial)
+                .ignoresSafeArea()
+        }
     }
 
     private func feedback(_ message: String, id: String) -> some View {
         VStack(spacing: 10) {
-            ImpoIcon("mic", size: 34).foregroundStyle(InstantStyle.voiceIndigo)
-            Text(message).font(AppFont.ui).foregroundStyle(InstantStyle.voiceInk).multilineTextAlignment(.center)
+            ImpoIcon("mic", size: 34).foregroundStyle(InstantStyle.forest)
+            Text(message).font(AppFont.ui).foregroundStyle(InstantStyle.ink).multilineTextAlignment(.center)
         }
-        .padding(24).background { card(24) }
+        .padding(24).instantGlass(cornerRadius: 24)
         .accessibilityElement(children: .combine).accessibilityIdentifier(id)
         .onAppear { UIAccessibility.post(notification: .announcement, argument: message) }
     }
@@ -619,7 +613,7 @@ private struct VoiceHoldOverlay: View {
         let diameter = min(compact ? 56 : 72, max(44, width - 16))
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
-            bubble(compact: compact).background { halo }
+            bubble(compact: compact)
                 .padding(.horizontal, min(28, layout.column.width * 0.05))
             if voice.stage == .holding {
                 Spacer().frame(height: compact ? 8 : min(90, room * 0.15))
@@ -645,15 +639,6 @@ private struct VoiceHoldOverlay: View {
         .onDisappear { spread = false }
     }
 
-    private var halo: some View {
-        let color = voice.zone == .cancel ? InstantStyle.voiceCancel : InstantStyle.voiceIndigo
-        let level = voice.stage == .holding && !reduceMotion ? VoiceWaveform.loudness(voice.levels.last ?? 0) : 0
-        return Circle().fill(RadialGradient(colors: [color.opacity(0.42), color.opacity(0.14), .clear], center: .center, startRadius: 0, endRadius: 190))
-            .frame(width: 380, height: 380).scaleEffect(0.82 + 0.4 * level)
-            .animation(.easeOut(duration: 0.18), value: level)
-            .allowsHitTesting(false).accessibilityHidden(true)
-    }
-
     private func bubble(compact: Bool) -> some View {
         let cancelling = voice.zone == .cancel
         let showsWords = voice.zone == .text || !voice.sendsVoice
@@ -663,32 +648,39 @@ private struct VoiceHoldOverlay: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if voice.stage == .finishing {
-                ProgressView().tint(InstantStyle.voiceIndigo)
+                ProgressView().tint(InstantStyle.forest)
             } else if let left = voice.remainingSeconds {
                 Text("Recording ends in \(left) s").font(AppFont.ui.weight(.medium)).monospacedDigit()
             } else {
                 VoiceWave(levels: voice.levels, cancelling: cancelling)
             }
         }
-        .foregroundStyle(cancelling ? InstantStyle.voiceCancel : InstantStyle.voiceInk)
+        .foregroundStyle(cancelling ? InstantStyle.destructive : InstantStyle.ink)
         .padding(.horizontal, 16).padding(.vertical, compact ? 10 : 22)
         .frame(maxWidth: cancelling ? 132 : showsWords ? 340 : 232)
-        .background { card(28, cancelling: cancelling) }
+        .instantGlass(cornerRadius: 28, tint: cancelling ? InstantStyle.destructive.opacity(0.08) : nil)
         .accessibilityElement(children: .combine)
+    }
+
+    private func control(_ icon: String, size: CGFloat, diameter: CGFloat, selected: Bool = false, cancelling: Bool = false) -> some View {
+        let foreground = cancelling ? InstantStyle.onDestructive : InstantStyle.onForest
+        return ImpoIcon(icon, size: size)
+            .foregroundStyle(selected ? foreground : InstantStyle.iconStrong)
+            .frame(width: diameter, height: diameter)
+            .background {
+                if selected { Circle().fill(cancelling ? InstantStyle.destructive : InstantStyle.forest) }
+            }
+            .instantGlass(cornerRadius: diameter / 2)
     }
 
     private func target(_ zone: VoiceHoldZone, diameter: CGFloat, caption: String, icon: String, label: String? = nil) -> some View {
         let active = voice.zone == zone
         return Button { voice.move(zone); voice.release() } label: {
             VStack(spacing: 8) {
-                Text(caption).font(AppFont.meta).foregroundStyle(active ? InstantStyle.voiceInk : InstantStyle.voiceQuiet)
+                Text(caption).font(AppFont.meta)
+                    .foregroundStyle(active ? (zone == .cancel ? InstantStyle.destructive : InstantStyle.ink) : InstantStyle.muted)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
-                ImpoIcon(icon, size: 28).foregroundStyle(active ? InstantStyle.onVoiceFill : InstantStyle.voiceInk)
-                    .frame(width: diameter, height: diameter)
-                    .background {
-                        Circle().fill(InstantStyle.voiceQuietFill)
-                        Circle().fill(fill(zone == .cancel ? InstantStyle.voiceCancelFill : InstantStyle.voiceFill)).opacity(active ? 1 : 0)
-                    }
+                control(icon, size: 28, diameter: diameter, selected: active, cancelling: zone == .cancel)
                     .scaleEffect(active && !reduceMotion ? 1.15 : 1)
             }
             .frame(maxWidth: .infinity).contentShape(Rectangle())
@@ -701,15 +693,11 @@ private struct VoiceHoldOverlay: View {
         let pill = spread || reduceMotion ? layout.send : layout.bar
         return Button { voice.move(.send); voice.release() } label: {
             VStack(spacing: 10) {
-                Text(voice.inserts ? "Release to insert" : "Release to send").font(AppFont.meta).foregroundStyle(InstantStyle.voiceInk.opacity(active ? 1 : 0))
+                Text(voice.inserts ? "Release to insert" : "Release to send").font(AppFont.meta).foregroundStyle(InstantStyle.ink.opacity(active ? 1 : 0))
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
-                ImpoIcon("audio-lines", size: 26).foregroundStyle(active ? InstantStyle.onVoiceFill : InstantStyle.voiceQuiet)
+                ImpoIcon("audio-lines", size: 26)
                     .frame(width: pill.width, height: 60)
-                    .background {
-                        Capsule().fill(InstantStyle.voiceQuietFill)
-                        Capsule().fill(fill(InstantStyle.voiceFill)).opacity(active ? 1 : 0)
-                            .shadow(color: InstantStyle.voiceIndigo.opacity(active ? 0.35 : 0), radius: 18, y: 8)
-                    }
+                    .modifier(ComposerSurface(agent: false, speaks: active, holding: false))
                     .offset(x: pill.midX - layout.column.midX)
                     .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: spread)
             }
@@ -734,11 +722,11 @@ private struct VoiceHoldOverlay: View {
                             .accessibilityIdentifier("voice.hold.words")
                     } else {
                         Text(voice.heard.isEmpty ? " " : voice.heard).lineLimit(8).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
-                        ProgressView().tint(InstantStyle.voiceIndigo)
+                        ProgressView().tint(InstantStyle.forest)
                     }
                 }
-                .font(AppFont.scaled(18, relativeTo: .body)).foregroundStyle(InstantStyle.voiceInk).tint(InstantStyle.voiceIndigo)
-                .padding(20).background { card(24) }
+                .font(AppFont.scaled(18, relativeTo: .body)).foregroundStyle(InstantStyle.ink).tint(InstantStyle.forest)
+                .padding(20).fieldSurface(cornerRadius: 24, focused: typing)
                 .padding(.horizontal, min(28, width * 0.05))
                 actions {
                     action("x", String(localized: "Cancel"), diameter: diameter) { voice.discard() }
@@ -749,13 +737,9 @@ private struct VoiceHoldOverlay: View {
                     }
                     Button { voice.sendWords() } label: {
                         VStack(spacing: 8) {
-                            ImpoIcon("check", size: 30).foregroundStyle(canSend ? InstantStyle.onVoiceFill : InstantStyle.voiceQuiet.opacity(0.6))
-                                .frame(width: diameter, height: diameter)
-                                .background {
-                                    Circle().fill(InstantStyle.voiceQuietFill)
-                                    Circle().fill(fill(InstantStyle.voiceFill)).opacity(canSend ? 1 : 0)
-                                }
-                            Text(voice.inserts ? "Insert" : "Send").font(AppFont.meta).foregroundStyle(InstantStyle.voiceQuiet)
+                            control("check", size: 30, diameter: diameter, selected: canSend)
+                                .opacity(canSend ? 1 : 0.5)
+                            Text(voice.inserts ? "Insert" : "Send").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                         }.frame(width: slot)
                     }
                     .buttonStyle(.plain).disabled(!canSend).accessibilityIdentifier("voice.hold.sendText")
@@ -774,8 +758,8 @@ private struct VoiceHoldOverlay: View {
         let size = min(60, diameter)
         return Button(action: perform) {
             VStack(spacing: 8) {
-                ImpoIcon(icon, size: 24).foregroundStyle(InstantStyle.voiceInk).frame(width: size, height: size).background(InstantStyle.voiceQuietFill, in: Circle())
-                Text(title).font(AppFont.meta).foregroundStyle(InstantStyle.voiceQuiet).multilineTextAlignment(.center)
+                control(icon, size: 24, diameter: size)
+                Text(title).font(AppFont.meta).foregroundStyle(InstantStyle.muted).multilineTextAlignment(.center)
             }.padding(.top, (diameter - size) / 2)
         }
         .buttonStyle(.plain)

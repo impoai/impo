@@ -4,7 +4,6 @@ import androidx.compose.ui.res.stringResource
 import ai.impo.appQuantity
 import ai.impo.appString
 import ai.impo.R
-import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -37,7 +36,7 @@ import ai.impo.client.ImageUploadRules
 import ai.impo.client.VideoSendRules
 import ai.impo.data.PreparedSource
 import ai.impo.data.VideoPreparer
-import ai.impo.data.moveFile
+import ai.impo.data.copyIncomingFile
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
 import java.util.UUID
@@ -106,8 +105,8 @@ internal fun <T> composerOrder(items: List<T>, order: List<String>, id: (T) -> S
     return items.withIndex().sortedWith(compareBy({ rank[id(it.value)] ?: -1 }, { it.index })).map { it.value }
 }
 
-private fun decodeComposerThumbnail(bytes: ByteArray, density: Float) =
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+private fun decodeComposerThumbnail(bytes: ByteArray, density: Float, file: File? = null) =
+    ImageDecoder.decodeBitmap(if (file != null) ImageDecoder.createSource(file) else ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
         val (width, height) = composerThumbnailSize(info.size.width, info.size.height, density)
         decoder.setTargetSize(width, height)
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -122,9 +121,11 @@ private fun decodeComposerThumbnail(bytes: ByteArray, density: Float) =
     val state by vm.state.collectAsStateWithLifecycle()
     val owner = state.account?.contextScope
     val density = LocalDensity.current.density
-    fun uploader(owner: String): suspend (FileDraft) -> UploadedAttachment = { draft -> vm.uploadAttachment(draft.id, draft.name, draft.type, draft.bytes, owner) }
-    val decode: suspend (FileDraft) -> ImageBitmap? = { draft -> withContext(Dispatchers.Default) { runCatching { decodeComposerThumbnail(draft.bytes, density).asImageBitmap() }.getOrNull() } }
-    fun add(draft: FileDraft, owner: String) = attachments.add(draft, uploader(owner), decode.takeIf { isComposerImage(draft.name, draft.type) })
+    fun uploader(owner: String): suspend (FileDraft) -> UploadedAttachment = { draft -> vm.uploadAttachment(draft, owner) }
+    val decode: suspend (FileDraft) -> ImageBitmap? = { draft -> withContext(Dispatchers.Default) { runCatching { decodeComposerThumbnail(draft.bytes, density, draft.prepared?.file).asImageBitmap() }.getOrNull() } }
+    fun add(draft: FileDraft, owner: String) {
+        if (!attachments.add(draft, uploader(owner), decode.takeIf { isComposerImage(draft.name, draft.type) })) draft.prepared?.file?.delete()
+    }
     fun retry(draft: FileDraft) { if (owner != null) attachments.retry(draft.id, uploader(owner)) }
     fun videoUploader(owner: String): suspend (FileDraft) -> UploadedAttachment = { draft ->
         var shown = -1
@@ -153,23 +154,40 @@ private fun decodeComposerThumbnail(bytes: ByteArray, density: Float) =
     VisibleLaunchedEffect(incoming, owner) {
         if (incoming == null || owner == null || !latestCurrent() || !sharedDelivery.accept(incoming)) return@VisibleLaunchedEffect
         val room = (ComposerAttachmentLimit - attachments.count).coerceAtLeast(0)
+        var problem = incoming.problem
         incoming.files.take(room).forEachIndexed { index, file ->
             val id = incoming.inboxId?.let { UUID.nameUUIDFromBytes("impo-shared-file:$it/$index".toByteArray()) } ?: UUID.randomUUID()
-            val video = file.source
-            if (video != null) {
-                val copy = File(VideoPreparer.folder(context), "shared-$id")
-                withContext(Dispatchers.IO) { runCatching { moveFile(video, copy) } }
-                addVideo(Uri.fromFile(copy), owner, id.toString()) { copy.delete() }
+            val source = file.source
+            if (source == null) {
+                add(FileDraft(id.toString(), file.name, file.type, file.bytes), owner)
                 return@forEachIndexed
             }
-            add(FileDraft(id.toString(), file.name, file.type, file.bytes), owner)
+            val copy = File(VideoPreparer.folder(context), "shared-${UUID.randomUUID()}")
+            try {
+                withContext(Dispatchers.IO) {
+                    copy.parentFile?.mkdirs()
+                    val size = source.length()
+                    if (size < 1 || (!VideoSendRules.isVideo(file.type) && size > VideoSendRules.MAX_FILE_BYTES)) throw DraftTooLarge()
+                    if (runCatching { java.nio.file.Files.createLink(copy.toPath(), source.toPath()) }.isFailure) source.copyTo(copy)
+                    if (copy.length() != size) throw java.io.IOException("Incomplete shared file")
+                }
+                if (VideoSendRules.isVideo(file.type)) {
+                    addVideo(Uri.fromFile(copy), owner, id.toString()) { copy.delete() }
+                } else {
+                    add(FileDraft(id.toString(), file.name, file.type, ByteArray(0), prepared = PreparedSource(copy, copy.length().toInt())), owner)
+                }
+            } catch (cancelled: CancellationException) { copy.delete(); throw cancelled }
+            catch (error: Exception) {
+                copy.delete()
+                problem = (error as? DraftTooLarge)?.message ?: appString(R.string.shared_input_couldnt_open_a_shared_file)
+            }
         }
-        attachments.notice = if (incoming.files.size > room) AttachmentLimitNotice else incoming.problem
+        attachments.notice = if (incoming.files.size > room) AttachmentLimitNotice else problem
         consumeIncoming(incoming)
     }
     fun read(uris: List<Uri>, selectedOwner: String?, photos: Boolean = false, stills: (List<Uri>) -> Unit = {}, after: () -> Unit = {}) {
         if (selectedOwner == null || vm.state.value.account?.contextScope != selectedOwner || !latestCurrent() || uris.isEmpty()) { after(); return }
-        val resolver = context.applicationContext.contentResolver
+        val appContext = context.applicationContext
         val login = vm.state.value.account?.requestScope
         fun sameLogin() = vm.state.value.account?.requestScope == login
         val room = (ComposerAttachmentLimit - attachments.count).coerceAtLeast(0)
@@ -185,8 +203,8 @@ private fun decodeComposerThumbnail(bytes: ByteArray, density: Float) =
                 var missing = 0
                 for ((uri, id) in others) {
                     try {
-                        val draft = withContext(Dispatchers.IO) { if (photos) readPhotoDraft(resolver, uri) else readFileDraft(resolver, uri) }
-                        if (!sameLogin()) break
+                        val draft = readDraft(appContext, uri, photos)
+                        if (!sameLogin()) { draft.prepared?.file?.delete(); break }
                         add(draft.copy(id = id), selectedOwner)
                     } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) {
                         if (photos && error !is DraftTooLarge) missing++
@@ -275,7 +293,7 @@ private fun decodeComposerThumbnail(bytes: ByteArray, density: Float) =
                 attachments.order.toList()) { it.id }.forEach { entry -> key(entry.id) {
                 val shownVideo = when (entry) {
                     is ComposerEntry.Preparing -> true
-                    is ComposerEntry.Uploading -> entry.draft.prepared != null
+                    is ComposerEntry.Uploading -> entry.draft.prepared?.video != null
                     is ComposerEntry.Ready -> entry.file.video != null
                 }
                 if (shownVideo) {
@@ -321,7 +339,7 @@ private fun decodeComposerThumbnail(bytes: ByteArray, density: Float) =
     val videos = composerOrder(attachments.videos, order) { it.id }
     val problem = videos.firstNotNullOfOrNull { it.problem }
     val working = videos.firstOrNull { !it.failed }
-    val uploading = composerOrder(attachments.drafts.filter { it.prepared != null && !it.failed }, order) { it.id }.firstOrNull()
+    val uploading = composerOrder(attachments.drafts.filter { it.prepared?.video != null && !it.failed }, order) { it.id }.firstOrNull()
     val view = LocalView.current
     DisposableEffect(view, working != null) {
         view.keepScreenOn = working != null
@@ -338,7 +356,8 @@ private fun decodeComposerThumbnail(bytes: ByteArray, density: Float) =
     } else {
         val progress = working?.progress
         val status = when {
-            receiving || working != null && progress == null -> stringResource(R.string.video_reading)
+            receiving -> stringResource(R.string.shared_input_reading_files)
+            working != null && progress == null -> stringResource(R.string.video_reading)
             progress != null -> stringResource(R.string.video_preparing_progress, percent(progress))
             uploading != null -> stringResource(R.string.video_uploading_progress, percent(attachments.uploadProgress[uploading.id] ?: 0f))
             else -> null
@@ -355,41 +374,36 @@ internal class DraftTooLarge : IllegalArgumentException(appString(R.string.attac
 internal fun missingPhotosNotice(count: Int): String =
     if (count == 1) appString(R.string.attachment_photo_not_loaded) else appQuantity(R.plurals.attachment_photos_not_loaded, count, count)
 
-internal fun readPhotoDraft(resolver: ContentResolver, uri: Uri): FileDraft = photoDraft(resolver, uri) ?: readDraft(resolver, uri)
-
-internal fun readFileDraft(resolver: ContentResolver, uri: Uri): FileDraft = try { readDraft(resolver, uri) } catch (large: DraftTooLarge) {
-    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
-    if (!isComposerImage(name, attachmentMediaType(resolver.getType(uri)))) throw large
-    photoDraft(resolver, uri) ?: throw large
+internal suspend fun readDraft(context: Context, uri: Uri, photos: Boolean): FileDraft {
+    var staged: File? = null
+    try {
+        return withContext(Dispatchers.IO) {
+            stageDraft(context, uri, photos).also { staged = it.prepared?.file }
+        }
+    } catch (error: Exception) {
+        staged?.delete()
+        throw error
+    }
 }
 
-private fun photoDraft(resolver: ContentResolver, uri: Uri): FileDraft? {
-    val copy = ImageEncoder.photoCopy(resolver, uri) ?: return null
-    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
-    } ?: appString(R.string.common_photo)
-    return FileDraft(UUID.randomUUID().toString(), ImageUploadRules.jpegName(name), "image/jpeg", copy.bytes)
-}
-
-internal fun readDraft(resolver: ContentResolver, uri: Uri): FileDraft {
-    var name = "file"
+private suspend fun stageDraft(context: Context, uri: Uri, photos: Boolean): FileDraft {
+    val resolver = context.contentResolver
+    var name = if (photos) appString(R.string.common_photo) else "file"
+    var size: Long? = null
     resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) {
             name = cursor.getString(0) ?: name
-            if (!cursor.isNull(1) && cursor.getLong(1) > 10 * 1024 * 1024) throw DraftTooLarge()
+            if (cursor.columnCount > 1 && !cursor.isNull(1)) size = cursor.getLong(1)
         }
     }
     val type = attachmentMediaType(resolver.getType(uri)
         ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()))
-    val bytes = resolver.openInputStream(uri)?.use { stream ->
-        val output = java.io.ByteArrayOutputStream()
-        val chunk = ByteArray(8192)
-        while (output.size() <= 10 * 1024 * 1024) { val count = stream.read(chunk); if (count < 0) break; output.write(chunk, 0, count) }
-        output.toByteArray() }
-        ?: throw IllegalArgumentException(appString(R.string.attachment_picker_couldnt_open_that_file_download))
-    if (bytes.size > 10 * 1024 * 1024) throw DraftTooLarge()
-    require(bytes.isNotEmpty()) { appString(R.string.attachment_picker_couldnt_open_that_file_download) }
-    return FileDraft(UUID.randomUUID().toString(), name, type, bytes)
+    val reader = currentCoroutineContext()
+    val source = copyIncomingFile(context, uri, size, video = false, reading = { reader.ensureActive() }) { throw DraftTooLarge() }
+    if (photos) ImageEncoder.takePhotoCopy(source)?.let {
+        return FileDraft(UUID.randomUUID().toString(), ImageUploadRules.jpegName(name), "image/jpeg", it.bytes)
+    }
+    return FileDraft(UUID.randomUUID().toString(), name, type, ByteArray(0), prepared = PreparedSource(source, source.length().toInt()))
 }
 
 @Composable private fun ComposerImageTile(name: String, image: ImageBitmap?, uploading: Boolean, failed: Boolean,

@@ -16,6 +16,7 @@ struct ImpoWatchApp: App {
                 // Both watch-face shortcuts start recording directly; while a Rewind runs, the shortcut only opens the app.
                 .onOpenURL { url in
                     if EchoDeepLink.isQuestion(url) { session.openQuestion() }
+                    else if url == EchoDeepLink.continuous { session.start(length: 0) }
                     else if let hours = EchoDeepLink.hours(from: url) { session.start(length: TimeInterval(hours * 3600)) }
                 }
         }

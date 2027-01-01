@@ -23,7 +23,6 @@ struct EchoNotesLibrary: View {
                         VStack(alignment: .leading, spacing: AppSpace.s2) {
                             Text(noteDate(note.startedAt)).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                             Text(note.title).font(AppFont.h2.weight(.semibold)).foregroundStyle(InstantStyle.ink)
-                            if let summary = note.summary { Text(summary).font(AppFont.body).foregroundStyle(InstantStyle.muted).lineLimit(3) }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, AppSpace.s5).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityIdentifier("echo.note.\(note.id)")
                     Divider()
@@ -98,38 +97,28 @@ struct EchoNoteReader: View {
     @State private var recording: ListeningSegment?
     @State private var sourceError: String?
     @State private var questions = EchoQuestionsModel()
-    @State private var focused = false
-    @State private var voice = VoiceInput()
     @State private var conversation: SourceSelection?
     @State private var conversationTitle = ""
     @State private var readingTranscript = false
-    @State private var sharing = false
-    @State private var shareError: String?
     @State private var reviewWasProcessing = false
     var body: some View {
-        // Keep the composer outside the navigation viewport so every reader can scroll fully above it.
         VStack(spacing: 0) {
             NavigationStack {
                 ScrollView {
                     // Lazy, with each chapter heading and bullet as its own row: a day-long note has thousands of bullets.
                     LazyVStack(alignment: .leading, spacing: AppSpace.s6) {
+                        transcriptRow
                         if model.loadingDetail { RewindLoading(model: model, id: id) }
                         if let error = model.detailError {
                             Text(error).foregroundStyle(InstantStyle.muted)
                             Button("Try again") { Task { await model.open(id) } }
                         }
-                        if let shareError {
-                            Text(shareError).font(AppFont.meta).foregroundStyle(InstantStyle.muted).accessibilityIdentifier("echo.note.share.error")
-                        }
-                        EchoPeopleView(model: model)
                         if let session = model.selectedSession, session.id == id {
                             EchoCompletionNotices(session: session)
-                            if !session.completionMessages.isEmpty { EchoRetry(model: model, session: session) }
                         }
                         if let note = model.selected, note.id == id {
                             NoteHeading(title: note.title, startedAt: note.startedAt, endedAt: note.endedAt, author: model.selectedSession?.id == id ? model.selectedSession?.author : nil)
-                            if model.selectedSession?.id == id { transcriptRow }
-                            if note.document != nil { EchoSpeakerQuestionsView(model: model) }
+                            if let fallbackSummary { Text(fallbackSummary).font(AppFont.body).textSelection(.enabled) }
                             if let document = note.document {
                                 let citations = NoteCitations(document: document, speakers: (model.selectedSession?.speakerLabels?.items ?? []).compactMap { $0.displayName ?? $0.name })
                                 // The Note's text is selectable (long press, Copy); Group keeps each row lazy.
@@ -160,11 +149,10 @@ struct EchoNoteReader: View {
                         if let session = model.selectedSession, session.id == id {
                             if model.selected == nil {
                                 NoteHeading(title: session.title ?? String(localized: "Rewind"), startedAt: session.startedAt, endedAt: nil, author: session.author)
-                                transcriptRow
+                                if let fallbackSummary { Text(fallbackSummary).font(AppFont.body).textSelection(.enabled) }
                                 if session.completionMessages.isEmpty {
                                     StatusLine(text: session.statusLabel, tone: session.status == "failed" ? .attention : .normal)
                                         .accessibilityElement(children: .combine).accessibilityIdentifier("echo.session.status")
-                                    EchoRetry(model: model, session: session)
                                 }
                                 if let live = session.live {
                                     // The note written so far: chapters grow while the recording runs (contracts/echo-notes.md, Reading while live).
@@ -194,14 +182,6 @@ struct EchoNoteReader: View {
                     .navigationTitle("Rewinds").navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { ImpoIcon("arrow-left", size: 19) }.accessibilityLabel("Back") }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            // A public link to the Note (contracts/shares.md). There is no Copy button: the Note's text is selectable.
-                            if model.selected?.document != nil {
-                                Button(action: shareNote) {
-                                    if sharing { ProgressView().controlSize(.small) } else { ImpoIcon("share", size: 19) }
-                                }.disabled(sharing).accessibilityLabel(sharing ? "Sharing" : "Share").accessibilityIdentifier("echo.note.share")
-                            }
-                        }
                     }
                     .environment(\.openURL, OpenURLAction { url in
                         guard url.scheme == "impo-source", let host = url.host, let source = host.removingPercentEncoding else { return .systemAction }
@@ -214,35 +194,22 @@ struct EchoNoteReader: View {
                     }
                     .sheet(item: $recording, onDismiss: { Task { await model.open(id) } }) { ListeningTranscriptDetail(segment: $0) }
             }
-            if model.selected?.id == id, !(readingTranscript && model.selectedSession?.canPlayAudio == true) {
-                VStack(alignment: .leading, spacing: AppSpace.s2) {
-                    if let recovery = questions.deliveryRecovery { OutgoingStorageRecoveryNotice(message: recovery, reload: questions.reloadSavedMessages) }
+            if model.selected?.id == id, !readingTranscript, !questions.outgoing.isEmpty {
+                ScrollView {
                     ForEach(questions.outgoing) { outgoing in
                         LocalOutgoingMessage(text: outgoing.text, files: outgoing.files, delivery: outgoing.delivery,
-                                             delete: outgoing.delivery?.phase == .failed ? { questions.delete(outgoing.id) } : nil,
-                                             retry: { retryQuestion(outgoing.id) })
+                                             allowsRetry: false, retry: {})
                         if let accepted = questions.acceptedTask(outgoing.id) {
                             Button("Open task") { openConversation(accepted.id, title: accepted.title) }.buttonStyle(TextButtonStyle())
                         }
                     }
-                    if let error = questions.error {
-                        Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("echo.question.error")
-                    }
-                    ChatComposer(text: $questions.draft, focused: $focused, attachments: $questions.attachments,
-                                 placeholder: String(localized: "Ask about this note…"), mainChatMode: .personal, identifier: "echo.question",
-                                 sendDisabled: questions.deliveryRecovery != nil, voice: voice, voiceTarget: "rewind:\(id)",
-                                 onSend: .direct(submitQuestion)) { spoken, _ in
-                        questions.draft = VoiceInput.joined(questions.draft, spoken)
-                        submitQuestion()
-                    }
-                }.padding(.horizontal, 18).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s3).background(InstantStyle.paper)
+                }.frame(maxHeight: 160)
             }
         }
         .background(InstantStyle.paper)
         .appReview(app.appReview, on: model.contextID, moments: [.rewind(id)],
-                   busy: focused || readingTranscript || selectedSource != nil || recording != nil || conversation != nil || sharing || questions.sending,
-                   errors: [model.detailError, sourceError, shareError, questions.error, questions.historyError, questions.deliveryRecovery])
+                   busy: readingTranscript || selectedSource != nil || recording != nil || conversation != nil,
+                   errors: [model.detailError, sourceError, questions.historyError, questions.deliveryRecovery])
         .onChange(of: model.selectedSession, initial: true) { _, session in
             if session?.id == id, session?.isProcessing == true { reviewWasProcessing = true }
         }
@@ -259,18 +226,28 @@ struct EchoNoteReader: View {
         }
         // New live entries and the finished summary arrive as `rewind` notices (contracts/sync.md).
         .syncs([SyncResource.rewind]) { await model.open(id, transcription: readingTranscript || model.selectedSession?.id != id) }
-        .task(id: model.contextID) {
+        .task(id: model.selected?.id) {
             questions.configure(scope: app.listeningScope, noteID: id, client: app.liveClient())
             // Conversations hang off the Note; a session still recording or summarizing has none yet.
             if model.selected?.id == id { await questions.refresh() }
         }
-        .onChange(of: model.contextID) { _, _ in voice.leave(app.dictation); dismiss() }
+        .onChange(of: model.contextID) { _, _ in dismiss() }
         .fullScreenCover(item: $conversation, onDismiss: { Task { await questions.refresh(); await tasks.refresh(using: app) } }) { selection in
             if let api = app.liveClient() {
                 ConversationView(thread: ConversationThreadModel(taskId: selection.id, title: conversationTitle, backend: .live(api), storeScope: app.listeningScope, asksForUsage: app.debugMode, initialDelivery: questions.acceptedCreation(selection.id), app: app)).swipeToDismiss()
             }
         }
         .tint(InstantStyle.forest)
+    }
+
+    private var fallbackSummary: String? {
+        if let note = model.selected, note.id == id {
+            if note.document?.overview.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) == true { return nil }
+            if let text = note.summary, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return text }
+        }
+        guard let session = model.selectedSession, session.id == id,
+              let text = session.summary, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
     }
 
     private var transcriptRow: some View {
@@ -283,53 +260,15 @@ struct EchoNoteReader: View {
             }.buttonStyle(RowPressStyle()).padding(.horizontal, -AppSpace.s3)
                 .accessibilityIdentifier("echo.note.transcript")
             Rectangle().fill(InstantStyle.border).frame(height: 1).accessibilityHidden(true)
-        }.padding(.top, -AppSpace.s3)
+        }
     }
 
     private func openConversation(_ id: String, title: String) {
-        focused = false; conversationTitle = title; conversation = SourceSelection(id: id)
-    }
-    private func submitQuestion(accepted: @escaping () -> Void = {}) {
-        focused = false
-        let token = model.contextID
-        Task {
-            if let result = await questions.send(captured: { accepted(); app.appReview.sent() }), token == model.contextID {
-                openConversation(result.id, title: result.title)
-            }
-        }
-    }
-    private func retryQuestion(_ question: String) {
-        let token = model.contextID
-        Task {
-            if let result = await questions.retry(question), token == model.contextID {
-                openConversation(result.id, title: result.title)
-            }
-        }
-    }
-
-    /// Makes (or reuses) the Note's public link, then opens the system share sheet with it.
-    private func shareNote() {
-        guard !sharing, let client = app.listeningClient() else { return }
-        Haptics.tap()
-        let scope = app.listeningScope
-        sharing = true; shareError = nil
-        Task {
-            defer { sharing = false }
-            do {
-                let share = try await client.shareRewind(noteID: id)
-                guard app.listeningScope == scope else { return }
-                guard ShareLinkSheet.present(share) else { throw InstantClientError.invalidResponse }
-            } catch {
-                guard app.listeningScope == scope else { return }
-                shareError = String(localized: "Couldn't share this Rewind")
-                try? await Task.sleep(for: .seconds(3))
-                if shareError == "Couldn't share this Rewind" { shareError = nil }
-            }
-        }
+        conversationTitle = title; conversation = SourceSelection(id: id)
     }
 
     @ViewBuilder private func sourceSheet(_ sourceId: String) -> some View {
-        if let note = model.selected, let source = note.sources?.first(where: { $0.id == sourceId }) {
+        if let note = model.selected, note.id == id, let source = note.sources?.first(where: { $0.id == sourceId && !$0.excludedFromMemory }) {
             let citations = note.document.map { NoteCitations(document: $0) }
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpace.s3) {
@@ -339,13 +278,20 @@ struct EchoNoteReader: View {
                     }
                     Text("\(source.timePrecision == "utterance" ? String(localized: "Around") : String(localized: "Rewind")) · \(noteDate(source.startedAt)) – \(noteDate(source.endedAt))").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                     Text(source.text).font(AppFont.body).lineSpacing(9).textSelection(.enabled)
-                    Button {
-                        Task {
-                            do { let segment = try await model.recording(source.recordingId); selectedSource = nil; recording = segment }
-                            catch { sourceError = String(localized: "This Rewind couldn't be loaded."); await model.open(id) }
-                        }
-                    } label: { ImpoLabel(String(localized: "Open original Rewind"), icon: "rewind") }.buttonStyle(SecondaryButtonStyle()).padding(.top, AppSpace.s2)
-                        .accessibilityIdentifier("echo.note.open-source")
+                    if model.canOpenRecording(source.recordingId) {
+                        Button {
+                            Task {
+                                do {
+                                    let segment = try await model.recording(source.recordingId)
+                                    guard selectedSource?.id == sourceId, model.selected?.id == id else { return }
+                                    selectedSource = nil
+                                    recording = segment
+                                }
+                                catch { sourceError = String(localized: "This Rewind couldn't be loaded."); await model.open(id) }
+                            }
+                        } label: { ImpoLabel(String(localized: "Open original Rewind"), icon: "rewind") }.buttonStyle(SecondaryButtonStyle()).padding(.top, AppSpace.s2)
+                            .accessibilityIdentifier("echo.note.open-source")
+                    }
                     if let sourceError { Text(sourceError).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
                 }.padding(.horizontal, AppLayout.pageInset).padding(.vertical, AppSpace.s6).frame(maxWidth: .infinity, alignment: .leading)
             }.foregroundStyle(InstantStyle.ink).accessibilityIdentifier("echo.note.source")

@@ -10,7 +10,7 @@ enum AIDisclosure {
     static let intro = String(localized: "Impo is an AI agent. To answer you and to write your Moments posts, Rewind notes and memories, Impo sends your data to the AI services below. Nothing is sent until you allow it.")
     static let sent = [
         String(localized: "Your messages, voice messages, photos and files"),
-        String(localized: "Rewind recordings and their transcripts"),
+        String(localized: "Rewind text and times if you enable automatic notes, earlier summary requests and earlier cloud Rewind recordings"),
         String(localized: "Your location, when a question depends on where you are"),
         String(localized: "Data you ask about from your connections, such as calendar events, reminders, contacts and email"),
         String(localized: "For Moments, about every four hours during the day: new email, events and other changes in the online apps you connect, such as Gmail and Google Calendar"),
@@ -32,7 +32,7 @@ enum AIDisclosure {
                 rebyte,
                 deepSeek,
                 muse,
-                (google, String(localized: "transcribes voice messages and Rewinds, can turn dictation into text, powers Calls and Gadget Live, makes images on Impo Pro, reads replies aloud, indexes memories for search and summarizes chat branches.", bundle: bundle)),
+                (google, String(localized: "transcribes voice messages and earlier cloud Rewinds, can turn dictation into text, powers Calls and Gadget Live, makes images on Impo Pro, reads replies aloud, indexes memories for search and summarizes chat branches.", bundle: bundle)),
                 seedream,
                 (doubao, String(localized: "turns dictation into text when selected or when used as a fallback.", bundle: bundle)),
                 ("OpenAI", String(localized: "handles Pro requests, tidies the text of voice input, writes and organizes memories, researches your profile, writes Rewind notes and prepares Photo Recap from text summaries.", bundle: bundle)),
@@ -44,7 +44,7 @@ enum AIDisclosure {
             deepSeek,
             muse,
             (anthropic, String(localized: "answers your messages and writes your Moments posts and memories by default in Power mode.", bundle: bundle)),
-            (google, String(localized: "turns voice and Rewinds into text, talks with you in Calls and Gadget Live, makes images on Impo Pro, reads replies aloud and indexes memories for search.", bundle: bundle)),
+            (google, String(localized: "turns voice and earlier cloud Rewinds into text, talks with you in Calls and Gadget Live, makes images on Impo Pro, reads replies aloud and indexes memories for search.", bundle: bundle)),
             seedream,
             (doubao, String(localized: "turns voice into text when it is your voice input service (the default for Chinese).", bundle: bundle)),
             openAI,
@@ -160,6 +160,7 @@ struct AIConsentGate: View {
     @Environment(AppModel.self) private var model
     @State private var reviewing: Bool
     @State private var showSettings = false
+    @State private var localRewind = false
     let allowAction: (() async throws -> Void)?
 
     init(initiallyReviewing: Bool = true, allowAction: (() async throws -> Void)? = nil) {
@@ -178,9 +179,15 @@ struct AIConsentGate: View {
                         Spacer()
                         DotMark(size: 15)
                         Text("AI is off").font(AppFont.h1).accessibilityAddTraits(.isHeader)
-                        Text("Impo's chat, Rewind, Moments and memories need AI services to work, so they stay off until you allow AI processing. Your account and data are kept. In Settings you can manage your account, sign out or delete it.")
+                        Text("Chat, Moments, memories and cloud summaries are off. You can use Rewind on this device.")
                             .font(AppFont.body).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                         Spacer()
+                        if !model.familyOnly {
+                            Button("Rewind") {
+                                model.switchContext(to: nil)
+                                localRewind = true
+                            }.buttonStyle(SecondaryButtonStyle())
+                        }
                         Button("Review") { reviewing = true }
                             .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("ai-consent.review")
                         Button("Settings") { showSettings = true }
@@ -191,6 +198,7 @@ struct AIConsentGate: View {
                 .foregroundStyle(InstantStyle.ink)
             }
         }
+        .fullScreenCover(isPresented: $localRewind) { OfflineRewindPage() }
         .fullScreenCover(isPresented: $showSettings) { SettingsView { showSettings = false } }
     }
 }
@@ -224,7 +232,7 @@ struct AIDataSharingView: View {
                             .buttonStyle(PrimaryButtonStyle()).disabled(saving)
                             .accessibilityIdentifier("ai-consent.allow")
                     }
-                    RewindAudioSetting().padding(.top, AppSpace.s3)
+                    if model.rewindAvailable { RewindAudioSetting().padding(.top, AppSpace.s3) }
                     VStack(alignment: .leading, spacing: AppSpace.s1) {
                         Toggle(isOn: Binding(get: { UsageAnalytics.shared.enabled }, set: { UsageAnalytics.shared.setEnabled($0) })) {
                             HStack(spacing: AppSpace.s3) {
@@ -246,7 +254,7 @@ struct AIDataSharingView: View {
             Button("Withdraw", role: .destructive) { save(false) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Impo stops sending your data to AI services. Chat, Rewind, Moments and memories turn off, and an active Rewind stops. Your account and data are kept.")
+            Text("Chat, Moments, memories and cloud summaries are off. You can use Rewind on this device.")
         }
     }
 
@@ -254,7 +262,6 @@ struct AIDataSharingView: View {
         saving = true; error = nil
         Task {
             do {
-                if !allow, listening.isRecording { listening.stop(reason: String(localized: "AI processing withdrawn")) }
                 try await model.setAIConsent(allow)
             } catch { self.error = String(localized: "Couldn't save your choice. Check your connection and try again.") }
             saving = false

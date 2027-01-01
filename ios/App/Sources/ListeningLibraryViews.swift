@@ -75,9 +75,7 @@ struct ListeningTranscriptDetail: View {
     @Environment(ListeningModel.self) private var listening
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingDelete = false
-    @State private var editingLocation = false
-    @State private var editedSegment: ListeningSegment?
-    private var current: ListeningSegment { listening.timeline.records[segment.id] ?? listening.history.first { $0.id == segment.id } ?? editedSegment ?? segment }
+    private var current: ListeningSegment { listening.timeline.records[segment.id] ?? listening.history.first { $0.id == segment.id } ?? segment }
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -89,9 +87,10 @@ struct ListeningTranscriptDetail: View {
                             .font(AppFont.body).foregroundStyle(InstantStyle.muted)
                     }
                     Rectangle().fill(InstantStyle.border).frame(height: 1).accessibilityHidden(true)
-                    EchoLocationDetail(location: current.location) { editingLocation = true }
+                    EchoLocationDetail(location: current.location)
                     if let count = current.segmentCount { Text("\(count) speech segments in this batch").font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
-                    EchoSpeakerTranscript(segment: current) { editedSegment = $0 }
+                    Text(current.displayTranscript).lineSpacing(9).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if let error = listening.loadError { Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.accent) }
                 }.padding(.horizontal, AppLayout.pageInset).padding(.vertical, AppSpace.s5)
             }.background(InstantStyle.paper).foregroundStyle(InstantStyle.ink).scrollIndicators(.hidden)
@@ -109,23 +108,27 @@ struct ListeningTranscriptDetail: View {
                         Task { if await listening.delete(current) { dismiss() } }
                     }
                 }
-                .sheet(isPresented: $editingLocation) {
-                    EchoLocationLabelEditor(segment: current) { editedSegment = $0 }.swipeToDismiss()
-                }
         }.tint(InstantStyle.forest)
     }
 }
 
 extension ListeningSegment {
+    private var readableTranscript: String {
+        let excluded = Set(speakerReview?.excludedUtteranceIds ?? [])
+        guard !excluded.isEmpty else { return transcript }
+        return (utterances ?? []).filter { !excluded.contains($0.id) }.map(\.text).joined(separator: "\n\n")
+    }
+
     /// Transcribed with nothing said: hidden from Rewind lists.
-    var isSilent: Bool { status == "transcribed" && transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var isSilent: Bool { status == "transcribed" && readableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var recordedAt: Date { Self.parse(startedAt) ?? .distantPast }
     var durationLabel: String {
         let seconds = max(0, audioMilliseconds.map { $0 / 1000 } ?? Int((Self.parse(endedAt) ?? recordedAt).timeIntervalSince(recordedAt)))
         return seconds < 60 ? String(localized: "\(String(describing: seconds)) sec") : String(localized: "\(String(describing: seconds / 60)) min \(String(describing: seconds % 60)) sec")
     }
     var displayTranscript: String {
-        status == "transcribed" ? (transcript.isEmpty ? String(localized: "No speech was detected.") : transcript)
+        let text = readableTranscript
+        return status == "transcribed" ? (text.isEmpty ? String(localized: "No speech was detected.") : text)
             : status == "failed" ? String(localized: "Couldn't transcribe this Rewind") : status == "pending" ? String(localized: "Queued for transcription…") : String(localized: "Transcribing…")
     }
     static func parse(_ value: String) -> Date? {

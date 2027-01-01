@@ -39,6 +39,7 @@ val ProtocolJson = Json { ignoreUnknownKeys = true; explicitNulls = false; encod
 /** The server's upper bound for `beforeSequence` (JavaScript's largest safe integer): the newest page. */
 const val NEWEST_SEQUENCE = 9007199254740991L
 internal const val SYNC_READ_TIMEOUT_SECONDS = 75L
+private const val STORY_SERVICE = "https://impo-story-internal-26.cctools.workers.dev/v1"
 /**
  * The Feed card shape this client reads: flat cards (version 4) with `media` (version 5, contracts/moments.md) and
  * game cards whose action is `open_game` (version 6, contracts/mini-games.md).
@@ -133,6 +134,7 @@ class ImpoClient(
     private fun ticketRead(method: String, path: List<String>): Boolean =
         method == "POST" && path.size == 4 && path[0] == "mini-games" && path[1] == "games" && path[3] == "play"
     // `GET /events` sends a keepalive every 25 s; a read that waits longer than three of them is a broken stream.
+    private val completionHttp by lazy { http.newBuilder().readTimeout(610, TimeUnit.SECONDS).build() }
     private val customConnectorHttp = http.newBuilder().readTimeout(160, TimeUnit.SECONDS).build()
     private val eventsHttp = http.newBuilder().readTimeout(SYNC_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
     private val freshConnectionHttp by lazy { http.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build() }
@@ -348,6 +350,44 @@ class ImpoClient(
     suspend fun inviteKnownPerson(userId: String): FamilyMember =
         send<FamilyMemberResponse>("POST", listOf("family", "members"), buildJsonObject { put("userId", userId) }, expected = 201).member
     suspend fun knownPeople(): List<KnownPerson> = get<KnownPeopleResponse>(listOf("family", "people")).people
+    suspend fun storyPreview(input: String, speech: Boolean = false): String = withContext(Dispatchers.IO) {
+        require(base.scheme == "https" && base.host == "api.impo.ai" && base.port == 443)
+        val session = checkedSession()
+        val outgoing = Request.Builder().url("$STORY_SERVICE/story")
+            .header("Cache-Control", "no-store")
+            .post(input.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        val transport = if (speech) http.newBuilder().readTimeout(82, TimeUnit.SECONDS).build() else http
+        val exchange = authorizedResponse(outgoing, session, transport)
+        val body = exchange.response.use { response ->
+            val content = response.body?.string().orEmpty()
+            if (!response.isSuccessful && !content.startsWith("{")) throw IOException("Story service unavailable")
+            content
+        }
+        assertAccount(session)
+        body
+    }
+
+    suspend fun storyVoice(url: String, audioId: String): ByteArray = withContext(Dispatchers.IO) {
+        require(base.scheme == "https" && base.host == "api.impo.ai" && base.port == 443)
+        require(audioId.matches(Regex("[0-9a-f]{64}")) && url.startsWith("$STORY_SERVICE/voice/$audioId?"))
+        val endpoint = url.toHttpUrl()
+        require(!endpoint.encodedQuery.isNullOrBlank() && endpoint.fragment == null)
+        val outgoing = Request.Builder().url(endpoint).get().header("Cache-Control", "no-store").build()
+        val session = checkedSession()
+        val bytes = authorizedResponse(outgoing, session).response.use { response ->
+            if (response.code != 200 || response.request.url != endpoint) throw ProtocolException("Story audio unavailable")
+            val body = response.body ?: throw ProtocolException("Missing story audio")
+            val limit = 12_000_000L
+            if (body.contentType()?.let { it.type == "application" && it.subtype == "octet-stream" } != true ||
+                body.contentLength() > limit || body.source().request(limit + 1)) throw ProtocolException("Invalid story audio")
+            body.bytes().also {
+                if (it.isEmpty() || it.size % 2 != 0) throw ProtocolException("Incomplete story audio")
+            }
+        }
+        assertAccount(session)
+        bytes
+    }
+
     suspend fun familyCode(): GroupCode? = get<ActiveGroupCodeResponse>(listOf("family", "code")).code
     suspend fun ensureFamilyCode(): GroupCode = send<GroupCodeResponse>("POST", listOf("family", "code")).code
     suspend fun resetFamilyCode(): GroupCode = send<GroupCodeResponse>("POST", listOf("family", "code", "reset")).code
@@ -685,7 +725,7 @@ class ImpoClient(
     suspend fun downloadFile(file: DeliveredFile, directory: File): File = withContext(Dispatchers.IO) {
         require(file.fileId.matches(Regex("[A-Za-z0-9_-]{1,256}"))) { "Invalid file identifier" }
         val known = file.sizeBytes != DeliveredFile.UNKNOWN_SIZE
-        require(!known || file.sizeBytes in 0..(if (file.isVideo) VideoSendRules.MAX_FILE_BYTES else MAX_DOWNLOAD_BYTES)) { "File is too large to download" }
+        require(!known || file.sizeBytes in 0..(if (file.isVideo || file.fileId.startsWith("upload_")) VideoSendRules.MAX_FILE_BYTES else MAX_DOWNLOAD_BYTES)) { "File is too large to download" }
         val limit = if (known) file.sizeBytes else MAX_DOWNLOAD_BYTES
         val session = checkedSession()
         val destination = deliveredCacheFile(directory, file)
@@ -942,7 +982,13 @@ class ImpoClient(
     }
 
     suspend fun uploadAttachment(id: String, name: String, mediaType: String, bytes: ByteArray, purpose: String? = null, preview: PreviewReference? = null): UploadedAttachment {
-        require(bytes.isNotEmpty() && bytes.size <= 10 * 1024 * 1024)
+        val limit = when (purpose) {
+            null, DRIVE_UPLOAD_PURPOSE -> VideoSendRules.MAX_FILE_BYTES
+            "preview" -> ImageUploadRules.PREVIEW_BYTES.toLong()
+            "familyPhoto" -> if (mediaType.startsWith("image/", ignoreCase = true)) VideoSendRules.MAX_FILE_BYTES else ImageUploadRules.SEND_BYTES.toLong()
+            else -> ImageUploadRules.SEND_BYTES.toLong()
+        }
+        require(bytes.size.toLong() in 1..limit)
         val owner = currentAccountId()
         val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         val ticket: AttachmentUploadTicket = send("POST", listOf("attachments", "prepare"), ProtocolJson.encodeToJsonElement(AttachmentManifest(id, name, mediaType, bytes.size.toLong(), hash, purpose)))
@@ -968,13 +1014,23 @@ class ImpoClient(
      */
     suspend fun uploadVideoAttachment(id: String, name: String, source: File, video: AttachmentVideo, poster: EncodedImage?,
         mediaType: String = VideoSendRules.MEDIA_TYPE, previewId: String = UUID.randomUUID().toString(), progress: (Float) -> Unit = {}): UploadedAttachment {
+        require(VideoSendRules.isVideo(mediaType))
+        return uploadFileAttachment(id, name, mediaType, source, poster, previewId, video = video, progress = progress)
+    }
+
+    suspend fun uploadFileAttachment(id: String, name: String, mediaType: String, source: File, poster: EncodedImage?, previewId: String,
+        purpose: String? = null, video: AttachmentVideo? = null, progress: (Float) -> Unit = {}): UploadedAttachment {
+        require(purpose == null || purpose == DRIVE_UPLOAD_PURPOSE ||
+            (purpose == "familyPhoto" && mediaType.startsWith("image/", ignoreCase = true) && poster == null && video == null))
+        require(video == null || VideoSendRules.isVideo(mediaType))
+        val owner = currentAccountId()
         val size = withContext(Dispatchers.IO) { source.length() }
-        require(VideoSendRules.isVideo(mediaType) && size in 1..VideoSendRules.MAX_FILE_BYTES)
+        require(size in 1..VideoSendRules.MAX_FILE_BYTES)
         if (poster != null) uploadAttachment(previewId, DeliveredFile.PREVIEW_NAME, "image/jpeg", poster.bytes, purpose = "preview")
         val reference = poster?.let { PreviewReference(previewId, it.width, it.height) }
-        val owner = currentAccountId()
         val hash = withContext(Dispatchers.IO) { fileSha256(source) }
-        val ticket: AttachmentUploadTicket = send("POST", listOf("attachments", "prepare"), ProtocolJson.encodeToJsonElement(AttachmentManifest(id, name, mediaType, size, hash)))
+        if (currentAccountId() != owner) throw AccountChangedException()
+        val ticket: AttachmentUploadTicket = send("POST", listOf("attachments", "prepare"), ProtocolJson.encodeToJsonElement(AttachmentManifest(id, name, mediaType, size, hash, purpose)))
         if (currentAccountId() != owner) throw AccountChangedException()
         when (ticket.status) {
             "upload" -> putUpload(UploadTicket("upload", ticket.url, ticket.headers), FileUploadBody(source, size, progress))
@@ -985,7 +1041,7 @@ class ImpoClient(
         if (currentAccountId() != owner) throw AccountChangedException()
         val completion = buildJsonObject {
             reference?.let { put("preview", ProtocolJson.encodeToJsonElement(it)) }
-            put("video", ProtocolJson.encodeToJsonElement(video))
+            video?.let { put("video", ProtocolJson.encodeToJsonElement(it)) }
         }
         val file: UploadedAttachment = send("POST", listOf("attachments", identifier(id), "complete"), completion)
         if (currentAccountId() != owner) throw AccountChangedException()
@@ -1112,6 +1168,8 @@ class ImpoClient(
         ticket.headers.forEach { (name, value) ->
             if (name.equals("authorization", true) || name.equals("cookie", true) || name.equals("proxy-authorization", true) || name.equals("host", true))
                 throw ProtocolException("Upload ticket attempted to set a credential or routing header")
+            if (name.equals("content-length", true) && value.toLongOrNull() != body.contentLength())
+                throw ProtocolException("Upload ticket size does not match the file")
             builder.header(name, value)
         }
         uploadHttp.newCall(builder.build()).awaitResponse().use { if (!it.isSuccessful) throw ApiException(it.code, "upload_http_error", "File upload failed (HTTP ${it.code})", it.code == 429 || it.code >= 500) }
@@ -1125,6 +1183,7 @@ class ImpoClient(
             if (gameSDK == null) it else it.newBuilder().header("X-Toymix-SDK", gameSDK).build()
         }
         val exchange = when {
+            path.firstOrNull() == "attachments" && path.last() == "complete" -> authorizedResponse(outgoing, session, completionHttp)
             path.take(2) == listOf("connectors", "custom") -> authorizedResponse(outgoing, session, customConnectorHttp)
             method == "PUT" && path.firstOrNull() in repeatableReports -> authorizedResponse(outgoing, session, queryHttp)
             method == "POST" && path == listOf("family", "code") -> authorizedResponse(outgoing, session, queryHttp)

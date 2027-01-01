@@ -9,6 +9,7 @@ struct EchoSessionsLibrary<Lead: View>: View {
     @Environment(ListeningModel.self) private var listening
     @Environment(\.primaryPageActive) private var pageActive
     @State private var selected: EchoSelection?
+    @State private var selectedDevice: LocalRewind?
     @State private var deletingLocal: LocalEchoSession?
     @State private var showSettings = false
     /// The start/stop action, owned by the tab.
@@ -41,6 +42,7 @@ struct EchoSessionsLibrary<Lead: View>: View {
         VStack(spacing: 0) {
             if app.rewindAvailable {
                 HStack {
+                    SyncedRewindHistoryButton()
                     Spacer()
                     CircleButton(symbol: "sliders-horizontal", label: String(localized: "Rewind settings")) { showSettings = true }
                         .accessibilityIdentifier("rewind.settings")
@@ -58,7 +60,13 @@ struct EchoSessionsLibrary<Lead: View>: View {
                         }
                         lead
                     }.padding(.top, AppSpace.s3).padding(.bottom, AppSpace.s5)
-                    if !localRows.isEmpty { SectionEyebrow(text: String(localized: "On this device")).padding(.top, AppSpace.s2).padding(.bottom, AppSpace.s1) }
+                    if app.rewindAvailable {
+                        DeviceRewindRows { selectedDevice = $0 }
+                    }
+                    if !localRows.isEmpty || !visibleSessions.isEmpty || model.error != nil || model.cursor != nil {
+                        Text("Earlier Rewinds").font(AppFont.h2).accessibilityAddTraits(.isHeader)
+                            .padding(.top, AppSpace.s5).padding(.bottom, AppSpace.s2)
+                    }
                     ForEach(localRows) { session in
                         if session.endedAt == nil, session.isRegistered {
                             Button { selected = EchoSelection(id: session.id) } label: {
@@ -85,15 +93,15 @@ struct EchoSessionsLibrary<Lead: View>: View {
                                 Button { selected = EchoSelection(id: session.id) } label: {
                                     row(icon: "book-open",
                                         caption: RewindReading.caption(session),
-                                        title: session.title ?? String(localized: "Rewind"), usage: app.debugMode ? (session.transcriptionUsage?.displayText ?? String(localized: "Transcription audio: unavailable for this Rewind.")) : nil, detail: session.completionMessages.first ?? session.summary ?? (listening.endingSessionID == session.id ? String(localized: "Sending the last audio…") : session.statusLabel), chevron: true)
+                                        title: session.title ?? String(localized: "Rewind"), usage: app.debugMode ? (session.transcriptionUsage?.displayText ?? String(localized: "Transcription audio: unavailable for this Rewind.")) : nil, detail: session.completionMessages.first ?? (listening.endingSessionID == session.id ? String(localized: "Sending the last audio…") : session.statusLabel), chevron: true)
                                 }.buttonStyle(RowPressStyle()).accessibilityIdentifier("echo.session.\(session.id)")
                             }
                         }.padding(AppSpace.s1).paperSurface()
                     }
-                    if visibleSessions.isEmpty && localRows.isEmpty && model.cursor == nil && !model.loading && model.error == nil {
+                    if listening.local.loaded && listening.local.records.isEmpty && listening.local.automatic.history.isEmpty && !listening.local.automatic.loading && visibleSessions.isEmpty && localRows.isEmpty && model.cursor == nil && !model.loading && model.error == nil {
                         VStack(alignment: .leading, spacing: AppSpace.s3) {
                             Text("A place for your conversations.").font(AppFont.h2)
-                            Text("Start a Rewind. When it ends, find the summary, key points and full transcription here.")
+                            Text("Audio and transcripts are saved on this device.")
                                 .font(AppFont.body).foregroundStyle(InstantStyle.muted)
                         }.padding(.vertical, AppSpace.s6).accessibilityIdentifier("echo.sessions-empty")
                     }
@@ -107,8 +115,12 @@ struct EchoSessionsLibrary<Lead: View>: View {
             }.scrollIndicators(.hidden)
                 .overlay(alignment: .top) { ScrollTopFade() }
                 .accessibilityIdentifier("echo.sessions")
-                .refreshable { await model.refresh() }
+                .refreshable {
+                    await listening.local.automatic.loadHistory()
+                    await model.refresh()
+                }
         }.foregroundStyle(InstantStyle.ink)
+            .modifier(NoteHistoryLoader())
             .primaryPageTask { if !model.loaded { await model.refresh() } }
             // Sessions starting, ending and summarizing arrive as `rewind` notices (contracts/sync.md).
             .syncs([SyncResource.rewind]) { await model.refresh() }
@@ -128,13 +140,14 @@ struct EchoSessionsLibrary<Lead: View>: View {
                     PanelScroll { RewindAudioSetting() }
                 }.swipeToDismiss().primaryPagePresentation()
             }
+            .sheet(item: $selectedDevice) { DeviceRewindDetail(record: $0) }
             .fullScreenCover(item: $selected) { EchoNoteReader(model: listening.notes, id: $0.id).swipeToDismiss().primaryPagePresentation(fullScreen: true) }
     }
 
     private func localRow(_ session: LocalEchoSession, detail: String) -> some View {
         row(icon: "audio-lines",
             caption: [session.startedAt.formatted(date: .abbreviated, time: .shortened), RewindReading.duration(session.startedAt, session.endedAt)].compactMap { $0 }.joined(separator: " · "),
-            title: session.endedAt == nil ? String(localized: "Rewind in progress") : String(localized: "Rewind"),
+            title: session.id == listening.listeningSessionID?.uuidString.lowercased() ? listening.microphone.label : String(localized: "Rewind"),
             detail: detail, chevron: session.endedAt == nil && session.isRegistered)
     }
 
@@ -142,6 +155,7 @@ struct EchoSessionsLibrary<Lead: View>: View {
         guard pageActive, let id = app.rewindNoteToOpen,
               app.rewindAvailable || listening.activeRewind?.ownerID == app.activeOwnerID else { return }
         app.rewindNoteToOpen = nil
+        if let local = listening.local.entry(id), app.rewindAvailable { selectedDevice = local; return }
         guard listening.localSessions.contains(where: { $0.id == id && $0.endedAt == nil && $0.isRegistered }) else { return }
         selected = EchoSelection(id: id)
     }
@@ -171,7 +185,9 @@ extension EchoSession {
         if chaptersIncomplete == true { messages.append(String(localized: "Some chapters couldn't be completed. The available transcription is still shown.")) }
         return messages
     }
-    var isVisibleRewind: Bool { status != "empty" || !completionMessages.isEmpty }
+    var isVisibleRewind: Bool {
+        status != "empty" || !completionMessages.isEmpty || noteId != nil || summary?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
     var emptyTranscriptionText: String { sourceIncomplete || status == "failed" ? String(localized: "No transcription is available yet.") : String(localized: "No speech was detected.") }
     var statusLabel: String {
         if let message = completionMessages.first { return message }
@@ -190,20 +206,6 @@ struct EchoCompletionNotices: View {
     var body: some View {
         ForEach(session.completionMessages, id: \.self) { message in
             Text(message).font(AppFont.ui).foregroundStyle(InstantStyle.attention).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-struct EchoRetry: View {
-    let model: EchoNotesModel
-    let session: EchoSession
-    var body: some View {
-        if session.canRetry == true {
-            VStack(alignment: .leading, spacing: AppSpace.s2) {
-                Button("Try again") { Task { await model.retry(session.id) } }
-                    .buttonStyle(SecondaryButtonStyle()).fixedSize().disabled(model.retrying).accessibilityIdentifier("echo.session.retry")
-                if let error = model.retryError { Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.muted) }
-            }
         }
     }
 }

@@ -25,6 +25,8 @@ targets:
       - path: Resources/AppIcon.icon
         type: file
         buildPhase: resources
+      - path: ../../scripts/client/rewind-asr/Notices
+        buildPhase: resources
       - path: ListeningShared
       - path: EnergyShared
       - path: ShareShared
@@ -62,6 +64,8 @@ targets:
           codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$destination/libImpoONNXRuntime.dylib"
         basedOnDependencyAnalysis: false
     dependencies:REPLACE:
+      - package: RewindASR
+        product: RewindASR
       - package: DGCharts
         product: DGCharts
       - framework: ../../.local/catalyst-agenui/AGenUI.xcframework

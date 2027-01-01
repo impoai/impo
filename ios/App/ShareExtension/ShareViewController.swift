@@ -39,7 +39,6 @@ final class ShareViewController: UIViewController {
         for provider in providers {
             do {
                 if let file = try await copyFile(provider, into: folder, index: files.count) {
-                    guard files.count < SharedInbox.maxFiles else { problem = String(localized: "Impo sends up to eight files at a time. The first eight were sent."); continue }
                     files.append(file)
                 } else if let text = try await loadText(provider), !text.isEmpty, !texts.contains(text) {
                     texts.append(text)
@@ -58,35 +57,26 @@ final class ShareViewController: UIViewController {
         extensionContext?.completeRequest(returningItems: nil)
     }
 
-    /// Photos become JPEG, as the composer's photo picker does; every other file keeps its bytes and type.
-    /// Plain text and links join the draft unless they come as a file.
     private func copyFile(_ provider: NSItemProvider, into folder: URL, index: Int) async throws -> SharedInbox.Item.File? {
         let types = provider.registeredContentTypes
         let suggested = provider.suggestedName.flatMap { $0.isEmpty ? nil : $0 }
         let isFile = types.contains { $0.conforms(to: .fileURL) } || !(suggested.map { ($0 as NSString).pathExtension } ?? "").isEmpty
-        var imageData: Data?
-        let imageType = types.first(where: { $0.conforms(to: .image) })
-        if let imageType {
-            imageData = try? await provider.data(type: imageType)
-            if imageData == nil { imageData = try? await provider.data(type: .image) }
-        }
-        if let image = imageType, let data = imageData, !data.isEmpty {
-            guard data.count <= SharedInbox.maxImageBytes else { throw ShareError(String(localized: "Impo accepts files up to 10 MB.")) }
-            let name = "\(suggested.map { ($0 as NSString).deletingPathExtension } ?? "Photo-\(UUID().uuidString.prefix(8))").\(image.preferredFilenameExtension ?? "jpg")"
-            let target = folder.appendingPathComponent("\(index)-\(name)")
-            try data.write(to: target)
-            return .init(name: name, mediaType: SharedInbox.mediaType(image), path: target.lastPathComponent)
-        }
-        guard let document = types.first(where: { $0.conforms(to: .data) && !$0.conforms(to: .url) && (isFile || !$0.conforms(to: .plainText)) })
+        let audio = types.filter { $0.conforms(to: .audio) }
+        let media = audio.first { $0.preferredMIMEType != nil } ?? audio.first ?? types.first { $0.conforms(to: .image) }
+        guard let document = media ?? types.first(where: { $0.conforms(to: .data) && !$0.conforms(to: .url) && (isFile || !$0.conforms(to: .plainText)) })
         else { return nil }
-        let target = folder.appendingPathComponent("\(index)-file")
-        let copied = try await provider.copyFile(type: document, to: target)
+        guard index < SharedInbox.maxFiles else { throw ShareError(String(localized: "Impo sends up to eight files at a time. The first eight were sent.")) }
+        let target = folder.appendingPathComponent(UUID().uuidString)
+        let copied: String
+        do { copied = try await provider.copyFile(type: document, to: target) }
+        catch let error as ShareError { throw error }
+        catch {
+            guard document.conforms(to: .image), document != .image else { throw error }
+            copied = try await provider.copyFile(type: .image, to: target)
+        }
         var name = (suggested ?? copied).replacingOccurrences(of: "/", with: "-")
         if (name as NSString).pathExtension.isEmpty, let ext = document.preferredFilenameExtension { name += ".\(ext)" }
-        let size = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let mediaType = SharedInbox.mediaType(document, fileName: name)
-        guard size > 0 else { throw CocoaError(.fileReadCorruptFile) }
-        guard size <= SharedInbox.maxBytes || SharedInbox.isVideo(mediaType) || mediaType.lowercased().hasPrefix("image/") && size <= SharedInbox.maxImageBytes else { throw ShareError(String(localized: "Impo accepts files up to 10 MB.")) }
         return .init(name: name, mediaType: mediaType, path: target.lastPathComponent)
     }
 
@@ -137,15 +127,22 @@ private extension NSItemProvider {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<String, Error>) in
             _ = loadFileRepresentation(for: type, openInPlace: false) { url, _, error in
                 if let url {
-                    do { try FileManager.default.copyItem(at: url, to: target); done.resume(returning: url.lastPathComponent) } catch { done.resume(throwing: error) }
+                    do {
+                        let properties = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+                        guard properties.isRegularFile == true, properties.isSymbolicLink != true, let size = properties.fileSize, size > 0 else {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                        guard size <= SharedInbox.maxBytes || type.conforms(to: .movie) || SharedInbox.isVideo(SharedInbox.mediaType(type)) else {
+                            throw ShareError(String(localized: "Impo accepts files up to 200 MB."))
+                        }
+                        try FileManager.default.copyItem(at: url, to: target)
+                        guard try target.resourceValues(forKeys: [.fileSizeKey]).fileSize == size else { throw CocoaError(.fileReadCorruptFile) }
+                        done.resume(returning: url.lastPathComponent)
+                    } catch {
+                        try? FileManager.default.removeItem(at: target)
+                        done.resume(throwing: error)
+                    }
                 } else { done.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
-            }
-        }
-    }
-    @MainActor func data(type: UTType) async throws -> Data? {
-        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Data?, Error>) in
-            _ = loadDataRepresentation(for: type) { data, error in
-                if let error { done.resume(throwing: error) } else { done.resume(returning: data) }
             }
         }
     }

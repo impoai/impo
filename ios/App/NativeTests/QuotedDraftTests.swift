@@ -54,6 +54,18 @@ final class QuotedDraftTests: XCTestCase {
         XCTAssertTrue(augmented.text.contains("\n    13900001111\n"))
     }
 
+    func testBareReplyAddressesBecomeLinksOutsideCodeMathAndExistingLinks() {
+        XCTAssertEqual(ReplyTextLinks.markdown("来源：\n\n- 博客：https://example.com/live/day-1.html\n- **日历：https://example.com/b**。\n\n> （https://example.com/c）"),
+                       "来源：\n\n- 博客：<https://example.com/live/day-1.html>\n- **日历：<https://example.com/b>**。\n\n> （<https://example.com/c>）")
+        XCTAssertEqual(ReplyTextLinks.markdown("| 来源 |\n| --- |\n| 博客：https://example.com/a |"), "| 来源 |\n| --- |\n| 博客：<https://example.com/a> |")
+        XCTAssertEqual(ReplyTextLinks.markdown("见：https://example.com/?a=1&amp;b=2"), "见：<https://example.com/?a=1&b=2>")
+        for source in ["`https://example.com/a`", "```\n：https://example.com/a\n```", "[：https://example.com/a](https://example.com)",
+                       "<https://example.com/a>", "![：https://example.com/a](https://example.com/b.png)", "**见：https://example.com/a**这里",
+                       "：https://example.com/_a_/b", "：https://example.com/a\\_b", "：https://example.com/?$filter=a"] {
+            XCTAssertEqual(ReplyTextLinks.markdown(source), source)
+        }
+    }
+
     func testRemovingTheQuoteKeepsTheText() {
         let quoted = QuotedDraft(replyDraft(quote: "A reply", draft: "my note"))
         XCTAssertEqual(QuotedDraft(quoted.body).quote, nil)

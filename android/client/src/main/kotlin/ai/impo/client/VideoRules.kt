@@ -51,7 +51,7 @@ object VideoSendRules {
     const val MEDIA_TYPE = "video/mp4"
     /** The upload limit of a video after compression, that size included. No length limits a video. */
     const val MAX_FILE_BYTES = 200L * 1024 * 1024
-    const val MAX_OTHER_FILE_BYTES = 10L * 1024 * 1024
+    const val MAX_OTHER_FILE_BYTES = MAX_FILE_BYTES
 
     /** The size a message about the limit shows, in MB (MiB) rounded up to a tenth, so a video over 200 MB never reads as 200 MB. */
     fun megabytes(bytes: Long): Double = kotlin.math.ceil(maxOf(0L, bytes) / 1_048_576.0 * 10) / 10
@@ -63,7 +63,6 @@ object VideoSendRules {
     /** Whether a media type, without parameters and ignoring case, is a video. */
     fun isVideo(mediaType: String): Boolean = mediaType.substringBefore(';').trim().lowercase(Locale.ROOT).startsWith("video/")
 
-    /** The upload limit for a media type: 200 MiB for a video, 10 MiB for anything else. */
     fun maxUploadBytes(mediaType: String): Long = if (isVideo(mediaType)) MAX_FILE_BYTES else MAX_OTHER_FILE_BYTES
 
     /** The size a track shows at: a quarter turn swaps its sides. */

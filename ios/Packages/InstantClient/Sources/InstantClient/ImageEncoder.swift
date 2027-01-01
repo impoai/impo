@@ -13,7 +13,6 @@ public enum ImageEncoder {
         public let height: Int
     }
 
-    /// A photo's send copy: at most 2048 px per side, within the 10 MiB upload limit.
     public static let sendPixels = 2048
     public static let sendBytes = 10 * 1024 * 1024
     /// An image's preview and a Family thumbnail: at most 640 px per side and 1 MiB.

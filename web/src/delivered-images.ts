@@ -1,6 +1,6 @@
 import { record, type DeliveredFile, type Message, type Part } from "./api/types";
 import { parsePreview } from "./image-preview";
-import { isVideoFile, isVideoType, parseVideo, videoRules } from "./video-rules";
+import { isVideoFile, isVideoType, parseVideo, maxFileBytes } from "./video-rules";
 import type { SyncGap } from "./api/message-sync-types";
 
 export function deliveredFileIds(message: Pick<Message, "parts">): string[] {
@@ -94,7 +94,7 @@ function deliveredFiles(message: Pick<Message, "parts">, videos = false): Delive
         typeof data.fileId !== "string" || typeof data.name !== "string" ||
         typeof data.mediaType !== "string" || typeof data.sizeBytes !== "number" ||
         !Number.isSafeInteger(data.sizeBytes) || data.sizeBytes < 0 ||
-        data.sizeBytes > (isVideoType(data.mediaType) ? videoRules.maxVideoBytes : 104_857_600) || seen.has(data.fileId)) return [];
+        data.sizeBytes > (data.fileId.startsWith("upload_") || isVideoType(data.mediaType) ? maxFileBytes : 104_857_600) || seen.has(data.fileId)) return [];
     const preview = parsePreview(data.preview);
     const video = videos && isVideoType(data.mediaType) ? parseVideo(data.video) : undefined;
     const file: DeliveredFile = {

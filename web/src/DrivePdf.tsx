@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, PDFDataRangeTransport, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import workerURL from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { t } from "./i18n/runtime";
 import { ErrorNotice, Loading, VStack } from "./ui";
@@ -15,9 +15,23 @@ export default function DrivePdf({ blob, name }: { blob: Blob; name: string }) {
     let loading: ReturnType<typeof getDocument> | undefined;
     void (async () => {
       try {
-        const data = await blob.arrayBuffer();
-        if (disposed) return;
-        loading = getDocument({ data, useWorkerFetch: false });
+        if (blob.size > 10 * 1024 * 1024) {
+          const range = new PDFDataRangeTransport(blob.size, null, true);
+          range.requestDataRange = (begin, end) => {
+            void blob.slice(begin, end).arrayBuffer().then((bytes) => {
+              if (!disposed) range.onDataRange(begin, new Uint8Array(bytes));
+            }).catch(() => {
+              if (disposed) return;
+              setFailure(true);
+              void loading?.destroy().catch(() => undefined);
+            });
+          };
+          loading = getDocument({ range, rangeChunkSize: 256 * 1024, disableStream: true, disableAutoFetch: true, useWorkerFetch: false });
+        } else {
+          const data = await blob.arrayBuffer();
+          if (disposed) return;
+          loading = getDocument({ data, useWorkerFetch: false });
+        }
         const pdf = await loading.promise;
         const first = await pdf.getPage(1);
         const { width, height } = first.getViewport({ scale: 1 });

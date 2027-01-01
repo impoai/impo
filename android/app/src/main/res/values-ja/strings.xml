@@ -131,7 +131,7 @@
     <string name="app_update_ready">アップデートの準備完了</string>
     <string name="app_when_you_enable_health_in">連携でヘルスケアを有効にすると、Impoはリクエストに答えるために、許可したヘルスケアのカテゴリを読み取れます。リクエストされた要約は、エージェントが使えるようにImpoアカウントに送信されます。Impoがヘルスケアの記録を書き込むことはありません。この連携はいつでもオフにでき、ヘルスコネクトでアクセスを取り消すこともできます。サンプルがない部分は不明として扱われます。</string>
     <string name="app_your_health_data_in_impo">Impoでのヘルスケアデータ</string>
-    <string name="attachment_picker_choose_a_file_up_to">10 MB以下のファイルを選んでください。</string>
+    <string name="attachment_picker_choose_a_file_up_to">200 MB以下のファイルを選んでください。</string>
     <string name="attachment_picker_couldnt_open_that_file_download">そのファイルを開けませんでした。デバイスにダウンロードして、もう一度お試しください。</string>
     <string name="attachment_picker_couldnt_open_that_file_try">そのファイルを開けませんでした。もう一度選択してください。</string>
     <string name="attachment_picker_image_1_s">画像、%1$s</string>
@@ -1967,7 +1967,8 @@
     <string name="settings_your_space">自分のスペース</string>
     <string name="settings_yours_in_every_space_and">すべてのスペースとすべての端末で利用できます。</string>
     <string name="shared_input_couldnt_open_a_shared_file">共有されたファイルを開けませんでした。デバイスにダウンロードして、もう一度共有してください。</string>
-    <string name="shared_input_impo_accepts_files_up_to">Impoで扱えるファイルは10 MBまでです。</string>
+    <string name="shared_input_reading_files">共有ファイルを読み込み中…</string>
+    <string name="shared_input_impo_accepts_files_up_to">Impoで扱えるファイルは200 MBまでです。</string>
     <string name="shared_input_impo_sends_up_to_eight">Impoが一度に送れるファイルは8件までです。最初の8件を送信しました。</string>
     <string name="shared_input_shared_file">共有されたファイル</string>
     <string name="shared_input_there_was_nothing_impo_could">この共有には、Impoが送れる内容がありませんでした。</string>

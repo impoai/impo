@@ -97,8 +97,12 @@ struct CircleScene: Hashable, Identifiable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
-    var name: String { template?.name ?? text("name") }
-    var detail: String { template?.description ?? text("detail") }
+    var name: String {
+        return template?.name ?? text("name")
+    }
+    var detail: String {
+        return template?.description ?? text("detail")
+    }
     var help: String { template.map { $0.help ?? $0.description } ?? text("help") }
     var openers: [String] {
         guard let template else { return (1...3).map { text("opener\($0)") } }
@@ -113,7 +117,7 @@ struct CircleScene: Hashable, Identifiable {
 
     static func isRole(_ personality: String) -> Bool { allCases.contains { $0.role == personality } }
 
-    fileprivate var tone: [Color] {
+    var tone: [Color] {
         let (top, bottom): (UInt32, UInt32) = switch picture?.background {
         case "orange": (0xFFEEDA, 0xFAD0A4)
         case "blue": (0xE2EFFC, 0xB7D4F4)
@@ -156,7 +160,9 @@ struct CircleSceneTile: View {
 
     var body: some View {
         if scene.template != nil, let picture = scene.picture { GroupStickerPicture(picture: picture, size: size) }
-        else { CircleSceneArt(scene: scene, size: size) }
+        else {
+            CircleSceneArt(scene: scene, size: size)
+        }
     }
 }
 
@@ -184,8 +190,9 @@ struct CircleCreateForm: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var draft: GroupCreationDraft
-    var known: [KnownPerson] = []
     @FocusState private var naming: Bool
+    @FocusState private var enteringContact: Bool
+    @State private var choosingCountry = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -195,11 +202,9 @@ struct CircleCreateForm: View {
                 .font(AppFont.ui).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, AppSpace.s2)
             nameCard.padding(.top, AppSpace.s4)
-            if draft.asksWhom {
-                KnownPeoplePicker(people: known, chosen: $draft.people).padding(.top, AppSpace.s5)
-            }
+            invitation.padding(.top, AppSpace.s5)
             VStack(alignment: .leading, spacing: 0) {
-                blankCard.padding(.top, AppSpace.s5)
+                wideCard(.blank).padding(.top, AppSpace.s5)
                 ForEach(CircleScene.Section.all(CircleCatalog.shared.templates)) { section in
                     Text(section.title).font(AppFont.bodySmall.weight(.semibold)).foregroundStyle(InstantStyle.muted)
                         .padding(.horizontal, AppSpace.s1).padding(.top, AppSpace.s6).padding(.bottom, AppSpace.s2)
@@ -212,6 +217,38 @@ struct CircleCreateForm: View {
             .accessibilityElement(children: .contain).accessibilityLabel("Scenes")
         }
         .task(id: model.listeningAuthorizationID) { await CircleCatalog.shared.load(using: model) }
+    }
+
+    private var invitation: some View {
+        VStack(alignment: .leading, spacing: AppSpace.s3) {
+            Text(GroupCreationDraft.inviteRequired).font(AppFont.ui.weight(.medium))
+                .foregroundStyle(InstantStyle.ink).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 0) {
+                if PersonInviteInput.showsCountry(draft.contact), !draft.contact.isEmpty, let country = PhoneNumbers.country(draft.region) {
+                    Button { choosingCountry = true } label: {
+                        HStack(spacing: AppSpace.s1) {
+                            Text(country.flag)
+                            Text(verbatim: "+\(country.dialCode)").monospacedDigit()
+                            ImpoIcon("chevron-down", size: 14)
+                        }.padding(.horizontal, AppSpace.s3).frame(minHeight: 48)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Country: \(country.name), +\(String(country.dialCode))")
+                    Rectangle().fill(InstantStyle.borderStrong).frame(width: 1, height: 24)
+                }
+                TextField("Email or phone number", text: $draft.contact)
+                    .focused($enteringContact).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.done).padding(.horizontal, AppSpace.s3).frame(minHeight: 48)
+                    .accessibilityIdentifier("family.create.contact")
+            }
+            .font(AppFont.body).foregroundStyle(InstantStyle.ink).fieldSurface(focused: enteringContact)
+            .sheet(isPresented: $choosingCountry) { CountryPicker(selected: draft.region) { draft.region = $0 } }
+            if let error = draft.selection(using: model).error, !enteringContact || error == GroupCreationDraft.cannotInviteSelf {
+                Text(error).font(AppFont.meta).foregroundStyle(InstantStyle.destructive)
+            }
+            KnownPeoplePicker(people: draft.choices(using: model), chosen: $draft.people)
+        }
+        .disabled(!draft.invited.isEmpty)
     }
 
     private var nameCard: some View {
@@ -242,7 +279,9 @@ struct CircleCreateForm: View {
                 }
                 .fieldSurface(focused: naming)
                 Group {
-                    if draft.usesSceneName { Text("Leave it empty to use “\(draft.scene.name)”") }
+                    if draft.usesSceneName {
+                        Text("Leave it empty to use “\(draft.scene.name)”")
+                    }
                     else if draft.name == nil { Text(FamilyText.invalidName).foregroundStyle(InstantStyle.destructive) }
                     else { Text("Your own name stays when you change the scene") }
                 }
@@ -252,11 +291,11 @@ struct CircleCreateForm: View {
         .padding(14).paperSurface(cornerRadius: 22)
     }
 
-    private var blankCard: some View {
-        choice(.blank) {
+    private func wideCard(_ scene: CircleScene) -> some View {
+        choice(scene) {
             HStack(spacing: AppSpace.s3) {
-                CircleSceneTile(scene: .blank, size: 46)
-                words(.blank).padding(.trailing, 30)
+                CircleSceneTile(scene: scene, size: 46)
+                words(scene).padding(.trailing, 30)
             }
         } badge: { $0.frame(maxHeight: .infinity, alignment: .center) }
     }
@@ -311,6 +350,7 @@ struct CircleCreateForm: View {
 }
 
 struct CircleCreateDock: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     let draft: GroupCreationDraft
     let busy: Bool
@@ -323,13 +363,17 @@ struct CircleCreateDock: View {
                 Text(draft.name ?? draft.typedName).font(AppFont.rowTitle.weight(.semibold)).foregroundStyle(InstantStyle.ink)
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button(action: create) {
+            Button {
+                create()
+            } label: {
                 if busy { ProgressView().tint(InstantStyle.onForest).accessibilityLabel("Creating…") }
-                else { Text("Create a Circle").lineLimit(1) }
+                else {
+                    Text("Create a Circle").lineLimit(1)
+                }
             }
             .buttonStyle(PrimaryButtonStyle())
             .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
-            .disabled(busy || draft.name == nil)
+            .disabled(busy || draft.name == nil || draft.selection(using: model).people.isEmpty)
             .accessibilityIdentifier("family.create")
         }
         .padding(.leading, 10).padding([.vertical, .trailing], 8)

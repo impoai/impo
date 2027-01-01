@@ -44,21 +44,6 @@ enum InstantStyle {
     /// Something that needs the person, such as a waiting device request.
     static let attention = adaptive(0x975424, 0xF0B689)
     static let record = adaptive(0xB44034, 0xF19C8E)
-    static let voiceInk = adaptive(0x1F2B5C, 0xEDF0FF)
-    static let voiceQuiet = adaptive(0x46538A, 0xB9C3EC)
-    static let voiceVeilTop = adaptive(0xEFF3FF, 0x10142A, lightAlpha: 0.66, darkAlpha: 0.66)
-    static let voiceVeilMiddle = adaptive(0xDCE6FF, 0x161D42, lightAlpha: 0.93, darkAlpha: 0.93)
-    static let voiceVeilBottom = adaptive(0xC3CFFF, 0x2A3680)
-    static let voiceCard = adaptive(0xF8FAFF, 0x1C2450, lightAlpha: 0.88, darkAlpha: 0.88)
-    static let voiceCardEdge = adaptive(0xFFFFFF, 0x8FA4FF, lightAlpha: 0.95, darkAlpha: 0.3)
-    static let voiceCancelCard = adaptive(0xFFF0F1, 0x3A1B2E, lightAlpha: 0.94, darkAlpha: 0.94)
-    static let voiceQuietFill = adaptive(0xFFFFFF, 0x8FA4FF, lightAlpha: 0.72, darkAlpha: 0.2)
-    static let voiceBlue = adaptive(0x3D74FF, 0x86B0FF)
-    static let voiceIndigo = adaptive(0x6A5AF0, 0xA596FF)
-    static let voiceCancel = adaptive(0xD93A52, 0xFF9AA5)
-    static let voiceFill = [Color(red: 0.239, green: 0.455, blue: 1), Color(red: 0.416, green: 0.353, blue: 0.941)]
-    static let voiceCancelFill = [Color(red: 0.941, green: 0.322, blue: 0.373), Color(red: 0.851, green: 0.227, blue: 0.322)]
-    static let onVoiceFill = Color.white
     static let destructive = adaptive(0xA13D32, 0xF4ABA0)
     static let onDestructive = adaptive(0xFFF8F6, 0x371A16)
     /// The switch's unread dot and its menu's counts (contracts/family-everyday.md, The switch's layout).

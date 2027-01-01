@@ -12,7 +12,7 @@ enum ProPaywallReason: String, Identifiable {
     var headline: String {
         switch self {
         case .power: String(localized: "Power mode is part of Impo Pro")
-        case .rewind: String(localized: "Longer Rewinds are part of Impo Pro")
+        case .rewind: String(localized: "Impo Pro")
         case .boost: BoostText.proIncludes
         case .plan: String(localized: "Impo Pro")
         }
@@ -302,10 +302,10 @@ struct ProPaywallView: View {
                 .background(InstantStyle.accentMuted, in: RoundedRectangle(cornerRadius: AppRadii.md, style: .continuous))
             Text(reason.headline).font(AppFont.h2).foregroundStyle(InstantStyle.ink).fixedSize(horizontal: false, vertical: true)
             benefit("sparkles", String(localized: "Power model"), String(localized: "More capable reasoning for every reply, task and Moments post."), highlighted: reason == .power)
-            benefit("rewind", String(localized: "Rewinds up to 8 hours"), String(localized: "Keep a whole morning or a long meeting in one Rewind."), highlighted: reason == .rewind)
+
             benefit("image", String(localized: "Better images"), String(localized: "More detailed pictures when you ask Impo to draw or design something."), highlighted: false)
             benefit("zap", BoostText.boostYourGroups, BoostText.benefitDetail, highlighted: reason == .boost)
-            Text(String(localized: "Free includes images, Balanced mode and Rewinds up to 1 hour."))
+            Text(String(localized: "Free includes images, Balanced mode and on-device Rewind."))
                 .font(AppFont.meta).foregroundStyle(InstantStyle.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

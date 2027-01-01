@@ -22,7 +22,7 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
     private let packets = DispatchGroup()
     private var accepting = false
     private var pendingBuffers = 0
-    private var lastAudioAt = Date()
+    private var lastAudioAt = Date.distantPast
     private var overflowReported = false
     private let store: ListeningStore
     private let update: @Sendable (Update) -> Void
@@ -34,6 +34,9 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
     private var vad: SileroEngine?
     private var writer: ListeningSegmentWriter?
     private var segmenter = ListeningSpeechSegmenter()
+    private var localPosition: Int64 = 0
+    private var localStart: Int64 = 0
+    private var localQuiet = 0
     private var remainder: [Float] = []
     private var expectedInputSample: AVAudioFramePosition?
     private var failed = false
@@ -68,8 +71,8 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
                     guard format.sampleRate > 0, format.channelCount > 0,
                           let converter = AVAudioConverter(from: format, to: ListeningSegmentWriter.format) else { throw ListeningCaptureError.invalidRoute }
                     self.converter = converter
-                    vad = try SileroEngine()
-                    gate.withLock { accepting = true; lastAudioAt = Date() }
+                    if store.onLocalPart == nil { vad = try SileroEngine() }
+                    gate.withLock { accepting = true; lastAudioAt = .distantPast }
                     engine.inputNode.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak self] buffer, time in
                         self?.receive(buffer, time: time)
                     }
@@ -98,6 +101,7 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
     }
 
     private func receive(_ buffer: AVAudioPCMBuffer, time: AVAudioTime) {
+        guard buffer.frameLength > 0 else { return }
         let allowed = gate.withLock { () -> Bool in
             guard accepting else { return false }
             lastAudioAt = Date()
@@ -138,7 +142,7 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
     }
 
     private func process(_ packet: AudioPacket) throws {
-        guard let converter, let vad else { return }
+        guard let converter else { return }
         let processingStart = ProcessInfo.processInfo.systemUptime
         defer {
             energyProcessingSeconds += ProcessInfo.processInfo.systemUptime - processingStart
@@ -167,6 +171,12 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
                 remainder += Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
                 while remainder.count >= 512 {
                     let frame = Array(remainder.prefix(512)); remainder.removeFirst(512)
+                    if store.onLocalPart != nil {
+                        try preserve(frame)
+                        if let levels = meter.consume(frame, foreground: meterForeground) { energyMeterUpdates += 1; update(.meter(levels)) }
+                        continue
+                    }
+                    guard let vad else { throw ListeningCaptureError.conversion }
                     let probability = try frame.withUnsafeBufferPointer { try vad.predict(samples: $0.baseAddress!, count: 512) }
                     energyVADFrames += 1
                     let wasSpeaking = segmenter.isSpeaking
@@ -178,6 +188,45 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
                 }
             }
             if status == .inputRanDry || status == .endOfStream || output.frameLength == 0 { break }
+        }
+    }
+
+    private func preserve(_ samples: [Float]) throws {
+        guard !samples.isEmpty, let writer else { return }
+        let quiet = samples.reduce(Float.zero) { $0 + $1 * $1 } < 0.0001 * Float(samples.count)
+        let speaking = localQuiet < 6_400
+        localQuiet = quiet ? min(localQuiet + samples.count, 16_000) : 0
+        if speaking != (localQuiet < 6_400) { update(.speech(!speaking)) }
+        if localPosition == localStart {
+            try writer.handle(.begin(sample: localPosition, audio: samples, overlap: 0))
+        } else {
+            try writer.handle(.append(samples))
+        }
+        localPosition += Int64(samples.count)
+        let length = localPosition - localStart
+        if length >= 480_000 || (length >= 400_000 && localQuiet >= 6_400) {
+            try writer.handle(.end(sample: localPosition))
+            localStart = localPosition
+            update(.saved)
+        }
+    }
+
+    private func finishLocal() throws {
+        if let converter, writer != nil, let output = AVAudioPCMBuffer(pcmFormat: ListeningSegmentWriter.format, frameCapacity: 2_048) {
+            var error: NSError?
+            repeat {
+                output.frameLength = 0
+                let status = converter.convert(to: output, error: &error) { _, state in
+                    state.pointee = .endOfStream
+                    return nil
+                }
+                if status == .error || output.frameLength == 0 { break }
+                remainder += UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength))
+                if status == .endOfStream { break }
+            } while true
+            try preserve(remainder)
+            try writer?.handle(.end(sample: localPosition))
+            if let error { throw error }
         }
     }
 
@@ -253,6 +302,7 @@ final class ListeningCapture: ListeningCaptureSession, @unchecked Sendable {
                 engine = nil
                 var failure: String?
                 do {
+                    if store.onLocalPart != nil { try finishLocal() }
                     if !remainder.isEmpty, let vad {
                         let probability = try remainder.withUnsafeBufferPointer { try vad.predict(samples: $0.baseAddress!, count: remainder.count) }
                         for event in segmenter.consume(remainder, probability: probability) { try writer?.handle(event) }

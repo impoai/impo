@@ -356,7 +356,17 @@ struct InstantApp: App {
             await listening.sessions.setUsage(model.debugMode)
             await listening.notes.setUsage(model.debugMode)
         }
-        .onChange(of: model.aiConsent) { _, _ in watch.phoneBecameActive() }
+        .onChange(of: model.aiConsent) { _, allowed in
+            if allowed == false {
+                listening.local.automatic.disable()
+                listening.local.withdrawSummaries()
+            }
+            if allowed == true { listening.local.automatic.refresh() }
+            if allowed == true { listening.local.sync() }
+            watch.phoneBecameActive()
+        }
+        .onChange(of: model.rewindAvailable && !model.familyOnly) { _, _ in listening.local.automatic.contextChanged() }
+        .onChange(of: listening.local.automatic.captureGrant) { _, _ in watch.phoneBecameActive() }
         .onChange(of: push.pendingRoute) { _, _ in routePush() }
         .onChange(of: quickActions.pendingType) { _, _ in routeQuickAction() }
         .onChange(of: model.isOnboarded && model.listeningScope != nil && model.rewindAvailable, initial: true) { _, available in
@@ -521,7 +531,7 @@ struct InstantApp: App {
         case .start:
             guard listening.quickActionAvailable, model.rewindAvailable, !listening.isListening, !listening.isStarting else { return }
             model.openGroupPage(tab: .rewind)
-            if listening.canRecord { listening.start(length: RewindQuickAction.length) } else { tasks.route = nil; listening.openStartPage() }
+            if listening.canRecord { listening.start() } else { tasks.route = nil; listening.openStartPage() }
         case .stop:
             guard listening.isListening || listening.isStarting else { return }
             if model.rewindAvailable { model.openGroupPage(tab: .rewind) }

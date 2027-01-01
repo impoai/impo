@@ -221,6 +221,14 @@ public enum FamilyInviteContact: Equatable, Sendable {
     case email(String)
     case phone(String)
     case person(FamilyPerson)
+
+    fileprivate func json(awaitAccount: Bool) -> JSONValue {
+        switch self {
+        case .email(let value): .object(["email": .string(value)])
+        case .phone(let value): awaitAccount ? .object(["phone": .string(value), "awaitAccount": .bool(true)]) : .object(["phone": .string(value)])
+        case .person(let person): .object(["userId": .string(person.userId)])
+        }
+    }
 }
 
 public struct FamilyInvite: Decodable, Equatable, Identifiable, Sendable {
@@ -405,15 +413,17 @@ public struct FamilyCreateInput: Equatable, Sendable {
     }
 
     public let name: String
+    public let initialInvite: FamilyInviteContact
     public let template: Template?
 
-    public init(name: String, template: Template? = nil) {
+    public init(name: String, initialInvite: FamilyInviteContact, template: Template? = nil) {
         self.name = name
+        self.initialInvite = initialInvite
         self.template = template
     }
 
     public var json: JSONValue {
-        var body: [String: JSONValue] = ["name": .string(name)]
+        var body: [String: JSONValue] = ["name": .string(name), "initialInvite": initialInvite.json(awaitAccount: true)]
         if let template {
             var selection: [String: JSONValue] = ["id": .string(template.id)]
             if let instructions = template.instructions { selection["instructions"] = .string(instructions) }
@@ -422,6 +432,11 @@ public struct FamilyCreateInput: Equatable, Sendable {
         }
         return .object(body)
     }
+}
+
+public struct FamilyCreation: Decodable, Sendable {
+    public let family: Family
+    public let initialInvite: FamilyMember?
 }
 
 public extension InstantClient {
@@ -436,12 +451,8 @@ public extension InstantClient {
     func familyState() async throws -> FamilyState {
         try await send("GET", ["family"])
     }
-    func createFamily(name: String) async throws -> Family {
-        try await createFamily(FamilyCreateInput(name: name))
-    }
-    func createFamily(_ input: FamilyCreateInput) async throws -> Family {
-        let response: FamilyResponse = try await owner(nil).send("POST", ["family"], body: input.json)
-        return response.family
+    func createFamily(_ input: FamilyCreateInput) async throws -> FamilyCreation {
+        try await owner(nil).send("POST", ["family"], body: input.json)
     }
     func groupTemplates() async throws -> [GroupTemplate] {
         struct Response: Decodable { let templates: [GroupTemplate] }
@@ -489,11 +500,7 @@ public extension InstantClient {
     }
     func inviteFamilyMember(_ contact: FamilyInviteContact, awaitAccount: Bool = false) async throws -> FamilyMember {
         struct Response: Decodable { let member: FamilyMember }
-        let body: JSONValue = switch contact {
-        case .email(let value): .object(["email": .string(value)])
-        case .phone(let value): awaitAccount ? .object(["phone": .string(value), "awaitAccount": .bool(true)]) : .object(["phone": .string(value)])
-        case .person(let person): .object(["userId": .string(person.userId)])
-        }
+        let body = contact.json(awaitAccount: awaitAccount)
         let response: Response = try await send("POST", ["family", "members"], body: body)
         return response.member
     }

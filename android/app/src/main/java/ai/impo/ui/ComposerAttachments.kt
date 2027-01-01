@@ -50,6 +50,7 @@ internal val UploadFailedNotice get() = appString(R.string.composer_attachment_u
 internal class ComposerAttachments(context: CoroutineContext, val owner: String?) {
     private val job = SupervisorJob(context[Job])
     private val scope = CoroutineScope(context + job)
+    private val sources = mutableMapOf<String, java.io.File>()
     private val uploads = mutableMapOf<String, Job>()
     private val preparations = mutableMapOf<String, Job>()
     private val videoWork = mutableMapOf<String, VideoWork>()
@@ -85,6 +86,7 @@ internal class ComposerAttachments(context: CoroutineContext, val owner: String?
     fun add(draft: FileDraft, upload: suspend (FileDraft) -> UploadedAttachment, thumbnail: (suspend (FileDraft) -> ImageBitmap?)? = null): Boolean {
         if (holds(draft.id)) return false
         if (count >= ComposerAttachmentLimit) { notice = AttachmentLimitNotice; return false }
+        draft.prepared?.let { sources[draft.id] = it.file }
         drafts = drafts + draft
         place(draft.id)
         if (thumbnail != null) scope.launch {
@@ -146,6 +148,7 @@ internal class ComposerAttachments(context: CoroutineContext, val owner: String?
                 ensureActive()
                 if (videos.none { it.id == id }) { draft.prepared?.file?.delete(); return@launch }
                 videos = videos.filterNot { it.id == id }
+                draft.prepared?.let { sources[id] = it.file }
                 drafts = drafts + draft
                 start(id, work.upload)
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -210,7 +213,6 @@ internal class ComposerAttachments(context: CoroutineContext, val owner: String?
         uploads.remove(id)?.cancel()
         preparations.remove(id)?.cancel()
         if (videos.any { it.id == id }) videoWork[id]?.discard?.invoke()
-        drafts.find { it.id == id }?.prepared?.file?.delete()
         files = files.filterNot { it.id == id }
         drafts = drafts.filterNot { it.id == id }
         videos = videos.filterNot { it.id == id }
@@ -258,6 +260,7 @@ internal class ComposerAttachments(context: CoroutineContext, val owner: String?
 
     private fun prune() {
         val present = (files.map { it.id } + drafts.map { it.id } + videos.map { it.id }).toSet()
+        sources.keys.filterNot(present::contains).forEach { sources.remove(it)?.delete() }
         order.retainAll(present + reserved)
         videoWork.keys.filterNot(present::contains).forEach(videoWork::remove)
         uploadProgress.keys.filterNot(present::contains).forEach(uploadProgress::remove)

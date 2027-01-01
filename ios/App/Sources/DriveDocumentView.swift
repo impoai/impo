@@ -559,7 +559,10 @@ struct DriveDocumentView: View {
     private func read(_ url: URL, version: DriveVersion?) async {
         let whole = document.kind == .html, limit = Self.shownCharacters
         let loaded = await Task.detached(priority: .userInitiated) { () -> (text: String, shortened: Bool, hash: String?)? in
-            guard let data = try? Data(contentsOf: url) else { return nil }
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? handle.close() }
+            let count = whole ? 10 * 1024 * 1024 : max(DriveWriting.maximumTextBytes + 1, 4 * (limit + 1))
+            guard let data = try? handle.read(upToCount: count) else { return nil }
             let decoded = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
             guard !whole, decoded.utf16.count > limit else {
                 return (decoded, false, data.count <= DriveWriting.maximumTextBytes ? DriveWriting.hash(decoded) : nil)

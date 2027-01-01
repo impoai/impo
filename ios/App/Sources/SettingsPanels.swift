@@ -213,7 +213,7 @@ struct PlanSettingsView: View {
     private var planText: String {
         guard let plan = personalPlan else { return String(localized: "Your plan applies on every device.") }
         guard plan.isPro else {
-            return String(localized: "Free · Pro adds Power mode, better images and Rewinds up to 8 hours. Your account's plan applies on every device.")
+            return String(localized: "Free · Pro adds Power mode and better images. Your account's plan applies on every device.")
         }
         return PlanBillingProvider(plan).accessDate(plan, locale: locale)
             ?? String(localized: "Your plan applies on every device.")
@@ -450,7 +450,7 @@ struct AboutImpoView: View {
                     Link("Terms of Service", destination: HelpAboutView.termsURL)
                 }
                 panelGroup(String(localized: "Open-source notices")) {
-                    ForEach(["ImpoLicense", "AGenUILicenses", "IconLicenses", "PlaceDataLicenses", "ResponseRenderingLicenses", "StickerLicenses", "ModelMakerNotices"], id: \.self) { name in
+                    ForEach(["ImpoLicense", "AGenUILicenses", "IconLicenses", "PlaceDataLicenses", "ResponseRenderingLicenses", "StickerLicenses", "TinyASRNotices", "ModelMakerNotices"], id: \.self) { name in
                         Button(noticeTitle(name)) {
                             notices = Bundle.main.url(forResource: name, withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? String(localized: "No notices available.")
                         }
@@ -469,6 +469,7 @@ struct AboutImpoView: View {
     private func noticeTitle(_ name: String) -> String {
         switch name {
         case "ImpoLicense": String(localized: "Impo")
+        case "TinyASRNotices": "TinyASR"
         case "AGenUILicenses": "AGenUI"
         case "IconLicenses": String(localized: "Icons")
         case "PlaceDataLicenses": String(localized: "Place data")

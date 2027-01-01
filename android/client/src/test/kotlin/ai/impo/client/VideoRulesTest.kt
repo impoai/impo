@@ -39,15 +39,15 @@ class VideoRulesTest {
         assertEquals(30, VideoSendRules.frameRate(Float.NaN))
     }
 
-    @Test fun onlyTheSizeOfAVideoLimitsItAndOnlyVideosGetTwoHundredMebibytes() {
+    @Test fun allUploadsAllowTwoHundredMebibytes() {
         assertEquals(200.0, VideoSendRules.megabytes(209_715_200), 0.0)
         assertEquals(200.1, VideoSendRules.megabytes(209_715_201), 0.0)
         assertEquals(420_000_000L, VideoSendRules.expectedBytes(210_000_000, .5f))
         assertEquals(210_000_000L, VideoSendRules.expectedBytes(210_000_000, 0f))
         assertEquals(209_715_200L, VideoSendRules.maxUploadBytes("Video/MP4; codecs=avc1"))
-        assertEquals(10_485_760L, VideoSendRules.maxUploadBytes("image/jpeg"))
+        assertEquals(209_715_200L, VideoSendRules.maxUploadBytes("image/jpeg"))
         assertTrue(runCatching { OutgoingAttachment("a", "Video-1.mp4", "video/mp4", 50 * 1024 * 1024) }.isSuccess)
-        assertTrue(runCatching { OutgoingAttachment("a", "big.zip", "application/zip", 50 * 1024 * 1024) }.isFailure)
+        assertTrue(runCatching { OutgoingAttachment("a", "big.zip", "application/zip", 50 * 1024 * 1024) }.isSuccess)
     }
 
     @Test fun durationLabelsAndNames() {

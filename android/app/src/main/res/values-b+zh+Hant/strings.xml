@@ -131,7 +131,7 @@
     <string name="app_update_ready">更新已就緒</string>
     <string name="app_when_you_enable_health_in">在「連結」中啟用健康後，應諾可以讀取你允許的健康資料，以回答你的請求。相關摘要會傳送到你的應諾帳號，供智慧體使用。應諾不會寫入健康記錄。你可以隨時關閉連結，或在健康連結中撤銷許可權。應諾會將缺失的資料視為未知。</string>
     <string name="app_your_health_data_in_impo">你在應諾中的健康資料</string>
-    <string name="attachment_picker_choose_a_file_up_to">請選擇不超過 10 MB 的檔案。</string>
+    <string name="attachment_picker_choose_a_file_up_to">請選擇不超過 200 MB 的檔案。</string>
     <string name="attachment_picker_couldnt_open_that_file_download">無法開啟此檔案。請將它下載到裝置後再試。</string>
     <string name="attachment_picker_couldnt_open_that_file_try">打不開此檔案，請重新選擇。</string>
     <string name="attachment_picker_image_1_s">圖片，%1$s</string>
@@ -1967,7 +1967,8 @@
     <string name="settings_your_space">你的空間</string>
     <string name="settings_yours_in_every_space_and">在每個空間和你的所有裝置上都可以使用。</string>
     <string name="shared_input_couldnt_open_a_shared_file">無法開啟分享的檔案。請先下載到手機，再分享一次。</string>
-    <string name="shared_input_impo_accepts_files_up_to">應諾支援最大 10 MB 的檔案。</string>
+    <string name="shared_input_reading_files">正在讀取分享的檔案…</string>
+    <string name="shared_input_impo_accepts_files_up_to">應諾支援最大 200 MB 的檔案。</string>
     <string name="shared_input_impo_sends_up_to_eight">應諾一次最多傳送 8 個檔案。已傳送前 8 個。</string>
     <string name="shared_input_shared_file">分享的檔案</string>
     <string name="shared_input_there_was_nothing_impo_could">這次分享沒有應諾可以傳送的內容。</string>

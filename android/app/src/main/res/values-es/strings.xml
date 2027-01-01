@@ -131,7 +131,7 @@
     <string name="app_update_ready">Actualización lista</string>
     <string name="app_when_you_enable_health_in">Cuando activas Salud en Conexiones, Impo puede leer las categorías de salud que permitas para responder tus solicitudes. Los resúmenes solicitados se envían a tu cuenta de Impo para que tu agente los use. Impo no escribe registros de salud. Puedes desactivar esta conexión o revocar el acceso en Health Connect en cualquier momento. Las muestras faltantes se tratan como desconocidas.</string>
     <string name="app_your_health_data_in_impo">Tus datos de salud en Impo</string>
-    <string name="attachment_picker_choose_a_file_up_to">Elige un archivo de hasta 10 MB.</string>
+    <string name="attachment_picker_choose_a_file_up_to">Elige un archivo de hasta 200 MB.</string>
     <string name="attachment_picker_couldnt_open_that_file_download">No se pudo abrir ese archivo. Descárgalo en tu dispositivo e intenta de nuevo.</string>
     <string name="attachment_picker_couldnt_open_that_file_try">No se pudo abrir ese archivo. Intenta elegirlo de nuevo.</string>
     <string name="attachment_picker_image_1_s">Imagen, %1$s</string>
@@ -1967,7 +1967,8 @@
     <string name="settings_your_space">Tu espacio</string>
     <string name="settings_yours_in_every_space_and">Es tuyo en todos los espacios y en todos tus dispositivos.</string>
     <string name="shared_input_couldnt_open_a_shared_file">No se pudo abrir un archivo compartido. Descárgalo en tu dispositivo y compártelo de nuevo.</string>
-    <string name="shared_input_impo_accepts_files_up_to">Impo acepta archivos de hasta 10 MB.</string>
+    <string name="shared_input_reading_files">Leyendo archivos compartidos…</string>
+    <string name="shared_input_impo_accepts_files_up_to">Impo acepta archivos de hasta 200 MB.</string>
     <string name="shared_input_impo_sends_up_to_eight">Impo envía hasta ocho archivos a la vez. Se enviaron los primeros ocho.</string>
     <string name="shared_input_shared_file">Archivo compartido</string>
     <string name="shared_input_there_was_nothing_impo_could">Impo no pudo enviar nada de lo que se compartió.</string>

@@ -312,23 +312,28 @@ internal fun driveVersionAuthor(version: DriveVersion, agent: String): String {
         val owner = scope ?: return
         if (uris.isEmpty()) return
         val parentId = folders.lastOrNull()?.id
-        val resolver = context.applicationContext.contentResolver
+        val appContext = context.applicationContext
         notice = null
         coroutines.launch {
             val files = mutableListOf<DriveUploadFile>()
-            for (uri in uris) {
-                try {
-                    val draft = withContext(Dispatchers.IO) { if (photos) readPhotoDraft(resolver, uri) else readDraft(resolver, uri) }
-                    val type = if (!skill) draft.type else {
-                        require(draft.name.endsWith(".md", ignoreCase = true)) { appString(R.string.drive_skills_choose_markdown) }
-                        "text/markdown"
-                    }
-                    files += DriveUploadFile(draft.name, type, draft.bytes)
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { notice = (error as? IllegalArgumentException)?.message ?: appString(R.string.attachment_picker_couldnt_open_that_file_try) }
-            }
-            if (vm.state.value.account?.contextScope != owner) return@launch
-            vm.uploadToDrive(files, parentId, skill)
+            try {
+                for (uri in uris) {
+                    try {
+                        val draft = readDraft(appContext, uri, photos)
+                        if (skill && !draft.name.endsWith(".md", ignoreCase = true)) {
+                            draft.prepared?.file?.delete()
+                            notice = appString(R.string.drive_skills_choose_markdown)
+                            continue
+                        }
+                        val type = if (skill) "text/markdown" else draft.type
+                        files += DriveUploadFile(draft.name, type, draft.bytes, draft.prepared?.file)
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (error: Exception) { notice = (error as? IllegalArgumentException)?.message ?: appString(R.string.attachment_picker_couldnt_open_that_file_try) }
+                }
+                if (vm.state.value.account?.contextScope != owner) return@launch
+                vm.uploadToDrive(files, parentId, skill)
+                files.clear()
+            } finally { files.forEach { it.source?.delete() } }
         }
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(DRIVE_PHOTO_PICKS)) { uris -> read(uris, photos = true) }
@@ -1062,6 +1067,7 @@ internal class DriveOpener {
     DriveDocumentKind.Pdf -> DrivePdf(document.stored)
     DriveDocumentKind.Image -> DriveImage(document.stored)
     DriveDocumentKind.Other -> ExternalDocument(document)
+    DriveDocumentKind.Html -> if (document.file.sizeBytes > 10L * 1024 * 1024) ExternalDocument(document) else DriveText(document)
     else -> DriveText(document)
 }
 
@@ -1096,7 +1102,21 @@ internal class DriveOpener {
     var loaded by remember(document.stored) { mutableStateOf<Pair<String, Boolean>?>(null) }
     var failed by remember(document.stored) { mutableStateOf(false) }
     LaunchedEffect(document.stored) {
-        val read = withContext(Dispatchers.IO) { runCatching { driveShownText(document.stored.readBytes(), whole) }.getOrNull() }
+        val read = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = if (whole) document.stored.readBytes() else document.stored.inputStream().use { stream ->
+                    val prefix = ByteArray(4 * (DRIVE_SHOWN_CHARACTERS + 1))
+                    var offset = 0
+                    while (offset < prefix.size) {
+                        val count = stream.read(prefix, offset, prefix.size - offset)
+                        if (count < 0) break
+                        offset += count
+                    }
+                    prefix.copyOf(offset)
+                }
+                driveShownText(bytes, whole)
+            }.getOrNull()
+        }
         if (read == null) failed = true else loaded = read
     }
     val text = loaded

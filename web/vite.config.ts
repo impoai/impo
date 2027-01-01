@@ -43,6 +43,21 @@ export default defineConfig({
     port: 5178,
     strictPort: true,
     proxy: {
+      ...(process.env.VITE_IMPO_STORY_PREVIEW === "1" ? {
+        "^/__impo_story_preview(?:/voice/[a-f0-9]{64}\\?[-a-zA-Z0-9._~%&=]+)?$": {
+          target: "https://impo-story-internal-26.cctools.workers.dev",
+          changeOrigin: true,
+          followRedirects: false,
+          bypass: req => req.method === (req.url === "/__impo_story_preview" ? "POST" : "GET") ? undefined : false,
+          rewrite: path => path === "/__impo_story_preview" ? "/v1/story" : path.replace("/__impo_story_preview", "/v1"),
+          configure(proxy) {
+            proxy.on("proxyReq", req => {
+              req.removeHeader("cookie");
+              req.removeHeader("referer");
+            });
+          },
+        },
+      } : {}),
       "/api/v1": {
         target: process.env.IMPO_WEB_API_ORIGIN || "https://api.impo.ai",
         changeOrigin: true,

@@ -1,4 +1,5 @@
 import SwiftUI
+import RewindASR
 import InstantClient
 
 struct RewindStartHost: View {
@@ -8,7 +9,7 @@ struct RewindStartHost: View {
     var body: some View {
         ZStack {
             if listening.showStartPage {
-                RewindStartPage(firstTime: !listening.hasConsent, defaults: listening.startDefaults, seeAll: seeAll)
+                RewindStartPage(firstTime: !listening.hasConsent, seeAll: seeAll)
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
             }
         }
@@ -27,22 +28,47 @@ struct RewindMark: View {
     }
 }
 
-struct RewindStartPage: View {
-    @Environment(ListeningModel.self) private var listening
-    @State private var firstTime: Bool
-    @State private var length: TimeInterval
-    @State private var audio: RewindAudioChoice
-    @State private var lengthTouched = false
-    @State private var audioTouched = false
-    @State private var refreshedAudio = false
-    private let seeAll: (() -> Void)?
+struct RewindIndicator: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let state: ListeningModel.Microphone
+    var size: CGFloat = 18
 
-    init(firstTime: Bool, defaults: (length: TimeInterval, audio: RewindAudioChoice), seeAll: (() -> Void)? = nil) {
-        self.seeAll = seeAll
-        _firstTime = State(initialValue: firstTime)
-        _length = State(initialValue: defaults.length)
-        _audio = State(initialValue: defaults.audio)
+    var body: some View {
+        Group {
+            switch state {
+            case .recording:
+                ZStack {
+                    if !reduceMotion {
+                        Circle().fill(InstantStyle.record)
+                            .phaseAnimator([false, true]) { halo, expanded in
+                                halo.scaleEffect(expanded ? 1.55 : 1.05).opacity(expanded ? 0.12 : 0.55)
+                            } animation: { _ in .easeInOut(duration: 1.35) }
+                    }
+                    Circle().fill(InstantStyle.record)
+                        .overlay(Circle().strokeBorder(InstantStyle.paperElevated, lineWidth: 2))
+                }
+            case .preparing, .resuming, .saving:
+                ProgressView().controlSize(.small)
+                    .frame(width: size, height: size).background(InstantStyle.paperElevated, in: Circle())
+            case .paused, .interrupted:
+                ImpoIcon(state == .paused ? "circle-pause" : "circle-alert", size: size)
+                    .foregroundStyle(state == .paused ? InstantStyle.muted : InstantStyle.attention)
+                    .background(InstantStyle.paperElevated, in: Circle())
+            case .idle:
+                EmptyView()
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
+}
+
+struct RewindStartPage: View {
+    @Environment(AppModel.self) private var app
+    @Environment(ListeningModel.self) private var listening
+    let firstTime: Bool
+    var seeAll: (() -> Void)?
 
     private var startTitle: String { firstTime ? String(localized: "Agree and start Rewind") : String(localized: "Start Rewind") }
 
@@ -54,19 +80,23 @@ struct RewindStartPage: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: AppSpace.s5) {
                         if firstTime { introduction }
-                        else if let seeAll {
+                        if let seeAll {
                             Button { close(); seeAll() } label: {
                                 ListRowLabel(icon: "list", title: String(localized: "See all Rewinds"))
                             }.buttonStyle(RowPressStyle()).paperSurface().accessibilityIdentifier("rewind.start.seeAll")
                         }
-                        EchoLengthPicker(length: Binding(get: { length }, set: { length = $0; lengthTouched = true }))
-                        VStack(alignment: .leading, spacing: AppSpace.s3) {
-                            Text("Audio").font(AppFont.meta.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                            RewindAudioOptions(selected: audio, saving: nil, identifier: "rewind.audio") { choice in
-                                audio = choice; audioTouched = true
+                        if let blocker = listening.startBlocker {
+                            VStack(alignment: .leading, spacing: AppSpace.s2) {
+                                Text(blocker).font(AppFont.body)
+                                if listening.local.restoreFailed {
+                                    Button("Retry") { app.configurePersonalRewind(listening) }
+                                        .buttonStyle(SecondaryButtonStyle())
+                                } else if !listening.local.loaded && app.listeningAuthorizationID != nil {
+                                    ProgressView()
+                                }
                             }
-                            Text(RewindAudioText.explanation).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
-                                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("rewind.audio.explanation")
+                        } else {
+                            RewindAudioSetting()
                         }
                         if firstTime {
                             VStack(alignment: .leading, spacing: AppSpace.s1) {
@@ -78,11 +108,12 @@ struct RewindStartPage: View {
                         }
                         VStack(spacing: AppSpace.s2) {
                             Button {
-                                listening.startFromPage(length: length, audio: audio, confirmAudio: !refreshedAudio)
+                                listening.startFromPage()
                             } label: {
                                 ImpoLabel(startTitle, icon: "rewind")
                             }
                             .buttonStyle(PrimaryButtonStyle())
+                            .disabled(listening.startBlocker != nil || listening.isStarting || listening.isListening)
                             .accessibilityLabel(startTitle)
                             .accessibilityIdentifier("listening.agree")
                             Button("Not now", action: close)
@@ -98,14 +129,6 @@ struct RewindStartPage: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("rewind.start")
-        .task {
-            refreshedAudio = await listening.refreshAudioChoice()
-            if !audioTouched { audio = listening.startDefaults.audio }
-        }
-        .onChange(of: listening.isPro) { _, _ in
-            if !listening.allows(length) { length = ListeningModel.freeMaxLength }
-            else if !lengthTouched { length = listening.startDefaults.length }
-        }
     }
 
     private var introduction: some View {
@@ -115,11 +138,6 @@ struct RewindStartPage: View {
                 .accessibilityAddTraits(.isHeader)
             Text("Tap Rewind to start, and tap again to stop. Rewind continues when you lock your iPhone.")
                 .font(AppFont.body).fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: AppSpace.s3) {
-                ImpoIcon("shield-check", size: 20).foregroundStyle(InstantStyle.iconStrong).accessibilityHidden(true)
-                Text("Audio is saved on your iPhone while Rewind is on and syncs to Impo for transcription, then your agent prepares a summary. Open Rewinds to read the summary and full transcription.")
-                    .font(AppFont.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
-            }.padding(AppSpace.s5).frame(maxWidth: .infinity, alignment: .leading).paperSurface()
         }
     }
 
@@ -127,113 +145,53 @@ struct RewindStartPage: View {
 }
 
 struct RewindAudioSetting: View {
+    var showNotes = true
+    @Environment(\.openURL) private var openURL
     @Environment(ListeningModel.self) private var listening
-    @State private var error: String?
+    private var library: RewindLibrary { listening.local }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpace.s3) {
-            Text(RewindAudioText.setting).font(AppFont.rowTitle).accessibilityAddTraits(.isHeader)
-            RewindAudioOptions(selected: listening.audioChoice, saving: listening.savingAudioChoice, identifier: "settings.rewindAudio", choose: save)
-            if let error {
-                Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.destructive).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("settings.rewindAudio.error")
+            Text("On this device").font(AppFont.rowTitle).accessibilityAddTraits(.isHeader)
+            Text("Record until you stop or storage runs low. Audio stays local unless you sync it. Your paired iPhone transcribes Watch recordings offline.")
+                .font(AppFont.bodySmall).fixedSize(horizontal: false, vertical: true)
+            if let engine = library.engine {
+                let size = engine == .tiny && library.model == .install ? TinySpeech.size(library.language) : nil
+                Text(verbatim: [engine.rawValue, size].compactMap { $0 }.joined(separator: " · ")).font(AppFont.meta)
             }
-            Text(RewindAudioText.footnote).font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("settings.rewindAudio.note")
-        }
-        .task { await listening.refreshAudioChoice() }
-    }
-
-    private func save(_ choice: RewindAudioChoice) {
-        guard choice != listening.audioChoice else { return }
-        error = nil
-        Task { if await !listening.saveAudioChoice(choice) { error = RewindCopy.audioChoiceNotSaved } }
-    }
-}
-
-struct RewindAudioOptions: View {
-    let selected: RewindAudioChoice?
-    let saving: RewindAudioChoice?
-    let identifier: String
-    let choose: (RewindAudioChoice) -> Void
-    @ScaledMetric(relativeTo: .body) private var checkSize: CGFloat = 18
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(RewindAudioChoice.allCases, id: \.self) { choice in
-                if choice != RewindAudioChoice.allCases.first { Rectangle().fill(InstantStyle.border).frame(height: 1).accessibilityHidden(true) }
-                Button { choose(choice) } label: {
-                    HStack(spacing: AppSpace.s3) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(RewindAudioText.label(choice)).font(AppFont.rowTitle).foregroundStyle(InstantStyle.ink)
-                            Text(RewindAudioText.detail(choice)).font(AppFont.meta).foregroundStyle(InstantStyle.muted)
-                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        if saving == choice { ProgressView().controlSize(.small) }
-                        else if selected == choice { ImpoIcon("checkmark", size: checkSize).foregroundStyle(InstantStyle.forest).accessibilityHidden(true) }
-                    }.padding(.vertical, AppSpace.s3).frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected == choice ? .isSelected : [])
-                .accessibilityIdentifier("\(identifier).\(choice.rawValue)")
+            if library.languages.isEmpty {
+                Text(RewindSpeech.name(library.language)).font(AppFont.bodySmall)
+            } else {
+                Picker("Speech language", selection: Binding(get: { library.language }, set: { library.select($0) })) {
+                    if !library.languages.contains(library.language) {
+                        Text(RewindSpeech.name(library.language)).tag(library.language)
+                    }
+                    ForEach(library.languages, id: \.self) { language in
+                        Text(RewindSpeech.name(language)).tag(language)
+                    }
+                }.pickerStyle(.menu).disabled(library.loadingModel)
             }
-        }.padding(.horizontal, AppSpace.s5).paperSurface().disabled(saving != nil)
-    }
-}
-
-enum RewindAudioText {
-    static let explanation = String(localized: "Each Rewind becomes a transcript and a note. If you keep the audio, you can play it back with the transcript and jump to any line. You can change this later in Settings.")
-    static let setting = String(localized: "Rewind audio")
-    static let footnote = String(localized: "Applies to new Rewinds. Rewinds you already recorded keep their audio until you delete them or your account.")
-
-    static func label(_ choice: RewindAudioChoice) -> String {
-        switch choice {
-        case .keep: String(localized: "Keep audio")
-        case .delete: String(localized: "Transcript only")
-        }
-    }
-
-    static func detail(_ choice: RewindAudioChoice) -> String {
-        switch choice {
-        case .keep: String(localized: "Play it back with the transcript")
-        case .delete: String(localized: "Audio is deleted once the transcript and note are done")
-        }
-    }
-}
-
-/// The length chosen before a recording. Rewind stops on its own when it passes.
-struct EchoLengthPicker: View {
-    @Environment(ListeningModel.self) private var listening
-    @Binding var length: TimeInterval
-    var body: some View {
-        let lengths = ListeningModel.sessionLengths
-        VStack(alignment: .leading, spacing: AppSpace.s3) {
-            Text("Rewind for").font(AppFont.meta.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            // The same choice as a segmented picker, laid out as the mockup's chips.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: AppSpace.s2) { chips(lengths[...]) }
-                VStack(alignment: .leading, spacing: AppSpace.s2) {
-                    HStack(spacing: AppSpace.s2) { chips(lengths.prefix(2)) }
-                    HStack(spacing: AppSpace.s2) { chips(lengths.dropFirst(2)) }
-                }
-                VStack(alignment: .leading, spacing: AppSpace.s2) { chips(lengths[...]) }
+            Text(library.model.label).font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
+            if library.model == .permission {
+                Button("Allow speech recognition") {
+                    Task { await RewindSpeech.requestPermission(); library.refreshModel() }
+                }.buttonStyle(SecondaryButtonStyle())
+            } else if library.model == .denied {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }.buttonStyle(SecondaryButtonStyle())
+            } else if library.model == .install || library.model == .failed {
+                Button("Install speech model") { library.refreshModel(install: true) }.buttonStyle(SecondaryButtonStyle())
+            } else if library.model == .downloading || library.model == .checking { ProgressView() }
+            if library.engine != .tiny && (library.model == .permission || library.model == .failed)
+                && TinySpeech.supports(library.language) {
+                Button("Install TinyASR") { library.refreshModel(install: true, tiny: true) }
+                    .buttonStyle(SecondaryButtonStyle())
             }
-            .accessibilityElement(children: .contain).accessibilityLabel("Rewind length")
-            .accessibilityIdentifier("listening.length")
-            Text(listening.isPro ? String(localized: "Rewind stops by itself after this long, or earlier when you stop it.") : String(localized: "Rewind stops by itself after an hour, or earlier when you stop it. Impo Pro allows up to 8 hours."))
-                .font(AppFont.meta).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
+            if showNotes { AutomaticNotesSetting() }
         }
-    }
-    private func chips(_ options: ArraySlice<TimeInterval>) -> some View {
-        ForEach(options, id: \.self) { option in
-            Button(listening.lengthChoiceLabel(option)) {
-                if listening.allows(option) { length = option } else { listening.paywallRequested = true }
-            }
-            .buttonStyle(ChoiceChipStyle(selected: length == option))
-            .fixedSize()
-            .accessibilityAddTraits(length == option ? .isSelected : [])
-            .accessibilityIdentifier("listening.length.\(Int(option / 3600))h")
-        }
+        .padding(AppSpace.s4).paperSurface()
+        .onAppear { library.refreshModel() }
     }
 }
 
@@ -248,7 +206,7 @@ struct EchoStopAlert: ViewModifier {
         )) {
             Button("Stop Rewind", role: .destructive) { listening.stop() }.accessibilityIdentifier("listening.stop.confirm")
             Button("Keep going", role: .cancel) {}
-        } message: { Text(listening.activeSyncStatus != nil ? RewindCopy.stopWhileWaiting : String(localized: "Impo finishes the notes from what it heard so far.")) }
+        } message: { Text("Audio and transcripts are saved on this device.") }
     }
 }
 extension View { func echoStopAlert(enabled: Bool = true) -> some View { modifier(EchoStopAlert(enabled: enabled)) } }
@@ -294,7 +252,8 @@ struct FloatingRewind: View {
             GeometryReader { geometry in
                 let size = geometry.size
                 let width = mode.width(in: size, split: split)
-                let anchor = moved(position ?? CGPoint(x: size.width - 8, y: 64), by: .zero, in: size)
+                let top = overGroupList && !split ? StarredGroupsStrip.height + AppSpace.s2 : 64
+                let anchor = moved(position ?? CGPoint(x: size.width - 8, y: top), by: .zero, in: size)
                 let current = moved(anchor, by: drag, in: size)
                 let gesture = DragGesture(coordinateSpace: .named("rewindWindow"))
                     .updating($drag) { value, delta, _ in delta = value.translation }
@@ -319,7 +278,7 @@ struct FloatingRewind: View {
 
     private func compactBar(drag: some Gesture) -> some View {
         HStack(spacing: AppSpace.s2) {
-            Circle().fill(InstantStyle.record).frame(width: 8, height: 8).accessibilityHidden(true)
+            RewindIndicator(state: listening.microphone)
             timer.font(AppFont.scaled(14, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
         }
         .padding(.horizontal, AppSpace.s2)
@@ -328,12 +287,13 @@ struct FloatingRewind: View {
         .gesture(drag.exclusively(before: TapGesture().onEnded { mode = .full }))
         .accessibilityRepresentation {
             Button("Expand Rewind controls") { mode = .full }
-                .accessibilityValue(timer)
+                .accessibilityValue(listening.microphone.label)
                 .accessibilityIdentifier("listening.expand")
         }
     }
 
     private var timer: Text {
+        if listening.microphone != .recording { return Text(listening.microphone.label) }
         if let countdown = listening.activeRewind?.countdown { return Text(timerInterval: countdown, countsDown: true) }
         if let startedAt = listening.startedAt { return Text(startedAt, style: .timer) }
         return Text(verbatim: "0:00")
@@ -350,11 +310,11 @@ struct FloatingRewind: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("listening.open-transcripts")
                 .accessibilityLabel(title)
-                .accessibilityHint("Opens live Rewind notes in Personal")
+                .accessibilityHint("Open Rewind")
                 .accessibilityValue(listening.activeSyncStatus ?? listening.pauseReason ?? listening.activityNotice ?? status)
             if listening.isRecording {
                 Button { listening.pauseRecording() } label: {
-                    ImpoIcon("pause", size: 16).frame(width: 44, height: 44).contentShape(Rectangle())
+                    ImpoIcon("pause", size: 23).frame(width: 44, height: 48).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Pause Rewind").accessibilityIdentifier("listening.pause")
             } else if !starting {
                 Button(listening.isStarting ? String(localized: "Resuming…") : String(localized: "Resume")) { listening.resume() }
@@ -363,7 +323,7 @@ struct FloatingRewind: View {
                     .disabled(listening.isStarting).accessibilityIdentifier("listening.resume")
             }
             Button { mode = .compact } label: {
-                ImpoIcon("chevron-down", size: 16).frame(width: 44, height: 44).contentShape(Rectangle())
+                ImpoIcon("chevron-down", size: 22).frame(width: 44, height: 48).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Minimize Rewind controls").accessibilityIdentifier("listening.minimize")
             Button { listening.confirmingStop = true } label: {
                 ImpoIcon("square", size: 16).frame(width: 44, height: 44)
@@ -374,33 +334,29 @@ struct FloatingRewind: View {
     }
 
     private var starting: Bool { listening.isStarting && listening.pausedAt == nil }
-    private var title: String { listening.isRecording || starting ? String(localized: "Rewind") : String(localized: "Rewind paused") }
+    private var title: String { listening.microphone == .recording ? String(localized: "Rewind") : listening.microphone.label }
     private var status: String {
-        if starting { return String(localized: "Starting…") }
-        if listening.isRecording { return listening.isSpeaking ? String(localized: "Speech detected") : String(localized: "Waiting for speech") }
-        return String(localized: "Microphone paused")
+        guard listening.microphone == .recording else { return listening.microphone.label }
+        return listening.isSpeaking ? String(localized: "Speech detected") : String(localized: "Waiting for speech")
     }
 
     private var recordingLabel: some View {
         HStack(spacing: 6) {
-            ImpoFeature.rewind.image.resizable().scaledToFit().padding(3)
-                .frame(width: 28, height: 28)
-                .background(Color(red: 0xFA / 255, green: 0xF5 / 255, blue: 0xE9 / 255), in: Circle())
-                .accessibilityHidden(true)
+            RewindIndicator(state: listening.microphone, size: 19)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(AppFont.scaled(14, weight: .medium)).lineLimit(2).minimumScaleFactor(0.85)
                 if let syncStatus = listening.activeSyncStatus {
                     Text(syncStatus).lineLimit(2).minimumScaleFactor(0.85)
                         .accessibilityIdentifier("listening.parts-failing")
-                } else if listening.isRecording, let start = listening.startedAt {
+                } else if listening.microphone == .recording, let start = listening.startedAt {
                     Text(start, style: .timer).monospacedDigit()
-                } else {
-                    Text(listening.pauseReason ?? listening.activityNotice ?? status).lineLimit(2).minimumScaleFactor(0.85)
+                } else if let reason = listening.pauseReason ?? listening.activityNotice {
+                    Text(reason).lineLimit(2).minimumScaleFactor(0.85)
                 }
             }
             .font(AppFont.scaled(11))
             .layoutPriority(1)
-            if listening.isRecording, listening.activeSyncStatus == nil {
+            if listening.microphone == .recording, listening.activeSyncStatus == nil {
                 EchoMeterView(meter: listening.meter, isRecording: true, isSpeaking: listening.isSpeaking)
                     .frame(maxWidth: 70).frame(height: 28)
             }
@@ -470,7 +426,7 @@ struct ListeningTimeline: View {
                                 ImpoLabel(place, icon: "mappin.and.ellipse").font(AppFont.meta).foregroundStyle(InstantStyle.muted)
                             }
                             if segment.status == "transcribed" {
-                                Text(segment.transcript.isEmpty ? String(localized: "No speech was detected.") : segment.transcript)
+                                Text(segment.displayTranscript)
                                     .font(AppFont.body).textSelection(.enabled)
                                     .accessibilityIdentifier("listening.transcript")
                             } else {

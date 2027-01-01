@@ -33,6 +33,9 @@ struct MainView: View {
     @State private var layout = IPadLayout.phone
     @State private var invite: FamilyInviteSheet.Presentation?
     @State private var personCard: PersonCardTarget?
+    #if IMPO_STORY_PREVIEW
+    @State private var story: StoryPresentation?
+    #endif
     @State private var startGroupWith: FamilyPerson?
     @State private var showConnections = false
     @State private var composerScope: PrimaryPageScope?
@@ -113,6 +116,15 @@ struct MainView: View {
         .environment(forwarding)
         #if os(iOS) && !targetEnvironment(macCatalyst)
         .modifier(MiniGameChatHost())
+        #endif
+        #if IMPO_STORY_PREVIEW
+        .modifier(StoryTurnAlerts(route: $story, covered: autoReadScreen.covered) { owner, instance in
+            closeComposerInputs()
+            let destination = model.enterGroupChat(owner: owner)
+            resetComposerForScope()
+            showGroupChat(destination, animated: false)
+            story = StoryPresentation(owner: owner, instanceId: instance)
+        })
         #endif
         .onChange(of: model.openFamily, initial: true) { _, open in
             guard open else { return }
@@ -444,6 +456,9 @@ struct MainView: View {
                                            composer = VoiceInput.joined(composer, words)
                                        }),
                       showsMe: !split, revealPendingInvites: revealPendingInvites)
+            #if IMPO_STORY_PREVIEW
+            .environment(\.openStory, openStory)
+            #endif
     }
 
     @discardableResult
@@ -586,6 +601,9 @@ struct MainView: View {
             .gesture(ConversationTapToClose(enabled: true, close: closeComposerInputs))
             .environment(\.mentionMember, model.isFamilyContext && model.groupWorkAccess.allowsWork ? MentionMemberAction(mention: { mention($0) }) : nil)
             .environment(\.personCard, model.isFamilyContext ? PersonCardAction { personCard = PersonCardTarget(person: $0) } : nil)
+            #if IMPO_STORY_PREVIEW
+            .environment(\.openStory, openStory)
+            #endif
             .sheet(item: $personCard, onDismiss: startPendingGroup) { target in
                 PersonCardSheet(person: target.person, presence: model.presence, client: { model.familyClient() }) { startGroupWith = target.person; personCard = nil }
             }
@@ -732,6 +750,14 @@ struct MainView: View {
             tasks.route = nil
             openLiveRewind(showsNote: false)
         } else {
+            guard !model.familyOnly, !listening.isStarting, !listening.showStartPage else { return }
+            tasks.route = nil
+            closeComposerInputs()
+            if model.isFamilyContext {
+                model.switchContext(to: nil)
+                if layout.hasColumns { openGroup() }
+            }
+            model.configurePersonalRewind(listening)
             listening.isPro = model.personalRewindIsPro
             listening.openStartPage()
         }
@@ -826,6 +852,16 @@ struct MainView: View {
         openGroup(tab: first)
     }
 
+    #if IMPO_STORY_PREVIEW
+    private var openStory: StoryOpenAction {
+        StoryOpenAction { owner, instance in
+            guard model.useLiveBackend, model.activeOwnerID == owner else { return }
+            closeComposerInputs()
+            story = StoryPresentation(owner: owner, instanceId: instance)
+        }
+    }
+    #endif
+
     private func groupHeader(split: Bool) -> some View {
         HStack(alignment: .top, spacing: AppSpace.s2) {
             if split { Color.clear.frame(width: 44, height: 44) }
@@ -835,11 +871,19 @@ struct MainView: View {
                 GroupHeaderSubtitle()
             }
             .frame(maxWidth: .infinity, alignment: .center)
-            VStack(spacing: AppSpace.s2) {
-                if model.isFamilyContext { Color.clear.frame(width: 44, height: 1) }
-                else {
-                    CircleButton(symbol: "settings", label: String(localized: "Settings"), action: openGroupDetails)
-                        .accessibilityIdentifier("group.header.settings")
+            VStack(alignment: .trailing, spacing: AppSpace.s2) {
+                HStack(spacing: AppSpace.s2) {
+                    if !model.isFamilyContext {
+                        CircleButton(symbol: "settings", label: String(localized: "Settings"), action: openGroupDetails)
+                            .accessibilityIdentifier("group.header.settings")
+                    }
+                    #if IMPO_STORY_PREVIEW
+                    if let owner = model.activeOwnerID {
+                        StoryDoor { openStory.open(owner, nil) }
+                    }
+                    #else
+                    if model.isFamilyContext { Color.clear.frame(width: 44, height: 1) }
+                    #endif
                 }
                 ChatHeaderSpeechButton(identifier: "group.header.stopReading") { ImpoIcon("volume-2", size: 19) }
             }
@@ -866,10 +910,18 @@ struct MainView: View {
             .accessibilityIdentifier("group.back")
     }
 
+    private var storyPresented: Bool {
+        #if IMPO_STORY_PREVIEW
+        story != nil
+        #else
+        false
+        #endif
+    }
+
     private var autoReadScreen: AutoRead.Screen {
         AutoRead.Screen(foreground: phase == .active,
                         mainChat: tabVisible(.chat),
-                        covered: tasks.route != nil || showCall || liveGadget != nil || livePicks != nil
+                        covered: storyPresented || tasks.route != nil || showCall || liveGadget != nil || livePicks != nil
                             || showConnections || showLinksPrompt || model.paywall != nil || permissions.presentation != nil
                             || listening.showStartPage || model.familyJoin != nil || invite != nil || choosingShareSpace,
                         listening: model.dictation.isActive)
@@ -1257,12 +1309,12 @@ struct MainView: View {
             for file in share.item.files {
                 let url = share.folder.appendingPathComponent(file.path)
                 if VideoSendRules.isVideo(mediaType: file.mediaType) {
-                    if let video = try? VideoWork.adopt(url, name: file.name) { sharedFiles.append(IncomingAttachment(name: file.name, mediaType: file.mediaType, bytes: Data(), video: video)) }
+                    if let video = try? VideoWork.adopt(url, name: file.name) { sharedFiles.append(IncomingAttachment(name: file.name, mediaType: file.mediaType, video: video)) }
                     else { problem = String(localized: "Couldn't open a shared file. Share it to Impo again.") }
                     continue
                 }
-                guard let bytes = try? Data(contentsOf: url) else { problem = String(localized: "Couldn't open a shared file. Share it to Impo again."); continue }
-                sharedFiles.append(IncomingAttachment(name: file.name, mediaType: file.mediaType, bytes: bytes))
+                guard let source = try? LocalAttachment(copying: url, inbox: true) else { problem = String(localized: "Couldn't open a shared file. Share it to Impo again."); continue }
+                sharedFiles.append(IncomingAttachment(name: file.name, mediaType: file.mediaType, original: source))
             }
             problem = share.item.problem ?? problem
             SharedInbox.remove(share.id)

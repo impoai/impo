@@ -3,6 +3,9 @@ import Foundation
 /// One Rewind recording from start to end; its id is also the id of its Note.
 public struct EchoSession: Codable, Equatable, Identifiable, Sendable {
     public let id: String
+    public var transcriptionRoute: String? = nil
+    public var deviceSummary: Bool? = nil
+    public var deviceAudio: Bool? = nil
     public var transcriptionUsage: RewindTranscriptionUsage? = nil
     public let startedAt: String
     public let plannedEndAt: String?

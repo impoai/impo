@@ -91,7 +91,7 @@ test("the composer prepares a picked video before upload and recognises generic 
   assert.equal(needsVideoPreparation({ ...picked, video: description }), false);
 });
 
-test("a prepared video sends its description in the part and may be up to 200 MiB; anything else stays at 10 MiB", () => {
+test("a prepared video sends its description in the part and may be up to 200 MiB like any other file", () => {
   const big = new File([new Uint8Array(20 * 1024 * 1024)], "Video-0f1e2d3c.mp4", { type: "video/mp4" });
   const prepared: Attachment = { id: "a", previewId: "p", file: big, status: "uploading", video: description };
   assert.deepEqual(attachmentPart({ ...prepared, preview: { width: 640, height: 360 } }).data, {
@@ -101,19 +101,19 @@ test("a prepared video sends its description in the part and may be up to 200 Mi
   assert.deepEqual(pendingUpload(prepared), {
     id: "a", previewId: "p", name: "Video-0f1e2d3c.mp4", mediaType: "video/mp4", size: big.size, video: description,
   });
-  assert.throws(() => pendingUpload({ ...prepared, video: undefined }));
+  assert.equal(pendingUpload({ ...prepared, video: undefined }).size, big.size);
   const photo = new File([new Uint8Array(3)], "photo.jpg", { type: "image/jpeg" });
   assert.equal("video" in (attachmentPart({ id: "b", previewId: "q", file: photo, status: "ready" }).data as object), false);
 });
 
-test("a saved command keeps a prepared video upload up to 200 MiB and drops an undescribed large one", () => {
+test("a saved command accepts uploads up to 200 MiB with or without video metadata", () => {
   const command = (upload: Record<string, unknown>): PendingCommand => ({
     path: "/family/main-chat/messages", createdAt: "2026-12-12T10:00:00Z",
     body: { clientMessageId: "intent", text: "", attachmentIds: ["a"] },
     pendingUploads: [{ id: "a", previewId: "p", name: "Video-0f1e2d3c.mp4", mediaType: "video/mp4", size: 60 * 1024 * 1024, ...upload } as never],
   });
   assert.equal(isPendingCommand(command({ video: description })), true);
-  assert.equal(isPendingCommand(command({})), false);
+  assert.equal(isPendingCommand(command({})), true);
   assert.equal(isPendingCommand(command({ video: { durationMs: 0, width: 1, height: 1 } })), false);
   assert.equal(isPendingCommand(command({ video: description, size: 209_715_200 })), true);
   assert.equal(isPendingCommand(command({ video: description, size: 209_715_201 })), false);

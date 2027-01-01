@@ -1,16 +1,66 @@
 import SwiftUI
 import PhotosUI
 import CryptoKit
+import CoreTransferable
 import InstantClient
 import UniformTypeIdentifiers
 import AVFoundation
 import ImageIO
 
+final class LocalAttachment: Sendable, Equatable, Transferable {
+    enum Failure: Error { case tooLarge }
+    let url: URL
+    let bytes: Data
+
+    static func == (lhs: LocalAttachment, rhs: LocalAttachment) -> Bool { lhs === rhs }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            try LocalAttachment(copying: received.file)
+        }
+    }
+
+    init(copying source: URL, inbox: Bool = false) throws {
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+        let properties = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard properties.isRegularFile == true, properties.isSymbolicLink != true, let size = properties.fileSize, size > 0 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard size <= VideoSendRules.maxFileBytes else { throw Failure.tooLarge }
+        let copy = try inbox ? VideoWork.adopt(source) : VideoWork.keep(source)
+        do {
+            let data = try Data(contentsOf: copy, options: .alwaysMapped)
+            guard data.count == size else { throw CocoaError(.fileReadCorruptFile) }
+            url = copy
+            bytes = data
+        } catch {
+            VideoWork.discard(copy)
+            throw error
+        }
+    }
+
+    init(staging data: Data) throws {
+        guard data.count <= VideoSendRules.maxFileBytes else { throw Failure.tooLarge }
+        let copy = try VideoWork.place("image")
+        do {
+            try data.write(to: copy, options: .completeFileProtectionUntilFirstUserAuthentication)
+            bytes = try Data(contentsOf: copy, options: .alwaysMapped)
+            url = copy
+        } catch {
+            VideoWork.discard(copy)
+            throw error
+        }
+    }
+
+    deinit { VideoWork.discard(url) }
+}
+
 /// A file handed to the composer from outside the pickers (Share to Impo, contracts/share-to-impo.md).
 struct IncomingAttachment: Equatable {
     let name: String
     let mediaType: String
-    let bytes: Data
+    var original: LocalAttachment? = nil
     var video: URL? = nil
 }
 
@@ -28,6 +78,8 @@ private struct UploadDraft: Identifiable {
     var loading = false
     var source: URL? = nil
     var prepared: URL? = nil
+    var original: LocalAttachment? = nil
+    var uploadURL: URL? { prepared ?? original?.url }
     var refused = false
     var preparing: Double? = nil
     var interrupted = false
@@ -144,8 +196,7 @@ struct AttachmentPicker<Content: View>: View {
     @State private var pickerOwner: String?
     @State private var selectionJob: Task<Void, Never>?
     @State private var reading = false
-    /// Recent photos being read before they become uploads.
-    @State private var recentJobs = 0
+    @State private var importJobs: [UUID: Task<Void, Never>] = [:]
     @State private var photos: [PhotosPickerItem] = []
     @State private var drafts: [UploadDraft] = []
     @State private var jobs: [String: Task<UploadedAttachment, Error>] = [:]
@@ -192,7 +243,7 @@ struct AttachmentPicker<Content: View>: View {
                 remaining: max(0, 8 - files.count - drafts.count),
                 hasUploads: !drafts.isEmpty,
                 hasFailedUploads: drafts.contains { $0.error != nil },
-                isReading: reading || recentJobs > 0 || drafts.contains { $0.bytes.isEmpty },
+                isReading: reading || !importJobs.isEmpty || drafts.contains { $0.bytes.isEmpty },
                 hasVideoProblem: videoProblem != nil,
                 handoff: handoff,
                 openCamera: openCamera,
@@ -213,7 +264,7 @@ struct AttachmentPicker<Content: View>: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             guard model.listeningScope == pickerOwner else { return }
-            do { for url in try result.get() { importFile(url) } }
+            do { importFiles(try result.get()) }
             catch { notice = String(localized: "Couldn't open that file. Try choosing it again.") }
         }
         .photosPicker(isPresented: $showingPhotos, selection: $photos, maxSelectionCount: max(1, 8 - files.count - drafts.count), matching: .any(of: [.images, .videos]))
@@ -243,7 +294,7 @@ struct AttachmentPicker<Content: View>: View {
         .onAppear { restoreKept(model.listeningScope) }
         .onDisappear {
             if keepsBySpace, let scope = model.listeningScope { keep(scope) } else { discardVideos() }
-            selectionJob?.cancel(); selectionJob = nil; reading = false; unread = []
+            selectionJob?.cancel(); selectionJob = nil; reading = false; cancelImports(); unread = []
             for job in jobs.values { job.cancel() }
             for job in preparing.values { job.cancel() }
             jobs = [:]; preparing = [:]; drafts = []; reserved = []; pruneThumbnails(); syncBlocked()
@@ -261,15 +312,17 @@ struct AttachmentPicker<Content: View>: View {
             for slot in pictures {
                 guard !Task.isCancelled, model.listeningScope == owner else { return }
                 do {
-                    guard let data = try await slot.item.loadTransferable(type: Data.self), let upload = await Self.photoUpload(data)
+                    guard let source = try await slot.item.loadTransferable(type: LocalAttachment.self), let upload = await Self.photoUpload(source.bytes)
                     else { throw InstantClientError.invalidResponse }
                     guard !Task.isCancelled, model.listeningScope == owner else { return }
                     unread.removeAll { $0.id == slot.id }
-                    addPhoto(data, as: upload, id: slot.id)
+                    addPhoto(source, as: upload, id: slot.id)
                 } catch {
                     if !Task.isCancelled, model.listeningScope == owner {
                         unread.removeAll { $0.id == slot.id }
-                        release(slot.id); missing += 1
+                        release(slot.id)
+                        if error is LocalAttachment.Failure { notice = String(localized: "Choose a file up to 200 MB.") }
+                        else { missing += 1 }
                     }
                 }
             }
@@ -428,18 +481,45 @@ struct AttachmentPicker<Content: View>: View {
         order.removeAll { !present.contains($0) && !reserved.contains($0) }
     }
 
-    private func addPhotos(_ count: Int, _ read: @escaping @MainActor () async -> [Data]) {
+    private func readSource(_ work: @escaping @MainActor () async -> Void) {
+        let id = UUID()
+        importJobs[id] = Task { @MainActor in
+            if !Task.isCancelled { await work() }
+            importJobs[id] = nil
+            syncBlocked()
+        }
+        syncBlocked()
+    }
+
+    private func cancelImports() {
+        for job in importJobs.values { job.cancel() }
+        importJobs = [:]
+    }
+
+    private func addPhotos(_ count: Int, _ read: @escaping @MainActor (Int) async -> Data?) {
         guard let owner = model.listeningScope else { return }
-        recentJobs += 1; syncBlocked()
-        Task {
-            defer { if model.listeningScope == owner { recentJobs -= 1; syncBlocked() } }
-            let picked = await read()
-            var uploads: [(Data, ImageEncoder.PhotoUpload)] = []
-            for data in picked { if let upload = await Self.photoUpload(data) { uploads.append((data, upload)) } }
-            guard !Task.isCancelled, model.listeningScope == owner else { return }
-            for (data, upload) in uploads { addPhoto(data, as: upload) }
-            let missing = count - uploads.count
-            if missing > 0 { notice = Self.missingPhotos(missing) }
+        readSource {
+            var missing = 0
+            for index in 0..<count {
+                guard !Task.isCancelled, model.listeningScope == owner else { return }
+                guard let data = await read(index) else { missing += 1; continue }
+                guard data.count <= VideoSendRules.maxFileBytes else {
+                    if !Task.isCancelled, model.listeningScope == owner { notice = String(localized: "Choose a file up to 200 MB.") }
+                    continue
+                }
+                guard let upload = await Self.photoUpload(data) else { missing += 1; continue }
+                guard !Task.isCancelled, model.listeningScope == owner else { return }
+                switch upload {
+                case .sendCopy(let copy): add(name: Self.photoName(nil, fileExtension: "jpg"), mediaType: "image/jpeg", bytes: copy.data)
+                case .original:
+                    do {
+                        let source = try await Task.detached(priority: .userInitiated) { try LocalAttachment(staging: data) }.value
+                        guard !Task.isCancelled, model.listeningScope == owner else { return }
+                        addPhoto(source, as: upload)
+                    } catch { missing += 1 }
+                }
+            }
+            if missing > 0, !Task.isCancelled, model.listeningScope == owner { notice = Self.missingPhotos(missing) }
         }
     }
 
@@ -450,11 +530,9 @@ struct AttachmentPicker<Content: View>: View {
 
     private func addCamera(_ image: UIImage) {
         guard let owner = model.listeningScope else { return }
-        recentJobs += 1; syncBlocked()
-        Task {
-            defer { if model.listeningScope == owner { recentJobs -= 1; syncBlocked() } }
+        readSource {
             let copy = await Task.detached(priority: .userInitiated) { ImageEncoder.sendCopy(of: image) }.value
-            guard model.listeningScope == owner else { return }
+            guard !Task.isCancelled, model.listeningScope == owner else { return }
             guard let copy else { notice = String(localized: "Couldn't use that photo. Take it again."); return }
             add(name: Self.photoName(nil, fileExtension: "jpg"), mediaType: "image/jpeg", bytes: copy.data)
         }
@@ -596,10 +674,10 @@ struct AttachmentPicker<Content: View>: View {
         for draft in drafts { discard(draft) }
     }
 
-    private func addPhoto(_ data: Data, as upload: ImageEncoder.PhotoUpload, id: String = UUID().uuidString.lowercased()) {
+    private func addPhoto(_ source: LocalAttachment, as upload: ImageEncoder.PhotoUpload, id: String = UUID().uuidString.lowercased()) {
         switch upload {
         case .sendCopy(let copy): add(id: id, name: Self.photoName(nil, fileExtension: "jpg"), mediaType: "image/jpeg", bytes: copy.data)
-        case .original(let mediaType, let fileExtension): add(id: id, name: Self.photoName(nil, fileExtension: fileExtension), mediaType: mediaType, bytes: data)
+        case .original(let mediaType, let fileExtension): add(id: id, name: Self.photoName(nil, fileExtension: fileExtension), mediaType: mediaType, bytes: source.bytes, original: source)
         }
     }
 
@@ -612,14 +690,13 @@ struct AttachmentPicker<Content: View>: View {
         for file in shared { if let video = file.video { addVideo(source: video) } }
         let shared = shared.filter { $0.video == nil }
         guard !shared.isEmpty else { return }
-        recentJobs += 1; syncBlocked()
-        Task {
-            defer { if model.listeningScope == owner { recentJobs -= 1; syncBlocked() } }
+        readSource {
             for file in shared {
-                let upload = ComposerThumbnail.isImage(name: file.name, mediaType: file.mediaType) ? await Self.photoUpload(file.bytes) : nil
-                guard model.listeningScope == owner else { return }
+                guard let source = file.original else { continue }
+                let upload = ComposerThumbnail.isImage(name: file.name, mediaType: file.mediaType) ? await Self.photoUpload(source.bytes) : nil
+                guard !Task.isCancelled, model.listeningScope == owner else { return }
                 if case .sendCopy(let copy) = upload { add(name: Self.photoName(file.name, fileExtension: "jpg"), mediaType: "image/jpeg", bytes: copy.data) }
-                else { add(name: file.name, mediaType: file.mediaType, bytes: file.bytes) }
+                else { add(name: file.name, mediaType: file.mediaType, bytes: source.bytes, original: source) }
             }
         }
     }
@@ -638,39 +715,48 @@ struct AttachmentPicker<Content: View>: View {
         }
     }
 
-    private func importFile(_ url: URL) {
-        if VideoSendRules.isVideo(mediaType: SharedInbox.mediaType(fileName: url.lastPathComponent)) {
-            addVideo { _ in
-                try await Task.detached(priority: .userInitiated) {
-                    let access = url.startAccessingSecurityScopedResource()
-                    defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    return try VideoWork.keep(url)
-                }.value
-            }
-            return
-        }
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            let mediaType = SharedInbox.mediaType(fileName: url.lastPathComponent)
-            guard size > 0 else { notice = String(localized: "Couldn't open that file. Download it to your device and try again."); return }
-            guard size <= SharedInbox.maxBytes else {
-                guard ComposerThumbnail.isImage(name: url.lastPathComponent, mediaType: mediaType), size <= SharedInbox.maxImageBytes else {
-                    notice = String(localized: "Choose a file up to 10 MB."); return
-                }
-                let data = try Data(contentsOf: url, options: .mappedIfSafe)
-                addShared([IncomingAttachment(name: url.lastPathComponent, mediaType: mediaType, bytes: data)])
-                return
-            }
-            add(name: url.lastPathComponent, mediaType: mediaType, bytes: try Data(contentsOf: url))
-        } catch { notice = String(localized: "Couldn't open that file. Download it to your device and try again.") }
-    }
-    private func add(id: String = UUID().uuidString.lowercased(), name: String, mediaType: String, bytes: Data) {
-        guard files.count + drafts.count < 8 else { release(id); notice = String(localized: "Attach up to eight files per message."); return }
-        guard !bytes.isEmpty, bytes.count <= VideoSendRules.maxUploadBytes(mediaType: mediaType) else { release(id); notice = String(localized: "Choose a file up to 10 MB."); return }
+    private func importFiles(_ urls: [URL]) {
         guard let scope = model.listeningScope else { return }
-        let draft = UploadDraft(scope: scope, id: id, name: name, mediaType: mediaType, bytes: bytes)
+        let room = max(0, 8 - drafts.count - files.count)
+        let slots = urls.prefix(room).map { ($0, UUID().uuidString.lowercased()) }
+        order += slots.map { $0.1 }
+        reserved.formUnion(slots.map { $0.1 })
+        readSource {
+            var problem: String?
+            for (url, id) in slots {
+                guard !Task.isCancelled, model.listeningScope == scope, reserved.contains(id) else { return }
+                let mediaType = SharedInbox.mediaType(fileName: url.lastPathComponent)
+                if VideoSendRules.isVideo(mediaType: mediaType) {
+                    addVideo(id: id) { _ in
+                        try await Task.detached(priority: .userInitiated) {
+                            let access = url.startAccessingSecurityScopedResource()
+                            defer { if access { url.stopAccessingSecurityScopedResource() } }
+                            return try VideoWork.keep(url)
+                        }.value
+                    }
+                    continue
+                }
+                do {
+                    let source = try await Task.detached(priority: .userInitiated) { try LocalAttachment(copying: url) }.value
+                    guard !Task.isCancelled, model.listeningScope == scope, reserved.contains(id) else { return }
+                    add(id: id, name: url.lastPathComponent, mediaType: mediaType, bytes: source.bytes, original: source)
+                } catch {
+                    guard !Task.isCancelled, model.listeningScope == scope, reserved.contains(id) else { return }
+                    release(id)
+                    problem = error is LocalAttachment.Failure ? String(localized: "Choose a file up to 200 MB.")
+                        : String(localized: "Couldn't open that file. Download it to your device and try again.")
+                }
+            }
+            if urls.count > room { notice = String(localized: "Attach up to eight files per message.") }
+            else if let problem { notice = problem }
+        }
+    }
+
+    private func add(id: String = UUID().uuidString.lowercased(), name: String, mediaType: String, bytes: Data, original: LocalAttachment? = nil) {
+        guard files.count + drafts.count < 8 else { release(id); notice = String(localized: "Attach up to eight files per message."); return }
+        guard !bytes.isEmpty, bytes.count <= VideoSendRules.maxFileBytes else { release(id); notice = String(localized: "Choose a file up to 200 MB."); return }
+        guard let scope = model.listeningScope else { return }
+        let draft = UploadDraft(scope: scope, id: id, name: name, mediaType: mediaType, bytes: bytes, original: original)
         drafts.append(draft)
         if !order.contains(id) { order.append(id) }
         makeThumbnail(draft); upload(draft)
@@ -680,11 +766,11 @@ struct AttachmentPicker<Content: View>: View {
         if !draft.bytes.isEmpty { upload(draft) } else if draft.source != nil { prepare(draft) } else { read(draft) }
     }
     private func syncBlocked() {
-        blocked = reading || recentJobs > 0 || !drafts.isEmpty
+        blocked = reading || !importJobs.isEmpty || !drafts.isEmpty
         ScreenAwake.hold(screenHold, drafts.contains { $0.preparing != nil })
     }
     private func reset(keepingFiles: Bool = false) {
-        selectionJob?.cancel(); selectionJob = nil; reading = false; recentJobs = 0; pickerOwner = nil; unread = []
+        selectionJob?.cancel(); selectionJob = nil; reading = false; cancelImports(); pickerOwner = nil; unread = []
         for job in jobs.values { job.cancel() }
         if !keepingFiles { discardVideos() }
         for job in preparing.values { job.cancel() }
@@ -719,12 +805,12 @@ struct AttachmentPicker<Content: View>: View {
         syncBlocked()
     }
     private func handoff(_ send: ([ComposerUpload]) -> Bool) {
-        guard !reading, recentJobs == 0, !drafts.contains(where: { $0.bytes.isEmpty }) else { return }
+        guard !reading, importJobs.isEmpty, !drafts.contains(where: { $0.bytes.isEmpty }) else { return }
         let pending = ComposerThumbnail.ordered(drafts, id: \.id, by: order)
-            .map { ComposerUpload(scope: $0.scope, file: $0.file, bytes: $0.bytes, source: $0.prepared, job: jobs[$0.id]) }
+            .map { ComposerUpload(scope: $0.scope, file: $0.file, bytes: $0.bytes, source: $0.uploadURL, job: jobs[$0.id]) }
         guard send(pending) else { return }
         for item in pending { jobs[item.file.id] = nil }
-        for draft in drafts where draft.prepared != nil {
+        for draft in drafts where draft.uploadURL != nil {
             let job = pending.first { $0.file.id == draft.id }?.job
             Task { _ = await job?.result; discard(draft) }
         }
@@ -737,12 +823,12 @@ struct AttachmentPicker<Content: View>: View {
         notice = nil; syncBlocked()
         let progress = draft.isVideo ? TransferProgress() : nil
         let job = Task<UploadedAttachment, Error> {
-            let background = draft.isVideo ? VideoBackgroundWork("Video upload") : nil
+            let background = draft.uploadURL != nil ? VideoBackgroundWork("Attachment upload") : nil
             defer { background?.end() }
             return try await draft.file.upload(draft.bytes, using: client, check: {
                 try Task.checkCancellation()
                 guard model.listeningAuthorizationID == auth else { throw CancellationError() }
-            }, keep: model.uploadCache(scope: owner), poster: draft.poster, source: draft.prepared, progress: progress)
+            }, keep: model.uploadCache(scope: owner), poster: draft.poster, source: draft.uploadURL, progress: progress)
         }
         jobs[draft.id] = job
         if let progress { watchUpload(draft.id, progress: progress, owner: owner) }
@@ -766,6 +852,8 @@ extension ChatUpload {
                            keep: UploadKeep? = nil,
                            purpose: String? = nil, poster: ImageEncoder.Encoded? = nil, source: URL? = nil,
                            progress: TransferProgress? = nil) async throws -> UploadedAttachment {
+        let limit = purpose == "drive" ? DriveRules.maximumBytes : VideoSendRules.maxFileBytes
+        guard (1...limit).contains(bytes.count) else { throw InstantClientError.invalidResponse }
         let isImage = ComposerThumbnail.isImage(name: name, mediaType: mediaType)
         let video = VideoSendRules.isVideo(mediaType: mediaType) ? self.video : nil
         let preview: ImageEncoder.Encoded?
@@ -781,13 +869,13 @@ extension ChatUpload {
         } else { checksum = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }
         let ticket = try await client.prepareAttachment(id: id, name: name, mediaType: mediaType, sizeBytes: bytes.count, sha256: checksum, purpose: purpose)
         try check()
-        try await AttachmentObjectUpload.put(ticket, bytes, progress: progress)
+        try await AttachmentObjectUpload.put(ticket, bytes, source: source, progress: progress)
         try await previewReady
         try check()
         let file = try await client.completeAttachment(id, preview: preview.map { (id: previewID, width: $0.width, height: $0.height) }, video: video)
-        guard file.id == id, file.status == "ready" else { throw InstantClientError.invalidResponse }
+        guard file.id == id, file.status == "ready", file.sizeBytes == bytes.count else { throw InstantClientError.invalidResponse }
         try check()
-        keep?(bytes, file, preview, video == nil ? nil : source)
+        keep?(bytes, file, preview, source)
         return file
     }
 
@@ -818,7 +906,7 @@ struct AttachmentActions {
     let openCamera: () -> Void
     let openPhotos: () -> Void
     let openFiles: () -> Void
-    let addPhotos: (_ count: Int, _ read: @escaping @MainActor () async -> [Data]) -> Void
+    let addPhotos: (_ count: Int, _ read: @escaping @MainActor (Int) async -> Data?) -> Void
 }
 
 /// The system camera for one photo; nil when the person cancels.
@@ -865,12 +953,13 @@ struct CameraCapture: UIViewControllerRepresentable {
 enum AttachmentObjectUpload {
     /// `expensive: false` waits for Wi-Fi: on a cellular or constrained network the request fails at once
     /// (URLError.networkUnavailableReason).
-    static func put(_ ticket: AttachmentUploadTicket, _ bytes: Data, expensive: Bool = true, progress: TransferProgress? = nil) async throws {
+    static func put(_ ticket: AttachmentUploadTicket, _ bytes: Data, source: URL? = nil, expensive: Bool = true, progress: TransferProgress? = nil) async throws {
         if ticket.status == "uploaded" || ticket.status == "ready" { return }
         guard ticket.status == "upload", let url = ticket.url, url.scheme == "https", let headers = ticket.headers else { throw InstantClientError.invalidResponse }
         var request = URLRequest(url: url); request.httpMethod = "PUT"; request.timeoutInterval = 120
         for (name, value) in headers {
             guard !["authorization", "cookie", "proxy-authorization", "host"].contains(name.lowercased()) else { throw InstantClientError.invalidResponse }
+            if name.lowercased() == "content-length", Int(value) != bytes.count { throw InstantClientError.invalidResponse }
             request.setValue(value, forHTTPHeaderField: name)
         }
         let config = URLSessionConfiguration.ephemeral
@@ -878,7 +967,13 @@ enum AttachmentObjectUpload {
         config.allowsExpensiveNetworkAccess = expensive; config.allowsConstrainedNetworkAccess = expensive
         let session = URLSession(configuration: config, delegate: UploadRedirectBlocker(progress: progress), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let (_, response) = try await session.impoUpload(for: request, from: bytes, template: "/attachment-uploads/{id}")
+        let response: URLResponse
+        if let source {
+            guard try source.resourceValues(forKeys: [.fileSizeKey]).fileSize == bytes.count else { throw InstantClientError.invalidResponse }
+            response = try await session.impoUpload(for: request, fromFile: source, template: "/attachment-uploads/{id}").1
+        } else {
+            response = try await session.impoUpload(for: request, from: bytes, template: "/attachment-uploads/{id}").1
+        }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw InstantClientError.invalidResponse }
         progress?.set(1)
     }

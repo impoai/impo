@@ -131,7 +131,7 @@
     <string name="app_update_ready">更新已就绪</string>
     <string name="app_when_you_enable_health_in">在「连接」中启用健康后，应诺可以读取你允许的健康数据，以回答你的请求。相关摘要会发送到你的应诺账户，供智能体使用。应诺不会写入健康记录。你可以随时关闭连接，或在健康连接中撤销权限。应诺会将缺失的数据视为未知。</string>
     <string name="app_your_health_data_in_impo">你在应诺中的健康数据</string>
-    <string name="attachment_picker_choose_a_file_up_to">请选择不超过 10 MB 的文件。</string>
+    <string name="attachment_picker_choose_a_file_up_to">请选择不超过 200 MB 的文件。</string>
     <string name="attachment_picker_couldnt_open_that_file_download">无法打开此文件。请将它下载到设备后再试。</string>
     <string name="attachment_picker_couldnt_open_that_file_try">打不开此文件，请重新选择。</string>
     <string name="attachment_picker_image_1_s">图片，%1$s</string>
@@ -1967,7 +1967,8 @@
     <string name="settings_your_space">你的空间</string>
     <string name="settings_yours_in_every_space_and">在每个空间和你的所有设备上都可以使用。</string>
     <string name="shared_input_couldnt_open_a_shared_file">无法打开共享的文件。请先下载到手机，再分享一次。</string>
-    <string name="shared_input_impo_accepts_files_up_to">应诺支持最大 10 MB 的文件。</string>
+    <string name="shared_input_reading_files">正在读取分享的文件…</string>
+    <string name="shared_input_impo_accepts_files_up_to">应诺支持最大 200 MB 的文件。</string>
     <string name="shared_input_impo_sends_up_to_eight">应诺一次最多发送 8 个文件。已发送前 8 个。</string>
     <string name="shared_input_shared_file">分享的文件</string>
     <string name="shared_input_there_was_nothing_impo_could">这次分享没有应诺可以发送的内容。</string>

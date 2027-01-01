@@ -131,7 +131,7 @@
     <string name="app_update_ready">업데이트 준비 완료</string>
     <string name="app_when_you_enable_health_in">연결에서 건강을 켜면, Impo가 내 요청에 답하기 위해 허용한 건강 항목을 읽을 수 있어요. 요청한 요약은 에이전트가 사용하도록 내 Impo 계정으로 전송돼요. Impo는 건강 기록을 쓰지 않아요. 언제든 이 연결을 끄거나 헬스 커넥트에서 접근 권한을 해제할 수 있어요. 없는 샘플은 알 수 없는 값으로 처리해요.</string>
     <string name="app_your_health_data_in_impo">Impo의 내 건강 데이터</string>
-    <string name="attachment_picker_choose_a_file_up_to">10MB 이하의 파일을 선택하세요.</string>
+    <string name="attachment_picker_choose_a_file_up_to">200MB 이하의 파일을 선택하세요.</string>
     <string name="attachment_picker_couldnt_open_that_file_download">파일을 열지 못했어요. 기기에 다운로드한 후 다시 시도해 주세요.</string>
     <string name="attachment_picker_couldnt_open_that_file_try">파일을 열지 못했어요. 다시 선택해 보세요.</string>
     <string name="attachment_picker_image_1_s">이미지, %1$s</string>
@@ -1967,7 +1967,8 @@
     <string name="settings_your_space">내 공간</string>
     <string name="settings_yours_in_every_space_and">모든 공간과 모든 기기에서 내 것으로 유지돼요.</string>
     <string name="shared_input_couldnt_open_a_shared_file">공유된 파일을 열지 못했어요. 기기에 다운로드한 다음 다시 공유하세요.</string>
-    <string name="shared_input_impo_accepts_files_up_to">Impo는 최대 10MB 파일을 받을 수 있어요.</string>
+    <string name="shared_input_reading_files">공유 파일 읽는 중…</string>
+    <string name="shared_input_impo_accepts_files_up_to">Impo는 최대 200MB 파일을 받을 수 있어요.</string>
     <string name="shared_input_impo_sends_up_to_eight">Impo는 한 번에 최대 8개의 파일을 보낼 수 있어요. 처음 8개를 보냈어요.</string>
     <string name="shared_input_shared_file">공유된 파일</string>
     <string name="shared_input_there_was_nothing_impo_could">이 공유에는 Impo가 보낼 수 있는 내용이 없었어요.</string>

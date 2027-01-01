@@ -13,7 +13,6 @@ object ImageUploadRules {
     const val SEND_PIXELS = 2048
     /** The send copy's JPEG quality. */
     const val SEND_QUALITY = 80
-    /** The send copy's largest size: the attachment limit. */
     const val SEND_BYTES = 10 * 1024 * 1024
     /** A preview's longer side at most, and its largest size. */
     const val PREVIEW_PIXELS = ImagePreview.MAX_PIXELS

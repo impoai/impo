@@ -472,10 +472,14 @@ struct MemoriesView: View {
         EchoSessionsLibrary {
             if model.rewindAvailable || listening.isListening {
                 Button { listening.toggle() } label: {
-                    ImpoLabel(listening.isStarting ? String(localized: "Cancel") : listening.isListening ? String(localized: "Stop Rewind") : String(localized: "Start Rewind"),
-                              icon: listening.isStarting ? "x" : listening.isListening ? "square" : "rewind")
+                    if listening.isStarting && !listening.isListening {
+                        HStack { ProgressView(); Text("Starting…") }
+                    } else {
+                        ImpoLabel(listening.isListening ? String(localized: "Stop Rewind") : String(localized: "Start Rewind"),
+                                  icon: listening.isListening ? "square" : "rewind")
+                    }
                 }.buttonStyle(PrimaryButtonStyle())
-                    .accessibilityLabel(listening.isStarting ? String(localized: "Cancel microphone setup") : listening.isListening ? String(localized: "Stop Rewind") : String(localized: "Start Rewind"))
+                    .disabled(listening.isStarting && !listening.isListening)
                     .accessibilityIdentifier("memories.listening.toggle")
             }
         }

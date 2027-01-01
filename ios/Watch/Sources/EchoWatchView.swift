@@ -8,12 +8,11 @@ struct EchoWatchView: View {
     @State private var showingEnergy = false
     @State private var confirmingStop = false
     @State private var stopRecordingID: String?
-    @State private var showingLengths = false
+    @State private var discarding: String?
     @State private var conversation: ConversationRoute?
     @State private var list: WatchConversationList?
     @State private var listCredential: WatchCredential?
     @State private var listFailed = false
-    private let lengths: [TimeInterval] = [3600, 7200, 10800, 28800]
 
     private struct ConversationRoute: Hashable {
         let conversation: WatchConversation
@@ -93,25 +92,30 @@ struct EchoWatchView: View {
                         .accessibilityIdentifier("watch.rewind.message")
                 }
                 if let active = session.active { activeControls(active) }
-                mainChat
-                if session.aiAllowed || session.active != nil { askButton }
-                if session.active == nil {
-                    if session.aiAllowed {
-                        Button { showingLengths.toggle() } label: {
-                            HStack {
-                                Label { Text("Rewind") } icon: { FeatureMark(feature: .rewind, size: 26) }
-                                Spacer()
-                                Image(systemName: showingLengths ? "chevron.up" : "chevron.down")
-                                    .font(.caption2).accessibilityHidden(true)
-                            }
+                if let status = session.handoffStatus {
+                    Text(status).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                if let removed = session.removedOnPhone {
+                    Button("Deleted on iPhone", role: .destructive) { discarding = removed }
+                        .confirmationDialog("Delete the remaining audio from this watch?", isPresented: Binding(
+                            get: { discarding != nil }, set: { if !$0 { discarding = nil } }), presenting: discarding) { id in
+                            Button("Delete", role: .destructive) { session.discardRemoved(id) }
+                            Button("Cancel", role: .cancel) {}
                         }
-                        .accessibilityIdentifier("watch.rewind")
-                        if showingLengths { rewindLengths }
-                    } else {
-                        Text(WatchSessionModel.aiOffMessage).font(.footnote).multilineTextAlignment(.center)
-                            .accessibilityIdentifier("watch.ai-off")
+                }
+                if session.active == nil {
+                    Button { session.start(length: 0) } label: {
+                        Label { Text(session.busy ? "Starting…" : "Start Rewind") } icon: { FeatureMark(feature: .rewind, size: 26) }
+                    }.primaryActionShortcut(true).disabled(session.busy).accessibilityIdentifier("watch.rewind")
+                    Text("Records here. Your paired iPhone saves and transcribes the audio.")
+                        .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    if session.automaticGrant != nil {
+                        Text("Automatic notes on. Manage text sync on iPhone.")
+                            .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                 }
+                mainChat
+                if session.aiAllowed || session.active != nil { askButton }
                 recentConversations
                 if let status = session.accountStatus, status != session.message {
                     Text(status).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -131,17 +135,14 @@ struct EchoWatchView: View {
             WatchWaveform().frame(height: 64).frame(maxWidth: .infinity)
         }
         VStack(spacing: 0) {
-            Text(timerInterval: active.startedAt...active.plannedEndAt, countsDown: true)
-                .font(.system(size: 20, weight: .medium, design: .rounded)).monospacedDigit()
-                .frame(maxWidth: .infinity, alignment: .center)
-                .multilineTextAlignment(.center)
-                .accessibilityLabel("Time remaining").accessibilityIdentifier("watch.rewind.remaining")
-            if session.partsFailing {
-                Text(RewindCopy.partsFailing).font(.caption2).foregroundStyle(.orange).multilineTextAlignment(.center)
-                    .accessibilityIdentifier("watch.rewind.failing")
-            } else {
-                Text("left · stops \(active.plannedEndAt.formatted(date: .omitted, time: .shortened))").font(.caption2).foregroundStyle(.secondary)
+            Group {
+                if active.plannedEndAt == .distantFuture { Text(active.startedAt, style: .timer) }
+                else { Text(timerInterval: active.startedAt...active.plannedEndAt, countsDown: true) }
             }
+            .font(.system(size: 20, weight: .medium, design: .rounded)).monospacedDigit()
+            .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityIdentifier("watch.rewind.remaining")
+            if session.pause == nil { Text("Recording").font(.caption2).foregroundStyle(.secondary) }
         }
         if session.pause != nil {
             Button { session.resume() } label: { Label("Resume", systemImage: "mic.fill").frame(maxWidth: .infinity) }
@@ -153,12 +154,6 @@ struct EchoWatchView: View {
             confirmingStop = true
         } label: { Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity) }
             .accessibilityIdentifier("watch.stop")
-        if !active.parts.isEmpty, !session.partsFailing {
-            Text(active.pendingParts == 0
-                 ? String(localized: "\(active.uploadedParts) parts uploaded")
-                 : String(localized: "\(active.uploadedParts.formatted()) of \(active.parts.count) parts uploaded"))
-                .font(.caption2).foregroundStyle(.secondary)
-        }
     }
 
     private var meterVisible: Bool { session.active != nil && session.pause == nil && scenePhase == .active && !dimmed && conversation == nil }
@@ -218,24 +213,6 @@ struct EchoWatchView: View {
             guard !Task.isCancelled, credential == session.conversationCredential else { return }
             session.conversationError(error, for: credential)
             listFailed = true
-        }
-    }
-
-    @ViewBuilder private var rewindLengths: some View {
-        Text(session.busy ? "Starting…" : "Start a Rewind on this watch. It uploads while it records.")
-            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        ForEach(lengths.filter { session.isPro || $0 <= WatchSessionModel.freeMaxLength }, id: \.self) { length in
-            Button { session.start(length: length) } label: {
-                Label {
-                    Text("\(Int(length / 3600)) hours")
-                } icon: { FeatureMark(feature: .rewind, size: 26) }
-                .frame(maxWidth: .infinity)
-            }
-            .primaryActionShortcut(length == lengths[0])
-            .disabled(session.busy).accessibilityIdentifier("watch.length.\(Int(length / 3600))h")
-        }
-        if !session.isPro {
-            Text("Longer Rewinds come with Impo Pro on iPhone.").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
     }
 

@@ -60,9 +60,9 @@ final class RewindAudioPlayer {
 
     var canSeek: Bool { phase == .ready && !timeline.isEmpty }
 
-    func open(times: [RewindParagraphTime], recording: @escaping @MainActor () -> Bool, load: @escaping Loader) {
+    func open(times: [RewindParagraphTime], autoplay: Bool = false, recording: @escaping @MainActor () -> Bool, load: @escaping Loader) {
         self.times = times; self.recording = recording; self.load = load
-        if phase == .idle { begin(nil, autoplay: false) }
+        if phase == .idle { begin(autoplay ? .elapsed(0) : nil, autoplay: autoplay) }
     }
 
     func update(times: [RewindParagraphTime]) {

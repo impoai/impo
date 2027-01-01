@@ -128,3 +128,77 @@ public struct EchoNoteSource: Codable, Equatable, Identifiable, Sendable {
     public let endedAt: String
     public let timePrecision: String
 }
+
+private struct EchoExclusions {
+    let ids: Set<String>
+
+    func allows(_ references: [String]) -> Bool {
+        !references.isEmpty && ids.isDisjoint(with: references)
+    }
+
+    func items(_ source: [EchoNoteItem]) -> [EchoNoteItem] {
+        source.compactMap { item in
+            guard allows(item.sourceIds) else { return nil }
+            return EchoNoteItem(lead: item.lead, text: item.text, sourceIds: item.sourceIds,
+                                children: items(item.subitems))
+        }
+    }
+
+    func chapters(_ source: [EchoNoteChapter]) -> [EchoNoteChapter] {
+        source.compactMap { chapter in
+            let kept = chapter.items.compactMap { item -> EchoNoteChapterItem? in
+                guard allows(item.sourceIds) else { return nil }
+                return EchoNoteChapterItem(lead: item.lead, text: item.text, sourceIds: item.sourceIds,
+                    children: items(item.children ?? []), startedAt: item.startedAt, endedAt: item.endedAt)
+            }
+            guard !kept.isEmpty else { return nil }
+            return EchoNoteChapter(heading: chapter.heading, startedAt: chapter.startedAt, endedAt: chapter.endedAt, items: kept)
+        }
+    }
+
+    func section(_ section: EchoNoteSection) -> EchoNoteSection? {
+        let bullets = items(section.bulletItems)
+        let table = section.table.flatMap { table -> EchoNoteTable? in
+            let rows = table.rows.filter { row in row.allSatisfy { $0.text.isEmpty || allows($0.sourceIds) } }
+            return rows.isEmpty ? nil : EchoNoteTable(columns: table.columns, rows: rows)
+        }
+        guard !bullets.isEmpty || table != nil else { return nil }
+        return EchoNoteSection(heading: section.heading, kind: section.kind, items: bullets, table: table)
+    }
+}
+
+public extension EchoNote {
+    func readable(excluding ids: Set<String> = []) -> EchoNote {
+        let excluded = ids.union((sources ?? []).filter(\.excludedFromMemory).map(\.id))
+        guard !excluded.isEmpty else { return self }
+        let filter = EchoExclusions(ids: excluded)
+        let visible = document.map { document in
+            EchoNoteDocument(title: document.title, overview: document.overview.filter { filter.allows($0.sourceIds) },
+                highlights: filter.items(document.highlightItems), chapters: filter.chapters(document.chapterItems),
+                sections: document.sections.compactMap(filter.section))
+        }
+        return EchoNote(id: id, sessionId: sessionId, status: status, title: title, summary: nil, startedAt: startedAt,
+            endedAt: endedAt, updatedAt: updatedAt, document: visible, sources: sources?.filter { !excluded.contains($0.id) })
+    }
+}
+
+public extension EchoSession {
+    var excludedSourceIDs: Set<String> {
+        Set(((transcription ?? []) + (live?.transcription ?? [])).filter(\.excludedFromMemory).map(\.id))
+    }
+
+    func readable(excluding ids: Set<String>) -> EchoSession {
+        let excluded = ids.union(excludedSourceIDs)
+        guard !excluded.isEmpty else { return self }
+        var result = self
+        result.summary = nil
+        result.audioAvailable = false
+        result.transcription = transcription?.filter { !excluded.contains($0.id) }
+        if let live {
+            result.live = EchoSessionLive(chapters: EchoExclusions(ids: excluded).chapters(live.chapters),
+                transcription: live.transcription.filter { !excluded.contains($0.id) },
+                coveredUntil: live.coveredUntil, watermark: live.watermark)
+        }
+        return result
+    }
+}

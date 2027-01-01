@@ -55,6 +55,27 @@ public enum MessageLinks {
         return links
     }
 
+    private static let replyAddress = try! NSRegularExpression(
+        pattern: "^https?://(?:[\\w\\-]+\\.)+([\\w\\-]+)(?::[0-9]{1,5})?([/?#].*)?$", options: .caseInsensitive)
+
+    /// The complete bare `http` and `https` addresses in a run of an agent reply's text (contracts/reply-parts.md, Bare
+    /// web addresses). `joined` says that other inline content follows the run directly.
+    public static func replyAddresses(_ text: String, joined: Bool = false) -> [MessageLink] {
+        guard text.contains("://") else { return [] }
+        let units = Array(text.utf16)
+        return find(text).filter { link in
+            guard link.kind == .url, let address = replyAddress.firstMatch(
+                in: link.text, range: NSRange(location: 0, length: link.text.utf16.count)) else { return false }
+            let complete = isAlnum(units[link.end - 1])
+            guard link.end < units.count else { return complete || !joined }
+            let next = units[link.end]
+            if next == 92 || next == 123 { return false }
+            guard next > 127, let letter = Unicode.Scalar(next), CharacterSet.alphanumerics.contains(letter) else { return true }
+            let domain = (link.text as NSString).substring(with: address.range(at: 1)).lowercased()
+            return next >= 0x2E80 && complete && (address.range(at: 2).location != NSNotFound || topLevelDomains.contains(domain))
+        }
+    }
+
     private static func trimmedEnd(_ units: [UInt16], _ start: Int, _ end: Int) -> Int {
         var end = end
         func count(_ c: UInt16) -> Int { units[start..<end].filter { $0 == c }.count }

@@ -32,15 +32,15 @@ test("video bitrate is 2 Mbps or the lower source rate, never under 250 kbps; fr
   assert.deepEqual([videoRules.audioBitrate, videoRules.audioChannels, videoRules.audioSampleRate], [128_000, 2, 44_100]);
 });
 
-test("a video of any length can be sent up to 200 MiB; other files stay at 10 MiB", () => {
+test("all file types share the 200 MiB limit", () => {
   assert.equal(videoMegabytes(209_715_200), 200);
   assert.equal(videoMegabytes(209_715_201), 200.1);
   assert.equal(expectedVideoBytes(210_000_000, 0.5), 420_000_000);
   assert.equal(expectedVideoBytes(210_000_000, 0), 210_000_000);
   assert.equal(maxUploadBytes("video/mp4"), 209_715_200);
   assert.equal(maxUploadBytes("VIDEO/QuickTime; codecs=hvc1"), 209_715_200);
-  assert.equal(maxUploadBytes("image/jpeg"), 10 * 1024 * 1024);
-  assert.equal(maxUploadBytes(""), 10 * 1024 * 1024);
+  assert.equal(maxUploadBytes("image/jpeg"), 200 * 1024 * 1024);
+  assert.equal(maxUploadBytes(""), 200 * 1024 * 1024);
   assert.equal(isVideoType("video/mp4"), true);
   assert.equal(isVideoType("application/mp4"), false);
   assert.equal(isVideoType(undefined), false);

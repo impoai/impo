@@ -813,6 +813,12 @@ public struct InstantClient: Sendable {
 
     /// `purpose: "familyPhoto"` stages a Family photo: nobody else sees it until an album publishes it (contracts/attachments.md).
     public func prepareAttachment(id: String, name: String, mediaType: String, sizeBytes: Int, sha256: String, purpose: String? = nil) async throws -> AttachmentUploadTicket {
+        let limit = switch purpose {
+        case "preview": ImageEncoder.previewBytes
+        case "familyPhoto" where !mediaType.lowercased().hasPrefix("image/"): ImageEncoder.sendBytes
+        default: VideoSendRules.maxFileBytes
+        }
+        guard (1...limit).contains(sizeBytes) else { throw InstantClientError.invalidResponse }
         var body: [String: JSONValue] = [
             "id": .string(id), "name": .string(name), "mediaType": .string(mediaType), "sizeBytes": .number(Double(sizeBytes)), "sha256": .string(sha256),
         ]
@@ -1207,7 +1213,7 @@ public struct InstantClient: Sendable {
 
     public func downloadFile(_ file: DeliveredFile, into directory: URL, publish: DownloadPublisher?,
                              validateAccount: @Sendable () async throws -> Void) async throws -> URL {
-        guard (0...(file.isVideo ? VideoSendRules.maxFileBytes : 104_857_600)).contains(file.sizeBytes) else { throw InstantClientError.invalidResponse }
+        guard (0...(file.isVideo || file.fileId.hasPrefix("upload_") ? VideoSendRules.maxFileBytes : 104_857_600)).contains(file.sizeBytes) else { throw InstantClientError.invalidResponse }
         return try await download(fileId: file.fileId, name: file.localName, sizeBytes: file.sizeBytes, into: directory, publish: publish, validateAccount: validateAccount)
     }
 
@@ -1340,7 +1346,7 @@ public struct InstantClient: Sendable {
         guard let requestURL = components.url else { throw InstantClientError.invalidResponse }
         var request = URLRequest(url: requestURL)
         request.httpMethod = method
-        request.timeoutInterval = path.prefix(2) == ["connectors", "custom"] ? 160 : path.first == "attachments" && path.last == "complete" ? 75 : 15
+        request.timeoutInterval = path.prefix(2) == ["connectors", "custom"] ? 160 : path.first == "attachments" && path.last == "complete" ? 610 : 15
         let token = try await tokenProvider.token()
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

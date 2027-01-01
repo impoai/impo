@@ -140,6 +140,9 @@ struct PersonMessage<Extras: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    #if IMPO_STORY_PREVIEW
+    @Environment(\.openStory) private var openStory
+    #endif
     #endif
     @State private var handle = MarkdownMessageHandle()
     @Environment(\.deliveryFailure) private var failure
@@ -174,14 +177,15 @@ struct PersonMessage<Extras: View>: View {
             }
         } else {
             #if os(iOS) && !targetEnvironment(macCatalyst)
-            let shares = toymixLinks
-            if gameLinks && !message.bodyUnavailable && (message.miniGameMessage?.link != nil && model.familyChatActive || !shares.isEmpty) {
-                let games = toymixGames(shares)
-                gameBody(shares)
-                    .task(id: ToymixWatch(games: games, active: scenePhase == .active, account: model.accountScope)) {
-                        if scenePhase == .active { await model.miniGameChat.cards.watch(games, in: model) }
-                    }
-            } else { textBody }
+            #if IMPO_STORY_PREVIEW
+            if let openStory, let owner = model.activeOwnerID, let invitation = StoryInvitation(message: message) {
+                gameCard(StoryTicket(invitation: invitation, own: message.isOwn) {
+                    openStory.open(owner, invitation.instanceId)
+                }.deliveryMark(.mark(message.delivery, failure: failure)))
+            } else { linkBody }
+            #else
+            linkBody
+            #endif
             #else
             textBody
             #endif
@@ -189,6 +193,17 @@ struct PersonMessage<Extras: View>: View {
     }
 
     #if os(iOS) && !targetEnvironment(macCatalyst)
+    @ViewBuilder private var linkBody: some View {
+        let shares = toymixLinks
+        if gameLinks && !message.bodyUnavailable && (message.miniGameMessage?.link != nil && model.familyChatActive || !shares.isEmpty) {
+            let games = toymixGames(shares)
+            gameBody(shares)
+                .task(id: ToymixWatch(games: games, active: scenePhase == .active, account: model.accountScope)) {
+                    if scenePhase == .active { await model.miniGameChat.cards.watch(games, in: model) }
+                }
+        } else { textBody }
+    }
+
     private var toymixLinks: [ToymixLink] {
         guard gameLinks, message.role == "user", message.status == "completed", (message.sequence ?? 0) > 0,
               !message.bodyUnavailable, message.miniGameMessage == nil, message.gadget == nil, message.call == nil,
@@ -226,7 +241,7 @@ struct PersonMessage<Extras: View>: View {
         } else { textBody }
     }
 
-    @ViewBuilder private func gameCard(_ button: MiniGameMessageButton) -> some View {
+    @ViewBuilder private func gameCard(_ button: some View) -> some View {
         let card = MessageActionSurface(text: { message.actionText }, reply: reply, askAgent: askAgent,
                                         delete: delete, spacing: spacing) {
             button

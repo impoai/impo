@@ -138,6 +138,10 @@ struct ListeningBatchStore {
 
     func uploadManifest(_ batch: StoredListeningBatch) throws -> Data {
         let data = try Data(contentsOf: payloadURL(batch.batchId))
+        return try Self.uploadManifest(data)
+    }
+
+    static func uploadManifest(_ data: Data) throws -> Data {
         guard var value = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let original = value["items"] as? [[String: Any]] else { throw InstantClientError.invalidResponse }
         value["items"] = try original.map { item in

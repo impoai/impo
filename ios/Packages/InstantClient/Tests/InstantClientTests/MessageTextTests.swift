@@ -25,6 +25,16 @@ final class MessageTextTests: XCTestCase {
         }
     }
 
+    func testEveryReplyAddressCase() throws {
+        let cases = try root()["replyAddresses"] as! [[String: Any]]
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            XCTAssertEqual(MessageLinks.replyAddresses(item["text"] as! String).map(\.text), item["links"] as! [String], item["name"] as! String)
+        }
+        XCTAssertTrue(MessageLinks.replyAddresses("https://example.com/", joined: true).isEmpty)
+        XCTAssertEqual(MessageLinks.replyAddresses("https://example.com/a", joined: true).count, 1)
+    }
+
     func testEveryQuoteCase() throws {
         for item in try root()["quotes"] as! [[String: Any]] {
             let split = MessageQuote(item["text"] as! String)

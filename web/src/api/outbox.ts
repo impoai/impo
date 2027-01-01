@@ -6,7 +6,7 @@ import { clearConversationCaches } from "./conversation-cache";
 import { clearDownloads } from "./download-cache";
 import { clearDriveWriting } from "./drive-writing-store";
 import { driveFilePartType, readDriveFileReference } from "../drive-chat";
-import { parseVideo, videoRules, type AttachmentVideo } from "../video-rules";
+import { parseVideo, maxFileBytes, type AttachmentVideo } from "../video-rules";
 import { readVoiceClip, voicePartType } from "../voice-message";
 import { forgetDictations, voiceRecordings } from "../voice-recordings";
 import { forgetHeardVoices } from "../voice-heard";
@@ -49,8 +49,8 @@ export function isPendingCommand(value: unknown): value is PendingCommand {
     (row.pendingUploads === undefined || Array.isArray(row.pendingUploads) && row.pendingUploads.length <= 8 &&
       row.pendingUploads.every((upload) => upload && typeof upload.id === "string" && typeof upload.previewId === "string" &&
         typeof upload.name === "string" && typeof upload.mediaType === "string" &&
-        Number.isSafeInteger(upload.size) && upload.size > 0 &&
-        (upload.video === undefined ? upload.size <= videoRules.maxOtherBytes : !!parseVideo(upload.video) && upload.size <= videoRules.maxVideoBytes) &&
+        Number.isSafeInteger(upload.size) && upload.size > 0 && upload.size <= maxFileBytes &&
+        (upload.video === undefined || !!parseVideo(upload.video)) &&
         Array.isArray(row.body?.attachmentIds) && row.body.attachmentIds.includes(upload.id))) &&
     (row.voice === undefined || !!row.voice && typeof row.voice.id === "string" && !!row.voice.id) &&
     (row.replacesFileRefusal === undefined || typeof row.replacesFileRefusal === "string") &&

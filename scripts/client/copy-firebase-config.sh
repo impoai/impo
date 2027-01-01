@@ -1,10 +1,18 @@
 #!/bin/sh
 set -eu
 
-source="$SRCROOT/Firebase/$PRODUCT_BUNDLE_IDENTIFIER/GoogleService-Info.plist"
+if [ "$PRODUCT_BUNDLE_IDENTIFIER" = ai.impo ]; then
+  source="$SRCROOT/Resources/GoogleService-Info.plist"
+else
+  source="$SRCROOT/Firebase/$PRODUCT_BUNDLE_IDENTIFIER/GoogleService-Info.plist"
+fi
 target="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/GoogleService-Info.plist"
 if [ ! -f "$source" ]; then
   rm -f "$target"
+  if [ "$PRODUCT_BUNDLE_IDENTIFIER" = ai.impo ] && [ "${CONFIGURATION:-}" = Release ]; then
+    echo "error: The Impo app needs Resources/GoogleService-Info.plist for release."
+    exit 1
+  fi
   [ "${CONFIGURATION:-}" != Release ] || echo "warning: $PRODUCT_BUNDLE_IDENTIFIER has no $source, so this build of it reports no crashes."
   exit 0
 fi

@@ -42,43 +42,43 @@
         }
       }
     },
-    "Impo accepts files up to 10 MB.": {
+    "Impo accepts files up to 200 MB.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impo accepts files up to 10 MB."
+            "value": "Impo accepts files up to 200 MB."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应诺支持最大 10 MB 的文件。"
+            "value": "应诺支持最大 200 MB 的文件。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "應諾支援最大 10 MB 的檔案。"
+            "value": "應諾支援最大 200 MB 的檔案。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impoで扱えるファイルは10 MBまでです。"
+            "value": "Impoで扱えるファイルは200 MBまでです。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impo는 최대 10MB 파일을 받을 수 있어요."
+            "value": "Impo는 최대 200MB 파일을 받을 수 있어요."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impo acepta archivos de hasta 10 MB."
+            "value": "Impo acepta archivos de hasta 200 MB."
           }
         }
       }

@@ -2682,9 +2682,11 @@ final class AppModel {
 
     func configurePersonalRewind(_ listening: ListeningModel) {
         let authorizationID = listeningAuthorizationID
+        listening.local.aiConsent = { [weak self] in self?.aiConsent }
+        listening.local.personalNotesAllowed = { [weak self] in self?.rewindAvailable == true && self?.familyOnly == false }
         listening.configure(scope: accountScope, client: accountClient(), authorizationID: authorizationID,
             isCurrent: { [weak self] in authorizationID != nil && self?.listeningAuthorizationID == authorizationID },
-            canStart: { [weak self] in self?.familyOnly == false && self?.aiConsent != false })
+            canStart: { [weak self] in self?.familyOnly == false && self?.rewindAvailable == true })
     }
 
     func listeningClient() -> InstantClient? { accountClient()?.owner(activeOwnerID) }

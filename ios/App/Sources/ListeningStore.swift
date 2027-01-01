@@ -11,11 +11,14 @@ struct PendingRecording: Codable, Identifiable, Equatable {
     var ready: Bool
     var overlapSeconds: Double? = nil
     var listeningSessionId: String? = nil
+    var watchSequence: Int? = nil
+    var checksum: String? = nil
     var locations: [EchoLocationSpan]? = nil
 }
 
 struct ListeningStore {
     let directory: URL
+    var onLocalPart: (@Sendable (PendingRecording) -> Void)?
     var sessionId: String? = nil
 
     init(scope: String, root: URL? = nil) throws {

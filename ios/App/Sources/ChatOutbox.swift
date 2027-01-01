@@ -351,7 +351,7 @@ final class ChatOutbox {
                         else {
                             let url = messageDirectory(scope: scope, id: entry.id).appendingPathComponent(attachment.id)
                             guard UUID(uuidString: attachment.id) != nil, FileManager.default.fileExists(atPath: url.path) else { throw MissingChatUpload() }
-                            uploaded = try await attachment.upload(Data(contentsOf: url, options: .mappedIfSafe), using: client, check: checkEntry, keep: keep, source: url)
+                            uploaded = try await attachment.upload(Data(contentsOf: url, options: .alwaysMapped), using: client, check: checkEntry, keep: keep, source: url)
                         }
                         try checkEntry()
                         entry.files[position] = .ready(uploaded)

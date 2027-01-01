@@ -7,6 +7,7 @@ import { downloadRevision, keptDownload, outgoingUpload, rememberDownload } from
 
 type FileReference = { fileId: string; sizeBytes?: number };
 const desktopImages = () => window.impoDesktop as (Partial<DesktopChatImages> | undefined);
+const desktopImageBytes = 100 * 1024 * 1024;
 
 const loads = new WeakMap<ImpoClient, SharedWork<Blob>>();
 
@@ -82,7 +83,10 @@ export async function copyDeliveredImage(original: Promise<Blob>) {
       image.close();
     }
   });
-  if (desktop?.copyChatImage) return desktop.copyChatImage(await (await png).arrayBuffer());
+  if (desktop?.copyChatImage) {
+    const image = await png;
+    if (image.size <= desktopImageBytes) return desktop.copyChatImage(await image.arrayBuffer());
+  }
   try {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
   } catch (error) {
@@ -94,7 +98,8 @@ export async function copyDeliveredImage(original: Promise<Blob>) {
 export async function shareDeliveredImage(blob: Blob, name: string, mediaType = blob.type) {
   const desktop = desktopImages();
   const type = blob.type.startsWith("image/") ? blob.type : mediaType;
-  if (desktop?.shareChatImage && type.startsWith("image/")) return desktop.shareChatImage({ bytes: await blob.arrayBuffer(), name, mediaType: type });
+  if (desktop?.shareChatImage && type.startsWith("image/") && blob.size <= desktopImageBytes)
+    return desktop.shareChatImage({ bytes: await blob.arrayBuffer(), name, mediaType: type });
   const file = new File([blob], name, { type });
   if (navigator.share && navigator.canShare?.({ files: [file] })) {
     try {
@@ -110,6 +115,6 @@ export async function shareDeliveredImage(blob: Blob, name: string, mediaType = 
 
 export function canShareDeliveredImage(blob: Blob, name: string, mediaType = blob.type) {
   const type = blob.type.startsWith("image/") ? blob.type : mediaType;
-  return !!(desktopImages()?.shareChatImage && type.startsWith("image/")) ||
+  return !!(desktopImages()?.shareChatImage && type.startsWith("image/") && blob.size <= desktopImageBytes) ||
     (typeof navigator.share === "function" && !!navigator.canShare?.({ files: [new File([blob], name, { type })] }));
 }

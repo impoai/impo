@@ -159,9 +159,11 @@ final class FamilyTests: XCTestCase {
         XCTAssertEqual(FamilyProtocol.requests.last?.owner, familyID, "A Family read names the Family it is for")
 
         FamilyProtocol.respond(#"{"family":\#(family)}"#, status: 201)
-        let created = try await api.createFamily(name: "The Smiths")
+        let result = try await api.createFamily(FamilyCreateInput(name: "The Smiths", initialInvite: .email("bob@example.com")))
+        let created = result.family
+        XCTAssertNil(result.initialInvite)
         XCTAssertEqual(FamilyProtocol.requests.last?.method, "POST")
-        XCTAssertEqual(FamilyProtocol.requests.last?.body, ["name": "The Smiths"])
+        XCTAssertEqual(FamilyProtocol.requests.last?.body, ["name": "The Smiths", "initialInvite": ["email": "bob@example.com"]])
         XCTAssertTrue(created.isFamilyOwner)
         XCTAssertFalse(created.sharesLocation, "A missing sharing preference is off")
         let sharing = try JSONDecoder().decode(Family.self, from: Data((String(family.dropLast()) + #","sharesLocation":true}"#).utf8))

@@ -106,7 +106,7 @@ struct FamilySettingsView: View {
                 VStack(alignment: .leading, spacing: AppSpace.s5) {
                     if recovery {
                         ForEach(model.stranded) { strandedRow($0) }
-                    } else if creating {
+                    } else if creating || creation.created != nil {
                         createForm
                     } else if embedded, let owner = model.activeOwnerID {
                         groupInfo(owner)
@@ -435,7 +435,7 @@ struct FamilySettingsView: View {
 
     private var createForm: some View {
         VStack(alignment: .leading, spacing: AppSpace.s4) {
-            CircleCreateForm(draft: $creation, known: family.knownPeople)
+            CircleCreateForm(draft: $creation)
                 .disabled(model.listeningAuthorizationID == nil)
             if !creating { createDock }
             if family.family != nil && !creating {
@@ -450,13 +450,13 @@ struct FamilySettingsView: View {
 
     private var createDock: some View {
         VStack(spacing: AppSpace.s2) {
-            if !creatingBusy, let error = creation.created == nil ? family.actionError
+            if !creatingBusy, let error = creation.invited.isEmpty ? family.actionError
                 : (family.actionError ?? String(localized: "Your Circle was created. Try setting up its agent again or skip this step.")) {
                 VStack(spacing: 0) {
                     Text(error).font(AppFont.bodySmall).foregroundStyle(InstantStyle.ink).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("family.setup.error")
-                    if let created = creation.created {
-                        Button("Skip setup") { submitCreation { await finishCreate(created) } }.buttonStyle(TextButtonStyle())
+                    if let created = creation.created, !creation.invited.isEmpty {
+                        Button("Skip setup") { finishCreate(created) }.buttonStyle(TextButtonStyle())
                             .accessibilityIdentifier("family.setup.skip")
                     }
                 }
@@ -472,8 +472,9 @@ struct FamilySettingsView: View {
     private func seedCreation() {
         guard creating, let person = family.createWith else { return }
         family.createWith = nil
+        guard model.canStartCircle(with: .person(person)) else { return }
         var draft = GroupCreationDraft()
-        draft.asksWhom = true
+        draft.suggested = person
         draft.people = [person.userId]
         draft.typedName = PersonCardText.groupName(model.accountName, person.name)
         creation = draft
@@ -482,22 +483,38 @@ struct FamilySettingsView: View {
     private var creatingBusy: Bool { submitting || family.busy.map { ["create", "setup", "invitePeople"].contains($0) } ?? false }
 
     private func createGroup() {
-        guard let name = creation.name else { return }
+        let people = creation.selection(using: model).people
+        guard let name = creation.name, let first = people.first, let login = model.listeningAuthorizationID else { return }
         let draft = creation
         submitCreation {
             var group = draft.created
+            var initialInvite: FamilyMember?
             if group == nil {
-                var made: Family?
-                guard await family.create(name: name, using: model, onCreated: { made = $0 }), let made else { return }
-                creation.created = made
-                group = made
+                var made: FamilyCreation?
+                guard await family.create(name: name, inviting: first.inviteContact, using: model, onCreated: { made = $0 }),
+                      let made, login == model.listeningAuthorizationID else { return }
+                creation.created = made.family
+                group = made.family
+                initialInvite = made.initialInvite
             }
             guard let group else { return }
+            if draft.invited.isEmpty {
+                let outcomes = await family.invite(people, to: group, initialInvite: initialInvite, using: model)
+                guard login == model.listeningAuthorizationID else { return }
+                guard outcomes.contains(where: { $0.memberId != nil }) else {
+                    switch outcomes.first?.result {
+                    case .failed(let message), .already(let message): family.actionError = message
+                    default: family.actionError = GroupCreationDraft.inviteRequired
+                    }
+                    return
+                }
+                creation.invited = outcomes
+            }
             if draft.scene != .blank || name != group.name {
                 guard await family.use(draft.scene, replacing: nil, name: name == group.name ? nil : name,
                                        requestID: draft.requestID, owner: group.id, using: model) else { return }
             }
-            await finishCreate(group)
+            finishCreate(group)
         }
     }
 
@@ -511,9 +528,9 @@ struct FamilySettingsView: View {
         }
     }
 
-    private func finishCreate(_ group: Family) async {
-        let people = family.knownPeople.filter { creation.people.contains($0.id) }.map(InviteCandidate.known)
-        let invited = await family.invite(people, to: group, using: model)
+    private func finishCreate(_ group: Family) {
+        let invited = creation.invited
+        guard !invited.isEmpty else { return }
         creation = GroupCreationDraft()
         family.actionError = nil
         family.newCircle = group

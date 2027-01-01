@@ -90,12 +90,12 @@ struct MiniGameStage: UIViewControllerRepresentable {
                                        background: item.multiplayer ? UIColor(red: 0.964, green: 0.973, blue: 0.945, alpha: 1) : .black,
                                        room: item.multiplayer, label: title)
             web = engine
-            attach(engine.view)
             engine.onExit = { [weak self] in self?.configuration.close() }
             engine.onFailure = { [weak self] code, _ in self?.showFailure(code) }
             engine.facePreviewLabel = String(localized: "Move camera preview to the other side")
             camera.connect(engine, game: title) { [weak self] in self.map { !$0.stopped } ?? false }
             engine.connect(host)
+            attach(engine.view)
         }
 
         private func attach(_ stage: UIView) {

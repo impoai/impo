@@ -29,7 +29,6 @@ struct EchoTranscriptReader: View {
                                     .font(AppFont.body).foregroundStyle(InstantStyle.muted).fixedSize(horizontal: false, vertical: true)
                                     .accessibilityIdentifier("echo.transcript.when")
                             }
-                            EchoPeopleView(model: model)
                             if app.debugMode { Text(session.transcriptionUsage?.displayText ?? String(localized: "Transcription audio: unavailable for this Rewind.")).font(AppFont.meta).foregroundStyle(InstantStyle.muted).accessibilityIdentifier("echo.transcription-usage") }
                             if !session.canPlayAudio, session.audioNotKept {
                                 Text("Audio not kept for this Rewind").font(AppFont.meta).foregroundStyle(InstantStyle.muted).accessibilityIdentifier("echo.audio.not-kept")
@@ -80,7 +79,7 @@ struct EchoTranscriptReader: View {
         if session.canPlayAudio {
             let listening = listening
             player.open(times: layout.times, recording: { listening?.isRecording == true }, load: model.audioLoader(id))
-        }
+        } else { player.close() }
         guard let moment, !cued, !layout.times.isEmpty || session.transcription != nil else { return }
         cued = true
         if session.canPlayAudio { player.play(at: moment.at) } else { player.show(at: moment.at) }

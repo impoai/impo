@@ -48,8 +48,8 @@ final class VideoRulesTests: XCTestCase {
     func testOnlyTheSizeOfAVideoLimitsIt() {
         XCTAssertEqual(VideoSendRules.maxUploadBytes(mediaType: "video/mp4"), 209_715_200)
         XCTAssertEqual(VideoSendRules.maxUploadBytes(mediaType: "Video/QuickTime; codecs=hvc1"), 209_715_200)
-        XCTAssertEqual(VideoSendRules.maxUploadBytes(mediaType: "image/jpeg"), 10_485_760)
-        XCTAssertEqual(VideoSendRules.maxUploadBytes(mediaType: "application/octet-stream"), 10_485_760)
+        XCTAssertEqual(VideoSendRules.maxUploadBytes(mediaType: "image/jpeg"), 209_715_200)
+        XCTAssertEqual(VideoSendRules.maxUploadBytes(mediaType: "application/octet-stream"), 209_715_200)
     }
 
     func testASizeOverTheLimitNeverReadsAsTheLimit() {

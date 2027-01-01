@@ -15,7 +15,7 @@ import { useDriveWriting } from "./drive-writing-view";
 import { DriveEditor, DriveWriteStatus, driveEditorReference, useDriveChatDraft } from "./DriveWritingViews";
 import { DriveVersions } from "./DriveDialogs";
 import {
-  driveBase, driveTextCharacters, driveUnsaved, readDriveText, writeInProgress, type DriveEditorSeed,
+  driveBase, driveTextBytes, driveTextCharacters, driveUnsaved, readDriveText, writeInProgress, type DriveEditorSeed,
 } from "./drive-writing";
 import { useSession } from "./session";
 import { t } from "./i18n/runtime";
@@ -38,7 +38,7 @@ function documentKind(file: DeliveredFile) {
   if (type === "application/pdf" || ext === "pdf") return "pdf";
   if (type === "application/rtf" || type === "text/rtf" || ext === "rtf") return "other";
   if (type === "text/markdown" || ["md", "markdown"].includes(ext)) return "markdown";
-  if (type === "text/html" || ["htm", "html"].includes(ext)) return "html";
+  if (type === "text/html" || ["htm", "html"].includes(ext)) return file.sizeBytes <= 10 * 1024 * 1024 ? "html" : "other";
   if (type?.startsWith("text/") || type === "application/json" ||
     ["txt", "csv", "tsv", "log", "json", "yaml", "yml", "js", "ts", "css", "xml", "py", "swift"].includes(ext)) return "text";
   return "other";
@@ -121,7 +121,7 @@ function DriveDocument({ file: originalFile, item: opened, initialBlob, close }:
   const original = useMemo(() => blob ? new File([blob], file.name, { type: file.mediaType }) : undefined,
     [blob, file.name, file.mediaType]);
   const nativeName = nativePreviewName(file);
-  const native = kind === "other" ? window.impoDrivePreview : undefined;
+  const native = kind === "other" && blob && blob.size <= 10 * 1024 * 1024 ? window.impoDrivePreview : undefined;
   const browserShare = !!original && typeof navigator.share === "function" &&
     typeof navigator.canShare === "function" && navigator.canShare({ files: [original] });
   useEffect(() => {
@@ -129,7 +129,7 @@ function DriveDocument({ file: originalFile, item: opened, initialBlob, close }:
     let live = true;
     void (async () => {
       try {
-        const bytes = await blob.arrayBuffer();
+        const bytes = await (textKind ? blob.slice(0, driveTextBytes + 1) : blob).arrayBuffer();
         const decoded = await readDriveText(bytes, textKind ? displayedVersion?.sha256 : undefined);
         if (live) setLoaded({ blob, ...decoded });
       } catch { if (live) setLoaded({ blob }); }
@@ -206,6 +206,8 @@ function DriveDocument({ file: originalFile, item: opened, initialBlob, close }:
           <FileTypeTile name={file.name} mediaType={file.mediaType} />
           <h2>{file.name}</h2>
           <p>{t(native && !nativeFailure ? "drive.nativePreview" : "drive.downloadToOpen")}</p>
+          {fileActions && shareable && (!native || nativeFailure) &&
+            <Button label={t("content.download")} icon={<Download />} variant="secondary" onClick={download} />}
         </VStack>}
       {windowFailure && <ErrorNotice error={t("drive.previewFailed")} />}
     </DialogBody>

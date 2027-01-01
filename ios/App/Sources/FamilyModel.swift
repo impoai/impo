@@ -1,3 +1,4 @@
+import ClerkKit
 import Foundation
 import InstantClient
 
@@ -6,13 +7,45 @@ struct GroupCreationDraft {
     var typedName = "" {
         didSet { if typedName.count > FamilyRules.nameLimit { typedName = String(typedName.prefix(FamilyRules.nameLimit)) } }
     }
-    var asksWhom = false
+    var suggested: FamilyPerson?
     var people: Set<String> = []
+    var contact = ""
+    var region = PhoneNumbers.defaultRegion()
     var created: Family?
+    var invited: [InviteOutcome] = []
     let requestID = UUID().uuidString.lowercased()
 
     var usesSceneName: Bool { typedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var name: String? { usesSceneName ? scene.name : FamilyRules.validName(typedName) }
+
+    @MainActor func choices(using app: AppModel) -> [KnownPerson] {
+        var known = app.family.knownPeople.filter { app.canStartCircle(with: .person($0.person)) }
+        if let suggested, app.canStartCircle(with: .person(suggested)) {
+            let first = known.first { $0.id == suggested.userId } ?? KnownPerson(person: suggested, groups: [])
+            known.removeAll { $0.id == suggested.userId }
+            known.insert(first, at: 0)
+        }
+        return known
+    }
+
+    @MainActor func selection(using app: AppModel) -> (people: [InviteCandidate], error: String?) {
+        if !invited.isEmpty { return (invited.map(\.candidate), nil) }
+        var recipients = choices(using: app).filter { people.contains($0.id) }.map(InviteCandidate.known)
+        guard !contact.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return (recipients, nil) }
+        guard let typed = PersonInviteInput.parse(contact, region: region) else {
+            return ([], String(localized: "Enter a valid email address or phone number."))
+        }
+        guard app.canStartCircle(with: typed) else { return ([], Self.cannotInviteSelf) }
+        switch typed {
+        case .email(let email): recipients.append(.typed(.email(email)))
+        case .phone(let phone): recipients.append(.typed(.phone(phone)))
+        case .person: break
+        }
+        return (recipients, nil)
+    }
+
+    static var inviteRequired: String { String(localized: "Invite at least one other person to create a Circle.") }
+    static var cannotInviteSelf: String { String(localized: "You can’t invite yourself.") }
 }
 
 enum GroupWorkAccess: Equatable, LocalizedError {
@@ -55,6 +88,19 @@ struct GroupPermissions {
 }
 
 extension AppModel {
+    func canStartCircle(with contact: FamilyInviteContact) -> Bool {
+        switch contact {
+        case .person(let person):
+            return !person.isSelf && !person.userId.isEmpty && person.userId.lowercased() != accountId?.lowercased()
+        case .email(let address):
+            guard usesRealAuth, ClerkConfig.isConfigured, let user = Clerk.shared.user else { return true }
+            return !user.emailAddresses.contains { $0.emailAddress.caseInsensitiveCompare(address) == .orderedSame }
+        case .phone(let number):
+            guard usesRealAuth, ClerkConfig.isConfigured, let user = Clerk.shared.user else { return true }
+            return !user.phoneNumbers.contains { $0.phoneNumber == number }
+        }
+    }
+
     var groupPermissions: GroupPermissions {
         let owner = activeOwnerID
         let role = family.openFamily(owner)?.role
@@ -321,21 +367,24 @@ final class FamilyModel {
 
     // MARK: Actions. Each returns whether it succeeded; a failure is in `actionError`.
 
-    @discardableResult func create(name raw: String, template: FamilyCreateInput.Template? = nil, using app: AppModel,
-                                   onCreated: ((Family) -> Void)? = nil) async -> Bool {
+    @discardableResult func create(name raw: String, inviting contact: FamilyInviteContact,
+                                   template: FamilyCreateInput.Template? = nil, using app: AppModel,
+                                   onCreated: ((FamilyCreation) -> Void)? = nil) async -> Bool {
         guard let name = FamilyRules.validName(raw) else { actionError = FamilyText.invalidName; return false }
-        let input = FamilyCreateInput(name: name, template: template)
+        guard app.canStartCircle(with: contact) else { actionError = GroupCreationDraft.cannotInviteSelf; return false }
+        let input = FamilyCreateInput(name: name, initialInvite: contact, template: template)
         let login = app.listeningAuthorizationID
-        var created: Family?
+        var created: FamilyCreation?
         let succeeded = await run("create", app, inFamily: false, refreshAfter: false) { api in
-            let family = try await api.createFamily(input)
+            let result = try await api.createFamily(input)
             guard app.listeningAuthorizationID == login else { throw CancellationError() }
-            created = family
+            created = result
+            let family = result.family
             self.createRequested = false
             self.offeredSwitch = OwnerContext(ownerId: family.id, kind: "family", name: family.name, role: family.role)
         }
         guard succeeded, app.listeningAuthorizationID == login, let created else { return false }
-        app.rememberAdmittedGroup(created)
+        app.rememberAdmittedGroup(created.family)
         onCreated?(created)
         app.background { app in
             guard app.listeningAuthorizationID == login else { return }
@@ -480,17 +529,19 @@ final class FamilyModel {
         ConversationStore.keep(people, named: "known-people", scope: scope)
     }
 
-    func invite(_ candidates: [InviteCandidate], to group: Family, using app: AppModel) async -> [InviteOutcome] {
+    func invite(_ candidates: [InviteCandidate], to group: Family, initialInvite: FamilyMember? = nil, using app: AppModel) async -> [InviteOutcome] {
         guard !candidates.isEmpty, busy == nil, let login = app.listeningAuthorizationID,
               let api = app.accountClient()?.owner(group.id) else { return [] }
         busy = "invitePeople"
         actionError = nil
         defer { if busy == "invitePeople" { busy = nil } }
         var outcomes: [InviteOutcome] = []
-        for candidate in candidates {
+        for (index, candidate) in candidates.enumerated() {
             guard app.listeningAuthorizationID == login else { return outcomes }
             do {
-                let member = try await api.inviteFamilyMember(candidate.inviteContact, awaitAccount: candidate.method?.isPhone == true)
+                let member: FamilyMember
+                if index == 0, let initialInvite { member = initialInvite }
+                else { member = try await api.inviteFamilyMember(candidate.inviteContact, awaitAccount: candidate.method?.isPhone == true) }
                 guard app.listeningAuthorizationID == login else { return outcomes }
                 outcomes.append(Self.outcome(candidate, member: member))
                 if case .phone(let phone) = candidate.method, member.isPending {
@@ -673,6 +724,10 @@ final class FamilyModel {
         } catch {
             guard app.accountScope == scope, !(error is CancellationError) else { return false }
             actionError = (error as? TransferLimit)?.errorDescription ?? FamilyText.message(for: error)
+            if let api = error as? InstantAPIError, action == "create", ["cannot_invite_self", "initial_invite_required"].contains(api.code) {
+                actionError = api.code == "cannot_invite_self" ? GroupCreationDraft.cannotInviteSelf : GroupCreationDraft.inviteRequired
+                return false
+            }
             if let api = error as? InstantAPIError, action == "create", api.code == "family_creation_limit" {
                 canCreate = false
                 return false

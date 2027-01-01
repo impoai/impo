@@ -9,6 +9,8 @@ export interface VideoStreamLink {
   expiresAt: string;
 }
 
+export const maxFileBytes = 200 * 1024 * 1024;
+
 export const videoRules = {
   maxLongSide: 1280,
   maxFrameRate: 30,
@@ -18,8 +20,7 @@ export const videoRules = {
   audioChannels: 2,
   audioSampleRate: 44_100,
   mediaType: "video/mp4",
-  maxVideoBytes: 200 * 1024 * 1024,
-  maxOtherBytes: 10 * 1024 * 1024,
+  maxVideoBytes: maxFileBytes,
 } as const;
 
 const describedDuration = 86_400_000;
@@ -40,8 +41,7 @@ export function isVideoFile(file: { name: string; mediaType?: string }): boolean
   return (!type || type === "application/octet-stream") && videoExtensions.test(file.name);
 }
 
-export const maxUploadBytes = (mediaType: string) =>
-  isVideoType(mediaType) ? videoRules.maxVideoBytes : videoRules.maxOtherBytes;
+export const maxUploadBytes = (_mediaType: string) => maxFileBytes;
 
 export const videoMegabytes = (bytes: number) => Math.ceil((Math.max(0, bytes) / 1_048_576) * 10) / 10;
 

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Wraps Foundation callback values for a single explicit hop to their owning actor.
 struct UncheckedSendable<T>: @unchecked Sendable { let value: T }
@@ -18,8 +19,6 @@ struct WatchRewindAccount: Equatable, Sendable {
     func mayContinue(recordingOwnedBy owner: String?) -> Bool { owner == recordingOwner }
 }
 
-/// One Rewind recorded on the watch (contracts/echo-sessions.md, Recording on Apple Watch): a session of
-/// 30-second AAC parts that the watch registers, uploads and ends on its own. Nothing here crosses to the phone.
 struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
     struct Part: Codable, Sendable, Equatable {
         let sequence: Int
@@ -28,6 +27,8 @@ struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
         let startedAt: Date
         var endedAt: Date
         var uploaded = false
+        var byteCount: Int?
+        var checksum: String?
         init(sequence: Int, startedAt: Date, endedAt: Date) {
             self.sequence = sequence; self.batchId = UUID().uuidString.lowercased(); self.segmentId = UUID().uuidString.lowercased()
             self.startedAt = startedAt; self.endedAt = endedAt
@@ -43,6 +44,7 @@ struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
     let timeZone: String
     /// The verified account at capture start; unknown historical ownership is retained, never guessed later.
     var owner: String?
+    var noteGrant: String?
     var endedAt: Date?
     var endReason: String?
     /// The microphone is done: no more parts will be added.
@@ -58,7 +60,7 @@ struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
     init(id: String = UUID().uuidString.lowercased(), startedAt: Date, plannedEndAt: Date, timeZone: String, owner: String?) {
         self.id = id; self.startedAt = startedAt; self.plannedEndAt = plannedEndAt; self.timeZone = timeZone; self.owner = owner
     }
-    private enum CodingKeys: String, CodingKey { case id, startedAt, plannedEndAt, timeZone, owner, endedAt, endReason, complete, parts, openPart, recovery }
+    private enum CodingKeys: String, CodingKey { case id, startedAt, plannedEndAt, timeZone, owner, noteGrant, endedAt, endReason, complete, parts, openPart, recovery }
     /// A file from an earlier build lacks the fields added since; each takes its default.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -67,6 +69,7 @@ struct WatchRecording: Codable, Sendable, Identifiable, Equatable {
         plannedEndAt = try c.decode(Date.self, forKey: .plannedEndAt)
         timeZone = try c.decode(String.self, forKey: .timeZone)
         owner = try c.decodeIfPresent(String.self, forKey: .owner)
+        noteGrant = try c.decodeIfPresent(String.self, forKey: .noteGrant)
         endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
         endReason = try c.decodeIfPresent(String.self, forKey: .endReason)
         complete = try c.decodeIfPresent(Bool.self, forKey: .complete) ?? false
@@ -109,6 +112,8 @@ struct WatchRecordingStore: Sendable {
                 if let existing = parts[part.sequence] {
                     guard existing.batchId == part.batchId, existing.segmentId == part.segmentId else { throw CocoaError(.fileWriteUnknown) }
                     part.uploaded = part.uploaded || existing.uploaded
+                    part.checksum = existing.checksum ?? part.checksum
+                    part.byteCount = existing.byteCount ?? part.byteCount
                 }
                 parts[part.sequence] = part
             }
@@ -214,5 +219,77 @@ enum WatchComplicationState {
                                      "plannedEndAt": countdown.plannedEndAt.timeIntervalSince1970]
         if paused { values["paused"] = true }
         defaults.set(values, forKey: key)
+    }
+}
+
+struct RewindHandoff: Codable, Equatable, Sendable {
+    static let version = 1
+    static let fileKey = "localRewindFileV1"
+    static let finalKey = "localRewindManifestV1"
+    static let ackKey = "localRewindReceiptV1"
+    static let deletedKey = "localRewindRemovedV1"
+
+    let noteGrant: String?
+    let owner: String
+    let id: String
+    let start: Date
+    let zone: String
+    let sequence: Int
+    let segment: String?
+    let from: Date
+    let to: Date
+    let bytes: Int
+    let checksum: String
+    let count: Int?
+    var key: String { id + "-" + String(sequence) }
+    var valid: Bool {
+        guard owner.count == 64, UUID(uuidString: id)?.uuidString.lowercased() == id,
+              TimeZone(identifier: zone) != nil, checksum.count == 64, to >= from else { return false }
+        if sequence == 0 { return segment == nil && bytes == 0 && (count ?? 0) > 0 && from == start }
+        guard let segment else { return false }
+        return UUID(uuidString: segment)?.uuidString.lowercased() == segment && count == nil &&
+            sequence > 0 && bytes > 0 && bytes <= 1_048_576 && to > from && to.timeIntervalSince(from) <= 301
+    }
+    static func hash(_ bytes: Data) -> String {
+        SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    }
+    static func digest(_ parts: [(Int, String, String)]) -> String {
+        hash(Data(parts.map { "\($0.0):\($0.1):\($0.2)" }.joined(separator: "\n").utf8))
+    }
+    static func read(_ metadata: [String: Any]?, key: String) -> Self? {
+        guard let data = metadata?[key] as? Data, data.count <= 4_096,
+              let value = try? JSONDecoder().decode(Self.self, from: data), value.valid else { return nil }
+        return value
+    }
+    func metadata(_ key: String) throws -> [String: Any] { [key: try JSONEncoder().encode(self)] }
+
+    init?(_ recording: WatchRecording, part: WatchRecording.Part?) {
+        guard let account = recording.owner else { return nil }
+        owner = Self.hash(Data(account.utf8))
+        noteGrant = recording.noteGrant
+        id = recording.id
+        start = recording.startedAt
+        zone = recording.timeZone
+        if let part {
+            guard let size = part.byteCount, let sha = part.checksum else { return nil }
+            sequence = part.sequence
+            segment = part.segmentId
+            from = part.startedAt
+            to = part.endedAt
+            bytes = size
+            checksum = sha
+            count = nil
+        } else {
+            guard recording.complete, let end = recording.endedAt, recording.openPart == nil,
+                  recording.parts.allSatisfy({ $0.checksum != nil }) else { return nil }
+            sequence = 0
+            segment = nil
+            from = start
+            to = max(end, recording.parts.last?.endedAt ?? start)
+            bytes = 0
+            checksum = Self.digest(recording.parts.map { ($0.sequence, $0.segmentId, $0.checksum ?? "") })
+            count = recording.parts.count
+        }
+        guard valid else { return nil }
     }
 }
