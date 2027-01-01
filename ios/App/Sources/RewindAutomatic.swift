@@ -18,7 +18,7 @@ struct DeviceNoteDelivery: Codable, Sendable {
     mutating func enqueue(_ clips: [RewindClip], start: Date) {
         for clip in clips {
             guard completed.insert(clip.id).inserted else { continue }
-            let source = clip.failed ? "" : (clip.visibleText ?? "")
+            let source = clip.visibleText ?? ""
             let first = max(start, clip.audio.startedAt)
             let last = max(first.addingTimeInterval(0.002), clip.audio.endedAt)
             var piece = ""

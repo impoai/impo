@@ -22,8 +22,8 @@ val releaseApiUrl = config("impo.release.apiUrl").ifBlank { config("impo.apiUrl"
 val releaseClerkKey = config("impo.release.clerkKey").ifBlank { config("impo.clerkKey") }
 val signingFile = rootProject.file(config("impo.signingProperties").ifBlank { "../.local/android/release/signing.properties" })
 val signing = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
-val releaseVersionCode = config("impo.versionCode").ifBlank { "317" }.toInt()
-val releaseVersionName = config("impo.versionName").ifBlank { "0.1.315" }
+val releaseVersionCode = config("impo.versionCode").ifBlank { "318" }.toInt()
+val releaseVersionName = config("impo.versionName").ifBlank { "0.1.316" }
 val gameRuntime = rootProject.file("../vendor/game-runtime")
 val gameAssets = tasks.register<Sync>("copyGameRuntime") {
     from(File(gameRuntime, "minigames")) { exclude("gnm/**") }

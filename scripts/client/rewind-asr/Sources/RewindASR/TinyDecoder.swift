@@ -56,12 +56,16 @@ final class TinyDecoder {
             status.pointee = .endOfStream
             guard failure == nil else { return nil }
             do {
-                let count = min(requested, 8192)
+                let position = file.framePosition
+                let length = file.length
+                guard position >= 0, position <= length else { throw Failure.decode }
+                guard position < length else { return nil }
+                let count = min(8192, requested, AVAudioFrameCount(clamping: length - position))
                 guard count > 0,
                       let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: count)
                 else { throw Failure.decode }
                 try file.read(into: buffer, frameCount: count)
-                guard buffer.frameLength > 0 else { return nil }
+                guard buffer.frameLength > 0 else { throw Failure.decode }
                 status.pointee = .haveData
                 return buffer
             } catch {

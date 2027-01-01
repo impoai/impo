@@ -214,7 +214,7 @@ private val activeStates = setOf("recording", "ended", "summarizing")
                         do {
                             val page = store.account.api.noteParts(id, next)
                             if (!store.current()) return@repeatOnLifecycle
-                            lines += page.parts.filter { it.text.isNotBlank() && !it.failed }
+                            lines += page.parts.filter { it.text.isNotBlank() }
                             next = page.nextCursor?.takeUnless { it == next }
                             count++
                         } while (next != null && count < pages)
